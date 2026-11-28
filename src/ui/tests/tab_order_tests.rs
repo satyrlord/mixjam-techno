@@ -501,7 +501,7 @@ fn every_tab_stop_of_every_window_modal_and_menu_has_a_name() {
             "Confirm path",
             Box::new(|_, app| {
                 app.files.path_prompt = Some(PathPrompt {
-                    request: FileRequest::SaveSong,
+                    request: FileRequest::Song(SongFile::Save),
                     open_token: None,
                     text: String::new(),
                     error: None,
@@ -512,7 +512,7 @@ fn every_tab_stop_of_every_window_modal_and_menu_has_a_name() {
         (
             "All commands",
             "Find a command",
-            Box::new(|_, app| app.commands = Some(commands::CommandList::new())),
+            Box::new(|_, app| app.commands = Some(commands::CommandList::default())),
         ),
         (
             "Clip menu",
@@ -597,9 +597,8 @@ fn every_tab_stop_of_every_window_modal_and_menu_has_a_name() {
             setup(&ctx, &mut app);
             check(state, size, reached, &tab_cycle(&ctx, &mut app, size));
         }
-        let (ctx, mut app, dir) = sample_conflicts_fixture("tab-stops");
+        let (ctx, mut app, _dir) = sample_conflicts_fixture("tab-stops");
         let stops = tab_cycle(&ctx, &mut app, size);
-        std::fs::remove_dir_all(dir).unwrap();
         check("Sample conflicts", size, "Keep choices", &stops);
         let (ctx, mut app) = missing_fixture();
         ctx.enable_accesskit();

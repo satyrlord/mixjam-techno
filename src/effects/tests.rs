@@ -203,8 +203,20 @@ fn non_destructive_bypass_keeps_dials_and_passes_dry() {
     let out = process(&input, &state, 120.0).expect("disabled bays pass dry");
     assert_eq!(out.samples, input.samples);
     state.filter.enabled = true;
-    assert_eq!(state.filter.cutoff_hz, 640.0);
-    assert_eq!(state.filter.mode, FilterMode::Lp24);
+    assert!(!state.is_bypassed());
+    let active = process(&input, &state, 120.0).expect("re-enabled filter processes audio");
+    assert_ne!(active.samples, input.samples);
+    let only_filter = process(
+        &input,
+        &EffectsState {
+            filter: state.filter.clone(),
+            ..EffectsState::default()
+        },
+        120.0,
+    )
+    .expect("single enabled filter");
+    assert_eq!(active.channels, only_filter.channels);
+    assert_eq!(active.samples, only_filter.samples);
 }
 
 #[test]
@@ -342,8 +354,10 @@ fn synth_filter_headroom_preserves_normalized_waveform() {
     };
     let quiet = sine_pcm(440.0, 4096, 44_100, 1, 0.125);
     let hot = sine_pcm(440.0, 4096, 44_100, 1, 4.0);
-    let (out_q, gain_q) = process_synth(&quiet, &state, 128.0).expect("quiet synth filter");
-    let (out_h, gain_h) = process_synth(&hot, &state, 128.0).expect("hot synth filter");
+    let (out_q, gain_q) =
+        process_synth_voiced(&quiet, &state, 128.0, None).expect("quiet synth filter");
+    let (out_h, gain_h) =
+        process_synth_voiced(&hot, &state, 128.0, None).expect("hot synth filter");
     assert!(gain_q <= 1.0 && gain_h < 0.35);
     let max_diff = out_q
         .samples

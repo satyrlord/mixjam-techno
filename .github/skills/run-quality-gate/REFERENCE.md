@@ -11,11 +11,10 @@ Use the phase rule for the scope:
 - For frontend work, run the Rust tests that apply and a release build. Then
   run the native captures and inspect each capture size.
 - For final release evidence, run every check in step 3 of `SKILL.md`. Run
-  `cargo llvm-cov` (with `MIXJAM_ALLOW_LLVM_COV=1` and `measure-change.py
-  --lcov`) only when the user explicitly invokes `run-quality-gate` and orders
-  a full quality gate or coverage run. Run the asset checks for every folder in
-  `assets/`. Also run the manual native, audio, and compatibility procedures
-  that apply.
+  `cargo llvm-cov` only when the user explicitly orders coverage or a full
+  gate, as step 3.1 of `SKILL.md` states. Run the raster check and each folder
+  `--check` command in `assets/app/`, `assets/fonts/`, and `assets/rail/`. Also
+  run the manual native, audio, and compatibility procedures that apply.
 - For asset work, run the check of each affected asset folder.
 
 ## Stop conditions

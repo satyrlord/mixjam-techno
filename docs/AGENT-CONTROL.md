@@ -64,11 +64,15 @@ A modal blocks the controls behind it, as it does for a person. Each reply
 names the open modal and the open tool windows, and has the status line.
 
 In `window="Effect Studio"`, use `Effect preset` and `Tail mode Trim`, `Tail
-mode Wrap`, or `Tail mode Ring`. The six bays expose power switches (`Filter`,
-`Modulation`, `Echo`, `Robotize`, `Reverb`) and mode keys (`Filter mode
-LP12`/`LP24`/`BP12`/`HP12`, `Modulation mode Chorus`/`Phaser`, `Robotize mode
-Ring`/`Shift`, `Reverb space Room`/`Hall`/`Plate`, and `Distortion shape
-Warm`/`Acid`/`Fuzz`/`Crush`).
+mode Wrap`, or `Tail mode Ring`. The five switchable bays expose power
+switches: `Filter`, `Modulation`, `Echo`, `Robotize`, and `Reverb`. The six
+bays expose these mode keys:
+
+- `Filter mode LP12`, `LP24`, `BP12`, and `HP12`.
+- `Modulation mode Chorus` and `Phaser`.
+- `Robotize mode Ring` and `Shift`.
+- `Reverb space Room`, `Hall`, and `Plate`.
+- `Distortion shape Warm`, `Acid`, `Fuzz`, and `Crush`.
 
 ## Keyboard focus
 

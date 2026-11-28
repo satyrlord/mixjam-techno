@@ -26,7 +26,7 @@ Score X.X for pass N (blind rater, for information only).
 3. Short title. What the audition compares. (sources: H2, D1)
 
 ## Conflicts
-- M5 goes against note 3 (the hole at 65-68). Dropped.
+- M5 conflicts with note 3 (the hole at 65-68). Dropped.
 - R2 repeats round 4's rejected C6, with no new evidence. Dropped.
 - M6 measures a click in note 4's approved cut. Pending the owner's decision.
 - C4 moves track 12 down again; the level history tried that in passes 5-6. Dropped.
@@ -38,14 +38,15 @@ Score X.X for pass N (blind rater, for information only).
 - Apply the [audibility bar](REFERENCE-NOTES.md#audibility-bar) to each rater
   item and to each critic finding that does not state its value. Move each item
   under the bar to "Measured only".
-- Move each finding to "Conflicts", with its reason, if it:
-  - fails the [reference test](REFERENCE-NOTES.md#reference-test).
-  - goes against a [standing note](REFERENCE-NOTES.md#standing-notes), the
+- If a finding meets any condition below, move it to "Conflicts" with its
+  reason:
+  - It fails the [reference test](REFERENCE-NOTES.md#reference-test).
+  - It conflicts with a [standing note](REFERENCE-NOTES.md#standing-notes), the
     [level history](REFERENCE-NOTES.md#level-history), or a rule of the artist
     profile.
-  - undoes an accepted fix.
-  - repeats a rejected finding without new evidence.
-  - names a trait that the approved version already has.
+  - It undoes an accepted fix.
+  - It repeats a rejected finding without new evidence.
+  - It names a trait that the approved version already has.
 - Merge the findings that name the same fault at the same bars into one item,
   and name all its sources. The sources are C (composition), M (mix), H
   (rhythm), D (Devil's advocate) and R (the rater's items), with their numbers.
@@ -98,7 +99,7 @@ Name the role outputs `roundN-composition.md`, `roundN-mix.md`,
 
 ## Generic targets
 
-Use these targets when there is no artist profile. Where a configured
+When there is no artist profile, use these targets. Where a configured
 reference profile gives a target, use that target.
 
 - Gate: 0 mechanical problems, and the premaster peaks under -0.3 dBFS. A drowned
@@ -107,6 +108,6 @@ reference profile gives a target, use that target.
   in loud blocks 8-12 dB. Breakdowns at least 6 dB under the loud sections.
 - Low end: mono below 120 Hz. The kick and the bass do not mask each other.
 - Width: L/R correlation 0.75-0.95 in loud sections.
-- Arrangement: each section has a job, and each transition has a lead-in. No sound
-  stops dead, and no lane is inaudible.
+- Arrangement: each section has a job, and each transition has a lead-in. No
+  sound stops abruptly, and no lane is inaudible.
 - At most 5 rounds.

@@ -745,7 +745,7 @@ mod tests {
 
     #[test]
     fn groove_effect_words_have_names_and_the_volume_scales_the_render() {
-        // The block of the factory song SENNER.MIX.
+        // The block of a D2 factory song.
         let words = [65535u16, 24421, 11611, 65535, 7517, 7313, 0, 32110, 25250];
         let mut bytes = fixture_kit();
         let start = bytes.len() - 18;

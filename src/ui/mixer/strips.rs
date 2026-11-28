@@ -115,7 +115,6 @@ fn track_strips(
                     ),
                     &mut gain,
                     Controls::Track(TrackControls {
-                        index,
                         mix: &mut mix,
                         automated: std::array::from_fn(|bus| {
                             !track.automation.sends[bus].is_empty()
@@ -205,7 +204,6 @@ enum Controls<'a> {
 }
 
 struct TrackControls<'a> {
-    index: usize,
     /// The track's mix; the strip edits its gain through its own argument.
     mix: &'a mut TrackMix,
     /// Which sends an automation lane moves instead of the knob.
@@ -297,7 +295,7 @@ fn strip(
             Pos2::new(rect.left() + 79.0 * scale, zero_y),
             Vec2::new(44.0, 16.0) * scale,
         ),
-        Look::Strip(scale),
+        scale,
         name,
     ) {
         changed |= *gain != 1.0;
@@ -345,7 +343,6 @@ fn track_controls(
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
     let mut changed = false;
     let TrackControls {
-        index,
         mix,
         automated,
         pan_automated,
@@ -360,7 +357,7 @@ fn track_controls(
         changed |= send_knob(
             ui,
             Rect::from_center_size(at(x, height / scale - 123.0), Vec2::splat(13.0 * scale)),
-            Look::Strip(scale),
+            scale,
             &format!("{name} send FX {}", bus + 1),
             send,
             automated[bus],
@@ -370,21 +367,14 @@ fn track_controls(
         at(8.0, height / scale - 116.0),
         Vec2::new(92.0, 16.0) * scale,
     );
-    changed |= pan_slider(
-        ui,
-        pan_rect,
-        Look::Strip(scale),
-        &format!("Track {}", index + 1),
-        &mut mix.pan,
-        pan_automated,
-    );
+    changed |= pan_slider(ui, pan_rect, scale, name, &mut mix.pan, pan_automated);
     if center_button(
         ui,
         Rect::from_center_size(
             at(54.0, height / scale - 90.0),
             Vec2::new(40.0, 14.0) * scale,
         ),
-        Look::Strip(scale),
+        scale,
         name,
     ) {
         changed |= mix.pan != 0.0;
@@ -404,7 +394,7 @@ fn track_controls(
             at(8.0, height / scale - 56.0),
             Vec2::new(26.0, 24.0) * scale,
         ),
-        Look::Strip(scale),
+        scale,
         name,
         eq_on,
     ) {
@@ -417,7 +407,7 @@ fn track_controls(
         changed |= switch_button(
             ui,
             Rect::from_min_size(at(x, height / scale - 56.0), Vec2::new(28.0, 24.0) * scale),
-            Look::Strip(scale),
+            scale,
             name,
             switch,
             on,
@@ -429,7 +419,7 @@ fn track_controls(
             at(8.0, height / scale - 28.0),
             Vec2::new(26.0, 24.0) * scale,
         ),
-        Look::Strip(scale),
+        scale,
         name,
         &mut mix.polarity_inverted,
     );
@@ -440,7 +430,7 @@ fn track_controls(
         changed |= switch_button(
             ui,
             Rect::from_min_size(at(x, height / scale - 28.0), Vec2::new(28.0, 24.0) * scale),
-            Look::Strip(scale),
+            scale,
             name,
             switch,
             on,
@@ -478,7 +468,7 @@ fn return_strip(
     send_knob(
         ui,
         Rect::from_center_size(at(54.0, 82.0), Vec2::splat(44.0 * scale)),
-        Look::Strip(scale),
+        scale,
         &format!("{name} return level"),
         &mut level,
         automated,

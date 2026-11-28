@@ -153,44 +153,22 @@ impl Shelf {
         let Some(folder) = &self.folder else {
             return;
         };
-        let listing = match std::fs::read_dir(folder) {
-            Ok(listing) => listing,
+        let files = match json_files(folder) {
+            Ok(files) => files,
             Err(error) => {
-                self.problems
-                    .push((display(folder), format!("Cannot read the folder: {error}")));
+                self.problems.push((
+                    folder.to_string_lossy().into_owned(),
+                    format!("Cannot read the folder: {error}"),
+                ));
                 return;
             }
         };
-        let mut files: Vec<PathBuf> = listing
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.extension()
-                    .is_some_and(|extension| extension == "json")
-                    && path.is_file()
-            })
-            .collect();
-        files.sort();
         for path in files {
             let name = path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let loaded = std::fs::read_to_string(&path)
-                .map_err(|error| error.to_string())
-                .and_then(|text| parse(&text))
-                .and_then(|review| {
-                    let stem = path.file_stem().and_then(|stem| stem.to_str());
-                    if stem == Some(review.id.as_str()) {
-                        Ok(review)
-                    } else {
-                        Err(format!(
-                            "The id \"{}\" does not match the file name.",
-                            review.id
-                        ))
-                    }
-                });
-            match loaded {
+            match load_named_review(&path) {
                 Ok(review) => self.reviews.push(review),
                 Err(error) => self.problems.push((name, error)),
             }
@@ -315,15 +293,43 @@ pub fn from_value(value: serde_json::Value) -> Result<Review, String> {
         .map_err(|error| format!("The review has the wrong shape: {error}"))
 }
 
+fn load_named_review(path: &Path) -> Result<Review, String> {
+    std::fs::read_to_string(path)
+        .map_err(|error| error.to_string())
+        .and_then(|text| parse(&text))
+        .and_then(|review| {
+            let stem = path.file_stem().and_then(|stem| stem.to_str());
+            if stem == Some(review.id.as_str()) {
+                Ok(review)
+            } else {
+                Err(format!(
+                    "The id \"{}\" does not match the file name.",
+                    review.id
+                ))
+            }
+        })
+}
+
+/// The `.json` files directly in `folder`, in path order.
+fn json_files(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder)?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .filter(|path| path.is_file())
+        .collect();
+    files.sort();
+    Ok(files)
+}
+
 /// A review from a JSON file. Saving checks its rules.
 pub fn read_file(path: &Path) -> Result<Review, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
     serde_json::from_str(&text).map_err(|error| format!("The review has the wrong shape: {error}"))
-}
-
-fn display(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]

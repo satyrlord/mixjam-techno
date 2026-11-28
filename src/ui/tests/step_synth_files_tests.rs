@@ -26,7 +26,10 @@ fn step_synth_file_source_can_recover_a_missing_palette_source_and_reports_read_
         ))
         .join("source.wav");
     assert!(!absent_source.exists());
-    app.finish_path(FileRequest::SynthSource, Some(absent_source.clone()));
+    app.finish_path(
+        FileRequest::Pattern(PatternFile::Source),
+        Some(absent_source.clone()),
+    );
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(app.step_synth.state.source.as_ref(), Some(&absent_source));
     assert!(
@@ -86,17 +89,17 @@ fn step_synth_pattern_paths_keep_the_draft_on_cancel_or_error_and_restore_comple
     app.step_synth.state.loop_source = true;
     app.step_synth.state.effects.dirty = 0.25;
     let saved = app.step_synth.state.clone();
-    app.finish_path(FileRequest::SavePattern, None);
+    app.finish_path(FileRequest::Pattern(PatternFile::Save), None);
     assert_eq!(
         app.step_synth.feedback.message.as_deref(),
         Some("Pattern save cancelled.")
     );
-    app.finish_path(FileRequest::LoadPattern, None);
+    app.finish_path(FileRequest::Pattern(PatternFile::Load), None);
     assert_eq!(
         app.step_synth.feedback.message.as_deref(),
         Some("Pattern load cancelled.")
     );
-    app.finish_path(FileRequest::SynthSource, None);
+    app.finish_path(FileRequest::Pattern(PatternFile::Source), None);
     assert_eq!(
         app.step_synth.feedback.message.as_deref(),
         Some("Source selection cancelled.")
@@ -105,7 +108,10 @@ fn step_synth_pattern_paths_keep_the_draft_on_cancel_or_error_and_restore_comple
     assert_eq!(app.step_synth.state, saved);
     assert!(app.step_synth.state.source.is_none());
     let pattern = dir.join("sequence.json");
-    app.finish_path(FileRequest::SavePattern, Some(pattern.clone()));
+    app.finish_path(
+        FileRequest::Pattern(PatternFile::Save),
+        Some(pattern.clone()),
+    );
     assert!(!app.status_error);
     assert_eq!(
         app.step_synth.feedback.message.as_deref(),
@@ -113,7 +119,7 @@ fn step_synth_pattern_paths_keep_the_draft_on_cancel_or_error_and_restore_comple
     );
     assert_eq!(app.session.load_pattern(&pattern).unwrap(), saved);
     app.step_synth.state = StepSynthState::default();
-    app.finish_path(FileRequest::LoadPattern, Some(pattern));
+    app.finish_path(FileRequest::Pattern(PatternFile::Load), Some(pattern));
     assert!(!app.status_error);
     assert_eq!(
         app.step_synth.feedback.message.as_deref(),
@@ -125,7 +131,7 @@ fn step_synth_pattern_paths_keep_the_draft_on_cancel_or_error_and_restore_comple
     );
     let broken = dir.join("broken.json");
     std::fs::write(&broken, b"{ not a pattern }").unwrap();
-    app.finish_path(FileRequest::LoadPattern, Some(broken));
+    app.finish_path(FileRequest::Pattern(PatternFile::Load), Some(broken));
     assert!(app.status_error);
     assert_eq!(
         app.step_synth.feedback.message.as_deref(),
@@ -136,7 +142,7 @@ fn step_synth_pattern_paths_keep_the_draft_on_cancel_or_error_and_restore_comple
         "A failed load must retain the current editable draft."
     );
     app.finish_path(
-        FileRequest::SavePattern,
+        FileRequest::Pattern(PatternFile::Save),
         Some(dir.join("absent-parent/sequence.json")),
     );
     assert!(app.status_error);
@@ -235,7 +241,7 @@ fn step_synth_hidden_source_changes_keep_unrelated_and_file_notices() {
             assert!(app.step_synth.feedback.message.is_none());
 
             app.finish_path(
-                FileRequest::SynthSource,
+                FileRequest::Pattern(PatternFile::Source),
                 Some(std::env::temp_dir().join("step-synth-explicit-source.wav")),
             );
             let file_notice = app.status.clone();
@@ -257,7 +263,7 @@ fn step_synth_feedback_is_dropped_when_the_source_changes_but_kept_for_its_own_r
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    app.finish_path(FileRequest::LoadPattern, None);
+    app.finish_path(FileRequest::Pattern(PatternFile::Load), None);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
         app.step_synth.feedback.message.as_deref(),
@@ -282,7 +288,10 @@ fn step_synth_feedback_is_dropped_when_the_source_changes_but_kept_for_its_own_r
             ))),
         "The status bar must return to the missing-audio guidance."
     );
-    app.finish_path(FileRequest::SynthSource, Some(dir.join("source.wav")));
+    app.finish_path(
+        FileRequest::Pattern(PatternFile::Source),
+        Some(dir.join("source.wav")),
+    );
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
         app.step_synth.feedback.message.as_deref(),
@@ -330,7 +339,7 @@ fn step_synth_feedback_is_dropped_when_the_source_changes_but_kept_for_its_own_r
     assert_eq!(
         app.step_synth.feedback.message.as_deref(),
         Some("Saved sequence.wav to Step synth."),
-        "Selecting the saved sound must keep the save confirmation."
+        "Saving must keep the save confirmation while retaining the palette source."
     );
     assert_eq!(
         app.session

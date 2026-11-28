@@ -50,8 +50,7 @@ fn review(id: &str, artist: &str, title: &str, year: i32, genres: &[&str]) -> Re
         genre_tags: genres.iter().map(|genre| (*genre).to_owned()).collect(),
         runtime: "8:00".into(),
         is_soundtrack: None,
-        // Nothing listens on the discard port, so a download fails at once.
-        cover_url: Some("http://127.0.0.1:9/cover.jpg".into()),
+        cover_url: Some("https://example.com/cover.jpg".into()),
         cover_source: Some("https://en.wikipedia.org/wiki/Album".into()),
         youtube_url: Some("https://www.youtube.com/watch?v=1".into()),
         bandcamp_url: None,
@@ -266,16 +265,31 @@ fn a_genre_that_would_leave_no_album_is_disabled_and_extra_genres_fold_away() {
 
 #[test]
 fn an_album_page_shows_metadata_links_overview_and_each_timeline() {
-    let (ctx, mut app, _root) = fixture(
-        "page",
-        &[review(
-            "jarre-oxygene",
-            "Jean-Michel Jarre",
-            "Oxygène",
-            1976,
-            &["Electronic"],
-        )],
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut request = [0u8; 1024];
+            let _ = stream.read(&mut request);
+            let response = concat!(
+                "HTTP/1.1 500 Internal Server Error\r\n",
+                "Content-Length: 0\r\n",
+                "Connection: close\r\n\r\n",
+            );
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+    let mut item = review(
+        "jarre-oxygene",
+        "Jean-Michel Jarre",
+        "Oxygène",
+        1976,
+        &["Electronic"],
     );
+    item.cover_url = Some(format!("http://{addr}/cover.jpg"));
+    let (ctx, mut app, _root) = fixture("page", &[item]);
     app.album_review.open = true;
     frame(&ctx, &mut app, Vec::new());
     let output = click(&ctx, &mut app, "Open review: Jean-Michel Jarre — Oxygène");
@@ -309,15 +323,14 @@ fn an_album_page_shows_metadata_links_overview_and_each_timeline() {
     }
     // A link that fails gives its reason and keeps the placeholder.
     click(&ctx, &mut app, "Display cover art");
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
     let mut output = frame(&ctx, &mut app, Vec::new());
-    for _ in 0..2000 {
-        if has_text(&output, "No cover:") {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
+    while !has_text(&output, "No cover:") && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
         output = frame(&ctx, &mut app, Vec::new());
     }
-    assert!(has_text(&output, "No cover: The download failed"));
+    server.join().unwrap();
+    assert!(has_text(&output, "No cover: The server answered HTTP 500."));
     assert!(node(&output, "Display cover art").is_some());
     let output = click(&ctx, &mut app, "← All albums");
     assert_eq!(app.album_review.state.page, None);
@@ -342,19 +355,72 @@ fn a_missing_folder_and_an_empty_folder_have_explicit_states() {
 
 #[test]
 fn genre_chips_wrap_inside_supported_and_narrower_windows() {
-    let bundled = mixjam_techno::application::album_review::Shelf::open_default();
-    assert!(bundled.folder().is_some());
+    let reviews = [
+        review(
+            "eno-apollo",
+            "Brian Eno",
+            "Apollo",
+            1983,
+            &["Ambient", "Electronic", "Space"],
+        ),
+        review(
+            "eno-land",
+            "Brian Eno",
+            "On Land",
+            1982,
+            &["Ambient", "Experimental"],
+        ),
+        review(
+            "jarre-oxy",
+            "Jean-Michel Jarre",
+            "Oxygène",
+            1976,
+            &["Electronic", "Space", "Synthwave"],
+        ),
+        review(
+            "td-phaedra",
+            "Tangerine Dream",
+            "Phaedra",
+            1974,
+            &["Electronic", "Berlin School", "Ambient"],
+        ),
+        review(
+            "vangelis-br",
+            "Vangelis",
+            "Blade Runner",
+            1982,
+            &["Soundtrack", "Electronic", "Ambient"],
+        ),
+        review(
+            "schulze-tw",
+            "Klaus Schulze",
+            "Timewind",
+            1975,
+            &["Berlin School", "Space", "Ambient"],
+        ),
+        review(
+            "roach-st",
+            "Steve Roach",
+            "Structures",
+            1984,
+            &["Ambient", "Drone"],
+        ),
+        review(
+            "kaito-hm",
+            "Kaito",
+            "Hundred Million",
+            2006,
+            &["Electronic", "Techno"],
+        ),
+    ];
     for (width, height) in [(920, 720), (960, 720), (1024, 768), (1440, 1000)] {
         for filtered in [false, true] {
-            let (ctx, mut app, root) = fixture(&format!("genre-wrap-{width}-{filtered}"), &[]);
+            let (ctx, mut app, _root) =
+                fixture(&format!("genre-wrap-{width}-{filtered}"), &reviews);
             ctx.style_mut(|style| {
                 style.animation_time = 0.0;
                 style.scroll_animation = egui::style::ScrollAnimation::none();
             });
-            app.album_review.state.use_folder(
-                bundled.folder().map(Path::to_path_buf),
-                CoverCache::new(root.join("covers"), 1 << 20),
-            );
             app.album_review.open = true;
             app.options = None;
             if filtered {
@@ -390,29 +456,39 @@ fn genre_chips_wrap_inside_supported_and_narrower_windows() {
                 })
                 .collect();
             assert_eq!(genres.len(), 6);
+            let mut genre_names = Vec::with_capacity(genres.len());
             for genre in genres {
+                let label = genre.label().unwrap();
+                genre_names.push(label.strip_prefix("Genre filter: ").unwrap().to_owned());
                 let rect = genre.bounds().unwrap();
                 assert!(
                     rect.x0 >= window.x0 + 12.0 && rect.x1 <= window.x1 - 12.0,
-                    "{} at {rect:?} exceeds window {window:?} at {width}x{height}, filtered={filtered}",
-                    genre.label().unwrap()
+                    "{label} at {rect:?} exceeds window {window:?} at {width}x{height}, \
+                     filtered={filtered}"
                 );
             }
             let mut checked = 0;
             for shape in &output.shapes {
                 if let egui::Shape::Text(text) = &shape.shape
-                    && text.galley.job.text.starts_with("New Age (")
+                    && genre_names
+                        .iter()
+                        .any(|name| text.galley.job.text.starts_with(&format!("{name} (")))
                 {
                     checked += 1;
                     let right = text.pos.x + text.galley.size().x;
                     assert!(
                         right <= shape.clip_rect.right() + 1.0,
-                        "Genre text ends at {right}, beyond clip {:?}, at {width}x{height}, filtered={filtered}",
+                        "Genre text ends at {right}, beyond clip {:?}, at {width}x{height}, \
+                         filtered={filtered}",
                         shape.clip_rect
                     );
                 }
             }
-            assert_eq!(checked, 1, "The bundled New Age filter must be painted.");
+            assert_eq!(
+                checked,
+                genre_names.len(),
+                "Every genre filter must be painted."
+            );
         }
     }
 }
@@ -517,6 +593,7 @@ fn clear_cover_cache_removes_the_downloaded_covers() {
     assert_eq!(cache.usage(), (0, 0));
     let output = click(&ctx, &mut app, "Credits and rights");
     assert!(has_text(&output, "fair use"));
+    assert!(has_text(&output, "Cover source link"));
     // A review added beside the application shows after Reload reviews.
     let added = review("b-b", "B", "B", 1991, &["Ambient"]);
     std::fs::write(root.join("reviews").join("b-b.json"), added.to_file_text()).unwrap();

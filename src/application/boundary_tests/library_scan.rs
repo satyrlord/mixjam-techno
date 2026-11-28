@@ -95,7 +95,6 @@ fn folder_adoption_keeps_optional_providers_and_respects_explicit_priority() {
         );
         assert!(!session.unsaved());
     }
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -154,7 +153,6 @@ fn unavailable_optional_provider_keeps_scanned_product_and_reports_warning() {
     assert_eq!(session.take_opened_after_scan(), Some(song));
     let (notice, error) = session.take_notice().unwrap();
     assert!(error && notice.contains("Cannot open"), "{notice}");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn deferred_scan_open_accepts_previously_confirmed_unsaved_changes() {
@@ -184,7 +182,6 @@ fn deferred_scan_open_accepts_previously_confirmed_unsaved_changes() {
     session.poll();
     assert_eq!(session.project().title, "Replacement");
     assert_eq!(session.take_opened_after_scan(), Some(song));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -271,7 +268,6 @@ fn a_catalog_rescan_keeps_the_song_that_waits_for_the_scan() {
     }
     assert_eq!(session.take_opened_after_scan(), Some(song));
     assert_eq!(session.project().title, "Queued song");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -350,7 +346,6 @@ fn deferred_scan_open_preserves_intervening_work() {
         );
         assert_eq!(session.has_recorded_take(), action == "take");
     }
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -389,7 +384,6 @@ fn a_playback_quality_apply_keeps_the_song_queued_for_the_scan() {
     session.poll();
     assert_eq!(session.project().title, "Queued song");
     assert_eq!(session.take_opened_after_scan(), Some(song));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -416,7 +410,6 @@ fn a_startup_song_without_a_scan_opens_in_place_and_keeps_the_startup_status() {
     assert_eq!(errors.len(), 1);
     assert!(errors[0].starts_with("Cannot open"), "{}", errors[0]);
     assert_eq!(session.project().title, "Startup song");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn background_folder_scans_adopt_on_poll_and_cancel_without_replacing_the_library() {
@@ -539,16 +532,16 @@ fn background_folder_scans_adopt_on_poll_and_cancel_without_replacing_the_librar
     assert_eq!(session.take_opened_after_scan(), Some(song.clone()));
     assert_eq!(session.project().clips.len(), 1);
     assert!(!session.unsaved());
-    std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn a_partial_library_scan_accepts_relative_folders_and_saves_absolute_paths() {
     // A relative folder must resolve from the working directory, which is the
     // package root under Cargo. Cargo's own build folder is there; the system
     // temporary folder can be on another drive.
-    let dir = PathBuf::from("target")
-        .join("test-scratch")
-        .join(format!("mixjam-relative-libraries-{}", std::process::id()));
+    let dir = TestFolder::new_in(
+        Path::new("target/test-scratch"),
+        "mixjam-relative-libraries",
+    );
     let (kept, offline) = (dir.join("Kept"), dir.join("Offline"));
     std::fs::create_dir_all(&kept).unwrap();
     Pcm {
@@ -599,7 +592,6 @@ fn a_partial_library_scan_accepts_relative_folders_and_saves_absolute_paths() {
             std::fs::canonicalize(&kept).unwrap()
         ]
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn adopting_a_folder_that_moves_no_clip_keeps_undo() {
@@ -634,7 +626,6 @@ fn adopting_a_folder_that_moves_no_clip_keeps_undo() {
         session.project().master_gain,
         Project::default().master_gain
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

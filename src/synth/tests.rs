@@ -575,7 +575,7 @@ fn amp_decay_and_accent_filter_envelope_honor_legato_slides() {
         .sum();
     assert!(late < early * 0.25, "early={early} late={late}");
 
-    // Legato slide does not retrigger amp or filter envelope at step 1 boundary.
+    // Legato slide keeps decaying the amp envelope instead of retriggering at step 1.
     let mut slide_pat = rest_pattern();
     slide_pat.bpm = 140.0;
     slide_pat.source_mode = SourceMode::Synth;
@@ -585,11 +585,78 @@ fn amp_decay_and_accent_filter_envelope_honor_legato_slides() {
         ..Step::note(0)
     };
     slide_pat.steps[1] = Step::note(7);
+    let mut retrig_pat = slide_pat.clone();
+    retrig_pat.steps[0].slide = false;
     let slide_out = render_standalone(&slide_pat).unwrap();
+    let retrig_out = render_standalone(&retrig_pat).unwrap();
     let step_frame = (44_100.0_f64 * 60.0 / 140.0 / 4.0).round() as usize;
     let boundary_jump =
         (slide_out.samples[step_frame * 2] - slide_out.samples[(step_frame - 1) * 2]).abs();
     assert!(boundary_jump < 0.08, "legato slide click {boundary_jump}");
+    let rms = |pcm: &Pcm, start: usize, len: usize| -> f64 {
+        let sum: f64 = (start..start + len)
+            .map(|frame| {
+                let x = f64::from(pcm.samples[frame * 2]);
+                x * x
+            })
+            .sum();
+        (sum / len as f64).sqrt()
+    };
+    let pre_rms = rms(&slide_out, step_frame - 2048, 2048);
+    let post_rms = rms(&slide_out, step_frame, 2048);
+    let retrig_post_rms = rms(&retrig_out, step_frame, 2048);
+    assert!(
+        post_rms < pre_rms * 0.75,
+        "legato slide should keep decaying: post={post_rms} pre={pre_rms}"
+    );
+    assert!(
+        post_rms < retrig_post_rms * 0.4,
+        "legato slide should not retrigger amp: slide={post_rms} retrig={retrig_post_rms}"
+    );
+
+    // Legato slide does not reopen the filter envelope at step 1.
+    let mut filt_slide = rest_pattern();
+    filt_slide.bpm = 140.0;
+    filt_slide.source_mode = SourceMode::Synth;
+    filt_slide.osc_octave = 1;
+    filt_slide.filter_env_amount = 0.75;
+    filt_slide.filter_env_decay_ms = 120.0;
+    filt_slide.effects.filter = Filter {
+        enabled: true,
+        mode: FilterMode::Lp12,
+        cutoff_hz: 120.0,
+        resonance: 0.0,
+        drive: 0.0,
+        wet: 1.0,
+    };
+    filt_slide.steps[0] = Step {
+        slide: true,
+        ..Step::note(0)
+    };
+    filt_slide.steps[1] = Step::note(0);
+    let mut filt_retrig = filt_slide.clone();
+    filt_retrig.steps[0].slide = false;
+    let out_filt_slide = render_standalone(&filt_slide).unwrap();
+    let out_filt_retrig = render_standalone(&filt_retrig).unwrap();
+    let step1_slice = step_frame * 2..(step_frame + 2048) * 2;
+    let h5_slide = tone_mag(
+        &out_filt_slide.samples[step1_slice.clone()],
+        0,
+        2,
+        654.06,
+        44_100.0,
+    );
+    let h5_retrig = tone_mag(
+        &out_filt_retrig.samples[step1_slice],
+        0,
+        2,
+        654.06,
+        44_100.0,
+    );
+    assert!(
+        h5_retrig > h5_slide * 3.0,
+        "legato slide reopened filter: slide={h5_slide} retrig={h5_retrig}"
+    );
 
     // Accent filter envelope opens cutoff above plain note even when accent_db = 0.
     let mut plain = rest_pattern();
@@ -636,8 +703,8 @@ fn standalone_synth_oscillators_suppress_aliasing_below_88db() {
         assert_eq!(out.sample_rate, SYNTH_SAMPLE_RATE);
         let fund = tone_mag(&out.samples[4096..], 0, 2, 1046.502, 44_100.0);
         assert!(fund > 0.1, "{wave:?} fund={fund}");
-        // Reflected upper harmonic of 1046.5 Hz near Nyquist: 42*1046.5=43953 -> 147 Hz, 41*1046.5=42906 -> 1194 Hz,
-        // and 22*1046.5=23023 -> 21077 Hz.
+        // Folded harmonics of 1046.5 Hz across Nyquist: 22*1046.5 -> 21077 Hz,
+        // 23*1046.5 -> 20030 Hz, and 25*1046.5 -> 17937 Hz.
         for alias_hz in [21_077.0, 20_030.0, 17_937.0] {
             let mag = tone_mag(&out.samples[4096..], 0, 2, alias_hz, 44_100.0);
             let db = 20.0 * (mag / fund).max(1e-9).log10();

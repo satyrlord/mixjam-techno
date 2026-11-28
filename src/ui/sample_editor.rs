@@ -1,5 +1,4 @@
 //! Sample Editor body. Session owns sample processing and saving.
-use super::rect_in;
 use super::*;
 use mixjam_techno::application::MAX_PITCH_CENTS;
 

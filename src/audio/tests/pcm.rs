@@ -83,38 +83,36 @@ fn a_stray_end_is_hidden_and_a_real_tail_is_not() {
         let before = pcm.samples.clone();
         hide_stray_end(&mut pcm);
         assert_eq!(pcm.samples.len(), before.len());
-        let end = |samples: &[f32]| -> Vec<i16> {
-            samples[samples.len() - tail.len()..]
-                .iter()
-                .map(|x| (x * 32768.0).round() as i16)
-                .collect()
-        };
-        (end(&before), end(&pcm.samples), before == pcm.samples)
+        let end: Vec<i16> = pcm.samples[pcm.samples.len() - tail.len()..]
+            .iter()
+            .map(|x| (x * 32768.0).round() as i16)
+            .collect();
+        (end, before == pcm.samples)
     };
     let silent = |_: usize| 0;
     let loud = |i: usize| (((i * 7) % 13) as i16 - 6) * 3_000;
-    let (_, fixed, _) = tail(&silent, &[0, 0, 0, 0, 0, 0, 0, 9282]);
+    let (fixed, _) = tail(&silent, &[0, 0, 0, 0, 0, 0, 0, 9282]);
     assert_eq!(fixed, [0, 0, 0, 0, 0, 0, 0, 0]);
-    let (_, fixed, _) = tail(&silent, &[0, 0, 0, 0, 0, 0, 0, 399]);
+    let (fixed, _) = tail(&silent, &[0, 0, 0, 0, 0, 0, 0, 399]);
     assert_eq!(fixed, [0; 8]);
-    let (_, fixed, _) = tail(&|_| -4, &[-4, -4, -4, -3, -4, -4, -4, 1729]);
+    let (fixed, _) = tail(&|_| -4, &[-4, -4, -4, -3, -4, -4, -4, 1729]);
     assert_eq!(fixed, [-4, -4, -4, -3, -4, -4, -4, -4]);
-    let (_, fixed, _) = tail(&silent, &[0, 0, 0, 0, 0, 0, -3853, 4756]);
+    let (fixed, _) = tail(&silent, &[0, 0, 0, 0, 0, 0, -3853, 4756]);
     assert_eq!(fixed, [0; 8]);
     // A quiet sound that dies away to silence and ends on one frame
     // between two and four times its peak.
     let quiet = |i: usize| (((i * 7) % 13) as i16 - 6) * 500;
-    let (_, fixed, _) = tail(&quiet, &[0, 0, 0, 0, 0, 0, 0, 9282]);
+    let (fixed, _) = tail(&quiet, &[0, 0, 0, 0, 0, 0, 0, 9282]);
     assert_eq!(fixed, [0; 8]);
-    let (_, fixed, _) = tail(&quiet, &[0, 0, 0, 2, 0, 0, 0, 9282]);
+    let (fixed, _) = tail(&quiet, &[0, 0, 0, 2, 0, 0, 0, 9282]);
     assert_eq!(fixed, [0, 0, 0, 2, 0, 0, 0, 0]);
     // The same sound that is still sounding at its end is a real tail.
-    let (_, kept, unchanged) = tail(&quiet, &[2000, -2500, 1800, -2200, 2400, -1900, 2100, 7000]);
+    let (kept, unchanged) = tail(&quiet, &[2000, -2500, 1800, -2200, 2400, -1900, 2100, 7000]);
     assert!(unchanged, "became {kept:?}");
     // A sound still sounding at its end, a smooth tail, then a single
     // frame that jumps (hold-on-005-r).
     let smooth = |i: usize| ((i % 200) as i16 - 100).abs() * 14 + 1066;
-    let (_, fixed, _) = tail(&smooth, &[1644, 1648, 1494, 1208, 922, 692, 562, 9478]);
+    let (fixed, _) = tail(&smooth, &[1644, 1648, 1494, 1208, 922, 692, 562, 9478]);
     assert_eq!(fixed, [1644, 1648, 1494, 1208, 922, 692, 562, 562]);
     // The loud real tails also stay with a lead that continues from their start,
     // so the lone-jump rule is what must keep them.
@@ -123,7 +121,7 @@ fn a_stray_end_is_hidden_and_a_real_tail_is_not() {
         [816, 2006, 10203, 18743, 23341, 23767, 16673, 3815],
     ] {
         let start = real[0];
-        let (_, kept, unchanged) = tail(&|_| start, &real);
+        let (kept, unchanged) = tail(&|_| start, &real);
         assert!(unchanged, "{real:?} became {kept:?}");
     }
     for real in [
@@ -131,7 +129,7 @@ fn a_stray_end_is_hidden_and_a_real_tail_is_not() {
         [816, 2006, 10203, 18743, 23341, 23767, 16673, 3815],
         [-518, -490, 162, 865, 3077, 4644, 8113, 9916],
     ] {
-        let (_, kept, unchanged) = tail(&loud, &real);
+        let (kept, unchanged) = tail(&loud, &real);
         assert!(unchanged, "{real:?} became {kept:?}");
     }
 }

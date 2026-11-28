@@ -155,9 +155,9 @@ fn the_lane_menu_shows_its_last_row_whole_and_does_not_scroll() {
     ctx.enable_accesskit();
     click_named(&ctx, &mut app, "Automation lane");
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let menu = effects_control_rect(&output, "Menu");
-    let first = effects_control_rect(&output, "Off");
-    let last = effects_control_rect(&output, "FX 4 return");
+    let menu = screen(&output).node("Menu").rect();
+    let first = screen(&output).node("Off").rect();
+    let last = screen(&output).node("FX 4 return").rect();
     assert_eq!(
         menu.bottom() - last.bottom(),
         first.top() - menu.top(),
@@ -334,14 +334,6 @@ fn the_keyboard_opens_the_lane_menu_and_chooses_a_lane() {
     );
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     // Tab walks to the menu surface, past Off, to Volume; Enter chooses it.
-    let focused = |output: &egui::FullOutput| {
-        let update = output.platform_output.accesskit_update.as_ref().unwrap();
-        update
-            .nodes
-            .iter()
-            .find(|(id, _)| *id == update.focus)
-            .and_then(|(_, node)| node.label().map(str::to_owned))
-    };
     let mut walked = Vec::new();
     for _ in 0..6 {
         frame(
@@ -351,7 +343,7 @@ fn the_keyboard_opens_the_lane_menu_and_chooses_a_lane() {
             egui::Modifiers::NONE,
         );
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        walked.extend(focused(&output));
+        walked.extend(focused_label(&output).map(str::to_owned));
         if walked.last().map(String::as_str) == Some("Volume") {
             break;
         }

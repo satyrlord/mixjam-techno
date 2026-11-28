@@ -63,7 +63,7 @@ fn paired_native_labels_survive_shared_project_and_library_validation() {
         id: IMPORTED_ID_START,
         name: name.clone(),
         group_name: group.clone(),
-        path: path.clone(),
+        path,
         source_bpm: 140.0,
         source_sample_rate: Some(44100),
         origin: Some(Product::D2),
@@ -79,8 +79,6 @@ fn paired_native_labels_survive_shared_project_and_library_validation() {
     let actual = library.sample_by_id(IMPORTED_ID_START).unwrap();
     assert_eq!(actual.name, name);
     assert_eq!(actual.group_name, group);
-    fs::remove_file(path).unwrap();
-    fs::remove_dir(&directory).unwrap();
 }
 
 #[test]
@@ -116,10 +114,11 @@ fn d2_drum_patterns_prepare_kit_once_and_keep_partial_missing_pad_fallback() {
         sample_rate: 44_100,
         source_bpm: 140.0,
         channels: 1,
-        wav_path: Some(pad_wav.clone()),
+        wav_path: Some(pad_wav),
         digest: None,
     }]);
     let mut base = header_fixture(Product::D2, 140, 140);
+    let after_mixer = base.len();
     for index in 0..10 {
         let native_id = if index == 1 { 1518u16 } else { 1518u16 + index };
         base.extend_from_slice(&native_id.to_le_bytes());
@@ -136,7 +135,6 @@ fn d2_drum_patterns_prepare_kit_once_and_keep_partial_missing_pad_fallback() {
 
     let build = |include_missing: bool| {
         let mut bytes = base.clone();
-        let after_mixer = header_fixture(Product::D2, 140, 140).len();
         let mut chunk = Vec::new();
         lane(&mut chunk, 1, &[]);
         chunk.push(17);
@@ -159,7 +157,8 @@ fn d2_drum_patterns_prepare_kit_once_and_keep_partial_missing_pad_fallback() {
             timeline,
         )
         .unwrap();
-        let result = (
+
+        (
             project.imported_samples.len(),
             project.missing_samples.len(),
             project
@@ -167,16 +166,11 @@ fn d2_drum_patterns_prepare_kit_once_and_keep_partial_missing_pad_fallback() {
                 .iter()
                 .map(|s| s.path.clone())
                 .collect::<Vec<_>>(),
-        );
-        for sample in &project.imported_samples {
-            let _ = fs::remove_file(&sample.path);
-        }
-        result
+        )
     };
-    let (valid_imports, valid_missing, _) = build(false);
-    let (mixed_imports, mixed_missing, _) = build(true);
+    let (valid_imports, valid_missing, valid_paths) = build(false);
+    let (mixed_imports, mixed_missing, mixed_paths) = build(true);
     assert_eq!((valid_imports, valid_missing), (2, 0));
     assert_eq!((mixed_imports, mixed_missing), (2, 1));
-    fs::remove_file(&pad_wav).unwrap();
-    fs::remove_dir(&directory).unwrap();
+    assert_eq!(valid_paths, mixed_paths);
 }

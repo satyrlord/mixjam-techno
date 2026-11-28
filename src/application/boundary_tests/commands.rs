@@ -88,7 +88,6 @@ fn clip_trim_bounds_reject_silent_out_of_source_edits_atomically() {
     assert_eq!(session.project().clips[0].offset_frames, 999);
     session.history_step(false).unwrap();
     assert_eq!(session.project(), &before);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn one_track_edits_join_a_drag_and_a_switch_is_its_own_step() {
@@ -211,5 +210,4 @@ fn accepted_commands_that_change_nothing_are_not_edits() {
         .unwrap();
     assert!(!session.unsaved());
     assert_eq!(session.revision, revision);
-    std::fs::remove_dir_all(dir).unwrap();
 }

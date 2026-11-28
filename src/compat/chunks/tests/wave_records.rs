@@ -19,10 +19,8 @@ fn embedded_wave_import_keeps_audio_origin_hash_and_saved_reference() {
     bytes.extend_from_slice(&((chunk.len() + 4) as u32).to_le_bytes());
     bytes.extend_from_slice(&chunk);
     bytes.extend_from_slice(&SENTINEL);
-    let destination = crate::project_io::data_root()
-        .join("imported-audio")
-        .join(format!("{:x}.wav", Sha256::digest(&wave)));
-    let existed = destination.exists();
+
+    let destination = expected_wave_path(&wave);
     let events = read_timeline(&bytes, after_mixer, Product::D3).unwrap();
     let project = build_project(
         Path::new("embedded.mix"),
@@ -51,9 +49,6 @@ fn embedded_wave_import_keeps_audio_origin_hash_and_saved_reference() {
     assert!(!saved.exists());
     project.save(&saved).unwrap();
     assert_eq!(Project::load(&saved).unwrap(), project);
-    if !existed {
-        fs::remove_file(&destination).unwrap();
-    }
 }
 
 #[test]
@@ -268,10 +263,7 @@ fn d3_embedded_wave_uses_saved_bar_span_for_trims_and_repeated_sources() {
     bytes.extend_from_slice(&SENTINEL);
     let header = read_header(&bytes, Product::D3).unwrap();
     let timeline = read_timeline(&bytes, header.after_mixer, Product::D3).unwrap();
-    let destination = crate::project_io::data_root()
-        .join("imported-audio")
-        .join(format!("{:x}.wav", Sha256::digest(&wave)));
-    let existed = destination.exists();
+
     let mut project = build_project(
         Path::new("span.mix"),
         &bytes,
@@ -305,9 +297,6 @@ fn d3_embedded_wave_uses_saved_bar_span_for_trims_and_repeated_sources() {
             .iter()
             .all(|value| *value == 0.0)
     );
-    if !existed {
-        fs::remove_file(destination).unwrap();
-    }
 }
 
 #[test]

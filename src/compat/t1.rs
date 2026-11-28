@@ -29,6 +29,20 @@ const DEFAULT_KIT_REGIONS: [(u16, u16); 3] = [(4400, 4999), (5000, 5624), (5625,
 pub fn load(path: &Path, library: &Library) -> Result<Project, String> {
     let bytes = super::song_file::read_song_file(path)?;
     let mix = Mix::parse(&bytes).map_err(|error| format!("Cannot read the T1 MIX: {error}"))?;
+    let (native, native_notice) = native_catalog(library);
+    let installed = library.has_original_provider(Product::T1);
+    let mut project = convert(&mix, path, library, |id| {
+        resolve_sample(id, library, installed, native.as_ref())
+    })?;
+    if let Some(notice) = native_notice {
+        project.source_notices.push(notice);
+    }
+    Ok(project)
+}
+
+type NativeCatalog<'a> = (&'a Path, legacy_format::library::Library);
+
+fn native_catalog(library: &Library) -> (Option<NativeCatalog<'_>>, Option<String>) {
     let root = library.source_root(Product::T1);
     let mut native_notice = None;
     let native = root
@@ -44,42 +58,58 @@ pub fn load(path: &Path, library: &Library) -> Result<Project, String> {
                 None
             }
         });
-    let installed = library.has_original_provider(Product::T1);
-    let mut project = convert(&mix, path, library, |native_id| {
-        let global_id = Product::T1.global_sample_id(u32::from(native_id))?;
-        let sample = library.sample_by_id(global_id).ok_or_else(|| {
-            library.describe_missing_with(Product::T1, u32::from(native_id), installed)
-        })?;
-        if sample.source_bpm != SOURCE_BPM
-            || (native.is_some() && sample.sample_rate != legacy_format::NATIVE_SAMPLE_RATE)
-        {
-            return Err(format!(
-                "T1 sample {native_id} has incompatible source timing in the active library."
-            ));
-        }
-        let bars = if let Some((root, native)) = &native {
-            let metadata = native
-                .sample(native_id)
-                .ok_or_else(|| format!("T1 sample {native_id} is not in the installed catalog."))?;
-            let catalog_path = Path::new("\x50XD").join(&metadata.path);
-            let source_bytes =
-                read_bounded(&root.join(&catalog_path), PACKED_BYTE_LIMIT, "T1 sample")?;
-            // The original's path range applies to the path inside the product,
-            // not to the folder where this copy is kept.
-            FileSample::from_bytes(catalog_path, &source_bytes)
-                .map_err(|error| format!("Cannot use T1 sample {native_id}: {error}"))?;
-            metadata
-                .nominal_bars
-                .ok_or_else(|| format!("T1 sample {native_id} has no recovered bar length."))?
-        } else {
-            sample.bars
-        };
-        Ok((global_id, bars))
+    (native, native_notice)
+}
+
+fn resolve_sample(
+    native_id: u16,
+    library: &Library,
+    installed: bool,
+    native: Option<&NativeCatalog<'_>>,
+) -> Result<(u32, u32), String> {
+    let (global_id, sample) = registered_sample(native_id, library, installed, native.is_some())?;
+    let bars = match native {
+        Some((root, catalog)) => native_sample_bars(native_id, root, catalog)?,
+        None => sample.bars,
+    };
+    Ok((global_id, bars))
+}
+
+fn registered_sample(
+    native_id: u16,
+    library: &Library,
+    installed: bool,
+    packed: bool,
+) -> Result<(u32, &crate::library::Sample), String> {
+    let global_id = Product::T1.global_sample_id(u32::from(native_id))?;
+    let sample = library.sample_by_id(global_id).ok_or_else(|| {
+        library.describe_missing_with(Product::T1, u32::from(native_id), installed)
     })?;
-    if let Some(notice) = native_notice {
-        project.source_notices.push(notice);
+    if sample.source_bpm != SOURCE_BPM
+        || (packed && sample.sample_rate != legacy_format::NATIVE_SAMPLE_RATE)
+    {
+        return Err(format!(
+            "T1 sample {native_id} has incompatible source timing in the active library."
+        ));
     }
-    Ok(project)
+    Ok((global_id, sample))
+}
+
+fn native_sample_bars(
+    native_id: u16,
+    root: &Path,
+    native: &legacy_format::library::Library,
+) -> Result<u32, String> {
+    let metadata = native
+        .sample(native_id)
+        .ok_or_else(|| format!("T1 sample {native_id} is not in the installed catalog."))?;
+    let catalog_path = Path::new("\x50XD").join(&metadata.path);
+    let source_bytes = read_bounded(&root.join(&catalog_path), PACKED_BYTE_LIMIT, "T1 sample")?;
+    // The original's path range applies to the path inside the product,
+    // not to the folder where this copy is kept.
+    FileSample::from_bytes(&catalog_path, &source_bytes)
+        .map_err(|error| format!("Cannot use T1 sample {native_id}: {error}"))?;
+    Ok(metadata.nominal_bars)
 }
 
 /// Resolve each native source once, then use the recovered scheduler unchanged.

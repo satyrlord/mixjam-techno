@@ -46,19 +46,6 @@ impl Editor {
         self.generation
     }
     pub fn transact(&mut self, change: impl FnOnce(&mut Project)) -> Result<(), String> {
-        self.transact_step(false, change)
-    }
-    /// Apply a change that continues the previous transaction's gesture, such
-    /// as one more frame of a slider drag. Undo then returns to the state
-    /// before the gesture instead of stepping through each frame.
-    pub fn transact_continuing(&mut self, change: impl FnOnce(&mut Project)) -> Result<(), String> {
-        self.transact_step(true, change)
-    }
-    fn transact_step(
-        &mut self,
-        continuing: bool,
-        change: impl FnOnce(&mut Project),
-    ) -> Result<(), String> {
         let previous = self.project.clone();
         change(&mut self.project);
         self.project.prune_sample_conflicts();
@@ -67,25 +54,29 @@ impl Editor {
             return Err(e);
         }
         if previous != self.project {
-            if !continuing || self.undo.is_empty() {
-                self.undo.push(previous);
-                if self.undo.len() > 100 {
-                    self.undo.remove(0);
-                }
+            self.undo.push(previous);
+            if self.undo.len() > 100 {
+                self.undo.remove(0);
             }
             self.redo.clear();
             self.generation += 1;
         }
         Ok(())
     }
-    /// Apply one step of an already-started continuing gesture in place without
-    /// cloning the whole project or scanning unaffected tracks/clips.
-    pub fn transact_continuing_in_place<S>(
+    /// Start a history step with full validation, or update an active control
+    /// in place and validate only its affected state.
+    pub(crate) fn transact_control<S>(
         &mut self,
+        continuing: bool,
         apply: impl FnOnce(&mut Project) -> (S, bool),
         validate: impl FnOnce(&Project) -> Result<(), String>,
         revert: impl FnOnce(&mut Project, S),
     ) -> Result<(), String> {
+        if !continuing {
+            return self.transact(|project| {
+                apply(project);
+            });
+        }
         let (saved, changed) = apply(&mut self.project);
         if let Err(error) = validate(&self.project) {
             revert(&mut self.project, saved);
@@ -97,6 +88,30 @@ impl Editor {
         }
         Ok(())
     }
+    /// Replace one control and keep its old value for rollback.
+    pub(crate) fn set_control<T: PartialEq>(
+        &mut self,
+        continuing: bool,
+        value: T,
+        target: impl Fn(&mut Project) -> &mut T,
+        validate: impl FnOnce(&Project) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !continuing {
+            return self.transact(|project| *target(project) = value);
+        }
+        self.transact_control(
+            true,
+            |p| {
+                let field = target(p);
+                let old = std::mem::replace(field, value);
+                let changed = old != *field;
+                (old, changed)
+            },
+            validate,
+            |p, old| *target(p) = old,
+        )
+    }
+
     /// Record import sample rates probed during Save without creating an undo
     /// step or changing generation.
     pub(crate) fn record_import_rates(&mut self, probed: &[ImportedSample]) {
@@ -254,34 +269,48 @@ impl Editor {
         if selected.len() != ids.len() || ids.is_empty() {
             return Err("Select one or more different clips.".into());
         }
-        let mut additions = Vec::with_capacity(ids.len());
-        let mut next_id = self.project.clips.iter().map(|c| c.id).max().unwrap_or(0);
-        let by_id: std::collections::HashMap<_, _> =
-            self.project.clips.iter().map(|c| (c.id, c)).collect();
-        for id in ids {
-            let mut c = (*by_id.get(id).ok_or("A selected clip does not exist.")?).clone();
-            c.track = usize::try_from(c.track as i64 + track_delta as i64)
-                .map_err(|_| "The selection is outside the timeline.")?;
-            c.start_tick = (c.start_tick as i64)
-                .checked_add(tick_delta)
-                .and_then(|tick| u32::try_from(tick).ok())
-                .ok_or("The selection is outside the timeline.")?;
-            if copy {
-                next_id = next_id.checked_add(1).ok_or("Clip ID limit reached.")?;
-                c.id = next_id;
-            }
-            additions.push(c);
-        }
+        let additions = self.build_moved_clips(ids, track_delta, tick_delta, copy)?;
         // Keep ordering and history intact when a drag ends at its starting
         // position. Resolve every selected ID above before accepting the move.
         if !copy && track_delta == 0 && tick_delta == 0 {
             return Ok(ids.to_vec());
         }
+        self.apply_moved_clips(&selected, &additions, copy)
+    }
+
+    fn build_moved_clips(
+        &self,
+        ids: &[u64],
+        track_delta: i32,
+        tick_delta: i64,
+        copy: bool,
+    ) -> Result<Vec<Clip>, String> {
+        let mut additions = Vec::with_capacity(ids.len());
+        let mut next_id = self.project.clips.iter().map(|c| c.id).max().unwrap_or(0);
+        let by_id: HashMap<_, _> = self.project.clips.iter().map(|c| (c.id, c)).collect();
+        for id in ids {
+            let clip = by_id.get(id).ok_or("A selected clip does not exist.")?;
+            let mut moved = shift_clip(clip, track_delta, tick_delta)?;
+            if copy {
+                next_id = next_id.checked_add(1).ok_or("Clip ID limit reached.")?;
+                moved.id = next_id;
+            }
+            additions.push(moved);
+        }
+        Ok(additions)
+    }
+
+    fn apply_moved_clips(
+        &mut self,
+        selected: &HashSet<u64>,
+        additions: &[Clip],
+        copy: bool,
+    ) -> Result<Vec<u64>, String> {
         let mut proposed = self.project.clone();
         if !copy {
             proposed.clips.retain(|c| !selected.contains(&c.id));
         }
-        for c in &additions {
+        for c in additions {
             ensure_space(&proposed, None, c.track, c.start_tick, c.length_ticks)?;
             proposed.clips.push(c.clone());
         }
@@ -289,6 +318,17 @@ impl Editor {
         self.transact(|p| *p = proposed)?;
         Ok(result)
     }
+}
+
+fn shift_clip(clip: &Clip, track_delta: i32, tick_delta: i64) -> Result<Clip, String> {
+    let mut moved = clip.clone();
+    moved.track = usize::try_from(moved.track as i64 + track_delta as i64)
+        .map_err(|_| "The selection is outside the timeline.")?;
+    moved.start_tick = (moved.start_tick as i64)
+        .checked_add(tick_delta)
+        .and_then(|tick| u32::try_from(tick).ok())
+        .ok_or("The selection is outside the timeline.")?;
+    Ok(moved)
 }
 pub(crate) fn ensure_space(
     p: &Project,

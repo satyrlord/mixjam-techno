@@ -238,7 +238,7 @@ def build():
         rows.append(row)
         members[row['family']].append((row, measured))
     # Family checks: chord files that do not follow their chords, and the family's tuning.
-    for family, group in members.items():
+    for group in members.values():
         fits = [float(row['chord_fit']) for row, _ in group if row.get('chord_fit')]
         line = group[0][0]['kind'] in LINE_KINDS
         if len(fits) >= 3 and statistics.median(fits) < (FAMILY_FIT_LINE if line else FAMILY_FIT):

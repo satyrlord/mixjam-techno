@@ -480,7 +480,7 @@ impl Meters {
                 .max(self.true_peaks[1].push(0.0));
         }
         self.peak = self.peak.max(tail);
-        let tail_db = 20.0 * tail.log10();
+        let tail_db = gain_to_db(f64::from(tail)) as f32;
         if tail_db > OVER_DBTP {
             self.overs += 1;
         }
@@ -489,7 +489,7 @@ impl Meters {
             return;
         }
         reading.true_peak = reading.true_peak.max(tail_db);
-        reading.true_peak_max = 20.0 * self.peak.log10();
+        reading.true_peak_max = gain_to_db(f64::from(self.peak)) as f32;
         reading.overs = self.overs;
         shared.store_current(&reading);
     }

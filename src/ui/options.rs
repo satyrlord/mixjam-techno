@@ -217,7 +217,6 @@ impl MixJamApp {
                     if let Some(window) = &mut self.options {
                         window.applied(&facts);
                     }
-                    self.sections.bookmarks = self.session.options().show_section_bookmarks;
                     self.message(APPLIED);
                     if close {
                         self.close_options(ctx);
@@ -443,14 +442,16 @@ fn discard_prompt(
     let mut answer = None;
     ui.horizontal(|ui| {
         let apply = ui
-            .add_enabled_ui(blocked.is_none(), |ui| dialog::primary(ui, APPLY_AND_CLOSE))
+            .add_enabled_ui(blocked.is_none(), |ui| {
+                controls::button(ui, APPLY_AND_CLOSE, controls::ButtonRole::Primary)
+            })
             .inner;
         if let Some(reason) = &blocked {
             apply.disabled_hint(reason);
         } else if apply.clicked() {
             answer = Some(Action::ApplyAndClose);
         }
-        if dialog::danger(ui, DISCARD_CHANGES).clicked() {
+        if controls::button(ui, DISCARD_CHANGES, controls::ButtonRole::Danger).clicked() {
             answer = Some(Action::Discard);
         }
         if controls::button(ui, KEEP_EDITING, controls::ButtonRole::Secondary).clicked() {

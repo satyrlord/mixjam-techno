@@ -81,47 +81,17 @@ fn stretch_panel_exposes_busy_preview_saved_and_error_states() {
             true,
         ),
     ] {
-        let ctx = egui::Context::default();
-        configure_style(&ctx);
-        ctx.style_mut(|style| style.animation_time = 0.0);
-        ctx.enable_accesskit();
-        let mut original = 160.0;
-        let mut target = 120.0;
-        let mut open = true;
-        let mut output = egui::FullOutput::default();
-        for _ in 0..3 {
-            output = ctx.run(
-                egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(960.0, 720.0))),
-                    focused: true,
-                    ..Default::default()
-                },
-                |ctx| {
-                    stretch::show(
-                        ctx,
-                        &mut open,
-                        stretch::Source {
-                            name: "Sound",
-                            id: Some(1),
-                            samples: &[],
-                            catalog_revision: 0,
-                            missing: false,
-                            bpm: 160.0,
-                        },
-                        stretch::Feedback {
-                            processing,
-                            listening,
-                            saved,
-                            audition: Some((1, 160.0, 120.0)),
-                            message,
-                            error,
-                        },
-                        &mut original,
-                        &mut target,
-                    );
-                },
-            );
-        }
+        let output = stretch_layout_output(
+            false,
+            stretch::Feedback {
+                processing,
+                listening,
+                saved,
+                audition: Some((1, 160.0, 120.0)),
+                message,
+                error,
+            },
+        );
         let action_name = if listening {
             "Stop listening"
         } else {
@@ -204,7 +174,7 @@ fn stretch_status_and_error_messages_are_confined_to_the_footer_below_the_skin()
             Pos2::new(bounds.x0 as f32, bounds.y0 as f32),
             Pos2::new(bounds.x1 as f32, bounds.y1 as f32),
         );
-        let window = effects_control_rect(&output, "TIME STRETCHER");
+        let window = screen(&output).node("TIME STRETCHER").rect();
         let viewport = Rect::from_min_size(Pos2::ZERO, Vec2::new(960.0, 720.0));
         assert!(viewport.contains_rect(window) && window.contains_rect(footer));
         for name in [
@@ -371,7 +341,7 @@ fn stretch_save_confirmation_tracks_success_cancel_failure_and_output_tempo() {
 
 #[test]
 fn stretch_stop_and_close_reopen_discard_successful_pending_results() {
-    let (ctx, mut app, _port) = agent_fixture();
+    let (ctx, mut app) = fixture();
     let dir = crate::test_folder::TestFolder::new("mixjam-ui-stretch-cancel");
     let path = dir.join("source.wav");
     Pcm {
@@ -428,7 +398,7 @@ fn stretch_stop_and_close_reopen_discard_successful_pending_results() {
 
 #[test]
 fn stretch_preview_failure_is_a_local_error_that_begins_with_cannot() {
-    let (ctx, mut app, _port) = agent_fixture();
+    let (ctx, mut app) = fixture();
     let dir = crate::test_folder::TestFolder::new("mixjam-ui-stretch-listen");
     let path = dir.join("source.wav");
     Pcm {
@@ -456,7 +426,7 @@ fn stretch_preview_failure_is_a_local_error_that_begins_with_cannot() {
 }
 
 #[test]
-fn stretch_recovery_control_clears_action_border_and_context_help_starts_with_stretching() {
+fn stretch_recovery_control_clears_action_border_and_context_help_fits_viewport() {
     for size in [
         Vec2::new(960.0, 720.0),
         Vec2::new(1024.0, 768.0),
@@ -508,7 +478,8 @@ fn stretch_recovery_control_clears_action_border_and_context_help_starts_with_st
             frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
         let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        let label = "Original BPM describes the recording. Target BPM sets the result to 120, 125, 130, 135, 140, 160, or 180 BPM.";
+        let label = "Original BPM describes the recording. Target BPM sets the result to \
+                     120, 125, 130, 135, 140, 160, or 180 BPM.";
         let bounds = text_rect(&output, label);
         assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(bounds));
     }

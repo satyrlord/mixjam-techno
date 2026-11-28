@@ -51,19 +51,21 @@ fn a_playback_plays_through_the_mixer_and_silence_follows_it() {
 fn sources_take_the_devices_channels() {
     // Mono plays on both channels of a stereo device.
     let (mut mono_source, mut input) = mixer(2, Mix::SAMPLE_RATE);
-    let _playback = input.start(source(pcm(1, vec![0.5, -0.25])), 1.0);
+    let _playback = input.start(source(pcm(1, vec![0.5, -0.25])), 1.0).unwrap();
     let mut out = [0.0_f32; 4];
     mono_source.fill(&mut out, &mut ());
     assert_eq!(out, [0.5, 0.5, -0.25, -0.25]);
     // A mono device plays the left channel.
     let (mut mono_device, mut input) = mixer(1, Mix::SAMPLE_RATE);
-    let _playback = input.start(source(pcm(2, vec![0.5, -0.25, 0.75, -0.5])), 1.0);
+    let _playback = input
+        .start(source(pcm(2, vec![0.5, -0.25, 0.75, -0.5])), 1.0)
+        .unwrap();
     let mut out = [0.0_f32; 2];
     mono_device.fill(&mut out, &mut ());
     assert_eq!(out, [0.5, 0.75]);
     // Channels past the second stay silent.
     let (mut surround, mut input) = mixer(4, Mix::SAMPLE_RATE);
-    let _playback = input.start(source(pcm(2, vec![0.5, -0.25])), 1.0);
+    let _playback = input.start(source(pcm(2, vec![0.5, -0.25])), 1.0).unwrap();
     let mut out = [1.0_f32; 4];
     surround.fill(&mut out, &mut ());
     assert_eq!(out, [0.5, -0.25, 0.0, 0.0]);
@@ -94,7 +96,9 @@ fn volume_and_pause_take_effect_at_the_next_buffer() {
 fn another_rate_reads_between_source_frames() {
     // Four source frames at 44.1 kHz, rising by 0.1 a frame, read at 88.2 kHz.
     let (mut mixer, mut input) = mixer(1, 2 * Mix::SAMPLE_RATE);
-    let _playback = input.start(source(pcm(1, vec![0.0, 0.1, 0.2, 0.3])), 1.0);
+    let _playback = input
+        .start(source(pcm(1, vec![0.0, 0.1, 0.2, 0.3])), 1.0)
+        .unwrap();
     let mut out = [1.0_f32; 10];
     mixer.fill(&mut out, &mut ());
     let expected = [0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.0, 0.0, 0.0];

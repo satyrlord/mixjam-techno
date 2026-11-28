@@ -312,6 +312,8 @@ pub struct CoverLoader {
     /// For each review with running requests: how many, and whether one
     /// of them downloads.
     pending: std::collections::BTreeMap<String, (usize, bool)>,
+    /// Results already known on this thread, such as a failed worker start.
+    immediate: Vec<CoverResult>,
 }
 
 #[cfg(feature = "gui")]
@@ -322,6 +324,7 @@ impl CoverLoader {
             jobs: None,
             results: None,
             pending: Default::default(),
+            immediate: Vec::new(),
         }
     }
 
@@ -340,7 +343,101 @@ impl CoverLoader {
     }
 
     pub fn busy(&self) -> bool {
-        !self.pending.is_empty()
+        !self.pending.is_empty() || !self.immediate.is_empty()
+    }
+
+    fn start_worker(&mut self) -> Result<(), String> {
+        let (jobs, inbox) = std::sync::mpsc::channel::<Job>();
+        let (outbox, results) = std::sync::mpsc::channel();
+        let cache = self.cache.clone();
+        std::thread::Builder::new()
+            .name("album-review-covers".into())
+            .spawn(move || {
+                for job in inbox {
+                    let outcome = load_with(&cache, &job, download);
+                    if outbox
+                        .send(CoverResult {
+                            id: job.id,
+                            outcome,
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .map_err(|error| format!("Cannot start the cover loader: {error}"))?;
+        self.jobs = Some(jobs);
+        self.results = Some(results);
+        Ok(())
+    }
+
+    fn fail_disconnected(&mut self, results: &mut Vec<CoverResult>) {
+        self.jobs = None;
+        self.results = None;
+        for (id, _) in std::mem::take(&mut self.pending) {
+            results.push(CoverResult {
+                id,
+                outcome: CoverOutcome::Failed("The cover loader stopped unexpectedly.".into()),
+            });
+        }
+    }
+
+    fn drain_channel(&mut self, results: &mut Vec<CoverResult>) {
+        let Some(receiver) = &self.results else {
+            return;
+        };
+        let mut disconnected = false;
+        loop {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    if let Some(entry) = self.pending.get_mut(&result.id) {
+                        entry.0 -= 1;
+                        if entry.0 == 0 {
+                            self.pending.remove(&result.id);
+                        }
+                    }
+                    results.push(result);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    disconnected = true;
+                    break;
+                }
+            }
+        }
+        if disconnected {
+            self.fail_disconnected(results);
+        }
+    }
+
+    fn send_job(&mut self, job: Job) -> Result<(), (Job, String)> {
+        if self.jobs.is_none()
+            && let Err(error) = self.start_worker()
+        {
+            return Err((job, error));
+        }
+        match self.jobs.as_ref().expect("worker started").send(job) {
+            Ok(()) => Ok(()),
+            Err(std::sync::mpsc::SendError(job)) => {
+                let mut drained = std::mem::take(&mut self.immediate);
+                self.drain_channel(&mut drained);
+                if self.jobs.is_some() {
+                    self.fail_disconnected(&mut drained);
+                }
+                self.immediate = drained;
+                if let Err(error) = self.start_worker() {
+                    return Err((job, error));
+                }
+                self.jobs
+                    .as_ref()
+                    .expect("worker started")
+                    .send(job)
+                    .map_err(|std::sync::mpsc::SendError(job)| {
+                        (job, "The cover loader stopped unexpectedly.".into())
+                    })
+            }
+        }
     }
 
     /// Ask for a review's cover: from the cache, or with `download`, from
@@ -354,69 +451,31 @@ impl CoverLoader {
         {
             return;
         }
-        if self.jobs.is_none() {
-            let (jobs, inbox) = std::sync::mpsc::channel::<Job>();
-            let (outbox, results) = std::sync::mpsc::channel();
-            let cache = self.cache.clone();
-            let started = std::thread::Builder::new()
-                .name("album-review-covers".into())
-                .spawn(move || {
-                    for job in inbox {
-                        let outcome = load(&cache, &job);
-                        if outbox
-                            .send(CoverResult {
-                                id: job.id,
-                                outcome,
-                            })
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
-                });
-            if started.is_err() {
-                return;
-            }
-            self.jobs = Some(jobs);
-            self.results = Some(results);
-        }
         let job = Job {
             id: id.to_owned(),
             download: download.map(str::to_owned),
         };
-        if self
-            .jobs
-            .as_ref()
-            .is_some_and(|jobs| jobs.send(job).is_ok())
-        {
-            let entry = self.pending.entry(id.to_owned()).or_default();
-            entry.0 += 1;
-            entry.1 |= download.is_some();
+        match self.send_job(job) {
+            Ok(()) => {
+                let entry = self.pending.entry(id.to_owned()).or_default();
+                entry.0 += 1;
+                entry.1 |= download.is_some();
+            }
+            Err((job, error)) => {
+                self.immediate.push(CoverResult {
+                    id: job.id,
+                    outcome: CoverOutcome::Failed(error),
+                });
+            }
         }
     }
 
     /// The results that arrived since the last poll.
     pub fn poll(&mut self) -> Vec<CoverResult> {
-        let results: Vec<CoverResult> = self
-            .results
-            .as_ref()
-            .map(|results| results.try_iter().collect())
-            .unwrap_or_default();
-        for result in &results {
-            if let Some(entry) = self.pending.get_mut(&result.id) {
-                entry.0 -= 1;
-                if entry.0 == 0 {
-                    self.pending.remove(&result.id);
-                }
-            }
-        }
+        let mut results = std::mem::take(&mut self.immediate);
+        self.drain_channel(&mut results);
         results
     }
-}
-
-#[cfg(feature = "gui")]
-fn load(cache: &CoverCache, job: &Job) -> CoverOutcome {
-    load_with(cache, job, download)
 }
 
 #[cfg(feature = "gui")]
@@ -658,5 +717,49 @@ mod tests {
         assert!(
             matches!(outcome("bad-link"), CoverOutcome::Failed(reason) if reason.contains("http"))
         );
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn a_stopped_cover_loader_fails_pending_requests_and_respawns() {
+        let folder = folder("stopped");
+        let cache = CoverCache::new(folder.clone(), CACHE_LIMIT_BYTES);
+        let (jobs, inbox) = std::sync::mpsc::channel();
+        let (outbox, results) = std::sync::mpsc::channel();
+        let mut loader = CoverLoader {
+            cache,
+            jobs: Some(jobs),
+            results: Some(results),
+            pending: Default::default(),
+            immediate: Vec::new(),
+        };
+        loader.request("stalled", None);
+        assert!(loader.busy());
+        drop((inbox, outbox));
+        let failed = loader.poll();
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].id, "stalled");
+        assert!(matches!(failed[0].outcome, CoverOutcome::Failed(_)));
+        assert!(!loader.busy());
+        assert!(!loader.is_pending("stalled"));
+
+        // A later request spawns a fresh worker and completes normally.
+        loader.request("missing", None);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let recovered = loop {
+            let batch = loader.poll();
+            if !batch.is_empty() {
+                break batch;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "replacement cover loader stalled"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].id, "missing");
+        assert!(matches!(recovered[0].outcome, CoverOutcome::NotCached));
+        assert!(!loader.busy());
     }
 }

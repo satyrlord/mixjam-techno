@@ -1,10 +1,6 @@
 //! The Sounds panel at the left of the score: the library's sounds as a list
 //! with waveform thumbnails, their search, filters, category chips, and sort,
 //! and the sound actions.
-use super::view::{
-    GROUPS, TILE_DETAIL_ALPHA, action_button, elided, focus_outline, group_color, heading,
-    name_control, name_scroll_area, sample_details, tile_tint, title_text,
-};
 use super::*;
 use mixjam_techno::application::PeakState;
 
@@ -102,7 +98,7 @@ impl MixJamApp {
         self.sounds_header(ui, samples.len(), total);
         self.sounds_filters(ui, &groups, tall);
         if samples.is_empty() {
-            self.no_sounds(ui, 15.0);
+            self.no_sounds(ui);
             return;
         }
         let row_width = ui.available_width();
@@ -157,8 +153,8 @@ impl MixJamApp {
         self.sound_search(ui, width);
         ui.horizontal(|ui| {
             let half = (width - ui.spacing().item_spacing.x) / 2.0;
-            self.library_filter(ui, half - 18.0, true);
-            self.category_filter(ui, half - 18.0, groups, true);
+            self.library_filter(ui, half - 18.0);
+            self.category_filter(ui, half - 18.0, groups);
         });
         self.sounds_category_chips(ui, tall);
         ui.horizontal(|ui| {
@@ -375,7 +371,7 @@ impl MixJamApp {
     }
 
     /// The empty list: no library at all, or no sound that the filters let through.
-    pub(super) fn no_sounds(&mut self, ui: &mut egui::Ui, size: f32) {
+    fn no_sounds(&mut self, ui: &mut egui::Ui) {
         let empty = self.session.library().samples.is_empty();
         ui.label(heading(
             if empty {
@@ -383,7 +379,7 @@ impl MixJamApp {
             } else {
                 "No matching sounds"
             },
-            size,
+            15.0,
         ));
         if empty {
             if action_button(ui, "Open sample libraries", true).clicked() {
@@ -396,7 +392,7 @@ impl MixJamApp {
         }
     }
 
-    pub(super) fn sound_search(&mut self, ui: &mut egui::Ui, width: f32) {
+    fn sound_search(&mut self, ui: &mut egui::Ui, width: f32) {
         name_control(
             ui.add(
                 egui::TextEdit::singleline(&mut self.sounds.search)
@@ -409,18 +405,13 @@ impl MixJamApp {
         .hover_hint("Filter the sound list by name.");
     }
 
-    /// The filters' boxes truncate a long choice in the narrow panel; the
-    /// lower panel's toolbar lets it widen the box as before.
-    pub(super) fn library_filter(&mut self, ui: &mut egui::Ui, width: f32, truncate: bool) {
-        let mut libraries = egui::ComboBox::from_id_salt("palette_product")
+    fn library_filter(&mut self, ui: &mut egui::Ui, width: f32) {
+        let libraries = egui::ComboBox::from_id_salt("palette_product")
             .selected_text(self.sounds.product.map_or("All libraries", Product::label))
             .width(width)
+            .truncate()
             // The list is short, so it shows all its rows.
-            .height(f32::INFINITY);
-        if truncate {
-            libraries = libraries.truncate();
-        }
-        let libraries = libraries
+            .height(f32::INFINITY)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.sounds.product, None, "All libraries");
                 for product in Product::ALL {
@@ -432,23 +423,14 @@ impl MixJamApp {
             .hover_hint("Show sounds from all libraries or one library.");
     }
 
-    pub(super) fn category_filter(
-        &mut self,
-        ui: &mut egui::Ui,
-        width: f32,
-        groups: &[String],
-        truncate: bool,
-    ) {
+    fn category_filter(&mut self, ui: &mut egui::Ui, width: f32, groups: &[String]) {
         let group_label = self.sounds.group.as_deref().map_or("All sounds", |g| {
             if g.is_empty() { "Uncategorized" } else { g }
         });
-        let mut categories = egui::ComboBox::from_id_salt("palette_category")
+        let categories = egui::ComboBox::from_id_salt("palette_category")
             .selected_text(group_label)
-            .width(width);
-        if truncate {
-            categories = categories.truncate();
-        }
-        let categories = categories
+            .width(width)
+            .truncate()
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.sounds.group, None, "All sounds");
                 for name in groups {
@@ -467,7 +449,7 @@ impl MixJamApp {
         name_control(categories, "Category filter").hover_hint("Show all sounds or one category.");
     }
 
-    pub(super) fn sort_order(&mut self, ui: &mut egui::Ui, width: f32) {
+    fn sort_order(&mut self, ui: &mut egui::Ui, width: f32) {
         let sorting = egui::ComboBox::from_id_salt("palette_sort")
             .selected_text(self.sounds.sort.label())
             .width(width)
@@ -480,7 +462,7 @@ impl MixJamApp {
         name_control(sorting, "Sort order").hover_hint("Choose how the sound list is ordered.");
     }
 
-    pub(super) fn sort_direction(&mut self, ui: &mut egui::Ui) {
+    fn sort_direction(&mut self, ui: &mut egui::Ui) {
         let [forward, reversed] = self.sounds.sort.directions();
         let (now, next) = if self.sounds.descending {
             (reversed, forward)

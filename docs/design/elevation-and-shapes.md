@@ -3,13 +3,18 @@
 ## Elevation & Depth
 
 Flat color layers and thin borders separate the Studio work area. Vintage adds
-olive-sage anodized rack panels with dark recessed seams, machined top bevels,
-dark inset bays, slotted corner rack screws on chassis frames, and dark-skirted
-silver-cap rotary dials. Avoid heavy surface damage or oversized bevels. The
-Vintage Mixer paints grained ivory strips and a ridged dark fader cap.
+these hardware details:
 
-The Mastering pedals stand off the Indigo rack on a soft drop shadow down and
-to the right. On Vintage they add a 6-point bevel, 4-point side walls, brushed
+- olive-sage anodized panels with dark recessed seams and machined top bevels,
+- dark inset bays,
+- slotted corner screws on chassis frames,
+- rotary dials with dark skirts and silver caps.
+
+Avoid heavy surface damage or oversized bevels. The Vintage Mixer paints
+grained ivory strips and a ridged dark fader cap.
+
+A soft drop shadow down and to the right lifts the Mastering pedals above the
+Indigo rack. On Vintage they add a 6-point bevel, 4-point side walls, brushed
 metal grain, sheen, and subtle scratches. The FX units share the same raised
 motif enclosures on the Marine bay. Floating windows share one window shadow.
 
@@ -40,11 +45,11 @@ Loop keeps a one-point Accent outline. Window edges, title bars, and the bar
 ruler are pointer surfaces and get no Tab stop.
 
 Chassis windows share rounded edges and the same control geometry. Panel
-corners are 8 points on Vintage anodized metal, 6 points on the Studio flat
+corners are 7 points on Vintage anodized metal, 6 points on the Studio flat
 panel, and 14 points on Aero molded plastic. Native windows and popups use a
 10-point base radius, and menus a 6-point base radius. `Roles::corner` gives
 each its shape in the theme.
 
 All panels, bevels, and rotary dials render in bounded native geometry without
-chassis bitmap tiles, keeping edges smooth at any resize size. Live text and
+chassis bitmap tiles, keeping edges smooth at any window size. Live text and
 header symbols scale cleanly inside their bounds.

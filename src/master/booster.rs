@@ -79,19 +79,14 @@ fn band_gain(value: u8) -> f32 {
 /// the ten biquads that [`Equalizer`] runs, with its single-precision
 /// coefficients.
 pub(super) fn eq_response_db(bands: &[u8; 10], hz: f64) -> f64 {
-    let w = 2.0 * std::f64::consts::PI * hz / super::dsp::RATE;
-    let part = |c0: f64, c1: f64, c2: f64| {
-        let re = c0 + c1 * w.cos() + c2 * (2.0 * w).cos();
-        let im = -(c1 * w.sin() + c2 * (2.0 * w).sin());
-        re.hypot(im)
-    };
     bands
         .iter()
         .enumerate()
         .map(|(band, value)| {
             let [b0, b1, b2, a1, a2] =
                 eq_coefficients(band, band_gain(*value)).map(|v| f64::from(v as f32));
-            20.0 * (part(b0, b1, b2) / part(1.0, a1, a2)).max(1e-6).log10()
+            let mag = super::dsp::Coefficients::raw([b0, b1, b2], [1.0, a1, a2]).magnitude(hz);
+            super::dsp::gain_to_db(mag.max(1e-6))
         })
         .sum()
 }
@@ -614,7 +609,7 @@ mod tests {
             .collect();
         let mut compressor = Compressor::at_load();
         for render in renders {
-            // The oracle sets the gains directly; express them as saved bands.
+            // The oracle sets float gains directly, bypassing saved u8 bands.
             let mut board = Board::new();
             board.compressor = compressor;
             board.chain.booster_eq.on = render.eq.is_some();

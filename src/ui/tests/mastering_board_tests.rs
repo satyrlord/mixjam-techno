@@ -6,8 +6,11 @@ use super::*;
 #[test]
 fn mastering_pedal_reorder_requires_an_original_primary_press() {
     let (ctx, mut app, output) = mastering_fixture(|_| {});
-    let from = effects_control_rect(&output, "Drag Booster EQ").center();
-    let to = effects_control_rect(&output, "Drag Booster compressor").right_center();
+    let from = screen(&output).node("Drag Booster EQ").rect().center();
+    let to = screen(&output)
+        .node("Drag Booster compressor")
+        .rect()
+        .right_center();
     let none = egui::Modifiers::NONE;
     button_at(&ctx, &mut app, from, egui::PointerButton::Secondary, true);
     frame(&ctx, &mut app, vec![egui::Event::PointerMoved(to)], none);
@@ -32,8 +35,11 @@ fn mastering_dial_held_still_mid_drag_keeps_its_step() {
     app.boards.master_reveal = Some(PedalKind::BusCompressor);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let window = effects_control_rect(&output, "Mastering board");
-    let dial = effects_control_rect(&output, "Bus compressor threshold").center();
+    let window = screen(&output).node("Mastering board").rect();
+    let dial = screen(&output)
+        .node("Bus compressor threshold")
+        .rect()
+        .center();
     assert!(window.contains(dial));
     // The threshold steps by 0.5 dB, and the dial turns 0.2 dB a point.
     frame(
@@ -77,8 +83,11 @@ fn mastering_dial_held_still_mid_drag_keeps_its_step() {
 fn new_mix_cancels_a_mastering_pedal_drag_before_release() {
     for release_with_new in [false, true] {
         let (ctx, mut app, output) = mastering_fixture(|_| {});
-        let grip = effects_control_rect(&output, "Drag Booster EQ").center();
-        let drop = effects_control_rect(&output, "Drag Booster compressor").right_center();
+        let grip = screen(&output).node("Drag Booster EQ").rect().center();
+        let drop = screen(&output)
+            .node("Drag Booster compressor")
+            .rect()
+            .right_center();
         frame(
             &ctx,
             &mut app,
@@ -131,7 +140,7 @@ fn new_mix_cancels_a_mastering_pedal_drag_before_release() {
 #[test]
 fn mastering_pedal_drag_ends_with_the_window() {
     let (ctx, mut app, output) = mastering_fixture(|_| {});
-    let grip = effects_control_rect(&output, "Drag Booster wide").center();
+    let grip = screen(&output).node("Drag Booster wide").rect().center();
     frame(
         &ctx,
         &mut app,
@@ -171,7 +180,7 @@ fn mastering_pedal_drag_ends_with_the_window() {
 #[test]
 fn mastering_move_buttons_follow_their_pedal_and_keep_focus_at_the_end() {
     let (ctx, mut app, output) = mastering_fixture(|_| {});
-    let window = effects_control_rect(&output, "Mastering board");
+    let window = screen(&output).node("Mastering board").rect();
     // The grips are for the pointer; the arrows move pedals from the keyboard.
     assert!(
         !accessible_node(&output, "Drag Soft clip")
@@ -200,7 +209,7 @@ fn mastering_move_buttons_follow_their_pedal_and_keep_focus_at_the_end() {
             "Move Soft clip right"
         };
         assert!(
-            window.contains_rect(effects_control_rect(&output, followed)),
+            window.contains_rect(screen(&output).node(followed).rect()),
             "{followed} must stay in view at place {place}."
         );
     }
@@ -232,25 +241,25 @@ fn mastering_shows_its_whole_board_from_1024_by_768() {
         for _ in 0..4 {
             output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
-        let board = effects_control_rect(&output, "Mastering board");
+        let board = screen(&output).node("Mastering board").rect();
         assert!(
             Rect::from_min_size(Pos2::ZERO, size).contains_rect(board),
             "{size:?}"
         );
         for chip in ["Show Booster EQ", "Show Limiter"] {
             assert!(
-                board.contains_rect(effects_control_rect(&output, chip)),
+                board.contains_rect(screen(&output).node(chip).rect()),
                 "{chip} at {size:?}"
             );
         }
         // The toolbar holds the preset, the board's state, and its help.
         let toolbar = text_rect(&output, "MASTERING");
-        let preset = effects_control_rect(&output, "Mastering preset");
+        let preset = screen(&output).node("Mastering preset").rect();
         let status = text_rect(
             &output,
             "Every pedal is off and the trim is at 0 dB: the mix plays unprocessed.",
         );
-        let help = effects_control_rect(&output, "Mastering help");
+        let help = screen(&output).node("Mastering help").rect();
         assert!(
             toolbar.right() < preset.left() && preset.right() < status.left(),
             "{size:?}"
@@ -274,8 +283,8 @@ fn a_mastering_chip_brings_its_whole_pedal_into_a_short_section() {
     for _ in 0..4 {
         output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
     }
-    let board = effects_control_rect(&output, "Mastering board");
-    let chip = effects_control_rect(&output, "Show Limiter");
+    let board = screen(&output).node("Mastering board").rect();
+    let chip = screen(&output).node("Show Limiter").rect();
     assert!(
         board.contains_rect(chip),
         "The compact 960x720 board keeps both the pedals and strip in view."
@@ -300,7 +309,7 @@ fn a_mastering_chip_brings_its_whole_pedal_into_a_short_section() {
     for _ in 0..3 {
         output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
     }
-    let grip = effects_control_rect(&output, "Limiter always runs last");
+    let grip = screen(&output).node("Limiter always runs last").rect();
     assert!(
         board.contains_rect(Rect::from_min_size(
             grip.min,
@@ -334,7 +343,7 @@ fn a_mastering_chip_brings_its_whole_pedal_into_a_short_section() {
         output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
     }
     assert!(
-        board.contains_rect(effects_control_rect(&output, "Show Limiter")),
+        board.contains_rect(screen(&output).node("Show Limiter").rect()),
         "Tab must reveal the chip."
     );
     frame_at_size(
@@ -347,7 +356,7 @@ fn a_mastering_chip_brings_its_whole_pedal_into_a_short_section() {
     for _ in 0..3 {
         output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
     }
-    let grip = effects_control_rect(&output, "Limiter always runs last");
+    let grip = screen(&output).node("Limiter always runs last").rect();
     assert!(
         board.contains_rect(Rect::from_min_size(
             grip.min,
@@ -366,8 +375,8 @@ fn the_preset_list_uses_its_full_height() {
     click_named(&ctx, &mut app, "Mastering preset");
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let menu = effects_control_rect(&output, "Menu");
-    let list = effects_control_rect(&output, "Menu drag to scroll");
+    let menu = screen(&output).node("Menu").rect();
+    let list = screen(&output).node("Menu drag to scroll").rect();
     // The list is longer than its 560 points, and egui cut the menu at 400.
     assert_eq!(list.height(), 560.0, "{list:?}");
     assert!(

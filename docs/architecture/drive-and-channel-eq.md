@@ -34,25 +34,31 @@ The render quality selects the oversampling path:
   same length. Thus the chain reads its voices, Repeat lane, and EQ 71 frames
   ahead, and the output of the drive aligns with the song.
 - Playback (`RenderQuality::Live`) at the default `2x` runs the curve and the
-  reference at twice the mix rate, through polyphase IIR halfband filters
-  (`StereoUpsampler2x` and `StereoDownsampler2x`, the two halves of
-  `HalfBandIir2x` for both channels). The curve reads its antiderivatives
+  reference at twice the mix rate through IIR halfband filters.
+  `StereoUpsampler2x` and `StereoDownsampler2x` form the two polyphase halves
+  of `HalfBandIir2x` for both channels. The curve reads its antiderivatives
   from a cubic table. With `Off`, the curve runs at the mix rate. Both
   playback paths have no lookahead (`Run::latency` is 0), and the track
   itself has no delay.
 
-A drive processes up to 32 frames at a time, one step at a time: the
-oversampling, the curve, the reference, the blockers and gains, the focus,
-and the output level. Each step goes through all the frames before the next
-step starts. Thus the processor can work on many frames in parallel, and each
-filter state gets the same values in the same order as with one frame at a
-time. The output does not change by a bit.
+A drive processes up to 32 frames at a time, in six sequential steps:
+
+- oversampling
+- curve
+- reference
+- blockers and gains
+- focus
+- output level
+
+Each step processes all frames before the next step starts. Thus the processor
+can work on many frames in parallel. Each filter state gets the same values in
+the same order as one frame at a time. The output does not change by a bit.
 
 A Mix of 0% at 0 dB output gives back the track bit for bit in each mode.
 
-In playback, the copy and the reference lag the track: by the ADAA2 delay of
-one sample at the processing rate, and at `2x` also by the phase of the IIR
-filters. The difference that Mix adds has the same lag. Export has only the
+In playback, the copy and the reference lag the track by the ADAA2 delay of one
+sample at the processing rate. At `2x`, the phase of the IIR filters adds
+further lag. The difference that Mix adds has the same lag. Export has only the
 ADAA2 lag of one eighth of a frame.
 
 Before the first input that is not zero, a drive skips the silent frames,
@@ -73,7 +79,7 @@ track edit and prepares a new mix, as an EQ edit does.
 ## Channel EQ and live track levels
 
 `src/eq.rs` owns `ChannelEq`, the saved settings, and `EqParam`, each control
-with its range. A mix designs the EQ curve of a chain once, using biquads. The
+with its range. A mix designs the EQ curve of a chain once with biquads. The
 cut bands share a 12 or 24 dB/octave slope. The window and Inspector plot the
 response of the same filters. An EQ edit prepares a new mix, and playback
 continues on that mix. The EQ runs the two channels of a frame through each

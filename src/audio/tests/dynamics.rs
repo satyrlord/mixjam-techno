@@ -371,7 +371,7 @@ fn inside_bar_3(project: &Project) -> usize {
 }
 
 #[test]
-fn review_a_loop_at_zero_keeps_compression_and_off_on_discards_it() {
+fn a_loop_at_zero_keeps_compression_and_off_on_discards_it() {
     let mut editor = crate::engine::Editor::new(Project::default());
     editor.place(1, 0, 0, 256).unwrap();
     let mut project = editor.project().clone();

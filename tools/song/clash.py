@@ -8,7 +8,7 @@ the rest of the mix's (premaster minus the lane). A bar where the rest of the
 mix is much quieter than the lane in that band (a hole, a solo) does not count.
 A lane's usual fit is its
 median over the bars it plays. A weak bar is a bar whose fit is more than
---drop (default 0.15) under the usual fit: the lane may leave the bed's chord
+--drop (default 0.15) under the usual fit: the lane can leave the bed's chord
 there. Typical cause: the second half of a chord file under a bed that has
 moved to the next chord.
 
@@ -35,7 +35,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cli import option  # noqa: E402
 from harmony import NOTES  # noqa: E402
-from lanes import lane_groups  # noqa: E402
+from lanes import lane_groups, read_meta  # noqa: E402
 from mixjam import TICKS_PER_BAR, loop_bars, playback_bpm, read_wav  # noqa: E402
 from phrase import GATED as TONAL  # noqa: E402  (the roles with a phrase; field recordings are skipped)
 
@@ -296,8 +296,8 @@ def main():
         raise SystemExit(__doc__)
     song = Path(args[0])
     document = json.loads(song.read_text(encoding='utf-8'))
-    meta_path = song.with_suffix('.meta.json')
-    lanes = json.loads(meta_path.read_text(encoding='utf-8'))['lanes'] if meta_path.exists() else {}
+    meta = read_meta(song)
+    lanes = meta['lanes'] if meta is not None else {}
     drop = option(args, '--drop', float, DROP)
     tracks = option(args, '--lanes', lambda text: [int(t) for t in text.split(',')]) or tonal_tracks(document, lanes)
     owners = {track: min(group) for group in rendered_groups(document, lanes).values() for track in group}

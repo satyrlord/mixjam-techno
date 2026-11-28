@@ -15,11 +15,6 @@ pub struct Player {
 }
 
 impl Player {
-    #[cfg(test)]
-    pub fn new() -> Result<Self, String> {
-        Self::new_with_buffer(crate::options::PlaybackBufferTarget::Ms40)
-    }
-
     pub fn new_with_buffer(target: crate::options::PlaybackBufferTarget) -> Result<Self, String> {
         let output = output::Output::open_with_target(target)
             .map_err(|e| format!("Cannot open the audio output: {e}"))?;

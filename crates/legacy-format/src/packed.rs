@@ -38,7 +38,7 @@ pub struct PackedHeader {
     pub metadata: Vec<u8>,
     pub decoded_samples: usize,
     /// Raw initial value; the original loader doubles it with 16-bit wrapping.
-    pub unknown_field: u16,
+    pub header_word: u16,
     pub audio_offset: usize,
 }
 
@@ -55,8 +55,8 @@ impl PackedHeader {
             .collect()
     }
     /// The predictor value that the original file loader starts from.
-    fn header_word(&self) -> i16 {
-        (self.unknown_field as i16).wrapping_mul(2)
+    fn initial_predictor(&self) -> i16 {
+        (self.header_word as i16).wrapping_mul(2)
     }
 }
 
@@ -134,7 +134,7 @@ pub fn parse_header(data: &[u8]) -> Result<PackedHeader, PackedError> {
         kind,
         metadata: metadata.to_vec(),
         decoded_samples,
-        unknown_field: u16::from_le_bytes(audio_header[5..7].try_into().unwrap()),
+        header_word: u16::from_le_bytes(audio_header[5..7].try_into().unwrap()),
         audio_offset: marker + 7,
     })
 }
@@ -204,14 +204,13 @@ struct Snippet {
 /// ends, and hand each run of delta codes to `sink`. Every opcode that is read
 /// is validated: a reserved opcode, a dictionary key outside `1..=0xf3`, an
 /// undefined key and a truncated opcode are all errors. Slot 0 always holds
-/// five unchanged codes. The result is the pair of bytes consumed and samples
-/// produced.
+/// five unchanged codes. The result is the count of samples produced.
 fn walk(
     compressed: &[u8],
     nominal: usize,
     tail: Tail,
     mut sink: impl FnMut(&[u8]),
-) -> Result<(usize, usize), PackedError> {
+) -> Result<usize, PackedError> {
     let mut dictionary = [Snippet::default(); 256];
     let mut pos = 0;
     let mut produced = 0;
@@ -273,7 +272,7 @@ fn walk(
         sink(&snippet.bytes[..count]);
         produced += count;
     }
-    Ok((pos, produced))
+    Ok(produced)
 }
 
 /// Decode one packed archive record or stand-alone file to 16-bit mono audio.
@@ -287,7 +286,7 @@ pub fn decode(data: &[u8], options: DecodeOptions) -> Result<Decoded, PackedErro
     let nominal = header.decoded_samples;
     let initial = match options.start {
         StartState::Zero => 0,
-        StartState::HeaderWord => header.header_word(),
+        StartState::HeaderWord => header.initial_predictor(),
     };
     let lead = options.start == StartState::HeaderWord && header.kind == HeaderKind::Metadata;
     let reachable = compressed.len().saturating_mul(5).saturating_add(4);
@@ -296,7 +295,7 @@ pub fn decode(data: &[u8], options: DecodeOptions) -> Result<Decoded, PackedErro
         samples.push(initial);
     }
     let mut predictor = initial;
-    let (_, produced) = walk(compressed, nominal, options.tail, |codes| {
+    let produced = walk(compressed, nominal, options.tail, |codes| {
         for &code in codes {
             predictor = predictor.wrapping_add(ORIGINAL_DPCM_STEPS[usize::from(code)]);
             samples.push(predictor);
@@ -369,7 +368,7 @@ mod tests {
         let header = parse_header(&bytes).unwrap();
         assert_eq!(header.metadata_text(), "é\r\n");
         assert_eq!(header.metadata, [0xe9, 13, 10]);
-        assert_eq!(header.unknown_field, 65534);
+        assert_eq!(header.header_word, 65534);
         assert_eq!(header.audio_offset, 16);
         assert_eq!(
             parse_header(&[84, 0, 0, 0, 0, 0, 0]).unwrap().kind,

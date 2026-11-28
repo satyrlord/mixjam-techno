@@ -16,7 +16,7 @@ fn facts() -> OptionsFacts {
     }
 }
 
-/// A draft on `page` with one Workspace edit.
+/// A Workspace draft with one edit.
 fn edited(facts: &OptionsFacts) -> OptionsDraft {
     let mut draft = OptionsDraft::new(facts, Page::Workspace);
     draft.values.show_section_bookmarks = !draft.values.show_section_bookmarks;
@@ -245,7 +245,6 @@ fn a_fixed_folder_is_checked_once_a_second_and_again_at_apply() {
         Some(Effect::Apply { .. })
     ));
     assert_eq!(draft.invalid(&facts), None);
-    remove_settings(&root);
 }
 
 #[test]
@@ -264,5 +263,4 @@ fn applying_a_missing_fixed_folder_records_the_error_and_closes_the_prompt() {
     assert_eq!(draft.update(Action::ApplyAndClose, &facts), None);
     assert!(!draft.confirm_discard);
     assert!(draft.error.is_some());
-    remove_settings(&root);
 }

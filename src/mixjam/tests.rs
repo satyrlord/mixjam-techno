@@ -470,40 +470,40 @@ fn header_scanner_handles_reordered_keys_escapes_and_preserves_errors() {
     save(&saved, &dir.join("base.mixjam")).unwrap();
     let mut doc: Value =
         serde_json::from_slice(&fs::read(dir.join("base.mixjam")).unwrap()).unwrap();
-    let reordered = json!({
-        "song": doc["song"],
-        "sourceNotices": doc["sourceNotices"],
-        "lanes": doc["lanes"],
-        "createdAt": "2026-01-01T00:00:00Z",
-        "modifiedAt": doc["modifiedAt"],
-        "appVersion": doc["appVersion"],
-        "samples": doc["samples"],
-        "missingSamples": doc["missingSamples"],
-        "sampleConflicts": doc["sampleConflicts"],
-        "importNotices": doc["importNotices"],
-        "libraries": doc["libraries"],
-        "master": doc["master"],
-        "fxBuses": doc["fxBuses"],
-        "formatVersion": doc["formatVersion"],
-    });
-    fs::write(&path, serde_json::to_vec(&reordered).unwrap()).unwrap();
+    fn field(name: &str, value: &Value) -> String {
+        format!("\"{name}\":{}", serde_json::to_string(value).unwrap())
+    }
+    let raw = format!(
+        "{{{}}}",
+        [
+            field("song", &doc["song"]),
+            field("sourceNotices", &doc["sourceNotices"]),
+            field("lanes", &doc["lanes"]),
+            field("createdAt", &json!("2026-01-01T00:00:00Z")),
+            field("modifiedAt", &doc["modifiedAt"]),
+            field("appVersion", &doc["appVersion"]),
+            field("samples", &doc["samples"]),
+            field("missingSamples", &doc["missingSamples"]),
+            field("sampleConflicts", &doc["sampleConflicts"]),
+            field("importNotices", &doc["importNotices"]),
+            field("libraries", &doc["libraries"]),
+            field("master", &doc["master"]),
+            field("fxBuses", &doc["fxBuses"]),
+            field("formatVersion", &doc["formatVersion"]),
+        ]
+        .join(",")
+    );
+    let header = scan_header(raw.as_bytes()).unwrap();
+    assert_eq!(header.format_version, song::FORMAT_VERSION);
+    assert_eq!(header.created_at, "2026-01-01T00:00:00Z");
+    fs::write(&path, &raw).unwrap();
     let (loaded, is_song) = load_song(&path, &Library::empty()).unwrap();
     assert!(is_song);
     assert_eq!(loaded.title, saved.title);
 
-    // Unsupported version & missing header fields fall back to identical error messages.
-    doc["formatVersion"] = json!(song::FORMAT_VERSION + 1);
-    let unsupported = dir.join("unsupported.mixjam");
-    fs::write(&unsupported, serde_json::to_vec(&doc).unwrap()).unwrap();
-    assert_eq!(
-        load_song(&unsupported, &Library::empty()).unwrap_err(),
-        "Only MixJam format versions 7 to 29 are supported."
-    );
-
+    // Missing header fields fall back to the full header parser error.
     let missing_created = dir.join("missing-created.mixjam");
-    let obj = doc.as_object_mut().unwrap();
-    obj.remove("createdAt");
-    obj.insert("formatVersion".into(), json!(song::FORMAT_VERSION));
+    doc.as_object_mut().unwrap().remove("createdAt");
     fs::write(&missing_created, serde_json::to_vec(&doc).unwrap()).unwrap();
     assert!(
         load_song(&missing_created, &Library::empty())

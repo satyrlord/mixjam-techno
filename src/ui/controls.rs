@@ -19,6 +19,7 @@ mod readouts;
 mod sliders;
 #[path = "controls/surfaces.rs"]
 mod surfaces;
+pub(crate) use buttons::button_width;
 pub(super) use buttons::{
     button, button_at, focus_color, header_button, icon_button_surface, print_color, rail_surface,
     set_timed_cue, timed_cue_text, toggle_at,

@@ -77,10 +77,6 @@ impl MixJamApp {
         }
     }
 
-    pub(super) fn open(&mut self) {
-        self.ask_path(FileRequest::OpenSong);
-    }
-
     /// The mix folder of the sample library, until the user has chosen a song.
     pub(super) fn default_song_folder(&self) -> PathBuf {
         let root = self
@@ -136,7 +132,7 @@ impl MixJamApp {
     pub(super) fn save(&mut self, choose_path: bool) {
         match self.session.file().map(Path::to_path_buf) {
             Some(path) if !choose_path => self.save_to(&path),
-            _ => self.ask_path(FileRequest::SaveSong),
+            _ => self.ask_path(FileRequest::Song(SongFile::Save)),
         }
     }
 
@@ -145,10 +141,6 @@ impl MixJamApp {
             Ok(()) => self.message(format!("Saved {}.", path.display())),
             Err(error) => self.error(format!("Cannot save mix: {error}")),
         }
-    }
-
-    pub(super) fn export(&mut self) {
-        self.ask_path(FileRequest::ExportMix);
     }
 
     pub(super) fn new_mix(&mut self) {
@@ -262,7 +254,7 @@ impl MixJamApp {
         self.session.discard_recorded_take();
         match action {
             PendingAction::New => self.new_mix(),
-            PendingAction::Open => self.open(),
+            PendingAction::Open => self.ask_path(FileRequest::Song(SongFile::Open)),
             PendingAction::OpenPath(path) => {
                 self.session.remember_song_folder(&path);
                 self.open_path(&path);

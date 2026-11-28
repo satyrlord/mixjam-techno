@@ -49,7 +49,7 @@ Inspect these candidates first:
 - assertions that repeat a configured mock result
 - leaked environment variables, files, device state, or fixture state
 - real sleeps, arbitrary timeouts, and immediate reads of eventual UI state
-- coordinate-only native UI assertions that hide user intent
+- native UI assertions that check coordinates only and hide user intent
 - blind capture updates, unstable snapshots, and debug output
 
 ## Contract-tracing candidates

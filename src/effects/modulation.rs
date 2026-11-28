@@ -1,6 +1,7 @@
 //! Stereo BBD-style Chorus and 6-stage ZDF All-Pass Phaser.
 use super::{Modulation, ModulationMode, TptPole};
 use crate::fx::parts::{Line, bound, warm_sinc_table};
+use crate::master::dsp::flush;
 use std::f64::consts::{PI, TAU};
 
 const PHASER_STAGES: usize = 6;
@@ -19,8 +20,7 @@ impl ApfStage {
         let g = tan_w / (1.0 + tan_w);
         let v = (x - self.s) * g;
         let lp = v + self.s;
-        let next = lp + v;
-        self.s = if next.abs() < 1e-30 { 0.0 } else { next };
+        self.s = flush(lp + v);
         2.0 * lp - x
     }
 }

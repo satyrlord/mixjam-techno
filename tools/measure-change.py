@@ -307,6 +307,7 @@ def duplication_report():
     jscpd = shutil.which('jscpd', path=str(ROOT / 'node_modules' / '.bin'))
     if jscpd is None:
         raise SystemExit('jscpd is missing: run npm ci.')
+    OUTPUT.mkdir(parents=True, exist_ok=True)
     folder = OUTPUT / 'jscpd'
     subprocess.run([jscpd, '--format', 'rust', '--min-tokens', '50', '--reporters', 'json',
                     '--output', str(folder), '--silent', 'src'], cwd=ROOT, check=True,
@@ -341,7 +342,6 @@ def main(arguments=None):
     parser.add_argument('--base', default='HEAD', help='the revision to compare with')
     parser.add_argument('--lcov', default=None, help='optional cargo-llvm-cov LCOV file for full CRAP scoring')
     options = parser.parse_args(arguments)
-    OUTPUT.mkdir(parents=True, exist_ok=True)
     try:
         diff = change_diff(options.base)
     except ValueError as error:
@@ -367,16 +367,10 @@ def main(arguments=None):
             print(f'WARNING: {len(stale)} changed files are newer than the coverage file, so the coverage '
                   f'and the line numbers can be wrong. Run the coverage command again. {", ".join(stale)}')
         coverage = parse_lcov(lcov.read_text(encoding='utf-8'), ROOT)
-    sources = {path: (ROOT / path).read_text(encoding='utf-8') for path in changed}
     rows = [row for path, unit in complexity_units(changed).items()
-            for row in crap_rows(path, unit, sources[path], coverage, changed[path])]
+            for row in crap_rows(path, unit, everything[path], coverage, changed[path])]
     findings = report_scores(rows, coverage is not None)
-
-    def source_of(path):
-        file = ROOT / path
-        return file.read_text(encoding='utf-8') if file.is_file() else None
-
-    clones = clones_touching(duplication_report(), 'src', changed, source_of, test_files)
+    clones = clones_touching(duplication_report(), 'src', changed, everything.get, test_files)
     print(f'\nClones that touch the change: {len(clones)}')
     for clone in clones:
         print(f'  FINDING {clone.lines} lines, {clone.tokens} tokens: '

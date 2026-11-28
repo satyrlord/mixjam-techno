@@ -84,7 +84,7 @@ fn the_song_overview_moves_the_score_view_and_never_edits_the_song() {
     let strip = app.overview.rect.unwrap();
     assert_eq!(strip.height(), overview::OVERVIEW_HEIGHT);
     // It sits above the score toolbar.
-    assert!(strip.bottom() < effects_control_rect(&output, "Follow").top());
+    assert!(strip.bottom() < screen(&output).node("Follow").rect().top());
     assert_eq!(app.score.view.unwrap().offset, 0.0);
 
     // A click near its end moves the view there.
@@ -286,7 +286,6 @@ fn the_song_overview_draws_an_empty_a_sparse_and_a_full_song() {
         },
     ];
     let (ctx, mut app) = overview_fixture(project);
-    app.sections.bookmarks = true;
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let strip = app.overview.rect.unwrap();
     let mesh = overview_mesh(&output, strip).expect("clip lines");

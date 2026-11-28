@@ -149,7 +149,9 @@ class RenderCacheTests(unittest.TestCase):
                 mixjam.write_wav(command[command.index('--output') + 1], 44100,
                                  np.full((8, 2), 0.5 + key))
             return mock.Mock(returncode=0)
-        with tempfile.TemporaryDirectory() as directory, mock.patch.object(render.subprocess, 'run', side_effect=native):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(render.env, 'exe', return_value=Path('renderer')), \
+                mock.patch.object(render.subprocess, 'run', side_effect=native):
             result = render.render_lanes(document, {'bass': [2]}, Path(directory), jobs=1)
             _, data = mixjam.read_wav(result['bass'])
             np.testing.assert_allclose(data, 0.625, atol=1 / 32768)
@@ -326,7 +328,9 @@ class RenderCacheTests(unittest.TestCase):
                              np.full((8, 2), 0.25 * part['song']['masterGain']))
             return mock.Mock(returncode=0)
         groups = {'a': [1], 'b': [2]}
-        with tempfile.TemporaryDirectory() as directory, mock.patch.object(render.subprocess, 'run', side_effect=native), \
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(render.env, 'exe', return_value=Path('renderer')), \
+                mock.patch.object(render.subprocess, 'run', side_effect=native), \
                 mock.patch.object(render, 'exe_stamp', return_value='renderer-v1'):
             root = Path(directory)
             for name in ('a', 'b'):
@@ -702,13 +706,17 @@ class RenderCacheTests(unittest.TestCase):
                                  stderr='No track sounds.\n')
             mixjam.write_wav(command[command.index('--output') + 1], 44100, np.zeros((8, 2)))
             return mock.Mock(returncode=0)
-        with tempfile.TemporaryDirectory() as directory, mock.patch.object(render.subprocess, 'run', side_effect=native):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(render.env, 'exe', return_value=Path('renderer')), \
+                mock.patch.object(render.subprocess, 'run', side_effect=native):
             result = render.render_lanes(song.document(), {'bass': [2]}, Path(directory), jobs=1)
             _, pcm = mixjam.read_wav(result['bass'])
             np.testing.assert_array_equal(pcm, 0)
         def fail_stems(command, **kwargs):
             return mock.Mock(returncode=1, stdout='', stderr='disk full\n')
-        with tempfile.TemporaryDirectory() as directory, mock.patch.object(render.subprocess, 'run', side_effect=fail_stems):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(render.env, 'exe', return_value=Path('renderer')), \
+                mock.patch.object(render.subprocess, 'run', side_effect=fail_stems):
             with self.assertRaises(SystemExit):
                 render.render_lanes(song.document(), {'bass': [2]}, Path(directory), jobs=1)
 
@@ -717,7 +725,8 @@ class RenderCacheTests(unittest.TestCase):
         def native(command, **kwargs):
             calls.append(kwargs)
             return mock.Mock(returncode=0)
-        with mock.patch.object(render.subprocess, 'run', side_effect=native), \
+        with mock.patch.object(render.env, 'exe', return_value=Path('renderer')), \
+                mock.patch.object(render.subprocess, 'run', side_effect=native), \
                 mock.patch.object(render, 'contain') as contain:
             render.run('song.mixjam', 'out.wav', Path('data'))
         contain.assert_called_once()

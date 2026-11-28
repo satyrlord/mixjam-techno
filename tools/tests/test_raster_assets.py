@@ -44,3 +44,7 @@ class RasterAssetTests(unittest.TestCase):
                 "untracked.html: embedded vector image content",
                 "wide.html: embedded vector image content",
             ])
+
+
+if __name__ == "__main__":
+    unittest.main()

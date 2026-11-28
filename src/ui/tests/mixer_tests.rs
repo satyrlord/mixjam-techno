@@ -415,7 +415,7 @@ fn mixer_summaries_and_control_identity_follow_sparse_project_tracks() {
 
 #[test]
 fn mixer_compact_rails_and_inline_resets_fit_in_every_theme() {
-    for _ in themes_in_turn() {
+    each_theme(|_| {
         let (ctx, mut app) = fixture();
         ctx.enable_accesskit();
         let mut project = app.session.project().clone();
@@ -436,9 +436,11 @@ fn mixer_compact_rails_and_inline_resets_fit_in_every_theme() {
         let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         let mut caps = Vec::new();
         for track in ["Track 1", "Track 2", "Master"] {
-            let gain = effects_control_rect(&output, &format!("{track} gain"));
-            let value = effects_control_rect(&output, &format!("{track} gain value"));
-            let unity = effects_control_rect(&output, &format!("Reset {track} gain to unity"));
+            let gain = screen(&output).node(&format!("{track} gain")).rect();
+            let value = screen(&output).node(&format!("{track} gain value")).rect();
+            let unity = screen(&output)
+                .node(&format!("Reset {track} gain to unity"))
+                .rect();
             assert!(
                 viewport.contains_rect(gain)
                     && viewport.contains_rect(value)
@@ -504,14 +506,18 @@ fn mixer_compact_rails_and_inline_resets_fit_in_every_theme() {
             );
         }
         for track in ["Track 1", "Track 2"] {
-            let pan = effects_control_rect(&output, &format!("{track} pan"));
-            let center = effects_control_rect(&output, &format!("Center {track} pan"));
-            let polarity = effects_control_rect(&output, &format!("{track} polarity invert"));
-            let left = effects_control_rect(&output, &format!("{track} left output"));
-            let right = effects_control_rect(&output, &format!("{track} right output"));
-            let mute = effects_control_rect(&output, &format!("{track} mute"));
-            let solo = effects_control_rect(&output, &format!("{track} solo"));
-            let eq = effects_control_rect(&output, &format!("{track} EQ"));
+            let pan = screen(&output).node(&format!("{track} pan")).rect();
+            let center = screen(&output).node(&format!("Center {track} pan")).rect();
+            let polarity = screen(&output)
+                .node(&format!("{track} polarity invert"))
+                .rect();
+            let left = screen(&output).node(&format!("{track} left output")).rect();
+            let right = screen(&output)
+                .node(&format!("{track} right output"))
+                .rect();
+            let mute = screen(&output).node(&format!("{track} mute")).rect();
+            let solo = screen(&output).node(&format!("{track} solo")).rect();
+            let eq = screen(&output).node(&format!("{track} EQ")).rect();
             for rect in [pan, center, polarity, left, right, mute, solo, eq] {
                 assert!(
                     viewport.contains_rect(rect),
@@ -533,7 +539,9 @@ fn mixer_compact_rails_and_inline_resets_fit_in_every_theme() {
             }
             let cap = caps.iter().find(|(name, _)| *name == track).unwrap().1;
             for bus in 1..=4 {
-                let send = effects_control_rect(&output, &format!("{track} send FX {bus}"));
+                let send = screen(&output)
+                    .node(&format!("{track} send FX {bus}"))
+                    .rect();
                 assert!(
                     !send.intersects(cap),
                     "{track} send FX {bus} must clear the fader cap."
@@ -542,7 +550,7 @@ fn mixer_compact_rails_and_inline_resets_fit_in_every_theme() {
                     !send.intersects(pan),
                     "{track} send FX {bus} must clear pan."
                 );
-                let gain = effects_control_rect(&output, &format!("{track} gain"));
+                let gain = screen(&output).node(&format!("{track} gain")).rect();
                 assert!(
                     !send.intersects(gain),
                     "{track} send FX {bus} must clear the gain hit area."
@@ -570,15 +578,15 @@ fn mixer_compact_rails_and_inline_resets_fit_in_every_theme() {
                 egui::accesskit::Role::CheckBox
             );
         }
-        let bypass = effects_control_rect(&output, "Master bypass");
-        let master = effects_control_rect(&output, "Master gain");
+        let bypass = screen(&output).node("Master bypass").rect();
+        let master = screen(&output).node("Master gain").rect();
         assert!(
             viewport.contains_rect(bypass)
                 && bypass.top() > master.bottom()
                 && bypass.width() <= 108.0,
             "Master bypass must fit under the master rail."
         );
-    }
+    });
 }
 
 #[test]
@@ -632,21 +640,21 @@ fn mixer_wheel_moves_the_fader_and_send_under_the_pointer_once_and_never_the_pan
             frame(ctx, app, vec![], egui::Modifiers::NONE);
         }
     };
-    let rail = effects_control_rect(&output, "Track 1 gain");
+    let rail = screen(&output).node("Track 1 gain").rect();
     wheel(&ctx, &mut app, rail.center(), true);
     let db = amplitude_to_db(app.session.project().tracks[0].gain);
     assert!((db - 0.5).abs() < 0.001, "One notch is 0.5 dB, once: {db}");
-    let send = effects_control_rect(&output, "Track 1 send FX 1");
+    let send = screen(&output).node("Track 1 send FX 1").rect();
     wheel(&ctx, &mut app, send.center(), true);
     assert!((app.session.project().tracks[0].sends[0] - 0.05).abs() < 0.0001);
-    let pan = effects_control_rect(&output, "Track 1 pan");
+    let pan = screen(&output).node("Track 1 pan").rect();
     wheel(&ctx, &mut app, pan.center(), false);
     assert_eq!(
         app.session.project().tracks[0].pan,
         0.0,
         "The pan leaves the wheel to the view, so a scroll never moves it."
     );
-    let master = effects_control_rect(&output, "Master gain");
+    let master = screen(&output).node("Master gain").rect();
     let before = app.session.project().master_gain;
     wheel(&ctx, &mut app, master.center(), false);
     assert!(
@@ -1129,7 +1137,10 @@ fn fx_deep_edit_at_960x720_clears_transport_and_toggles_ducker() {
         screen(&output).find_node("Deep edit duck key").is_none(),
         "Ducker dials must start folded on 960x720"
     );
-    let toggle = effects_control_rect(&output, "Deep edit toggle ducker").center();
+    let toggle = screen(&output)
+        .node("Deep edit toggle ducker")
+        .rect()
+        .center();
     frame_at_size(
         &ctx,
         &mut app,
@@ -1187,7 +1198,10 @@ fn fx_deep_edit_active_clears_bypass_resets_effect_and_exposes_scope_nodes() {
     assert!(bus.powered && !d.bypass, "Active must clear legacy bypass");
 
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let dial_pos = effects_control_rect(&output, "Deep edit left division dial").center();
+    let dial_pos = screen(&output)
+        .node("Deep edit left division dial")
+        .rect()
+        .center();
     click(&ctx, &mut app, dial_pos, egui::Modifiers::NONE);
     click(&ctx, &mut app, dial_pos, egui::Modifiers::NONE);
     let Module::EchoformDelay(d) = app.session.project().fx.buses[0].module else {
@@ -1212,6 +1226,7 @@ fn fx_deep_edit_active_clears_bypass_resets_effect_and_exposes_scope_nodes() {
     };
     assert_eq!(d.feedback, 85.0);
 }
+
 #[test]
 fn fx_meters_expose_their_values_to_assistive_technology() {
     let (ctx, mut app) = fixture();
@@ -1424,152 +1439,155 @@ fn fx_synced_time_dial_steps_the_note_length() {
 fn fx_cards_lay_out_without_collisions_or_dead_space() {
     use mixjam_techno::application::fx::{Aetherform, Echoform, Emberform, Module};
     let sizes = [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)];
-    for (theme, size) in themes_in_turn().flat_map(|theme| sizes.map(|size| (theme, size))) {
-        let (ctx, mut app) = fixture();
-        ctx.enable_accesskit();
-        app.boards.module = BottomModule::FxReturns;
-        let mut buses = app.session.project().fx;
-        buses.buses[0].module = Module::EchoformDelay(Echoform::default());
-        buses.buses[1].module = Module::AetherformReverb(Aetherform::default());
-        buses.buses[2].module = Module::EmberformDrive(Emberform::default());
-        buses.buses[3].module = Module::AetherformReverb(Aetherform::default());
-        for (bus, preset) in [
-            "Wide Tape Echo",
-            "Warm Chamber",
-            "Warm Tube",
-            "Endless Cathedral",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            assert!(buses.buses[bus].load_preset(preset));
-        }
-        app.session.edit(EditCommand::SetEffects(buses)).unwrap();
-        // The lower panel opens at its default height, as the app starts.
-        ctx.data_mut(|data| {
-            data.remove::<egui::containers::panel::PanelState>(egui::Id::new("sounds"))
-        });
-        let mut output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        for _ in 0..3 {
-            output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        }
-        let s = screen(&output);
-        for bus in 1..=4 {
-            let rect = |part: &str| s.node(&format!("FX {bus} {part}")).rect();
-            let (power, solo, limiter) = (rect("power"), rect("solo"), rect("limiter"));
-            let edit = s.node(&format!("Deep edit FX {bus}")).rect();
-            let meter = rect("return meters");
-            // The bus name opens the header row, left of its In switch.
-            let name = s
-                .texts()
-                .filter(|text| text.label() == format!("FX {bus}"))
-                .map(|text| text.rect())
-                .find(|name| {
-                    solo.y_range().contains(name.center().y) && name.right() < power.left()
-                })
-                .unwrap_or_else(|| panic!("FX {bus} names its card"));
-            let card = Rect::from_x_y_ranges(
-                name.left() - 8.0..=edit.right() + 8.0,
-                edit.top() - 6.0..=meter.bottom(),
-            );
-            let at = format!("FX {bus} in {theme:?} at {size:?}, card {card:?}");
-            let header = Rect::from_x_y_ranges(card.x_range(), solo.y_range());
-            let controls = [power, solo, limiter, edit];
-            for text in s.within(header).texts() {
-                assert!(
-                    !text.shape().galley.elided,
-                    "{at}: {:?} is cut off",
-                    text.label()
-                );
-                for control in controls {
-                    assert!(
-                        control.contains_rect(text.rect())
-                            || !text.rect().shrink(0.5).intersects(control),
-                        "{at}: {:?} {:?} touches {control:?}",
-                        text.label(),
-                        text.rect()
-                    );
-                }
-            }
-            assert!(s.within(header).shows("Lim"), "{at}: Lim names the limiter");
-            for control in [rect("effect"), rect("preset"), meter] {
-                assert!(
-                    control.left() >= card.left() + 7.5 && control.right() <= card.right() - 7.5,
-                    "{at}: {control:?} leaves the card's padding"
-                );
-            }
-            let values: Vec<Rect> = s
-                .within(card)
-                .nodes()
-                .filter(|node| {
-                    node.node()
-                        .label()
-                        .is_some_and(|label| label.starts_with("FX ") && label.ends_with(" value"))
-                })
-                .map(|node| node.rect())
-                .collect();
-            let mut row = values.clone();
-            if let Some(division) = s.find_node(&format!("FX {bus} left division")) {
-                row.push(division.rect());
-            }
-            row.sort_by(|a, b| a.left().total_cmp(&b.left()));
-            assert_eq!(row.len(), 4, "{at}: four controls in the value row");
-            for pair in row.windows(2) {
-                assert!(
-                    pair[1].left() - pair[0].right() >= 4.0,
-                    "{at}: value windows {:?} and {:?} crowd",
-                    pair[0],
-                    pair[1]
-                );
-                assert!(
-                    (pair[1].center().y - pair[0].center().y).abs() < 1.0,
-                    "{at}: {:?} and {:?} share one row",
-                    pair[0],
-                    pair[1]
-                );
-            }
-            // A value keeps clear of its window's frame.
-            for window in &row {
-                for text in s.within(*window).texts() {
-                    assert!(
-                        window
-                            .shrink2(Vec2::new(2.0, 0.0))
-                            .x_range()
-                            .contains(text.rect().left())
-                            && text.rect().right() <= window.right() - 2.0,
-                        "{at}: {:?} {:?} overflows {window:?}",
-                        text.label(),
-                        text.rect()
-                    );
-                }
-            }
-            for lane in ["L", "R"] {
-                let letter = s.within(meter).text(lane);
-                let size = letter.shape().galley.job.sections[0].format.font_id.size;
-                assert!(size >= 8.5, "{at}: lane {lane} is lettered at {size} pt");
-            }
-            let labels = s.within(card).text("Return").rect();
-            assert!(
-                meter.top() - labels.bottom() <= 16.0,
-                "{at}: {:.0} points of dead space over the meter",
-                meter.top() - labels.bottom()
-            );
-        }
-        assert!(
-            s.find_node("Effects vertical scroll bar").is_none(),
-            "the cards fit the board's height in {theme:?} at {size:?}"
-        );
-        for preset in ["Wide Tape Echo", "Warm Chamber", "Warm Tube"]
+    each_theme(|theme| {
+        for size in sizes {
+            let (ctx, mut app) = fixture();
+            ctx.enable_accesskit();
+            app.boards.module = BottomModule::FxReturns;
+            let mut buses = app.session.project().fx;
+            buses.buses[0].module = Module::EchoformDelay(Echoform::default());
+            buses.buses[1].module = Module::AetherformReverb(Aetherform::default());
+            buses.buses[2].module = Module::EmberformDrive(Emberform::default());
+            buses.buses[3].module = Module::AetherformReverb(Aetherform::default());
+            for (bus, preset) in [
+                "Wide Tape Echo",
+                "Warm Chamber",
+                "Warm Tube",
+                "Endless Cathedral",
+            ]
             .into_iter()
-            .chain((size.x > 1000.0).then_some("Endless Cathedral"))
-        {
-            let text = s.text(preset);
+            .enumerate()
+            {
+                assert!(buses.buses[bus].load_preset(preset));
+            }
+            app.session.edit(EditCommand::SetEffects(buses)).unwrap();
+            // The lower panel opens at its default height, as the app starts.
+            ctx.data_mut(|data| {
+                data.remove::<egui::containers::panel::PanelState>(egui::Id::new("sounds"))
+            });
+            let mut output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            for _ in 0..3 {
+                output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            }
+            let s = screen(&output);
+            for bus in 1..=4 {
+                let rect = |part: &str| s.node(&format!("FX {bus} {part}")).rect();
+                let (power, solo, limiter) = (rect("power"), rect("solo"), rect("limiter"));
+                let edit = s.node(&format!("Deep edit FX {bus}")).rect();
+                let meter = rect("return meters");
+                // The bus name opens the header row, left of its In switch.
+                let name = s
+                    .texts()
+                    .filter(|text| text.label() == format!("FX {bus}"))
+                    .map(|text| text.rect())
+                    .find(|name| {
+                        solo.y_range().contains(name.center().y) && name.right() < power.left()
+                    })
+                    .unwrap_or_else(|| panic!("FX {bus} names its card"));
+                let card = Rect::from_x_y_ranges(
+                    name.left() - 8.0..=edit.right() + 8.0,
+                    edit.top() - 6.0..=meter.bottom(),
+                );
+                let at = format!("FX {bus} in {theme:?} at {size:?}, card {card:?}");
+                let header = Rect::from_x_y_ranges(card.x_range(), solo.y_range());
+                let controls = [power, solo, limiter, edit];
+                for text in s.within(header).texts() {
+                    assert!(
+                        !text.shape().galley.elided,
+                        "{at}: {:?} is cut off",
+                        text.label()
+                    );
+                    for control in controls {
+                        assert!(
+                            control.contains_rect(text.rect())
+                                || !text.rect().shrink(0.5).intersects(control),
+                            "{at}: {:?} {:?} touches {control:?}",
+                            text.label(),
+                            text.rect()
+                        );
+                    }
+                }
+                assert!(s.within(header).shows("Lim"), "{at}: Lim names the limiter");
+                for control in [rect("effect"), rect("preset"), meter] {
+                    assert!(
+                        control.left() >= card.left() + 7.5
+                            && control.right() <= card.right() - 7.5,
+                        "{at}: {control:?} leaves the card's padding"
+                    );
+                }
+                let values: Vec<Rect> = s
+                    .within(card)
+                    .nodes()
+                    .filter(|node| {
+                        node.node().label().is_some_and(|label| {
+                            label.starts_with("FX ") && label.ends_with(" value")
+                        })
+                    })
+                    .map(|node| node.rect())
+                    .collect();
+                let mut row = values.clone();
+                if let Some(division) = s.find_node(&format!("FX {bus} left division")) {
+                    row.push(division.rect());
+                }
+                row.sort_by(|a, b| a.left().total_cmp(&b.left()));
+                assert_eq!(row.len(), 4, "{at}: four controls in the value row");
+                for pair in row.windows(2) {
+                    assert!(
+                        pair[1].left() - pair[0].right() >= 4.0,
+                        "{at}: value windows {:?} and {:?} crowd",
+                        pair[0],
+                        pair[1]
+                    );
+                    assert!(
+                        (pair[1].center().y - pair[0].center().y).abs() < 1.0,
+                        "{at}: {:?} and {:?} share one row",
+                        pair[0],
+                        pair[1]
+                    );
+                }
+                // A value keeps clear of its window's frame.
+                for window in &row {
+                    for text in s.within(*window).texts() {
+                        assert!(
+                            window
+                                .shrink2(Vec2::new(2.0, 0.0))
+                                .x_range()
+                                .contains(text.rect().left())
+                                && text.rect().right() <= window.right() - 2.0,
+                            "{at}: {:?} {:?} overflows {window:?}",
+                            text.label(),
+                            text.rect()
+                        );
+                    }
+                }
+                for lane in ["L", "R"] {
+                    let letter = s.within(meter).text(lane);
+                    let size = letter.shape().galley.job.sections[0].format.font_id.size;
+                    assert!(size >= 8.5, "{at}: lane {lane} is lettered at {size} pt");
+                }
+                let labels = s.within(card).text("Return").rect();
+                assert!(
+                    meter.top() - labels.bottom() <= 16.0,
+                    "{at}: {:.0} points of dead space over the meter",
+                    meter.top() - labels.bottom()
+                );
+            }
             assert!(
-                !text.shape().galley.elided && text.whole(),
-                "{preset} reads whole at {size:?}"
+                s.find_node("Effects vertical scroll bar").is_none(),
+                "the cards fit the board's height in {theme:?} at {size:?}"
             );
+            for preset in ["Wide Tape Echo", "Warm Chamber", "Warm Tube"]
+                .into_iter()
+                .chain((size.x > 1000.0).then_some("Endless Cathedral"))
+            {
+                let text = s.text(preset);
+                assert!(
+                    !text.shape().galley.elided && text.whole(),
+                    "{preset} reads whole at {size:?}"
+                );
+            }
         }
-    }
+    });
 }
 
 /// Each drag runs again with the primary button, which must move the
@@ -1581,9 +1599,12 @@ fn a_secondary_drag_moves_no_fader_and_no_send() {
     app.boards.module = BottomModule::Mixer;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let rail = effects_control_rect(&output, "Track 1 gain").center();
-    let send = effects_control_rect(&output, "Track 1 send FX 1").center();
-    let lane = effects_control_rect(&output, "Arrangement track 1 pan").center();
+    let rail = screen(&output).node("Track 1 gain").rect().center();
+    let send = screen(&output).node("Track 1 send FX 1").rect().center();
+    let lane = screen(&output)
+        .node("Arrangement track 1 pan")
+        .rect()
+        .center();
     let drags = [
         ("the Mixer fader", rail, rail + Vec2::new(0.0, 20.0)),
         ("the send knob", send, send + Vec2::new(30.0, 0.0)),
@@ -1701,10 +1722,9 @@ fn fx_deep_edit_drive_workspace_edits_parameters_and_renders_across_themes() {
         };
         assert!(!drive.level_match);
         // Clicking the right-hand text label on an FX switch must also toggle it.
-        let toggle_rect = effects_control_rect(
-            &frame(&ctx, &mut app, vec![], egui::Modifiers::NONE),
-            "Deep edit level match",
-        );
+        let toggle_rect = screen(&frame(&ctx, &mut app, vec![], egui::Modifiers::NONE))
+            .node("Deep edit level match")
+            .rect();
         assert!(toggle_rect.width() >= 80.0);
         let label_pt = Pos2::new(toggle_rect.right() - 8.0, toggle_rect.center().y);
         click(&ctx, &mut app, label_pt, egui::Modifiers::NONE);
@@ -1716,6 +1736,13 @@ fn fx_deep_edit_drive_workspace_edits_parameters_and_renders_across_themes() {
             "{theme:?}: clicking switch label text must toggle it"
         );
         click(&ctx, &mut app, label_pt, egui::Modifiers::NONE);
+        let Module::EmberformDrive(drive) = app.session.project().fx.buses[0].module else {
+            panic!("{theme:?}: FX 1 must still hold Emberform Drive");
+        };
+        assert!(
+            !drive.level_match,
+            "{theme:?}: second click on switch label must toggle it off"
+        );
 
         frame(
             &ctx,
@@ -1799,4 +1826,48 @@ fn fx_delay_division_matches_value_font_and_empty_slot_tiles_lay_out() {
             "{label} should match value font size (>= 12.5), got {font_size}"
         );
     }
+}
+
+#[test]
+fn track_export_asks_for_a_folder_and_writes_stem_wavs() {
+    let (context, mut app, port) = agent_fixture();
+    let send = |app: &mut MixJamApp, words: &[&str]| agent(&context, app, &port, words);
+
+    // A song whose sound has audio, on track 3.
+    let dir = crate::test_folder::TestFolder::new("mixjam-ui-tracks");
+    let wave = dir.join("source.wav");
+    Pcm {
+        sample_rate: 44_100,
+        channels: 1,
+        samples: vec![0.25; 4410],
+    }
+    .write_wav(&wave)
+    .unwrap();
+    app.session = app.session.with_settings_root(dir.join("settings"));
+    app.session.new_mix().unwrap();
+    let source = app.session.register_file(&wave, "Wave", 140.0).unwrap();
+    app.session.place(source, 2, 0).unwrap();
+    let reply = send(&mut app, &["click", "target=Export tracks"]);
+    assert_eq!(reply["modal"], "Choose path", "{reply}");
+    let state = send(&mut app, &["state"]);
+    assert_eq!(state["path_prompt"]["kind"], "folder", "{state}");
+    assert_eq!(state["path_prompt"]["title"], "Export tracks", "{state}");
+    send(
+        &mut app,
+        &["set", "target=Path", &format!("value={}", dir.display())],
+    );
+    let reply = send(&mut app, &["click", "target=Confirm path"]);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let reply = send(&mut app, &["wait", "idle=true", "timeout_ms=30000"]);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let state = send(&mut app, &["state"]);
+    assert_eq!(state["busy"]["exporting"], false, "{state}");
+    assert_eq!(
+        state["status"]["text"],
+        format!("Exported 1 track and 0 FX returns to {}.", dir.display()),
+        "{state}"
+    );
+    let title = app.session.project().title.clone();
+    let part = crate::audio::read_wav(&dir.join(format!("{title} - Track 03.wav"))).unwrap();
+    assert!(part.samples.iter().any(|sample| *sample > 0.1));
 }

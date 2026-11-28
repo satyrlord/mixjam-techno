@@ -9,7 +9,7 @@ pub mod edit;
 #[cfg(test)]
 mod edit_tests;
 pub mod history;
-pub mod osc;
+mod osc;
 pub mod presets;
 mod render;
 #[cfg(test)]
@@ -117,10 +117,10 @@ pub struct Step {
     #[serde(default = "full_velocity", skip_serializing_if = "is_full_velocity")]
     pub velocity: u8,
     /// The note plays louder by the pattern's accent level.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub accent: bool,
     /// The note glides into the next note without restarting the source.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub slide: bool,
 }
 fn is_rest(trig: &Trig) -> bool {
@@ -131,9 +131,6 @@ fn full_velocity() -> u8 {
 }
 fn is_full_velocity(velocity: &u8) -> bool {
     *velocity == full_velocity()
-}
-fn is_false(value: &bool) -> bool {
-    !*value
 }
 impl Default for Step {
     fn default() -> Self {
@@ -188,22 +185,19 @@ pub struct StepSynthState {
     /// in the palette.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<PathBuf>,
-    #[serde(default, skip_serializing_if = "is_default_source_mode")]
+    #[serde(skip_serializing_if = "is_default_source_mode")]
     pub source_mode: SourceMode,
-    #[serde(default, skip_serializing_if = "is_default_osc_waveform")]
+    #[serde(skip_serializing_if = "is_default_osc_waveform")]
     pub osc_waveform: OscWaveform,
-    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    #[serde(skip_serializing_if = "is_zero_f32")]
     pub osc_sub: f32,
-    #[serde(default, skip_serializing_if = "is_zero_i8")]
+    #[serde(skip_serializing_if = "is_zero_i8")]
     pub osc_octave: i8,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    #[serde(skip_serializing_if = "is_zero_f64")]
     pub amp_decay_ms: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    #[serde(skip_serializing_if = "is_zero_f32")]
     pub filter_env_amount: f32,
-    #[serde(
-        default = "default_filter_env_decay_ms",
-        skip_serializing_if = "is_default_filter_env_decay"
-    )]
+    #[serde(skip_serializing_if = "is_default_filter_env_decay")]
     pub filter_env_decay_ms: f64,
 }
 impl Default for StepSynthState {
@@ -547,11 +541,10 @@ pub fn render(source: &Pcm, state: &StepSynthState) -> Result<Pcm, String> {
 /// can raise a normalized source above full scale; the whole render is then
 /// turned down, so no note hard-clips and the accents keep their contrast.
 pub fn render_measured(source: &Pcm, state: &StepSynthState) -> Result<(Pcm, f64), String> {
-    if state.source_mode == SourceMode::Synth {
-        source.validate()?;
-        return render::render_measured(None, state, source.sample_rate.max(1));
-    }
     source.validate()?;
+    if state.source_mode == SourceMode::Synth {
+        return render::render_measured(None, state, source.sample_rate);
+    }
     if source.frames() == 0 {
         return Err("Choose a nonempty sample.".into());
     }

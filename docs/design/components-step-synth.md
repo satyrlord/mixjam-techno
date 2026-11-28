@@ -64,7 +64,7 @@ text. Source file… selects a WAV or PXD path. Palette sound returns to the
 selected sound or clip. Find start sets Start to the first hit of the source. An
 explicit file has priority over missing palette audio. The board reads a new
 source to find its first hit and duration. A change to another source sets Start
-to the first hit and turns Loop source off. This is one undo step, and the
+to the first hit and disables Loop source. This is one undo step, and the
 status line says so. A loaded pattern keeps its own Start. The Start dial stops
 1 ms before the end of the source.
 
@@ -94,11 +94,11 @@ after the end keep their contents and show dimmed.
 
 The board keeps its own undo. The undo and redo keys come after Notes and
 Effects (Undo pattern edit and Redo pattern edit). If there is nothing to
-restore, the key is disabled. Ctrl+Z takes back the last edit of the board. It
+restore, the key is disabled. Ctrl+Z undoes the last edit of the board. It
 works if the pointer is over the board, or the focus is in the board or its
 toolbar. An edit is a note, a setting, an effect, the scale, the source, or a
-load. Ctrl+Y or Ctrl+Shift+Z puts it back. The status line names the edit, for
-example "Undid Clear bar.". If there is nothing to take back, the board says so
+load. Ctrl+Y or Ctrl+Shift+Z redoes it. The status line names the edit, for
+example "Undid Clear bar.". If there is nothing to undo, the board says so
 and does not undo the song.
 
 ## Notes and lanes
@@ -201,7 +201,7 @@ sound and shows a warning. If a loaded tempo is not one of the choices, it
 moves to the nearest one. The status line says so.
 
 If a pattern peaks over full scale, for example from Accent and filter drive,
-the whole pattern plays and saves turned down to full scale. Listen and Save
+the whole pattern plays and saves reduced to full scale. Listen and Save
 sound then say by how many dB. The render does not clip.
 
 The status bar reports source guidance, preview, file choice, cancellation,

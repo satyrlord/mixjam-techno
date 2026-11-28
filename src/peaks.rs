@@ -247,6 +247,11 @@ pub(crate) struct PeakStore {
 }
 
 impl PeakStore {
+    /// A view received Pending for at least one sound since the last poll.
+    pub(crate) fn pending_in_frame(&self) -> bool {
+        !self.asked.is_empty()
+    }
+
     /// The peaks of `sample` in the catalog of `revision`. A sound that is
     /// not ready reads as pending; the next `poll` queues it for the worker
     /// ahead of the sounds asked for after it. In a new catalog, a sound

@@ -143,6 +143,31 @@ impl<const LINES: usize, const CAP: usize> RingBank<LINES, CAP> {
     pub(super) fn read_cubic(&self, i: usize, delay: f64) -> f64 {
         read_cubic_ring(&self.buffer[i], self.write, delay)
     }
+    /// Separate the interpolation arithmetic from the four ring reads so
+    /// the compiler can process several line delays together.
+    #[inline]
+    pub(super) fn read_cubic_all(&self, delays: [f64; LINES]) -> [f64; LINES] {
+        const { assert!(CAP <= i32::MAX as usize) };
+        let delay = delays.map(|at| at.clamp(2.0, (CAP - 3) as f64));
+        let whole = delay.map(|v| v as i32);
+        let frac: [f64; LINES] = std::array::from_fn(|i| delay[i] - f64::from(whole[i]));
+        let points: [[f64; LINES]; 4] = std::array::from_fn(|tap| {
+            std::array::from_fn(|i| {
+                let at = self
+                    .write
+                    .wrapping_sub(whole[i] as usize)
+                    .wrapping_add(1)
+                    .wrapping_sub(tap);
+                f64::from(self.buffer[i][at & (CAP - 1)])
+            })
+        });
+        std::array::from_fn(|i| {
+            cubic_lagrange(
+                [points[0][i], points[1][i], points[2][i], points[3][i]],
+                frac[i],
+            )
+        })
+    }
     /// The windowed sinc read of line `i`.
     #[inline]
     pub(super) fn read_sinc(&self, i: usize, delay: f64) -> f64 {
@@ -400,12 +425,6 @@ pub(super) fn sin_cos_rad(radians: f64) -> (f64, f64) {
 }
 
 impl Lfo {
-    /// The sine at `offset` turns from the current phase.
-    #[inline]
-    pub(super) fn value(&self, offset: f64) -> f64 {
-        let shift = (offset.rem_euclid(1.0) * 18_446_744_073_709_551_616.0).round() as u64;
-        sin_cos_u64(self.phase.wrapping_add(shift)).0
-    }
     /// The sine of the current phase.
     #[inline]
     pub(super) fn sin(&self) -> f64 {
@@ -743,8 +762,8 @@ impl FixedAllPass {
     }
 }
 
-/// A Schroeder all-pass of fixed length: it smears a sound in time
-/// without colouring its spectrum.
+/// A modulated Schroeder all-pass: it smears a sound in time without
+/// colouring its spectrum while allowing its read delay to move.
 pub(super) struct AllPass {
     line: Line,
     length: usize,
@@ -763,10 +782,6 @@ impl AllPass {
     #[inline]
     pub(super) fn process_modulated(&mut self, input: f64, gain: f64, offset: f64) -> f64 {
         let delayed = self.line.read(self.length as f64 + offset);
-        self.filter(input, gain, delayed)
-    }
-    #[inline]
-    fn filter(&mut self, input: f64, gain: f64, delayed: f64) -> f64 {
         let v = input + gain * delayed;
         self.line.push(flush(v) as f32);
         delayed - gain * v
@@ -789,6 +804,17 @@ mod tests {
         );
         for _ in 0..1000 {
             assert_eq!(limiter.process(0.0, 0.0, true), (0.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn batched_cubic_reads_match_individual_lines_across_wraps() {
+        let mut bank = RingBank::<16, 64>::new();
+        let delays = std::array::from_fn(|i| 0.2 + (i as f64 * 4.3));
+        for frame in 0..137 {
+            bank.push(std::array::from_fn(|i| ((frame * 23 + i * 17) % 97) as f32));
+            let expected = std::array::from_fn(|i| bank.read_cubic(i, delays[i]));
+            assert_eq!(bank.read_cubic_all(delays), expected);
         }
     }
 

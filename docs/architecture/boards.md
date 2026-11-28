@@ -28,26 +28,30 @@ and OVER latch as Mastering. The two buttons show the project state.
 `src/ui/eq.rs` owns the Channel Strip window. The frontend keeps the track that
 the window shows. The window edits copies of the EQ, Drive, compressor, stereo
 width, automated filter, and ducker settings. It sends the changes through
-`EditCommand::SetTrack`. The scope row uses the channel EQ response that the
-Inspector also shows, the Drive transfer curve, and the live compressor and
-ducker gain reduction from the session. The toolbar of the Mixer holds Export
-tracks, which asks for a folder through `ask_path`.
+`EditCommand::SetTrack`. The scope row plots three views:
+
+- The channel EQ response, which the Inspector also shows.
+- The Drive transfer curve.
+- Live gain reduction from the session for the compressor and ducker.
+
+The toolbar of the Mixer holds Export tracks, which asks for a folder through
+`ask_path`.
 
 ## Mixer controls and materials
 
-Each strip change goes through `apply_mixer_changes` in `src/ui/view/boards.rs`,
-editing the `TrackMix` of its track (level, polarity, pan, switches, and sends)
-so views never clone a whole `Track` each frame:
+Each strip change goes through `apply_mixer_changes` in `src/ui/view/boards.rs`.
+It edits only the `TrackMix` of that track (level, polarity, pan, switches, and
+sends), so views never clone a whole `Track` each frame:
 
-- One changed track goes as `EditCommand::SetTrackMix`, preserving channel
+- One changed track goes as `EditCommand::SetTrackMix`. It keeps channel
   processing and automation.
 - The master level, or more than one track in a frame, goes as one
   `SetMixer`.
 - The buses go as `SetEffects`, and the board goes as `SetMaster`.
 
 Backend rules such as `TrackMix::silence` (Muted, No output, or Solo elsewhere)
-and `Track::processing_on` keep mute/solo and EQ status consistent across the
-render, lane headers, overview, and strips.
+and `Track::processing_on` own mute, solo, and EQ status. The render, lane
+headers, overview, and strips all read those rules.
 
 Native controls paint live labels, dB values, rail marks, pan, routing,
 polarity, focus, and hover. Gain uses a piecewise dB taper, with 72% of the
@@ -58,8 +62,8 @@ Control tooltips and the Help window give detailed guidance.
 
 Vintage makes its ivory and graphite tiles at runtime from seeded noise in
 `src/ui/grain.rs`, which also makes the brushed grain of the pedals. A tile is
-256 by 256 texels and repeats without a seam. Painting starts each tile at the
-physical pixel nearest to the top left of its strip and puts one texel on
+256 by 256 texels and repeats without a seam. The renderer aligns each tile to
+the physical pixel nearest to the top left of its strip. It draws one texel on
 each physical pixel, with no texture resize. The fader cap is vector
 geometry of 24 by 32 physical pixels. The empty bank gives one instruction and
 keeps Master available.
@@ -69,10 +73,10 @@ keeps Master available.
 `src/ui/fx.rs` owns the FX returns board. `src/ui/fx/` draws four cards with
 effect and preset choices, macro dials, a return level, and switches. The Edit
 button on a card opens FX deep edit, which holds the full settings, the scope
-for Delay or Drive, and Clear tail. Populated cards also offer Clear tail.
-The board and the editor send settings through the session as edits. Clear
-tail calls the session separately. The Edit button on a Mixer return strip
-shows the FX returns board and brings that bus into view.
+for Delay, Drive, or Reverb, and Clear tail. Populated cards also offer Clear
+tail. The board and the editor send settings through the session as edits.
+Clear tail calls the session separately. The Edit button on a Mixer return
+strip shows the FX returns board and brings that bus into view.
 
 ## The lower panel
 
@@ -101,6 +105,6 @@ Mastering, FX returns, and Step synth. If the window is too short to keep a
 height and scroll.
 
 If the Starting module is Sounds, the launch opens the Sounds panel and folds
-the lower panel while keeping `BottomModule::Mixer` selected for when it
-opens. If Starting module is Mixer, Mastering, or FX returns, the launch opens
-the lower panel on that board.
+the lower panel. It keeps `BottomModule::Mixer` selected until the panel opens.
+If Starting module is Mixer, Mastering, or FX returns, the launch opens the
+lower panel on that board.

@@ -200,16 +200,16 @@ fn stretch_opens_with_source_tempo_and_accepts_accessible_adjustments() {
 }
 
 #[test]
-fn stretch_artwork_uses_one_texel_per_physical_pixel() {
-    for _ in themes_in_turn() {
+fn stretch_chassis_paints_procedurally_in_every_theme() {
+    each_theme(|_| {
         let (ctx, mut app) = fixture();
         app.stretch.open = true;
         for _ in 0..3 {
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        assert_folded_assets(&ctx, &output, "Marine");
-    }
+        assert_procedural_chassis(&output, "Marine");
+    });
 }
 
 #[test]
@@ -223,14 +223,12 @@ fn stretch_header_controls_use_corner_positions_and_a_complete_collapsed_skin() 
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let expanded = effects_control_rect(&output, "TIME STRETCHER");
+    let expanded = screen(&output).node("TIME STRETCHER").rect();
     for (name, x) in [
         ("Collapse Time Stretcher", 24.0),
         ("Close Time Stretcher", expanded.width() - 24.0),
     ] {
-        assert!(
-            (effects_control_rect(&output, name).center().x - expanded.left() - x).abs() <= 1.0
-        );
+        assert!((screen(&output).node(name).rect().center().x - expanded.left() - x).abs() <= 1.0);
     }
     assert!(!screen(&output).shows("Help"));
     focus_control(&ctx, &mut app, &output, "Collapse Time Stretcher");
@@ -244,7 +242,7 @@ fn stretch_header_controls_use_corner_positions_and_a_complete_collapsed_skin() 
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let collapsed = effects_control_rect(&output, "TIME STRETCHER");
+    let collapsed = screen(&output).node("TIME STRETCHER").rect();
     assert_eq!(collapsed.min, expanded.min);
     assert_eq!(collapsed.width(), expanded.width());
     assert!((collapsed.height() - 44.0).abs() < 0.1);
@@ -269,7 +267,7 @@ fn stretch_header_controls_use_corner_positions_and_a_complete_collapsed_skin() 
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert_eq!(effects_control_rect(&output, "TIME STRETCHER"), expanded);
+    assert_eq!(screen(&output).node("TIME STRETCHER").rect(), expanded);
     assert_eq!(
         (app.stretch.source_bpm, app.stretch.target_bpm),
         (160.0, 120.0)
@@ -286,12 +284,7 @@ fn stretch_header_controls_use_corner_positions_and_a_complete_collapsed_skin() 
         "The help icon must support keyboard activation."
     );
     app.help.stretch = false;
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            egui::Id::new(("hardware-collapsed", "Time Stretcher")),
-            true,
-        )
-    });
+    click_named(&ctx, &mut app, "Collapse Time Stretcher");
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -367,13 +360,13 @@ fn musical_tools_collapsed_help_icons_preserve_processing_drafts() {
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let window = effects_control_rect(&output, title);
+        let window = screen(&output).node(title).rect();
         assert!(
             (window.height() - height).abs() < 0.1,
             "{title} must be collapsed."
         );
         assert!(
-            window.contains_rect(effects_control_rect(&output, help)),
+            window.contains_rect(screen(&output).node(help).rect()),
             "The collapsed header must keep {help} available."
         );
         assert!(!accessible_node(&output, help).1.is_disabled());
@@ -405,7 +398,7 @@ fn musical_tools_collapsed_help_icons_preserve_processing_drafts() {
         );
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert!(
-            (effects_control_rect(&output, title).height() - height).abs() < 0.1,
+            (screen(&output).node(title).rect().height() - height).abs() < 0.1,
             "Closing {help} must return to the collapsed tool."
         );
         assert_eq!(

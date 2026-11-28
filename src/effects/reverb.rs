@@ -1,37 +1,20 @@
 //! Compact 16-line signed-permuted Sylvester Hadamard FDN Reverb reusing
 //! `fx/reverb` topologies, adapted to arbitrary source sample rates and TailMode.
 use super::{Reverb, ReverbSpace, StereoTailEngine, TailMode, TptPole};
-use crate::fx::hadamard;
+use crate::fx::SpaceModel;
 use crate::fx::parts::{Line, bound};
+use crate::fx::reverb::{
+    LINE_SHARE, LINES, PERM, PSIGN, SIGN_IN, SIGN_OUT, base_lengths, hadamard,
+};
 use std::f64::consts::TAU;
 
-const LINES: usize = 16;
-const PERM: [usize; LINES] = [3, 10, 5, 14, 1, 12, 7, 0, 11, 2, 15, 6, 9, 4, 13, 8];
-const PSIGN: [f64; LINES] = [
-    1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0, -1.0, 1.0, -1.0,
-];
-const SIGN_IN: [f64; 8] = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0];
-const SIGN_OUT: [[f64; 8]; 2] = [
-    [1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0, -1.0],
-    [1.0, -1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0],
-];
-const LINE_SHARE: f64 = 0.353_553_390_593_273_8;
-
 fn base_ms(space: ReverbSpace) -> [f64; LINES] {
-    match space {
-        ReverbSpace::Room => [
-            11.3, 12.4, 13.7, 15.1, 16.6, 18.3, 20.1, 22.2, 24.4, 26.9, 29.7, 32.7, 36.0, 39.6,
-            43.6, 47.9,
-        ],
-        ReverbSpace::Hall => [
-            29.7, 32.5, 35.6, 39.0, 42.6, 46.7, 51.1, 55.9, 61.2, 67.0, 73.3, 80.2, 87.8, 96.1,
-            105.2, 113.4,
-        ],
-        ReverbSpace::Plate => [
-            7.1, 8.2, 9.5, 10.9, 12.6, 14.6, 16.8, 19.4, 22.5, 25.9, 30.0, 34.6, 40.0, 46.2, 53.5,
-            61.9,
-        ],
-    }
+    let model = match space {
+        ReverbSpace::Room => SpaceModel::Room,
+        ReverbSpace::Hall => SpaceModel::Hall,
+        ReverbSpace::Plate => SpaceModel::Plate,
+    };
+    base_lengths(model)
 }
 
 fn damp_pole(damping: f32, rate: f64) -> TptPole {

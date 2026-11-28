@@ -313,8 +313,6 @@ fn rejects_unknown_keys_missing_lanes_and_invalid_arrangement_data() {
             serde_json::json!(2401),
             "pitch must be",
         ),
-        ("/formatVersion", serde_json::json!(13), "cannot contain"),
-        ("/formatVersion", serde_json::json!(14), "cannot contain"),
         (
             "/lanes/5/eq/highCut",
             serde_json::json!(20_001),
@@ -357,6 +355,54 @@ fn rejects_unknown_keys_missing_lanes_and_invalid_arrangement_data() {
         let error = parse(&serde_json::to_vec(&changed).unwrap()).unwrap_err();
         assert!(error.contains(expected), "{pointer}: {error}");
     }
+}
+
+#[test]
+fn version_13_songs_reject_automation_fades_and_pitch_cents() {
+    let full = serde_json::to_value(Document::new(&project(), timestamp(0), timestamp(0))).unwrap();
+    let mut expected = project();
+    expected.master.bypass = false;
+    for track in &mut expected.tracks {
+        track.automation = Default::default();
+        track.eq = Default::default();
+        track.ducker = Default::default();
+        before_version_18(track);
+    }
+    for clip in &mut expected.clips {
+        clip.fades = Fades::default();
+        clip.pitch_cents = 0;
+    }
+    let mut document =
+        serde_json::to_value(Document::new(&expected, timestamp(0), timestamp(0))).unwrap();
+    document["formatVersion"] = 13.into();
+    with_earlier_booster_keys(&mut document);
+    before_version_27(&mut document, &mut expected);
+    assert_eq!(
+        parse(&serde_json::to_vec(&document).unwrap()).unwrap(),
+        expected
+    );
+
+    let mut with_automation = document.clone();
+    with_automation["lanes"][5]["automation"] = full["lanes"][5]["automation"].clone();
+    assert_eq!(
+        parse(&serde_json::to_vec(&with_automation).unwrap()).unwrap_err(),
+        "Version 13 lanes cannot contain automation."
+    );
+
+    let mut with_fades = document.clone();
+    with_fades["lanes"][63]["placements"][0]["fades"] =
+        full["lanes"][63]["placements"][0]["fades"].clone();
+    assert_eq!(
+        parse(&serde_json::to_vec(&with_fades).unwrap()).unwrap_err(),
+        "Version 13 placements cannot contain fades or pitchCents."
+    );
+
+    let mut with_pitch = document;
+    with_pitch["lanes"][63]["placements"][0]["pitchCents"] = (-150).into();
+    assert_eq!(
+        parse(&serde_json::to_vec(&with_pitch).unwrap()).unwrap_err(),
+        "Version 13 placements cannot contain fades or pitchCents."
+    );
 }
 
 #[test]

@@ -375,9 +375,9 @@ pub(super) fn list_wav_folder(
     })
 }
 
-/// How deep a sample folder may nest. The walk follows folder links, and
-/// `visited` holds the paths as they were reached, so a link that loops back
-/// makes ever longer paths; this stops it. Real libraries nest a few levels.
+/// How deep a sample folder may nest. Bounds deeply nested folder trees and
+/// any directory cycle that does not report `is_symlink()`. Real libraries
+/// nest a few levels.
 const MAX_FOLDER_DEPTH: usize = 64;
 
 pub(super) const SCAN_CANCELLED: &str = "The sample folder scan was cancelled.";

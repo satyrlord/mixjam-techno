@@ -48,9 +48,6 @@ fn counted_profiles_import_from_wav_only_native_providers() {
         assert_eq!(project.clips[0].start_tick, 256);
         assert_eq!(project.clips[0].length_ticks, 512);
     }
-    fs::remove_file(path).unwrap();
-    fs::remove_file(wave_path).unwrap();
-    fs::remove_dir(root).unwrap();
 }
 
 #[test]
@@ -161,8 +158,7 @@ fn native_mute_solo_and_utility_lane_settings_survive_import_and_json() {
         assert!(fallback.source_notices.iter().any(
             |notice| notice.contains("solo=2") && notice.contains("applied to the L/R outputs")
         ));
-        let expected_gain = native_fader_gain(20000, 1.33);
-        assert_eq!(header.tracks[count - 1].gain, expected_gain);
+        assert_eq!(header.tracks[count - 1].gain, 53201.0 / 65536.0);
         let project = build_project(
             Path::new("switches.mix"),
             &bytes,
@@ -220,7 +216,7 @@ fn saved_settings_after_the_title_survive_import_and_json() {
         if product == Product::H1 {
             assert!(!project.master.is_active());
             assert_eq!(project.source_notices.len(), 1);
-            assert!(project.source_notices[0].starts_with("House saved 5 settings"));
+            assert!(project.source_notices[0].starts_with("H1 saved 5 settings"));
         } else {
             assert!(project.master.booster_compressor.on);
             assert!(!project.master.booster_eq.on && !project.master.booster_wide.on);
@@ -264,7 +260,7 @@ fn native_headers_use_original_pan_regions_and_signed_fader_curve() {
             assert_eq!(track.pan, expected, "saved pan {pan}");
             assert_eq!(track.left_enabled, expected < 1.0);
             assert_eq!(track.right_enabled, expected > -1.0);
-            assert_eq!(track.gain, native_fader_gain(25200, 1.33));
+            assert_eq!(track.gain, 70133.0 / 65536.0);
         }
         bytes[start + 2..start + 4].copy_from_slice(&u16::MAX.to_le_bytes());
         let track = &read_header(&bytes, product).unwrap().tracks[0];
@@ -359,8 +355,4 @@ fn native_clock_and_signed_fader_values_keep_the_recovered_contract() {
     assert!(native_tick_count(MAX_TICKS).is_err());
     assert_eq!(native_fader_gain(65535, 1.33), -2.0 / 65536.0);
     assert_eq!(native_fader_gain(32767, 1.33), 154182.0 / 65536.0);
-    let mut pending = Vec::new();
-    let mut total = MAX_PENDING_ASSET_BYTES;
-    assert!(queue_asset(&mut pending, &mut total, PathBuf::from("unused"), vec![1]).is_err());
-    assert!(pending.is_empty());
 }

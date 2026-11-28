@@ -180,7 +180,6 @@ fn the_repeat_lane_snaps_to_its_steps_and_draws_them_as_steps() {
 fn the_repeat_gate_lane_snaps_to_five_percent_and_steps_down_from_full() {
     use mixjam_techno::application::automation::Lane;
     let (ctx, mut app) = fixture();
-    ctx.enable_accesskit();
     app.score_tools.automation_lane = Some(Lane::RepeatGate);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -339,7 +338,6 @@ fn an_empty_compression_lane_shows_the_full_compressor() {
 #[test]
 fn a_return_lane_spans_the_arrangement_and_edits_its_bus_in_one_undo_step() {
     let (ctx, mut app) = fixture();
-    ctx.enable_accesskit();
     app.score_tools.return_lane = Some(1);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);

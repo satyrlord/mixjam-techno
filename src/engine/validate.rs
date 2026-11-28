@@ -1,8 +1,8 @@
 //! What a project must satisfy to be played, saved, or opened.
 use super::{
-    FILTER_RESONANCE, MAX_CLIPS, MAX_KEYS, MAX_TICKS, PROJECT_SCHEMA_VERSION, Project,
-    SUPPORTED_BPMS, TRACK_COUNT, TRACK_MONO_BELOW, TRACK_WIDTH, check_pitch, sections_error,
-    validate_import_metadata,
+    FILTER_RESONANCE, ImportNotice, MAX_CLIPS, MAX_KEYS, MAX_TICKS, PROJECT_SCHEMA_VERSION,
+    Project, SUPPORTED_BPMS, SampleConflict, TRACK_COUNT, TRACK_MONO_BELOW, TRACK_WIDTH,
+    check_pitch, sections_error, validate_import_metadata,
 };
 use std::collections::HashSet;
 
@@ -88,6 +88,18 @@ impl Project {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_header()?;
+        self.validate_metadata()?;
+        self.validate_mix()?;
+        if self.clips.len() > MAX_CLIPS {
+            return Err("The project has too many clips.".into());
+        }
+        let imported_ids = self.validate_samples()?;
+        self.validate_clips(&imported_ids)?;
+        self.validate_timeline()
+    }
+
+    fn validate_header(&self) -> Result<(), String> {
         if self.schema_version != PROJECT_SCHEMA_VERSION {
             return Err("This project version is not supported.".into());
         }
@@ -98,17 +110,17 @@ impl Project {
         if self.pitch_ratio != 1.0 {
             return Err("Project pitch must be 1.0.".into());
         }
-        if self.import_notices.iter().any(|notice| {
-            !notice.source_bpm.is_finite()
-                || notice.source_bpm <= 0.0
-                || !SUPPORTED_BPMS.contains(&notice.target_bpm)
-        }) {
+        Ok(())
+    }
+
+    fn validate_metadata(&self) -> Result<(), String> {
+        if self.import_notices.iter().any(invalid_import_notice) {
             return Err("The project has invalid import tempo data.".into());
         }
         if self
             .source_settings
             .iter()
-            .any(|(key, value)| key.is_empty() || key.contains('\0') || value.contains('\0'))
+            .any(|(key, value)| invalid_source_setting(key, value))
         {
             return Err("The project has invalid saved source settings.".into());
         }
@@ -118,6 +130,10 @@ impl Project {
         }) {
             return Err("Each product needs one library binding with a nonempty root.".into());
         }
+        Ok(())
+    }
+
+    fn validate_mix(&self) -> Result<(), String> {
         self.validate_master_gain()?;
         self.master.validate()?;
         self.fx.validate()?;
@@ -125,11 +141,16 @@ impl Project {
             self.validate_return_lane(bus)?;
         }
         self.validate_tracks()?;
-        self.validate_keys()?;
-        if self.clips.len() > MAX_CLIPS {
-            return Err("The project has too many clips.".into());
-        }
-        let mut ids = HashSet::new();
+        self.validate_keys()
+    }
+
+    fn validate_samples(&self) -> Result<HashSet<u32>, String> {
+        let imported_ids = self.validate_sample_ids()?;
+        self.validate_sample_conflicts(&imported_ids)?;
+        Ok(imported_ids)
+    }
+
+    fn validate_sample_ids(&self) -> Result<HashSet<u32>, String> {
         let mut imported_ids = HashSet::new();
         // The open project holds the whole Sounds panel as imports, so its
         // count follows the library. The song and project readers' byte
@@ -149,40 +170,22 @@ impl Project {
                 return Err("Resolved and missing sample IDs must be unique.".into());
             }
         }
+        Ok(imported_ids)
+    }
+
+    fn validate_sample_conflicts(&self, imported_ids: &HashSet<u32>) -> Result<(), String> {
         if self.sample_conflicts.len() > 100_000 {
             return Err("The project has too many sample conflicts.".into());
         }
         let mut conflict_ids = HashSet::new();
         for conflict in &self.sample_conflicts {
-            let mut paths = HashSet::new();
-            let source_ids: HashSet<_> = conflict.sample_ids.iter().copied().collect();
-            if conflict.reference.trim().is_empty()
-                || conflict.reference.len() > 65_536
-                || conflict.reference.contains('\0')
-                || conflict.sample_ids.is_empty()
-                || conflict.sample_ids.len() > 100_000
-                || !(2..=100_000).contains(&conflict.candidates.len())
-                || conflict.selected >= conflict.candidates.len()
-                || conflict.candidates.iter().any(|path| {
-                    path.as_os_str().is_empty()
-                        || path.to_string_lossy().contains('\0')
-                        || !paths.insert(path)
-                })
-                || conflict.sample_ids.iter().any(|id| {
-                    !conflict_ids.insert(*id)
-                        || (!imported_ids.contains(id)
-                            && crate::products::Product::sample_key(*id).is_none())
-                })
-                || conflict
-                    .source_spans
-                    .iter()
-                    .any(|(id, ticks)| !source_ids.contains(id) || !(1..=MAX_TICKS).contains(ticks))
-            {
-                return Err(
-                    "The sample conflict has invalid references, choices, or timing.".into(),
-                );
-            }
+            validate_sample_conflict(conflict, imported_ids, &mut conflict_ids)?;
         }
+        Ok(())
+    }
+
+    fn validate_clips(&self, imported_ids: &HashSet<u32>) -> Result<(), String> {
+        let mut ids = HashSet::new();
         for c in &self.clips {
             if c.sample_id >= crate::products::IMPORTED_ID_START
                 && !imported_ids.contains(&c.sample_id)
@@ -192,23 +195,12 @@ impl Project {
             if !ids.insert(c.id) {
                 return Err("Clip IDs must be unique.".into());
             }
-            if c.track >= TRACK_COUNT
-                || c.length_ticks == 0
-                || c.start_tick
-                    .checked_add(c.length_ticks)
-                    .is_none_or(|end| end > MAX_TICKS)
-                || !valid_gain(c.gain)
-            {
-                return Err(format!(
-                    "Clip {} has invalid track, time, or volume data.",
-                    c.id
-                ));
-            }
-            if c.fades.fit(c.length_ticks) != c.fades {
-                return Err(format!("Clip {} has fades longer than the clip.", c.id));
-            }
-            check_pitch(c.pitch_cents, format_args!("Clip {} pitch", c.id))?;
+            Self::validate_clip_fields(c)?;
         }
+        Ok(())
+    }
+
+    fn validate_timeline(&self) -> Result<(), String> {
         if let Some([a, b]) = self.loop_region
             && (a >= b || b > MAX_TICKS)
         {
@@ -219,6 +211,67 @@ impl Project {
         }
         Ok(())
     }
+}
+
+fn invalid_import_notice(notice: &ImportNotice) -> bool {
+    !notice.source_bpm.is_finite()
+        || notice.source_bpm <= 0.0
+        || !SUPPORTED_BPMS.contains(&notice.target_bpm)
+}
+
+fn invalid_source_setting(key: &str, value: &str) -> bool {
+    key.is_empty() || key.contains('\0') || value.contains('\0')
+}
+
+fn validate_sample_conflict(
+    conflict: &SampleConflict,
+    imported_ids: &HashSet<u32>,
+    conflict_ids: &mut HashSet<u32>,
+) -> Result<(), String> {
+    if invalid_conflict_header(conflict)
+        || invalid_conflict_paths(conflict)
+        || invalid_conflict_ids(conflict, imported_ids, conflict_ids)
+        || invalid_conflict_spans(conflict)
+    {
+        return Err("The sample conflict has invalid references, choices, or timing.".into());
+    }
+    Ok(())
+}
+
+fn invalid_conflict_header(conflict: &SampleConflict) -> bool {
+    conflict.reference.trim().is_empty()
+        || conflict.reference.len() > 65_536
+        || conflict.reference.contains('\0')
+        || conflict.sample_ids.is_empty()
+        || conflict.sample_ids.len() > 100_000
+        || !(2..=100_000).contains(&conflict.candidates.len())
+        || conflict.selected >= conflict.candidates.len()
+}
+
+fn invalid_conflict_paths(conflict: &SampleConflict) -> bool {
+    let mut paths = HashSet::new();
+    conflict.candidates.iter().any(|path| {
+        path.as_os_str().is_empty() || path.to_string_lossy().contains('\0') || !paths.insert(path)
+    })
+}
+
+fn invalid_conflict_ids(
+    conflict: &SampleConflict,
+    imported_ids: &HashSet<u32>,
+    conflict_ids: &mut HashSet<u32>,
+) -> bool {
+    conflict.sample_ids.iter().any(|id| {
+        !conflict_ids.insert(*id)
+            || (!imported_ids.contains(id) && crate::products::Product::sample_key(*id).is_none())
+    })
+}
+
+fn invalid_conflict_spans(conflict: &SampleConflict) -> bool {
+    let source_ids: HashSet<_> = conflict.sample_ids.iter().copied().collect();
+    conflict
+        .source_spans
+        .iter()
+        .any(|(id, ticks)| !source_ids.contains(id) || !(1..=MAX_TICKS).contains(ticks))
 }
 
 /// A clip gain, or the master gain of a schema 3 or older song.

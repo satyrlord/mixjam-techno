@@ -18,6 +18,10 @@ These parts have their own pages:
   palettes](CACHE-AND-REPORTS.md#sample-measurements-and-palettes)
 - [Mechanical report](CACHE-AND-REPORTS.md#mechanical-report)
 
+Song scripts can read a saved Mastering board with `mixjam.load_board(path)`.
+Pass `trim` to change the gain of the loaded board. The JSON file holds the
+`master` object of a song.
+
 ## Settings
 
 The tools read private paths from `.env.local` at the repository root. Copy
@@ -41,7 +45,7 @@ repository root. If a tool needs a key that is missing, it stops and names the k
 
 | Tool | Usage | What it does |
 | --- | --- | --- |
-| `mixjam.py` | `from mixjam import Song, board, delay, reverb, drive` | Library. It writes format-26 songs. A song holds lanes, sections, clips, loops, phrases, fades, clip pitch and reverse, and automation. The automation lanes include Repeat gate, Pitch and Compression. A song also holds FX buses (delay, reverb, and drive returns) with their return lanes. It holds channel EQ (two peaks), drives, compressors, widths, duckers, pedal and FX keys, and the master board. The library also writes `.meta.json` (lane roles, sections, key). |
+| `mixjam.py` | `from mixjam import Song, board, delay, reverb, drive` | Library. It writes format-29 songs. A song holds lanes, sections, clips, loops, phrases, fades, clip pitch and reverse, and automation. The automation lanes include Repeat gate, Pitch and Compression. A song also holds FX buses (delay, reverb, and drive returns) with their return lanes. It holds channel EQ (two peaks), drives, compressors, widths, duckers, pedal and FX keys, and the master board. The library also writes `.meta.json` (lane roles, sections, key). |
 | `render.py` | `render.py SONG.mixjam OUT [--fit-gain DBFS] [--jobs N] [--no-master] [--cache DIR \| --no-cache]` | Renders each lane alone, up to 4 at a time by default, and the master once. Renders run below normal priority. On Windows, they stop when the tool stops. The premaster and the role stems are sums of the lane renders. The tool derives `audible.txt` from those renders. `--fit-gain` sets the master gain from the peak of the premaster. It rescales the lane files, the premaster, and the stems to that gain. If a lane is eligible and unchanged, the tool takes it from the [lane cache](CACHE-AND-REPORTS.md#lane-cache). |
 | `measure.py` | `measure.py SONG.mixjam OUT [--key "A minor"] > report.md` | The mechanical gate and the measurement report: sections, levels, tone, stereo, harmony, arrangement, phrase cuts, harmonic fit, stems, and targets. The gate includes the artist profile's working rules that a tool can check: faders at whole dB and whole phrases on tonal lanes. The report lists clip gains other than 0 dB for review. |
 | `phrase.py` | `phrase.py SONG.mixjam [--all]` | Finds clips that cut the phrase of their loop. Such a clip starts or ends inside the loop, and the lane does not continue the figure there. These cases pass. A repeated figure passes. A start in time on the phrase grid (on a bar or half-bar line) passes. An edge passes where another in-time clip of the lane or its twin plays across (an in-time crossfade). An approved device (`cuts` in the lane's metadata) passes. A fade out inside the phrase is still a cut. The tool does not check lanes with `"field": true` in their metadata (field recordings). The gate runs it on tonal lanes, with pads and atmospheres. `--all` adds effects and drums. |
@@ -69,9 +73,10 @@ the sounds of libraries with TEXT in their path. `--limit` caps the results.
 `env.py` reads `.env.local`, also when the file starts with a byte order mark.
 `harmony.py` holds keys, scales, and chords. `lanes.py` reads the lane roles of
 a song and sums lane renders for `render.py`, `audible.py`, and `clash.py`.
-`wavio.py` reads 24-bit PCM. `cli.py` reads the flags of the tools that parse
-their own. A flag in the last position, without its value, stops the tool with
-"FLAG needs a value.".
+`pitch_clock.py` integrates Pitch automation timing for `measure.py` and
+`phrase.py`. `wavio.py` reads 24-bit PCM. `cli.py` reads the flags of the tools
+that parse their own. A flag in the last position, without its value, stops the
+tool with "FLAG needs a value.".
 
 `render.py` and `audible.py` stop with "The song has no clips." for a song
 without clips. `render --stems` exits with code 3 when no track sounds.
@@ -129,6 +134,12 @@ the tools measure and print no targets.
 
 ## Tests
 
-`python -m unittest discover -s tools/tests -v` runs the tests of the tools in
-this folder, the runtime song helper, the Rust format check, the font checkout,
-and the album lookup.
+`python -m unittest discover -s tools/tests -v` runs these test suites:
+
+- the tools in this folder
+- the runtime song helper (`test_mixjam_song.py`)
+- the Rust format check (`test_rust_format.py`)
+- the font checkout (`test_font_checkout.py`)
+- the album lookup (`test_album_review_lookup.py`)
+- the change-measurement check (`test_measure_change.py`)
+- the raster asset check (`test_raster_assets.py`)

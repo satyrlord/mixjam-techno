@@ -10,7 +10,7 @@ pub use crate::{
     APP_VERSION, agent, album_review,
     audio::Pcm,
     compat::rejected_import_path,
-    effects::{EffectsState, MIN_ECHO_BEATS},
+    effects::EffectsState,
     engine::{
         CLIP_SILENCE_DB, Clip, FILTER_RESONANCE, Fade, FadeCurve, Fades, MAX_CLIP_GAIN,
         MAX_MIXER_GAIN_DB, MAX_PITCH_CENTS, MAX_SECTION_NAME, MAX_TICKS, MissingReference,
@@ -236,7 +236,7 @@ impl Session {
             player: None,
             render: None,
             render_dirty: true,
-            render_worker: RenderWorker::new(),
+            render_worker: RenderWorker::new()?,
             peaks: Default::default(),
             revision: 0,
             requested_revision: None,
@@ -378,32 +378,7 @@ impl Session {
             self.master.set_levels(project);
         }
     }
-    /// Advances devices and the render queue. Returns a suggested polling delay in milliseconds.
-    pub fn poll(&mut self) -> Option<u64> {
-        self.poll_capture();
-        self.poll_stretch();
-        let scan_delay = match (self.poll_wave_scan(), self.poll_export()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
-        self.poll_render();
-        let peaks_pending = self.peaks.get_mut().poll();
-        self.prepare_ahead();
-        if self.wants_playback
-            && !self.render_dirty
-            && self.requested_revision.is_none()
-            && !self.playing_mix()
-        {
-            self.wants_playback = false;
-        }
-        if self.playing_mix()
-            && !self.seek_pending
-            && let Some(player) = &self.player
-        {
-            self.cursor_tick =
-                (player.position_frames() as f64 / self.playback_frames_per_tick) as u32;
-        }
-        self.poll_recording();
+    fn report_priority_failure(&mut self) {
         if self.player.is_some()
             && !self.priority_reported
             && let Some(failure) = audio::priority_failure()
@@ -411,24 +386,66 @@ impl Session {
             self.priority_reported = true;
             self.error(failure);
         }
-        let delay = if self.render_worker.in_flight || self.is_stretching() || peaks_pending {
-            Some(20)
-        } else if self.playing_mix() || self.is_previewing() {
-            Some(30)
-        } else if self.is_recording() {
-            Some(40)
-        } else if self.player.is_some() {
-            // Refresh capture context and report worker results even when
-            // neither transport nor user input wakes the window.
-            Some(250)
-        } else {
-            None
-        };
-        match (delay, scan_delay) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
     }
+    fn sync_transport_after_poll(&mut self) {
+        if self.wants_playback
+            && !self.render_dirty
+            && self.requested_revision.is_none()
+            && !self.playing_mix()
+        {
+            self.wants_playback = false;
+        }
+        self.sync_cursor_tick();
+    }
+    /// Advances devices and the render queue. Returns a suggested polling delay in milliseconds.
+    pub fn poll(&mut self) -> Option<u64> {
+        self.poll_capture();
+        self.poll_stretch();
+        let scan_delay = min_delay(self.poll_wave_scan(), self.poll_export());
+        self.poll_render();
+        let peaks_pending = self.peaks.get_mut().poll();
+        self.prepare_ahead();
+        self.sync_transport_after_poll();
+        self.poll_recording();
+        self.report_priority_failure();
+        let busy =
+            self.render_worker.current_revision.is_some() || self.is_stretching() || peaks_pending;
+        let playing = self.playing_mix() || self.is_previewing();
+        poll_delay_ms(
+            busy,
+            playing,
+            self.is_recording(),
+            self.player.is_some(),
+            scan_delay,
+        )
+    }
+}
+
+fn min_delay(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    a.into_iter().chain(b).min()
+}
+
+fn poll_delay_ms(
+    busy: bool,
+    playing: bool,
+    recording: bool,
+    has_player: bool,
+    scan_delay: Option<u64>,
+) -> Option<u64> {
+    let delay = if busy {
+        Some(20)
+    } else if playing {
+        Some(30)
+    } else if recording {
+        Some(40)
+    } else if has_player {
+        // Refresh capture context and report worker results even when
+        // neither transport nor user input wakes the window.
+        Some(250)
+    } else {
+        None
+    };
+    min_delay(delay, scan_delay)
 }
 
 fn duration_ticks(frames: u64, rate: u32, bpm: f64) -> u32 {

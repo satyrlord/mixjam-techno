@@ -1,5 +1,4 @@
 //! Time Stretcher body. Rendering and file operations stay in Session.
-use super::rect_in;
 use super::*;
 
 /// The original tempos that the Time Stretcher offers, in BPM: a view range
@@ -93,26 +92,31 @@ pub(super) fn show(
 fn draw_source_selector(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>) -> Option<u32> {
     controls::well(ui, rect_in(bounds, PAD_X, 6.0, INNER_W, 40.0));
     let mut chosen_source = None;
-    at(ui, rect_in(bounds, 18.0, 11.0, 604.0, 30.0), |ui| {
-        let sounds = egui::ComboBox::from_id_salt("stretch-source")
-            .width(600.0)
-            .truncate()
-            .height(320.0)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .selected_text(source.name)
-            .show_ui(ui, |ui| {
-                ui.set_width(580.0);
-                let query = source_search_query(ui);
-                let indices = matching_source_indices(ui, source, &query);
-                let matches: Vec<_> = indices
-                    .iter()
-                    .map(|&index| &source.samples[index])
-                    .collect();
-                chosen_source = draw_source_rows(ui, &query, &matches, source.id);
-            })
-            .response;
-        name_control(sounds, "Source sound").hover_hint(source.name);
-    });
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(rect_in(bounds, 18.0, 11.0, 604.0, 30.0))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            let sounds = egui::ComboBox::from_id_salt("stretch-source")
+                .width(600.0)
+                .truncate()
+                .height(320.0)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .selected_text(source.name)
+                .show_ui(ui, |ui| {
+                    ui.set_width(580.0);
+                    let query = source_search_query(ui);
+                    let indices = matching_source_indices(ui, source, &query);
+                    let matches: Vec<_> = indices
+                        .iter()
+                        .map(|&index| &source.samples[index])
+                        .collect();
+                    chosen_source = draw_source_rows(ui, &query, &matches, source.id);
+                })
+                .response;
+            name_control(sounds, "Source sound").hover_hint(source.name);
+        },
+    );
     chosen_source
 }
 
@@ -506,13 +510,4 @@ fn draw_status_footer(
             true,
         )
         .clicked()
-}
-
-fn at(ui: &mut egui::Ui, rect: Rect, add: impl FnOnce(&mut egui::Ui)) {
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        add,
-    );
 }

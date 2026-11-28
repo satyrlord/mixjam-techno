@@ -6,7 +6,6 @@ use mixjam_techno::application::album_review::{
     collection::{self, Filter, Sort},
     covers::{CoverCache, CoverLoader, CoverOutcome},
 };
-use std::collections::BTreeMap;
 
 /// What the window shows and the covers it has loaded. The reviews load
 /// when the window or an agent first needs them.

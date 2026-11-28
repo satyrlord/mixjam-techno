@@ -28,11 +28,11 @@ names.
 ## Library loading
 
 A library scan shows Legend status text above a recessed dark progress rail.
-The Options library page holds them. While the application lists the files, a
-segment in the selection color moves along the rail. When the total is known,
-the fill shows the completed fraction. The Cancel library scan button sits
-beside the rail. The rail is 80 to 300 points wide and fits the space that is
-available. The text never overlaps the fill.
+The Sample libraries tool window holds them. While the application lists the
+files, a segment in the selection color moves along the rail. When the total is
+known, the fill shows the completed fraction. The Cancel library scan button
+sits beside the rail. The rail fits the available space and is 80 to 300
+points wide. The text never overlaps the fill.
 
 ## Tool rail
 
@@ -88,9 +88,9 @@ center is 12 points below the top, and the name is 2 points above the bottom.
 Separators replace the headings, each centered in a 12-point gap. This form
 fits every tool in a 768-point window. In a shorter window, the rail scrolls
 with the mouse wheel, or to keep the tool with keyboard focus visible. An
-engraved line marks each edge past which more tools lie. The material and
-icons paint one texel per physical pixel. The narrow chassis does not use the
-wide corner patches of the windows.
+engraved line marks each edge past which more tools lie. The rail icons paint
+one texel per physical pixel. The narrow rail chassis uses the same procedural
+panel without corner screws.
 
 The musical tools toggle their open state. Erase toggles its editing mode.
 Active toggles expose their selected state to accessibility. A collapsed
@@ -143,8 +143,8 @@ Nominal bars and audio duration stay separate facts.
 
 The waveform shows the lowest and highest sample of the sound per point, in
 its category color. Its scale follows the peak of the sound. It sits over a
-centre line in the category color at 45% opacity. If the waveform has no
-data yet, or the file cannot be read, the row shows only the centre line. The
+center line in the category color at 45% opacity. If the waveform has no
+data yet, or the file cannot be read, the row shows only the center line. The
 list draws only the rows on screen, and only those rows request waveforms.
 
 The list is one Tab stop. While it has focus, an Accent outline marks the

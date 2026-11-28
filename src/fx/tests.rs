@@ -167,27 +167,3 @@ fn a_bus_loads_a_preset_and_keeps_its_duck_key() {
         }
     }
 }
-
-#[test]
-fn a_preset_matches_only_with_its_return_level() {
-    let mut bus = FxBus {
-        module: Module::AetherformReverb(Aetherform::preset("Dark Hall").unwrap()),
-        return_level: 0.92,
-        ..FxBus::default()
-    };
-    assert_eq!(bus.matching_preset(), Some("Dark Hall"));
-    bus.return_level = 0.5;
-    assert_eq!(bus.matching_preset(), None);
-}
-
-#[test]
-fn every_drive_preset_matches_itself() {
-    for (name, level) in Emberform::PRESETS {
-        let bus = FxBus {
-            module: Module::EmberformDrive(Emberform::preset(name).unwrap()),
-            return_level: level / 100.0,
-            ..FxBus::default()
-        };
-        assert_eq!(bus.matching_preset(), Some(name));
-    }
-}

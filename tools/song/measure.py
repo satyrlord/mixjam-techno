@@ -41,6 +41,7 @@ import phrase  # noqa: E402
 from cli import option  # noqa: E402
 from pitch_clock import PitchClock  # noqa: E402
 from harmony import NOTES, scale  # noqa: E402
+from lanes import read_meta  # noqa: E402
 from mixjam import MELODIC, TICKS_PER_BAR, Sound, read_wav, ticks_of, twin_base  # noqa: E402
 
 
@@ -259,8 +260,9 @@ def main():
         raise SystemExit(__doc__)
     song_path, render = Path(args[0]), Path(args[1])
     document = json.loads(song_path.read_text(encoding='utf-8'))
-    meta_path = song_path.with_suffix('.meta.json')
-    meta = json.loads(meta_path.read_text(encoding='utf-8')) if meta_path.exists() else default_meta(document)
+    meta = read_meta(song_path)
+    if meta is None:
+        meta = default_meta(document)
     key = option(args, '--key', default=meta.get('key'))
     in_key = scale(key) if key else None
     bpm = document['song']['bpm']

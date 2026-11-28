@@ -76,7 +76,7 @@ enum AudioSource {
     Archive {
         path: PathBuf,
     },
-    T1Packed {
+    Packed {
         path: PathBuf,
     },
     Wave {
@@ -106,7 +106,7 @@ impl Library {
         let sample = self.sample_by_id(id)?;
         let source = self.sources.get(&id)?;
         let (AudioSource::Archive { path }
-        | AudioSource::T1Packed { path }
+        | AudioSource::Packed { path }
         | AudioSource::Wave { path, .. }) = source;
         let metadata = fs::metadata(path).ok()?;
         Some(AudioKey {
@@ -257,7 +257,7 @@ impl Library {
             Product::sample_key(*id).is_some_and(|(owner, _)| owner == product)
                 && matches!(
                     source,
-                    AudioSource::Archive { .. } | AudioSource::T1Packed { .. }
+                    AudioSource::Archive { .. } | AudioSource::Packed { .. }
                 )
         })
     }

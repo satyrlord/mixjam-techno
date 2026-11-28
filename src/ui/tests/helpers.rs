@@ -90,13 +90,6 @@ pub(super) fn reserve_settings_folder() -> TestFolder {
     TestFolder::new("mixjam-settings-ui")
 }
 
-/// Remove an `isolated_fixture`'s settings folder, if anything was saved.
-pub(super) fn remove_settings(root: &std::path::Path) {
-    if root.exists() {
-        std::fs::remove_dir_all(root).unwrap();
-    }
-}
-
 /// Choose `value` in the choice box named `name`, as a person does: open
 /// it, then click the item that it adds.
 pub(super) fn choose(ctx: &egui::Context, app: &mut MixJamApp, name: &str, value: &str) {
@@ -136,44 +129,6 @@ pub(super) fn press(
         vec![key_event(key, modifiers)],
         egui::Modifiers::NONE,
     )
-}
-
-/// Each theme in turn. Taking one sets its theme on this test's
-/// thread, and the loop body's fixture then adopts it.
-/// Each new item, and the end of the loop, first checks that the previous
-/// body's frames kept its theme, as `each_theme` does. The end returns the
-/// thread to Studio.
-pub(super) fn themes_in_turn() -> impl Iterator<Item = theme::Theme> {
-    let previous = std::rc::Rc::new(std::cell::Cell::new(None));
-    let check = {
-        let previous = previous.clone();
-        move || {
-            if let Some(earlier) = previous.get() {
-                assert_eq!(
-                    theme::current(),
-                    earlier,
-                    "the body's frames changed the theme"
-                );
-            }
-        }
-    };
-    let end = check.clone();
-    theme::Theme::ALL
-        .into_iter()
-        .inspect(move |&theme| {
-            check();
-            previous.set(Some(theme));
-            theme::paint_as(theme);
-        })
-        .chain(std::iter::from_fn(move || {
-            end();
-            theme::paint_as(theme::Theme::Studio);
-            None
-        }))
-}
-
-pub(super) fn effects_control_rect(output: &egui::FullOutput, name: &str) -> Rect {
-    screen(output).node(name).rect()
 }
 
 /// Click a control through accessibility, as the agent channel does.
@@ -273,19 +228,6 @@ pub(super) fn click(
 ) {
     pointer(context, app, pos, true, modifiers);
     pointer(context, app, pos, false, modifiers);
-}
-
-/// The colour a text shape's glyphs are drawn in: its override, else its
-/// first section's colour, with a placeholder resolved to the fallback.
-pub(super) fn drawn_text_color(text: &egui::epaint::TextShape) -> egui::Color32 {
-    text.override_text_color.unwrap_or_else(|| {
-        let color = text.galley.job.sections[0].format.color;
-        if color == egui::Color32::PLACEHOLDER {
-            text.fallback_color
-        } else {
-            color
-        }
-    })
 }
 
 pub(super) fn text_rect(output: &egui::FullOutput, label: &str) -> Rect {
@@ -408,16 +350,6 @@ pub(super) fn assert_fixed_window_holds_controls(
 /// Whether any accessible node carries this name.
 pub(super) fn has_control(output: &egui::FullOutput, name: &str) -> bool {
     screen(output).find_node(name).is_some()
-}
-
-/// How many accessible nodes carry this name.
-pub(super) fn named_count(output: &egui::FullOutput, name: &str) -> usize {
-    screen(output).named_count(name)
-}
-
-/// Whether a frame painted `text` anywhere.
-pub(super) fn shows_text(output: &egui::FullOutput, text: &str) -> bool {
-    screen(output).shows(text)
 }
 
 /// The fixture's library with 40 more sounds after its own, so the sound

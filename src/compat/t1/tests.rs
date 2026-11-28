@@ -158,16 +158,13 @@ fn rejects_truncated_footer_and_preserves_unresolved_kit_mapping() {
     assert!(missing.length_inferred);
 }
 
-struct Fixture(TestFolder);
-impl Fixture {
-    fn new() -> Self {
-        Self(TestFolder::new("t1-adapter"))
-    }
+fn fixture() -> TestFolder {
+    TestFolder::new("t1-adapter")
 }
 
 #[test]
 fn wav_only_provider_imports_native_ids_without_original_catalog_or_packed() {
-    let fixture = Fixture::new();
+    let fixture = fixture();
     let bytes = legacy_format::wav::PcmWave {
         sample_rate: 22_050,
         channels: 1,
@@ -175,7 +172,7 @@ fn wav_only_provider_imports_native_ids_without_original_catalog_or_packed() {
     }
     .encode()
     .unwrap();
-    fs::write(fixture.0.join("r1test.wav"), bytes).unwrap();
+    fs::write(fixture.join("r1test.wav"), bytes).unwrap();
     let metadata = crate::catalog::WaveMetadata {
         native_id: 731,
         code: "r1test.\x70xd".into(),
@@ -187,26 +184,26 @@ fn wav_only_provider_imports_native_ids_without_original_catalog_or_packed() {
         pcm_digest: None,
     };
     let mut library = Library::empty();
-    library.import_wav_folder(&fixture.0, 180.0).unwrap();
+    library.import_wav_folder(&fixture, 180.0).unwrap();
     library
-        .register_wav_product(Product::T1, &fixture.0, &[metadata])
+        .register_wav_product(Product::T1, &fixture, &[metadata])
         .unwrap();
     let mut mix = Mix::default();
     mix.set_cell(0, 0, 731, 0).unwrap();
     footer(&mut mix, [0; 8]);
-    let path = fixture.0.join("song.mix");
+    let path = fixture.join("song.mix");
     fs::write(&path, mix.to_bytes()).unwrap();
     let project = load(&path, &library).unwrap();
     assert_eq!(project.clips[0].sample_id, 100_731);
     // Catalog bars can differ from physical audio length.
     assert_eq!(project.clips[0].length_ticks, 512);
     assert_eq!(library.read_pcm(100_731).unwrap().frames(), 29_400);
-    assert!(!fixture.0.join("\x50XD").exists());
+    assert!(!fixture.join("\x50XD").exists());
 }
 
 #[test]
 fn moved_external_wavs_select_first_and_retain_all_conflict_candidates() {
-    let fixture = Fixture::new();
+    let fixture = fixture();
     let bytes = legacy_format::wav::PcmWave {
         sample_rate: 22_050,
         channels: 2,
@@ -214,10 +211,10 @@ fn moved_external_wavs_select_first_and_retain_all_conflict_candidates() {
     }
     .encode()
     .unwrap();
-    let wave_path = fixture.0.join("take.wav");
+    let wave_path = fixture.join("take.wav");
     fs::write(&wave_path, &bytes).unwrap();
     let mut library = Library::empty();
-    library.import_wav_folder(&fixture.0, 180.0).unwrap();
+    library.import_wav_folder(&fixture, 180.0).unwrap();
     let mut mix = Mix::default();
     mix.set_cell(0, 0, 1880, 0).unwrap();
     mix.set_cell(4, 1, 1880, 0).unwrap();
@@ -229,11 +226,11 @@ fn moved_external_wavs_select_first_and_retain_all_conflict_candidates() {
         category: text("voice"),
     });
     mix.trailer = saved.to_bytes(&mix).unwrap();
-    let song_path = fixture.0.join("song.mix");
+    let song_path = fixture.join("song.mix");
     fs::write(&song_path, mix.to_bytes()).unwrap();
     let project = load(&song_path, &library).unwrap();
     assert_eq!(fs::read(&project.imported_samples[0].path).unwrap(), bytes);
-    let duplicate_folder = fixture.0.join("other");
+    let duplicate_folder = fixture.join("other");
     fs::create_dir(&duplicate_folder).unwrap();
     fs::write(duplicate_folder.join("take.wav"), &bytes).unwrap();
     library.import_wav_folder(&duplicate_folder, 180.0).unwrap();
@@ -342,8 +339,8 @@ fn empty_saved_paths_make_distinct_missing_sources() {
 #[cfg(windows)]
 #[test]
 fn a_rejected_path_stays_missing_on_open_and_reopen() {
-    let fixture = Fixture::new();
-    let wave_path = fixture.0.join("take.wav");
+    let fixture = fixture();
+    let wave_path = fixture.join("take.wav");
     let bytes = legacy_format::wav::PcmWave {
         sample_rate: 44_100,
         channels: 1,
@@ -352,7 +349,7 @@ fn a_rejected_path_stays_missing_on_open_and_reopen() {
     .encode()
     .unwrap();
     fs::write(&wave_path, bytes).unwrap();
-    let library = Library::open_wav_folder(&fixture.0, 180.0).unwrap();
+    let library = Library::open_wav_folder(&fixture, 180.0).unwrap();
 
     let mut mix = Mix::default();
     mix.set_cell(0, 0, 1880, 0).unwrap();
@@ -365,7 +362,7 @@ fn a_rejected_path_stays_missing_on_open_and_reopen() {
         category: text("voice"),
     });
     mix.trailer = saved.to_bytes(&mix).unwrap();
-    let mix_path = fixture.0.join("song.mix");
+    let mix_path = fixture.join("song.mix");
     fs::write(&mix_path, mix.to_bytes()).unwrap();
 
     let (opened, _) = crate::project_io::open(&mix_path, &library).unwrap();
@@ -376,14 +373,14 @@ fn a_rejected_path_stays_missing_on_open_and_reopen() {
     assert_eq!(missing.metadata["saved_path"], reference);
     assert!(missing.reason.contains("needs an absolute drive"));
 
-    let song_path = fixture.0.join("song.mixjam");
+    let song_path = fixture.join("song.mixjam");
     crate::project_io::save(&opened, &song_path).unwrap();
     let (reopened, library) = crate::project_io::open(&song_path, &library).unwrap();
     assert_eq!(reopened.missing_sample(id), Some(missing));
 
     let mut session = crate::application::Session::headless(std::sync::Arc::new(library), reopened)
         .unwrap()
-        .with_settings_root(fixture.0.join("settings"));
+        .with_settings_root(fixture.join("settings"));
     session.resolve_missing_sample(id, &wave_path).unwrap();
     assert!(session.missing_sample(id).is_none());
     assert_eq!(session.project().clips[0].sample_id, id);
@@ -391,8 +388,8 @@ fn a_rejected_path_stays_missing_on_open_and_reopen() {
 
 #[test]
 fn preserves_relative_wav_references_distinct_ids_and_native_origin() {
-    let fixture = Fixture::new();
-    let wave_path = fixture.0.join("take.wav");
+    let fixture = fixture();
+    let wave_path = fixture.join("take.wav");
     let bytes = legacy_format::wav::PcmWave {
         sample_rate: 22_050,
         channels: 2,
@@ -414,13 +411,7 @@ fn preserves_relative_wav_references_distinct_ids_and_native_origin() {
         });
     }
     mix.trailer = saved.to_bytes(&mix).unwrap();
-    let project = convert(
-        &mix,
-        &fixture.0.join("song.mix"),
-        &Library::empty(),
-        resolve,
-    )
-    .unwrap();
+    let project = convert(&mix, &fixture.join("song.mix"), &Library::empty(), resolve).unwrap();
     assert_eq!(project.imported_samples.len(), 2);
     assert_eq!(project.imported_samples[0].id, IMPORTED_ID_START);
     assert_eq!(project.imported_samples[1].id, IMPORTED_ID_START + 1);
@@ -437,13 +428,7 @@ fn preserves_relative_wav_references_distinct_ids_and_native_origin() {
     assert_eq!(project.clips[1].length_ticks, 384);
     assert_eq!(fs::read(&wave_path).unwrap(), bytes);
     fs::remove_file(&wave_path).unwrap();
-    let missing = convert(
-        &mix,
-        &fixture.0.join("song.mix"),
-        &Library::empty(),
-        resolve,
-    )
-    .unwrap();
+    let missing = convert(&mix, &fixture.join("song.mix"), &Library::empty(), resolve).unwrap();
     assert!(missing.imported_samples.is_empty());
     assert_eq!(missing.missing_samples.len(), 2);
     assert_eq!(missing.clips.len(), 2);
@@ -477,7 +462,7 @@ fn preserves_relative_wav_references_distinct_ids_and_native_origin() {
 
 #[test]
 fn empty_library_preserves_catalog_lengths_and_all_native_placements() {
-    let fixture = Fixture::new();
+    let fixture = fixture();
     let sample = crate::catalog::WaveMetadata {
         native_id: 731,
         code: "fixture.pxd".into(),
@@ -492,7 +477,7 @@ fn empty_library_preserves_catalog_lengths_and_all_native_placements() {
     mix.set_cell(0, 0, sample.native_id as u16, 0).unwrap();
     mix.set_cell(12, 2, sample.native_id as u16, 4).unwrap();
     footer(&mut mix, [0; 8]);
-    let path = fixture.0.join("missing-native.mix");
+    let path = fixture.join("missing-native.mix");
     fs::write(&path, mix.to_bytes()).unwrap();
     let bytes = fs::read(&path).unwrap();
     let parsed = Mix::parse(&bytes).unwrap();
@@ -567,17 +552,17 @@ fn rejected_import_path_with_blank_or_control_stem_becomes_a_valid_placeholder()
 
 #[test]
 fn failed_native_library_load_keeps_notice_in_opened_project() {
-    let fixture = Fixture::new();
+    let fixture = fixture();
     let mut library = Library::empty();
     // Point the T1 installation binding to a folder lacking its sample catalog.
-    library.bind_source_root_for_test(Product::T1, fixture.0.clone());
+    library.bind_source_root_for_test(Product::T1, fixture.to_path_buf());
     let mut mix = Mix::default();
     mix.set_cell(0, 0, 731, 0).unwrap();
     footer(&mut mix, [0; 8]);
-    let song_path = fixture.0.join("broken-root.mix");
+    let song_path = fixture.join("broken-root.mix");
     fs::write(&song_path, mix.to_bytes()).unwrap();
     let project = load(&song_path, &library).unwrap();
-    let expected = legacy_format::library::Library::load(&fixture.0)
+    let expected = legacy_format::library::Library::load(&fixture)
         .unwrap_err()
         .to_string();
     assert!(

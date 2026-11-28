@@ -52,8 +52,8 @@ clip and press Shift+F10. The menu sets these values:
 - Reverse.
 
 The fade out ends where the sound of the clip ends. This can be before the end
-of the clip, so a phrase that stops suddenly can fade away. Pitch does not
-change the length or the timing of the clip.
+of the clip, so a phrase that stops suddenly can fade to silence. Pitch does
+not change the length or the timing of the clip.
 
 If the clip's audio is missing, Preview is disabled. Select **Resolve
 manually** in the clip menu to choose its audio file.

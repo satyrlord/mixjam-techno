@@ -385,14 +385,6 @@ fn a_drive_return_arrives_with_its_dry_in_offline_and_holds_true_peak_ceiling() 
             Some(0.2 * ((*seed >> 8) as f32 / (1u32 << 23) as f32 - 1.0))
         })
         .collect();
-    let mut dry_only = vec![0.0_f32; frames * 2];
-    for i in 0..frames {
-        dry_only[i * 2] = noise[i];
-        dry_only[i * 2 + 1] = noise[i];
-    }
-    let mut empty = ReturnsProcessor::new(&FxBuses::default(), 120.0);
-    empty.process(&mut dry_only, None);
-    let _ = dry_only;
 
     // Cross-correlate Drive wet against un-delayed input to verify exact `lat` alignment,
     // AND compare mixed (dry + wet) vs shifted input to confirm 0-sample dry-vs-wet delta.
@@ -481,14 +473,13 @@ fn fx_solo_and_live_meters_track_buses_cleanly() {
     // Solo bus 0: mutes dry mix and bus 1, keeping only bus 0 return.
     control.set_fx_solo(0, true);
     let mut solo_block = vec![0.4_f32; frames * 2];
-    let mut zero_sends = vec![0.0_f32; frames * 2 * BUSES];
+    let zero_sends = vec![0.0_f32; frames * 2 * BUSES];
     // Feed nothing to bus 0 now; compare silent solo against un-soloed dry=0.4.
     processor.process(&mut solo_block, Some(&zero_sends));
     assert!(
         solo_block.iter().all(|s| s.abs() < 0.35),
         "dry leaked through solo"
     );
-    let _ = &mut zero_sends;
 }
 
 #[test]
@@ -501,23 +492,29 @@ fn an_empty_bus_returns_silence() {
 
 #[test]
 fn a_synced_echo_arrives_on_the_beat_despite_the_limiter() {
+    let control = MasterControl::new(&crate::master::MasterChain::default());
     let delay = Echoform {
-        division_l: crate::fx::Division::Quarter,
-        division_r: crate::fx::Division::Quarter,
-        ping_pong: false,
-        low_cut: 20.0,
-        high_cut: 20_000.0,
-        mod_depth: 0.0,
-        duck_amount: 0.0,
         feedback: 0.0,
-        character: crate::fx::DelayCharacter::Digital,
-        ..Echoform::default()
+        ..plain_delay()
     };
-    let mut processor = ReturnsProcessor::new(&buses(Module::EchoformDelay(delay)), 125.0);
-    let lat = processor.latency_samples();
-    let out = feed(&mut processor, 30_000, |i| if i == 0 { 0.5 } else { 0.0 });
-    let first = out.chunks(2).position(|f| f[0].abs() > 0.05).unwrap();
-    assert!((first as i64 - (21_168 + lat as i64)).abs() <= 2, "{first}");
+    let settings = buses(Module::EchoformDelay(delay));
+    control.set_returns(&settings);
+    let live = ReturnsProcessor::live(control, 125.0);
+    assert_eq!(live.latency_samples(), 0);
+    for mut processor in [live, ReturnsProcessor::new(&settings, 125.0)] {
+        let expected = 21_168 + processor.latency_samples();
+        let out = feed(&mut processor, 30_000, |i| if i == 0 { 0.5 } else { 0.0 });
+        let first = out
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .position(|f| f[0].abs() > 0.05)
+            .unwrap();
+        assert!(
+            first.abs_diff(expected) <= 2,
+            "first {first}, expected {expected}"
+        );
+    }
 }
 
 #[test]

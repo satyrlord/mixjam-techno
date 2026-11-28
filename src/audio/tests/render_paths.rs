@@ -92,12 +92,7 @@ fn stems_sum_exact(mix: &Mix, project: &Project) {
 
 fn check_live_offline_parity(played: &[f32], exported: &[f32]) {
     let n = played.len().min(exported.len());
-    let rms = |s: &[f32]| -> f64 {
-        (s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / n as f64)
-            .sqrt()
-            .max(1e-12)
-    };
-    let delta_db = 20.0 * (rms(&played[..n]) / rms(&exported[..n])).log10();
+    let delta_db = rms_db_delta(played, exported);
     assert!(
         delta_db.abs() <= 0.5,
         "Live vs Offline RMS delta {delta_db:.2} dB > 0.5 dB"

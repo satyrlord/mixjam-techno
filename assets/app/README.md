@@ -13,11 +13,17 @@ resampling, in the `40` subfolder. It serves the nominal 40-point header at
 100% display scaling, the only scale in scope. The UI draws it at exactly one
 image pixel per display pixel. The header does not resize the image at run
 time.
+
 The helper does not change the canonical PNG. Run it with `--check` to compare
-the PNG format, transparency, antialiased edges, the header PNG, and every ICO
-size with a fresh derivation. The helper uses only Pillow 12.3.0 from
-`local-data/icon-renderer`. You do not need Python or Pillow to build or run
-the app.
+these items with a fresh derivation:
+
+- the PNG format
+- the transparency and antialiased edges
+- the header PNG
+- every ICO size
+
+The helper uses only Pillow 12.3.0 from `local-data/icon-renderer`. You do not
+need Python or Pillow to build or run the application.
 
 To install the renderer in a new checkout, run:
 

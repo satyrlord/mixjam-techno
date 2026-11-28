@@ -20,14 +20,9 @@ fn read_line_frac(line: &Line, delay: f64) -> f64 {
     } else if delay >= 2.0 {
         line.read(delay)
     } else {
-        let whole = delay.floor() as usize;
-        let f = delay - whole as f64;
-        let a = if whole == 0 {
-            0.0
-        } else {
-            f64::from(line.at(whole))
-        };
-        let b = f64::from(line.at(whole + 1));
+        let f = delay - 1.0;
+        let a = f64::from(line.at(1));
+        let b = f64::from(line.at(2));
         a + (b - a) * f
     }
 }

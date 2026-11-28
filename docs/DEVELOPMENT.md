@@ -116,14 +116,14 @@ It gives the Booster pedals their format-16 keys.
 ### Change measurements
 
 Run this command to measure complexity and duplication on an uncommitted
-change without running coverage:
+change, without a coverage run:
 
 ~~~powershell
 python tools/measure-change.py
 ~~~
 
-When the owner explicitly invokes `run-quality-gate` and asks for a full gate
-or coverage run, unlock `cargo llvm-cov` and pass `--lcov` for CRAP scoring:
+When the owner explicitly invokes `run-quality-gate` for a full gate or
+coverage run, unlock `cargo llvm-cov`. Pass `--lcov` to compute CRAP scores:
 
 ~~~powershell
 $env:MIXJAM_ALLOW_LLVM_COV = '1'

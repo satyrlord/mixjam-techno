@@ -130,10 +130,7 @@ fn files_shows_the_fixed_folder_only_in_fixed_mode_and_checks_it_inline() {
     // A valid folder shows its help instead.
     values.fixed_song_folder = Some(std::env::temp_dir());
     let output = settled(&ctx, Page::Files, &mut values, &facts);
-    assert!(shows_text(
-        &output,
-        "An existing folder, chosen or typed as a full path."
-    ));
+    assert!(screen(&output).shows("An existing folder, chosen or typed as a full path."));
 }
 
 #[test]
@@ -175,10 +172,7 @@ fn files_checks_that_a_new_fixed_folder_exists_before_apply() {
     let reason = values.validate_apply().unwrap_err();
     let output = settled(&ctx, Page::Files, &mut values, &facts);
     assert_eq!(screen(&output).text(&reason).color(), roles().coral);
-    assert!(!shows_text(
-        &output,
-        "An existing folder, chosen or typed as a full path."
-    ));
+    assert!(!screen(&output).shows("An existing folder, chosen or typed as a full path."));
 }
 
 #[test]
@@ -187,7 +181,7 @@ fn reduced_quality_is_a_warning_not_an_error() {
     let facts = OptionsFacts::default();
     let mut values = AppOptions::default();
     let output = settled(&ctx, Page::Audio, &mut values, &facts);
-    assert!(!shows_text(&output, QUALITY_REDUCED));
+    assert!(!screen(&output).shows(QUALITY_REDUCED));
     assert_eq!(screen(&output).node(SAMPLE_QUALITY).value(), Some("High"));
     values.sample_playback_quality = SampleQuality::Low;
     let output = settled(&ctx, Page::Audio, &mut values, &facts);
@@ -208,7 +202,7 @@ fn device_details_stay_closed_until_opened() {
     let mut values = AppOptions::default();
     let output = settled(&ctx, Page::Audio, &mut values, &facts);
     assert!(has_control(&output, DEVICE_DETAILS));
-    assert!(!shows_text(&output, &facts.buffer_status));
+    assert!(!screen(&output).shows(&facts.buffer_status));
     assert!(!has_control(&output, SAVE_CAPTURE));
     // Opening the disclosure reports nothing and changes no value.
     assert_eq!(
@@ -216,7 +210,7 @@ fn device_details_stay_closed_until_opened() {
         []
     );
     let output = settled(&ctx, Page::Audio, &mut values, &facts);
-    assert!(shows_text(&output, &facts.buffer_status));
+    assert!(screen(&output).shows(&facts.buffer_status));
     assert_eq!(values, AppOptions::default());
     assert_eq!(
         click(&ctx, Page::Audio, &mut values, &facts, SAVE_CAPTURE),

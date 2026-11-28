@@ -1,10 +1,10 @@
 //! The lane ducker: it lowers its track while another track, its key,
 //! sounds, such as a bass that makes room for the kick.
 //!
-//! The key is the key track's own signal after its EQ, compressor, width,
-//! automation, fader, and pan, before its own ducker, so duckers never
-//! chain, and without the master gain, so the master gain does not change
-//! how far a track ducks. A muted key, or
+//! The key is the key track's own signal after its Repeat, EQ, drive,
+//! compressor, width, automation, fader, and pan, before its own ducker, so
+//! duckers never chain, and without the master gain, so the master gain does
+//! not change how far a track ducks. A muted key, or
 //! one that Solo leaves out, does not duck. The ducker follows the key's
 //! peak and lowers its track by as much as the key rises over the
 //! threshold, never by more than the depth; the attack and release smooth
@@ -499,7 +499,7 @@ mod tests {
             let bass = 0.5 * (std::f64::consts::TAU * 80.0 * i as f64 / 44_100.0).sin();
             *sample = bass * f64::from(run.gain(key, &mut state));
         }
-        // High-pass energy > 4 kHz via 4th-order difference proxy around click.
+        // First-order difference RMS proxy for high-frequency click splash around attack.
         let mut splash = 0.0_f64;
         for w in ducked[1000..1100].windows(2) {
             let d = w[1] - w[0];

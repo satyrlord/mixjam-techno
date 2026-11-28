@@ -81,13 +81,7 @@ fn lower_panel_divider_resizes_retains_height_and_preserves_arrangement() {
 #[test]
 fn the_divider_stops_where_the_sounds_panel_keeps_its_height() {
     let (ctx, mut app) = fixture();
-    app.set_layout(|layout| {
-        layout.sounds = true;
-        layout.boards = true;
-    });
     app.open_sounds_panel();
-    app.set_layout(|layout| layout.boards = true);
-    app.resolve_room();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(app.panels.room.sounds && app.panels.room.boards);
@@ -126,7 +120,7 @@ fn f_maximises_the_score_and_f_again_restores_the_rail_and_the_lower_panel() {
     ctx.enable_accesskit();
     app.set_layout(|layout| layout.sounds = true);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert!(has_control(&output, "New") && shows_text(&output, "MIXER"));
+    assert!(has_control(&output, "New") && screen(&output).shows("MIXER"));
     let press = |app: &mut MixJamApp| {
         frame(
             &ctx,
@@ -154,7 +148,7 @@ fn f_maximises_the_score_and_f_again_restores_the_rail_and_the_lower_panel() {
     let output = press(&mut app);
     assert!(app.session.layout().maximised);
     assert!(!has_control(&output, "New"), "The rail hides.");
-    assert!(!shows_text(&output, "MIXER"), "The lower panel hides.");
+    assert!(!screen(&output).shows("MIXER"), "The lower panel hides.");
     // The top bar, the score toolbar and the status bar stay.
     for name in ["Play / pause (Space)", "Help", "Follow", "Tools", "Boards"] {
         assert!(has_control(&output, name), "{name} stays.");
@@ -167,7 +161,7 @@ fn f_maximises_the_score_and_f_again_restores_the_rail_and_the_lower_panel() {
     assert!(app.session.layout().tool_names && app.session.layout().boards);
     let output = press(&mut app);
     assert!(!app.session.layout().maximised);
-    assert!(has_control(&output, "New") && shows_text(&output, "MIXER"));
+    assert!(has_control(&output, "New") && screen(&output).shows("MIXER"));
 
     // Typing keeps the letter.
     focus_control(&ctx, &mut app, &output, "Find a sound");
@@ -212,7 +206,7 @@ fn maximise_button_and_either_panel_switch_restore_the_layout() {
             layout, original,
             "{switch} keeps the previous panel choices."
         );
-        assert!(has_control(&output, "New") && shows_text(&output, "MIXER") == boards);
+        assert!(has_control(&output, "New") && screen(&output).shows("MIXER") == boards);
         click_named(&ctx, &mut app, "Maximise the score");
         click_named(&ctx, &mut app, "Maximise the score");
         assert!(!app.session.layout().maximised, "The button toggles.");
@@ -266,7 +260,7 @@ fn the_sounds_panel_opens_folds_and_hides_in_a_maximised_score() {
         "warm pulse 2",
         "Sounds",
     ] {
-        assert_eq!(named_count(&output, name), 1, "{name} has one home.");
+        assert_eq!(screen(&output).named_count(name), 1, "{name} has one home.");
     }
     // The fold button folds it, and the strip opens it again.
     click_named(&ctx, &mut app, "Fold the Sounds panel");
@@ -324,10 +318,11 @@ fn starting_with_sounds_opens_the_sounds_panel_and_folds_the_lower_panel() {
 }
 
 #[test]
-fn starting_with_mastering_or_effects_opens_the_lower_panel_on_its_tab() {
+fn starting_with_a_board_opens_the_lower_panel_on_its_tab() {
     use mixjam_techno::application::options::StartingModule;
     let (_, app) = fixture();
     for (start, module) in [
+        (StartingModule::Mixer, BottomModule::Mixer),
         (StartingModule::Mastering, BottomModule::Mastering),
         (StartingModule::Effects, BottomModule::FxReturns),
     ] {
@@ -354,29 +349,6 @@ fn starting_with_mastering_or_effects_opens_the_lower_panel_on_its_tab() {
             "{module:?} must open the lower panel."
         );
     }
-}
-
-#[test]
-fn starting_with_the_mixer_opens_the_mixer_board() {
-    let (_, app) = fixture();
-    let root = crate::test_folder::TestFolder::new("mixjam-ui-start-mix");
-    let mut session = Session::headless(
-        Arc::new(Library::fixture(app.session.library().samples.to_vec())),
-        app.session.project().clone(),
-    )
-    .unwrap()
-    .with_settings_root(root.join("settings"));
-    let mut options = session.options().clone();
-    options.starting_module = mixjam_techno::application::options::StartingModule::Mixer;
-    session
-        .apply_options(options, session.options_revision(), false)
-        .unwrap();
-    let app = MixJamApp::from_session(session, "UI fixture".into(), false);
-    assert_eq!(app.boards.module, BottomModule::Mixer);
-    assert!(
-        app.session.layout().boards,
-        "The Mixer startup option opens the lower panel on the Mixer board."
-    );
 }
 
 #[test]
@@ -407,7 +379,7 @@ fn small_windows_give_the_sounds_list_room_and_the_panel_opened_last_wins() {
             panel.height() >= room::SOUNDS_MIN_HEIGHT,
             "{size:?} {panel:?}"
         );
-        assert!(!shows_text(&output, "MIXER"));
+        assert!(!screen(&output).shows("MIXER"));
         // A board button in the rail takes the height back. Click it at this
         // size: in a larger window both panels fit and it would fold.
         frame_at_size(
@@ -476,4 +448,84 @@ fn the_inspector_switch_shows_and_folds_it() {
     assert!(!has_control(&output, "Show the Inspector"));
     click_named(&ctx, &mut app, "Inspector");
     assert!(!app.session.layout().maximised);
+}
+
+#[test]
+fn capture_requires_the_requested_layout_but_interactive_start_can_report_a_save_error() {
+    let root = crate::test_folder::TestFolder::new("mixjam-ui-capture-layout");
+    let blocked = root.join("file");
+    std::fs::write(&blocked, b"file").unwrap();
+    let session = || {
+        Session::headless(Arc::new(Library::empty()), Project::default())
+            .unwrap()
+            .with_settings_root(blocked.clone())
+    };
+    for view in ["", "maximised"] {
+        let result = MixJamApp::with_capture(
+            session(),
+            String::new(),
+            false,
+            (Some(root.join("view.bmp")), view.into()),
+        );
+        let error = result
+            .err()
+            .expect("An invalid capture layout must stop startup");
+        assert!(
+            error.contains("Cannot create the settings folder"),
+            "{error}"
+        );
+    }
+    let app = MixJamApp::from_session(session(), String::new(), false);
+    assert!(app.status_error && app.status.contains("Cannot create the settings folder"));
+}
+
+#[test]
+fn capture_waits_for_visible_waveforms_and_accepts_unavailable_audio() {
+    use mixjam_techno::application::PeakState;
+
+    let (ctx, mut app) = fixture();
+    let folder = crate::test_folder::TestFolder::new("mixjam-capture-peaks");
+    app.capture.path = Some(folder.join("capture.bmp"));
+    let draw_capture = |app: &mut MixJamApp| {
+        let output = ctx.run(Default::default(), |ctx| app.capture(ctx));
+        output.viewport_output.values().any(|viewport| {
+            viewport
+                .commands
+                .iter()
+                .any(|command| matches!(command, egui::ViewportCommand::Screenshot(_)))
+        })
+    };
+    // Hold the worker queue until well past the first three frames.
+    for _ in 0..5 {
+        assert!(matches!(app.session.sample_peaks(999), PeakState::Pending));
+        assert!(!draw_capture(&mut app));
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        app.session.poll();
+        if matches!(app.session.sample_peaks(999), PeakState::Unavailable) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(draw_capture(&mut app));
+}
+
+#[test]
+#[should_panic(expected = "Cannot save UI capture")]
+fn failed_screenshot_write_stops_the_capture() {
+    let folder = TestFolder::new("mixjam-failed-capture-write");
+    let (ctx, mut app) = fixture();
+    app.capture.path = Some(folder.to_path_buf());
+    let event = egui::Event::Screenshot {
+        viewport_id: egui::ViewportId::ROOT,
+        user_data: egui::UserData::default(),
+        image: Arc::new(egui::ColorImage::from_rgba_unmultiplied([1, 1], &[0; 4])),
+    };
+    let input = egui::RawInput {
+        events: vec![event],
+        ..Default::default()
+    };
+    let _ = ctx.run(input, |ctx| app.capture(ctx));
 }

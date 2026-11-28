@@ -105,16 +105,6 @@ fn grid_body(ui: &mut egui::Ui, state: &mut AlbumReviewState, shelf: &Shelf) {
     footer(ui, state);
 }
 
-/// The width of a `controls::button` with this label.
-fn button_width(ui: &egui::Ui, label: &str) -> f32 {
-    let text = ui
-        .painter()
-        .layout_no_wrap(label.into(), FontId::proportional(13.0), roles().ink)
-        .size()
-        .x;
-    (text + 26.0).max(72.0)
-}
-
 fn chip(ui: &mut egui::Ui, label: &str, active: bool, name: &str) -> Response {
     let role = if active {
         controls::ButtonRole::Primary
@@ -156,43 +146,72 @@ fn filter_rows(
     state
         .grid
         .update(revision, reviews, &state.filter, state.sort);
+    ui.horizontal_wrapped(|ui| genre_row(ui, state));
+    active_filters(ui, state, results);
+}
+
+fn genre_row(ui: &mut egui::Ui, state: &mut AlbumReviewState) {
     let genres = &state.grid.genres;
     let hidden = genres.len().saturating_sub(TOP_GENRES);
-    ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new("Genres").color(roles().legend).strong());
-        for (index, (genre, count)) in genres.iter().enumerate() {
-            let active = state.filter.genres.contains(genre);
-            if !state.genres_expanded && index >= TOP_GENRES && !active {
-                continue;
-            }
-            let usable = active || state.grid.has_results[index];
-            let label = format!("{genre} ({count})");
-            // A disabled chip draws in its own scope, which does not wrap by
-            // itself; start a new row when it would not fit.
-            if ui.available_size_before_wrap().x < button_width(ui, &label) {
-                ui.end_row();
-            }
-            let response = ui
-                .add_enabled_ui(usable, |ui| {
-                    chip(ui, &label, active, &format!("Genre filter: {genre}"))
-                })
-                .inner
-                .disabled_hint("No album has this tag together with the selection.");
-            if response.clicked() && !state.filter.genres.remove(genre) {
-                state.filter.genres.insert(genre.clone());
-            }
+    ui.label(egui::RichText::new("Genres").color(roles().legend).strong());
+    for (index, (genre, count)) in genres.iter().enumerate() {
+        let active = state.filter.genres.contains(genre);
+        if !state.genres_expanded && index >= TOP_GENRES && !active {
+            continue;
         }
-        if hidden > 0 {
-            let label = if state.genres_expanded {
-                "Show fewer".to_string()
-            } else {
-                format!("+{hidden} more")
-            };
-            if controls::button(ui, &label, controls::ButtonRole::Secondary).clicked() {
-                state.genres_expanded = !state.genres_expanded;
-            }
+        if genre_chip(ui, genre, *count, active, state.grid.has_results[index])
+            && !state.filter.genres.remove(genre)
+        {
+            state.filter.genres.insert(genre.clone());
         }
+    }
+    genre_expansion(ui, hidden, &mut state.genres_expanded);
+}
+
+fn genre_chip(
+    ui: &mut egui::Ui,
+    genre: &str,
+    count: usize,
+    active: bool,
+    has_results: bool,
+) -> bool {
+    let usable = active || has_results;
+    let label = format!("{genre} ({count})");
+    // A disabled chip draws in its own scope, which does not wrap by
+    // itself; start a new row when it would not fit.
+    if ui.available_size_before_wrap().x < controls::button_width(ui, &label) {
+        ui.end_row();
+    }
+    let response = ui
+        .add_enabled_ui(usable, |ui| {
+            chip(ui, &label, active, &format!("Genre filter: {genre}"))
+        })
+        .inner
+        .disabled_hint("No album has this tag together with the selection.");
+    response.clicked()
+}
+
+fn genre_expansion(ui: &mut egui::Ui, hidden: usize, expanded: &mut bool) {
+    if hidden > 0 {
+        let label = if *expanded {
+            "Show fewer".to_string()
+        } else {
+            format!("+{hidden} more")
+        };
+        if controls::button(ui, &label, controls::ButtonRole::Secondary).clicked() {
+            *expanded = !*expanded;
+        }
+    }
+}
+
+fn remove_filter_chips(ui: &mut egui::Ui, values: &mut std::collections::BTreeSet<String>) {
+    values.retain(|value| {
+        let chip = controls::button(ui, &format!("{value} ×"), controls::ButtonRole::Secondary);
+        !name_control(chip, &format!("Remove filter: {value}")).clicked()
     });
+}
+
+fn active_filters(ui: &mut egui::Ui, state: &mut AlbumReviewState, results: bool) {
     if state.filter.is_empty() {
         return;
     }
@@ -202,27 +221,8 @@ fn filter_rows(
                 .color(roles().legend)
                 .strong(),
         );
-        let mut remove_artist = None;
-        let mut remove_genre = None;
-        for artist in &state.filter.artists {
-            let chip =
-                controls::button(ui, &format!("{artist} ×"), controls::ButtonRole::Secondary);
-            if name_control(chip, &format!("Remove filter: {artist}")).clicked() {
-                remove_artist = Some(artist.clone());
-            }
-        }
-        for genre in &state.filter.genres {
-            let chip = controls::button(ui, &format!("{genre} ×"), controls::ButtonRole::Secondary);
-            if name_control(chip, &format!("Remove filter: {genre}")).clicked() {
-                remove_genre = Some(genre.clone());
-            }
-        }
-        if let Some(artist) = remove_artist {
-            state.filter.artists.remove(&artist);
-        }
-        if let Some(genre) = remove_genre {
-            state.filter.genres.remove(&genre);
-        }
+        remove_filter_chips(ui, &mut state.filter.artists);
+        remove_filter_chips(ui, &mut state.filter.genres);
         if results
             && controls::button(ui, "Clear filters", controls::ButtonRole::Secondary).clicked()
         {
@@ -442,22 +442,22 @@ fn credits(ui: &mut egui::Ui) {
         "Cover art",
         "Covers are shown under fair use to identify each album. All rights stay with \
          their copyright holders. Select Display cover art to download a cover. The \
-         application keeps it only in its cover cache. Each album page \
-         names the cover's source.",
+         application keeps it only in its cover cache. Where a review includes a source, \
+         its album page has a Cover source link. Sources include the following sites.",
         &[
             (
                 "Wikimedia Commons and Wikipedia",
-                "The source of most cover links.",
+                "Artwork from file pages and album articles.",
                 "https://commons.wikimedia.org/",
             ),
             (
                 "Deezer",
-                "The cover link of Quake.",
+                "Artwork from album listings.",
                 "https://www.deezer.com/",
             ),
             (
                 "Bandcamp",
-                "The cover link of The Ocean Palace.",
+                "Artwork from album release pages.",
                 "https://bandcamp.com/",
             ),
         ],

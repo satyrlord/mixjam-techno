@@ -37,10 +37,10 @@ A `pitch` lane is 0 before its first point, so it needs no extra point at 0
 there. It moves in straight lines in cents. It adds to the own pitch of each
 clip. It runs before the Repeat lane. It must be back at 0 before a later clip
 on the lane. A clip keeps its length. If the lane slows a clip, the clip ends at
-its end. If the lane speeds it up, its sound ends where its source runs out. The
-mechanical gate follows this speed clock. It does so when it checks the source
-duration, the silent gaps, and the source window at the end of a clip. This
-includes reversal.
+its end. If the lane increases playback speed, its sound ends where its source
+ends. The mechanical gate follows this speed clock. It does so when it checks
+the source duration, the silent gaps, and the source window at the end of a
+clip. This includes reversal.
 
 A `compression` lane sets the compressor mix from 0 to 100 percent. The
 writer adds points at 100 before the first point if needed. The mix changes
@@ -77,7 +77,7 @@ ranges of all lane, clip, and automation controls are in
 
 ## Earlier songs
 
-The song tools accept formats 18 to 26. `render.py` does not pass sample folders
+The song tools accept formats 18 to 29. `render.py` does not pass sample folders
 to the application. `measure.py` checks linked paths from its working directory.
 For an earlier song or a library-relative WAV, make a working copy in the
 [current song format](../../docs/SONG-FORMAT.md).

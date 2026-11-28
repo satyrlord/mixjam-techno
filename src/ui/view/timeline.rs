@@ -92,7 +92,7 @@ pub(super) struct HeaderChanges {
 
 impl MixJamApp {
     pub(in super::super) fn timeline(&mut self, ui: &mut egui::Ui) {
-        if !self.sections.bookmarks {
+        if !self.session.options().show_section_bookmarks {
             self.cancel_section_edit();
         }
         let overview = self.song_overview(ui);
@@ -252,7 +252,7 @@ impl MixJamApp {
         ui.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(labels)
-                .id_salt(("track_labels", self.boards.master_view_generation)),
+                .id_salt(("track_labels", self.boards.view_generation)),
             |ui| {
                 ui.set_clip_rect(labels.intersect(ui.clip_rect()));
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -307,7 +307,7 @@ impl MixJamApp {
             );
             ruler_painter.rect_filled(rect, 0.0, roles().accent.gamma_multiply(0.14));
         }
-        let tags = if self.sections.bookmarks {
+        let tags = if self.session.options().show_section_bookmarks {
             section_tags(
                 ui,
                 &ruler_painter,
@@ -318,6 +318,26 @@ impl MixJamApp {
         } else {
             Vec::new()
         };
+        self.paint_bar_numbers(ui, frame, ruler_clip, ruler, &tags);
+        let dragging = self.ruler_gestures(ui, &ruler_response, ruler);
+        if self.session.options().show_section_bookmarks {
+            if !dragging {
+                self.section_gestures(&ruler_response, ruler, &tags);
+            }
+            self.section_rename_editor(ui, ruler);
+        }
+    }
+
+    fn paint_bar_numbers(
+        &self,
+        ui: &egui::Ui,
+        frame: &ScoreFrame,
+        ruler_clip: Rect,
+        ruler: Rect,
+        tags: &[(u32, Rect)],
+    ) {
+        let bar_width = frame.bar_width;
+        let ruler_painter = ui.painter().with_clip_rect(ruler_clip);
         let first_bar = ((ruler_clip.left() - ruler.left()) / bar_width)
             .floor()
             .max(0.0) as u32;
@@ -351,7 +371,10 @@ impl MixJamApp {
                 },
             );
         }
-        let start = controls::primary_drag_start(ui, &ruler_response);
+    }
+
+    fn ruler_gestures(&mut self, ui: &egui::Ui, ruler_response: &Response, ruler: Rect) -> bool {
+        let start = controls::primary_drag_start(ui, ruler_response);
         if self.score.loop_start.is_none()
             && let Some(origin) = start
         {
@@ -359,11 +382,16 @@ impl MixJamApp {
         }
         let dragging = self.score.loop_start.is_some();
         if !dragging
-            && controls::primary_clicked(ui, &ruler_response)
+            && controls::primary_clicked(ui, ruler_response)
             && let Some(pos) = ruler_response.interact_pointer_pos()
         {
             self.seek(self.position_tick(pos.x, ruler, false));
         }
+        self.finish_ruler_drag(ui, ruler);
+        dragging
+    }
+
+    fn finish_ruler_drag(&mut self, ui: &egui::Ui, ruler: Rect) {
         // Releasing another button clears egui's drag, but the loop is
         // still anchored until the primary button is released.
         if ui.input(|i| i.pointer.button_released(egui::PointerButton::Primary))
@@ -376,12 +404,6 @@ impl MixJamApp {
             let region = loop_region(start, end);
             let result = self.session.edit(EditCommand::SetLoop(Some(region)));
             self.apply(result);
-        }
-        if self.sections.bookmarks {
-            if !dragging {
-                self.section_gestures(&ruler_response, ruler, &tags);
-            }
-            self.section_rename_editor(ui, ruler);
         }
     }
 

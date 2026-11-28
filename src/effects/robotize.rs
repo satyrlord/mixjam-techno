@@ -1,5 +1,6 @@
 //! 16x FIR oversampled Ring Modulator and SSB Hilbert Frequency Shifter.
 use super::{Robotize, RobotizeMode, run_oversampled_16x};
+use crate::master::dsp::flush;
 use std::f64::consts::TAU;
 
 const HILBERT_I: [f64; 4] = [
@@ -38,7 +39,7 @@ impl ApBank {
             self.x2[i] = self.x1[i];
             self.x1[i] = x;
             self.y2[i] = self.y1[i];
-            self.y1[i] = if y.abs() < 1e-30 { 0.0 } else { y };
+            self.y1[i] = flush(y);
             x = y;
         }
         x
@@ -46,7 +47,7 @@ impl ApBank {
 }
 
 /// Quantize Robotize carrier to whole cycles per loop when a cycle fits below Nyquist limit.
-pub(super) fn robotize_frequency(hz: f64, sample_rate: f64, loop_frames: Option<usize>) -> f64 {
+fn robotize_frequency(hz: f64, sample_rate: f64, loop_frames: Option<usize>) -> f64 {
     const RATE_FRACTION: f64 = 0.45;
     let frequency = hz.min(sample_rate * RATE_FRACTION);
     let Some(frames) = loop_frames else {

@@ -1,10 +1,7 @@
 //! File-backed sample admission: compressed sources and canonical PCM WAV.
 
 use crate::packed::{self, DecodeOptions, HeaderKind};
-use std::{
-    fmt,
-    path::{Path, PathBuf},
-};
+use std::{fmt, path::Path};
 
 #[derive(Debug)]
 pub struct PlaybackError(pub String);
@@ -52,7 +49,7 @@ pub fn wave_duration_bytes(bytes: &[u8]) -> Result<i32, PlaybackError> {
     if wave.channels == 1 {
         length = length.wrapping_shl(1);
     }
-    if u16::from_le_bytes(bytes[34..36].try_into().unwrap()) == 8 {
+    if wave.bits == 8 {
         length = length.wrapping_shl(1);
     }
     length = match wave.sample_rate {
@@ -141,7 +138,7 @@ fn wave_layout(path: &Path, bytes: &[u8]) -> Result<WaveLayout, PlaybackError> {
             "Native WAV length heuristic exceeds the source file".into(),
         ));
     }
-    let bits = u16::from_le_bytes(bytes[34..36].try_into().unwrap());
+    let bits = wave.bits;
     let align = usize::from(wave.channels * (bits / 8));
     let input_len = effective as usize - 44;
     if !input_len.is_multiple_of(align) {
@@ -179,18 +176,19 @@ pub struct FileSample {
     pcm: Vec<i16>,
 }
 impl FileSample {
-    pub fn from_bytes(path: PathBuf, bytes: &[u8]) -> Result<Self, PlaybackError> {
+    pub fn from_bytes(path: &Path, bytes: &[u8]) -> Result<Self, PlaybackError> {
         if bytes.starts_with(b"RIFF") {
             return Self::from_wave(path, bytes);
         }
         let header = packed::parse_header(bytes)?;
         if header.kind != HeaderKind::Metadata || bytes[4] >= 128 {
             return Err(PlaybackError(
-                "File playback needs a metadata packed with a nonnegative native length byte"
+                "File playback needs a packed sample with metadata and a nonnegative native \
+                 length byte"
                     .into(),
             ));
         }
-        admit_path(&path)?;
+        admit_path(path)?;
         if bytes.len() as u64 > NATIVE_FILE_BYTES {
             return Err(PlaybackError(
                 "Sample file exceeds the native signed byte range".into(),
@@ -212,8 +210,8 @@ impl FileSample {
     }
     /// Original canonical PCM WAV path: first source lane, half gain, and
     /// nearest sample hold at the admitted 11.025/22.05/44.1 kHz rates.
-    pub fn from_wave(path: PathBuf, bytes: &[u8]) -> Result<Self, PlaybackError> {
-        let layout = wave_layout(&path, bytes)?;
+    pub fn from_wave(path: &Path, bytes: &[u8]) -> Result<Self, PlaybackError> {
+        let layout = wave_layout(path, bytes)?;
         let input = &bytes[44..layout.effective];
         let mut pcm = Vec::with_capacity(layout.total);
         for frame in input.chunks_exact(layout.align) {
@@ -245,7 +243,7 @@ mod tests {
         }
         .encode()
         .unwrap();
-        assert!(FileSample::from_wave("empty.wav".into(), &empty).is_err());
+        assert!(FileSample::from_wave(Path::new("empty.wav"), &empty).is_err());
         let mut pcm = crate::wav::PcmWave {
             sample_rate: 44100,
             channels: 1,
@@ -254,13 +252,13 @@ mod tests {
         .encode()
         .unwrap();
         pcm[20..22].copy_from_slice(&3u16.to_le_bytes());
-        assert!(FileSample::from_wave("float.wav".into(), &pcm).is_err());
+        assert!(FileSample::from_wave(Path::new("float.wav"), &pcm).is_err());
         pcm[20..22].copy_from_slice(&1u16.to_le_bytes());
         pcm.splice(12..12, b"JUNK\x04\0\0\0test".iter().copied());
         let length = pcm.len() as u32 - 8;
         pcm[4..8].copy_from_slice(&length.to_le_bytes());
         assert!(crate::wav::PcmWave::parse(&pcm).is_ok());
-        assert!(FileSample::from_wave("metadata.wav".into(), &pcm).is_err());
+        assert!(FileSample::from_wave(Path::new("metadata.wav"), &pcm).is_err());
     }
 
     fn packed(count: u32, stream: &[u8]) -> Vec<u8> {
@@ -274,7 +272,7 @@ mod tests {
     #[test]
     fn a_packed_file_starts_at_the_header_word_and_keeps_the_whole_last_run() {
         let stream = [0xf8, 1, 0x81, 0x82, 0x80, 0x7f, 0x83, 1];
-        let sample = FileSample::from_bytes("a.pxd".into(), &packed(8, &stream)).unwrap();
+        let sample = FileSample::from_bytes(Path::new("a.pxd"), &packed(8, &stream)).unwrap();
         assert_eq!(
             sample.samples(),
             [74, 76, 80, 80, 78, 84, 86, 90, 90, 88, 94]
@@ -284,15 +282,15 @@ mod tests {
     #[test]
     fn a_packed_file_may_end_four_samples_early_but_not_five() {
         // One literal makes one sample. A count of five leaves four missing.
-        let sample = FileSample::from_bytes("a.pxd".into(), &packed(5, &[255, 129])).unwrap();
+        let sample = FileSample::from_bytes(Path::new("a.pxd"), &packed(5, &[255, 129])).unwrap();
         assert_eq!(sample.samples(), [74, 76]);
         assert!(matches!(
-            FileSample::from_bytes("a.pxd".into(), &packed(6, &[255, 129])),
+            FileSample::from_bytes(Path::new("a.pxd"), &packed(6, &[255, 129])),
             Err(PlaybackError(text)) if text == "Incomplete packed audio: 5 samples missing"
         ));
         // A huge count over a tiny stream fails without a large allocation.
         assert!(FileSample::from_bytes(
-            "a.pxd".into(),
+            Path::new("a.pxd"),
             &packed(packed::MAX_DECODED_SAMPLES as u32, &[255, 129])
         )
         .is_err());
@@ -301,10 +299,10 @@ mod tests {
     #[test]
     fn a_packed_file_rejects_malformed_opcodes_and_audio_only_headers() {
         for stream in [&[0xf9u8][..], &[0xff], &[1], &[0xf5, 0, 1, 2]] {
-            assert!(FileSample::from_bytes("a.pxd".into(), &packed(2, stream)).is_err());
+            assert!(FileSample::from_bytes(Path::new("a.pxd"), &packed(2, stream)).is_err());
         }
         let metadata = packed(2, &[255, 129, 255, 128]);
-        assert!(FileSample::from_bytes("a.pxd".into(), &metadata[5..]).is_err());
+        assert!(FileSample::from_bytes(Path::new("a.pxd"), &metadata[5..]).is_err());
     }
 
     #[test]
@@ -320,7 +318,7 @@ mod tests {
         wav[4..8].copy_from_slice(&(data_bytes + 36).to_le_bytes());
         wav[40..44].copy_from_slice(&data_bytes.to_le_bytes());
         wav.resize(44 + data_bytes as usize, 0);
-        let sample = FileSample::from_wave("long.wav".into(), &wav).unwrap();
+        let sample = FileSample::from_wave(Path::new("long.wav"), &wav).unwrap();
         assert_eq!(sample.samples().len(), data_bytes as usize / 2);
         assert!(wave_duration_bytes(&wav).unwrap() > 0);
     }
@@ -352,7 +350,7 @@ mod tests {
         ];
         for bytes in cases {
             let checked = check_wave(Path::new("a.wav"), &bytes);
-            let loaded = FileSample::from_wave("a.wav".into(), &bytes);
+            let loaded = FileSample::from_wave(Path::new("a.wav"), &bytes);
             assert_eq!(
                 checked.map_err(|error| error.0),
                 loaded.map(drop).map_err(|error| error.0)

@@ -210,25 +210,3 @@ pub(super) fn listen_key(
         _ => Action::None,
     }
 }
-
-/// A shared text button, such as Import details.
-pub(super) fn button(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    text: &str,
-    enabled: bool,
-    primary: bool,
-) -> Response {
-    controls::button_at(
-        ui,
-        rect,
-        text,
-        text,
-        if primary {
-            controls::ButtonRole::Primary
-        } else {
-            controls::ButtonRole::Secondary
-        },
-        enabled,
-    )
-}

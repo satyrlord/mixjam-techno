@@ -142,8 +142,16 @@ fn in_place_continuing_steps_match_full_transaction_across_controls() {
         (s, ids[0], ids[1])
     };
     let (mut session, clip1, clip2) = setup();
+    let assert_coalesced = |session: &mut Session, before: &Project, expected: &Project| {
+        assert_eq!(session.project(), expected);
+        assert!(session.history_step(false).unwrap());
+        assert_eq!(session.project(), before);
+        assert!(session.history_step(true).unwrap());
+        assert_eq!(session.project(), expected);
+    };
 
     // 1. SetTempo (valid & invalid)
+    let before = session.project().clone();
     session.edit(EditCommand::SetTempo(135.0)).unwrap();
     let mut ref_s = Session::headless(session.library.clone(), session.project().clone()).unwrap();
     let gen0 = session.editor.generation();
@@ -156,9 +164,10 @@ fn in_place_continuing_steps_match_full_transaction_across_controls() {
         .edit_discrete(EditCommand::SetTempo(123.0))
         .unwrap_err();
     assert_eq!(err_in_place, err_full);
-    assert_eq!(session.project(), ref_s.project());
+    assert_coalesced(&mut session, &before, ref_s.project());
 
     // 2. SetTrack + SetMaster + SetEffects + SetAutomation + SetReturnAutomation + SetClip + SetClipSounds
+    let before = session.project().clone();
     let mut t = session.project().tracks[0].clone();
     t.gain = 0.7;
     session
@@ -198,14 +207,16 @@ fn in_place_continuing_steps_match_full_transaction_across_controls() {
             })
             .unwrap_err()
     );
-    assert_eq!(session.project(), ref_s.project());
+    assert_coalesced(&mut session, &before, ref_s.project());
 
+    let before = session.project().clone();
+    let master_gain = session.project().master_gain;
     let mut mixer_tracks = session.project().tracks.clone();
     mixer_tracks[1].gain = 0.7;
     session
         .edit(EditCommand::SetMixer {
             tracks: mixer_tracks.clone(),
-            master_gain: 0.9,
+            master_gain,
         })
         .unwrap();
     ref_s = Session::headless(session.library.clone(), session.project().clone()).unwrap();
@@ -213,17 +224,18 @@ fn in_place_continuing_steps_match_full_transaction_across_controls() {
     session
         .edit(EditCommand::SetMixer {
             tracks: mixer_tracks.clone(),
-            master_gain: 0.9,
+            master_gain,
         })
         .unwrap();
     ref_s
         .edit_discrete(EditCommand::SetMixer {
             tracks: mixer_tracks,
-            master_gain: 0.9,
+            master_gain,
         })
         .unwrap();
-    assert_eq!(session.project(), ref_s.project());
+    assert_coalesced(&mut session, &before, ref_s.project());
 
+    let before = session.project().clone();
     let mut master = session.project().master;
     master.trim = -2.0;
     session.edit(EditCommand::SetMaster(master)).unwrap();
@@ -231,8 +243,9 @@ fn in_place_continuing_steps_match_full_transaction_across_controls() {
     master.trim = -4.0;
     session.edit(EditCommand::SetMaster(master)).unwrap();
     ref_s.edit_discrete(EditCommand::SetMaster(master)).unwrap();
-    assert_eq!(session.project(), ref_s.project());
+    assert_coalesced(&mut session, &before, ref_s.project());
 
+    let before = session.project().clone();
     let mut fx = session.project().fx;
     fx.buses[0].return_level = 0.4;
     session.edit(EditCommand::SetEffects(fx)).unwrap();
@@ -240,8 +253,9 @@ fn in_place_continuing_steps_match_full_transaction_across_controls() {
     fx.buses[0].return_level = 0.6;
     session.edit(EditCommand::SetEffects(fx)).unwrap();
     ref_s.edit_discrete(EditCommand::SetEffects(fx)).unwrap();
-    assert_eq!(session.project(), ref_s.project());
+    assert_coalesced(&mut session, &before, ref_s.project());
 
+    let before = session.project().clone();
     let c1 = session
         .project()
         .clips
@@ -286,8 +300,9 @@ fn in_place_continuing_steps_match_full_transaction_across_controls() {
             reverse: c1.reverse,
         })
         .unwrap();
-    assert_eq!(session.project(), ref_s.project());
+    assert_coalesced(&mut session, &before, ref_s.project());
 
+    let before = session.project().clone();
     session
         .edit(EditCommand::SetClipSounds(vec![
             ClipSound {
@@ -329,8 +344,9 @@ fn in_place_continuing_steps_match_full_transaction_across_controls() {
     ref_s
         .edit_discrete(EditCommand::SetClipSounds(c_sounds))
         .unwrap();
-    assert_eq!(session.project(), ref_s.project());
+    assert_coalesced(&mut session, &before, ref_s.project());
 
+    let before = session.project().clone();
     session
         .begin_automation_gesture(0, crate::automation::Lane::Volume)
         .unwrap();
@@ -365,9 +381,10 @@ fn in_place_continuing_steps_match_full_transaction_across_controls() {
             }],
         })
         .unwrap();
-    assert_eq!(session.project(), ref_s.project());
     session.end_automation_gesture();
+    assert_coalesced(&mut session, &before, ref_s.project());
 
+    let before = session.project().clone();
     session.begin_return_gesture(0).unwrap();
     session
         .edit(EditCommand::SetReturnAutomation {
@@ -397,5 +414,5 @@ fn in_place_continuing_steps_match_full_transaction_across_controls() {
             }],
         })
         .unwrap();
-    assert_eq!(session.project(), ref_s.project());
+    assert_coalesced(&mut session, &before, ref_s.project());
 }

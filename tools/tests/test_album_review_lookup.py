@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 
@@ -47,6 +48,18 @@ class LookupTests(unittest.TestCase):
 
     def test_lucene_phrases_escape_quotes_and_backslashes(self):
         self.assertEqual(lookup.phrase('Say "Hi" \\ now'), '"Say \\"Hi\\" \\\\ now"')
+
+    def test_missing_cover_article_is_empty_and_service_failures_propagate(self):
+        for status in (404, 503):
+            error = HTTPError("https://example.org", status, "response", {}, None)
+            with self.subTest(status=status), patch.object(lookup, "get_json", side_effect=error):
+                if status == 404:
+                    self.assertEqual(lookup.cover("A", "B", page="B")["coverUrl"], "")
+                else:
+                    with self.assertRaises(HTTPError):
+                        lookup.cover("A", "B", page="B")
+                    with self.assertRaises(HTTPError):
+                        lookup.wiki_search("B")
 
     def test_cover_links_lose_tracking_parameters_only(self):
         self.assertEqual(

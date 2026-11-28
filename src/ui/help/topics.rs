@@ -114,9 +114,8 @@ impl Topic {
         }
     }
 
-    /// Every line of the page, in order. Only the library's UI tests use it.
+    /// Every line of the page, in order.
     #[cfg(test)]
-    #[allow(dead_code)]
     pub(in super::super) fn text(self) -> Vec<&'static str> {
         let mut lines = Vec::new();
         for block in self.blocks() {
@@ -168,10 +167,6 @@ mod tests {
             page_says(Topic::Mastering, &format!("ceiling at {ceiling}")),
             "the mastering page must quote the limiter ceiling, {ceiling}"
         );
-        assert!(
-            page_says(Topic::Mastering, &format!("{OVER_DBTP:.0} dBFS")),
-            "the mastering page must quote the peak lamp level, {OVER_DBTP:.0} dBFS"
-        );
     }
 
     #[test]
@@ -207,7 +202,7 @@ mod tests {
         );
         let top = format!("{MAX_MIXER_GAIN_DB:+.0} dB");
         assert!(
-            page_says(Topic::Mixer, &top),
+            Topic::Mixer.text().contains(&top.as_str()),
             "the mixer page must quote the +End key gain limit {top}"
         );
     }

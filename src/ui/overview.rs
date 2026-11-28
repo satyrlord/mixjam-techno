@@ -273,48 +273,10 @@ impl MixJamApp {
         let span = overview_span(project, cursor, view.ticks());
         let lane = rect.x_range().shrink(INSET);
         let x = |tick: f32| lane.min + tick / span * lane.span();
-        let sections = self.sections.bookmarks && !project.sections.is_empty();
+        let sections =
+            self.session.options().show_section_bookmarks && !project.sections.is_empty();
         if sections {
-            let current = project
-                .sections
-                .iter()
-                .rposition(|section| section.start_tick <= cursor);
-            for (index, section) in project.sections.iter().enumerate() {
-                let left = x(section.start_tick as f32);
-                let right = project
-                    .sections
-                    .get(index + 1)
-                    .map_or(lane.max, |next| x(next.start_tick as f32));
-                // Every second section is shaded, so neighbours read apart.
-                if index % 2 == 1 {
-                    painter.rect_filled(
-                        Rect::from_x_y_ranges(left..=right, rect.y_range()),
-                        0.0,
-                        roles().canvas.gamma_multiply(0.55),
-                    );
-                }
-                painter.rect_filled(
-                    Rect::from_x_y_ranges(
-                        left..=(right - 1.0).max(left + 1.0),
-                        rect.top()..=rect.top() + 2.0,
-                    ),
-                    0.0,
-                    section_color(index),
-                );
-                let color = if current == Some(index) {
-                    roles().text
-                } else {
-                    roles().muted
-                };
-                let name = painter.layout_job(elided(
-                    &section.name.to_uppercase(),
-                    10.0,
-                    color,
-                    right - left - 6.0,
-                    1,
-                ));
-                painter.galley(Pos2::new(left + 4.0, rect.top() + 5.0), name, color);
-            }
+            self.paint_overview_sections(&painter, rect, cursor, &x);
         }
         let key = ClipLinesKey {
             project: self.session.project_change_token(),
@@ -366,36 +328,90 @@ impl MixJamApp {
             0.0,
             roles().accent,
         );
-        // The hide button, over the corner.
-        let hide = slot.hide.rect;
-        painter.rect_filled(
-            hide,
-            4.0,
-            if slot.hide.hovered() || slot.hide.has_focus() {
-                ui.visuals().widgets.hovered.weak_bg_fill
-            } else {
-                roles().panel
-            },
-        );
-        painter.rect_stroke(
-            hide,
-            4.0,
-            Stroke::new(1.0_f32, roles().line),
-            egui::StrokeKind::Inside,
-        );
-        vertical_chevron(
-            &painter,
-            hide.center(),
-            -1.0,
-            if slot.hide.hovered() {
+        paint_hide_button(ui, &painter, &slot.hide);
+        focus_outline(ui, &slot.strip, roles().accent);
+    }
+
+    fn paint_overview_sections(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        cursor: u32,
+        x: &impl Fn(f32) -> f32,
+    ) {
+        let project = self.session.project();
+        let current = project
+            .sections
+            .iter()
+            .rposition(|section| section.start_tick <= cursor);
+        for (index, section) in project.sections.iter().enumerate() {
+            let left = x(section.start_tick as f32);
+            let right = project
+                .sections
+                .get(index + 1)
+                .map_or(rect.right() - INSET, |next| x(next.start_tick as f32));
+            // Every second section is shaded, so neighbours read apart.
+            if index % 2 == 1 {
+                painter.rect_filled(
+                    Rect::from_x_y_ranges(left..=right, rect.y_range()),
+                    0.0,
+                    roles().canvas.gamma_multiply(0.55),
+                );
+            }
+            painter.rect_filled(
+                Rect::from_x_y_ranges(
+                    left..=(right - 1.0).max(left + 1.0),
+                    rect.top()..=rect.top() + 2.0,
+                ),
+                0.0,
+                section_color(index),
+            );
+            let color = if current == Some(index) {
                 roles().text
             } else {
                 roles().muted
-            },
-        );
-        focus_outline(ui, &slot.hide, roles().accent);
-        focus_outline(ui, &slot.strip, roles().accent);
+            };
+            let name = painter.layout_job(elided(
+                &section.name.to_uppercase(),
+                10.0,
+                color,
+                right - left - 6.0,
+                1,
+            ));
+            painter.galley(Pos2::new(left + 4.0, rect.top() + 5.0), name, color);
+        }
     }
+}
+
+fn paint_hide_button(ui: &egui::Ui, painter: &egui::Painter, response: &Response) {
+    // The hide button, over the corner.
+    let hide = response.rect;
+    painter.rect_filled(
+        hide,
+        4.0,
+        if response.hovered() || response.has_focus() {
+            ui.visuals().widgets.hovered.weak_bg_fill
+        } else {
+            roles().panel
+        },
+    );
+    painter.rect_stroke(
+        hide,
+        4.0,
+        Stroke::new(1.0_f32, roles().line),
+        egui::StrokeKind::Inside,
+    );
+    vertical_chevron(
+        painter,
+        hide.center(),
+        -1.0,
+        if response.hovered() {
+            roles().text
+        } else {
+            roles().muted
+        },
+    );
+    focus_outline(ui, response, roles().accent);
 }
 
 /// The folded overview: a bar with a chevron and the overview's name. The

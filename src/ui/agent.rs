@@ -7,7 +7,6 @@ use mixjam_techno::application::agent::{
     self as wire, ArrangementView, Body, Modifier, Outcome, PathPromptView, PointerAction, Request,
     Responder, Selection, Server, StateView, Status, Tools, UiNode, Value,
 };
-use mixjam_techno::application::automation;
 use std::{
     collections::{HashMap, VecDeque},
     sync::Mutex,

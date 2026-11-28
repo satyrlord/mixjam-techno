@@ -173,8 +173,7 @@ struct DriveStage {
 }
 impl DriveStage {
     fn new() -> Self {
-        let mut head_bump = Biquad::new(Coefficients::peaking(80.0, 1.4, 1.5));
-        head_bump.clear();
+        let head_bump = Biquad::new(Coefficients::peaking(80.0, 1.4, 1.5));
         let mut bbd_shelf = OnePole::default();
         bbd_shelf.tune(10_500.0);
         let mut tape_erasure = OnePole::default();
@@ -567,7 +566,7 @@ impl Core {
         if smear <= 0.0 {
             return back;
         }
-        let drift = SMEAR_SWING * self.wow_l.value(0.0);
+        let drift = SMEAR_SWING * self.wow_l.sin();
         for (side, sample) in back.iter_mut().enumerate() {
             let d = if side == 0 { drift } else { -drift };
             let [first, second] = &mut self.diffusers[side];

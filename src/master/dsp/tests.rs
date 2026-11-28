@@ -1,35 +1,46 @@
 use super::*;
 
 #[test]
-fn master_construction_prepares_tables_before_the_first_callback() {
+fn processors_prepare_tables_before_the_first_audio_block() {
     const CHILD: &str = "MIXJAM_DSP_TABLE_INIT_TEST";
     const CHECKED: &str = "DSP tables are ready before processing.";
-    if std::env::var_os(CHILD).is_some() {
+    if let Ok(processor) = std::env::var(CHILD) {
         use std::sync::atomic::Ordering;
         assert_eq!(TABLE_INITIALIZATIONS.load(Ordering::Relaxed), 0);
-        let chain = crate::master::MasterChain::default();
-        let _processor = crate::master::MasterProcessor::new(&chain);
+        match processor.as_str() {
+            "master" => {
+                let chain = crate::master::MasterChain::default();
+                let _processor = crate::master::MasterProcessor::new(&chain);
+            }
+            "returns" => {
+                let buses = crate::fx::FxBuses::default();
+                let _processor = crate::fx::ReturnsProcessor::new(&buses, 120.0);
+            }
+            _ => panic!("Unknown processor {processor}"),
+        }
         assert_eq!(TABLE_INITIALIZATIONS.load(Ordering::Relaxed), 3);
         println!("{CHECKED}");
         return;
     }
     // A fresh test process proves constructor ownership without depending
     // on which other DSP tests initialized the process-wide tables first.
-    let result = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "master::dsp::tests::master_construction_prepares_tables_before_the_first_callback",
-            "--nocapture",
-        ])
-        .env(CHILD, "1")
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success() && String::from_utf8_lossy(&result.stdout).contains(CHECKED),
-        "{}{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
-    );
+    for processor in ["master", "returns"] {
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "master::dsp::tests::processors_prepare_tables_before_the_first_audio_block",
+                "--nocapture",
+            ])
+            .env(CHILD, processor)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success() && String::from_utf8_lossy(&result.stdout).contains(CHECKED),
+            "{}{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
 }
 
 fn sine(hz: f64, amplitude: f64, frames: usize) -> Vec<f32> {
@@ -40,56 +51,6 @@ fn sine(hz: f64, amplitude: f64, frames: usize) -> Vec<f32> {
 
 fn rms(samples: &[f32]) -> f64 {
     (samples.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / samples.len() as f64).sqrt()
-}
-
-#[test]
-fn paired_oversampling_matches_independent_histories_bit_for_bit() {
-    let mut input = sine(55.0, 0.8, 4000);
-    input.extend(sine(17_000.0, 0.9, 4000));
-    let mut seed = 0x1234_5678_u32;
-    input.extend((0..4000).map(|_| {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        (f64::from(seed) / f64::from(u32::MAX) * 2.0 - 1.0) as f32
-    }));
-    input.extend(std::iter::repeat_n(0.0, 4000));
-    let (mut driven, mut reference) = (Oversampler::ZERO, Oversampler::ZERO);
-    let (mut paired, mut paired_reference) = (Oversampler::ZERO, Oversampler::ZERO);
-    let (mut last, mut paired_last) = ([0.0_f32; 2], [0.0_f32; 2]);
-    // Stateful curves exercise the order of the four inputs. The
-    // histories carry through arbitrary block boundaries and silence.
-    let shape = |sample: f32, previous: &mut f32, nonlinear: bool| {
-        let mean = 0.5 * (sample + *previous);
-        *previous = sample;
-        if nonlinear { (mean * 8.0).tanh() } else { mean }
-    };
-    let mut start = 0;
-    for size in [1, 3, 128, 441, 69, 2049].into_iter().cycle() {
-        let end = (start + size).min(input.len());
-        for (offset, sample) in input[start..end].iter().copied().enumerate() {
-            let expected = [
-                driven.process(sample, |x| shape(x, &mut last[0], true)),
-                reference.process(sample, |x| shape(x, &mut last[1], false)),
-            ];
-            let actual = paired.process_pair(&mut paired_reference, sample, |x| {
-                [
-                    shape(x, &mut paired_last[0], true),
-                    shape(x, &mut paired_last[1], false),
-                ]
-            });
-            assert_eq!(
-                actual.map(f32::to_bits),
-                expected.map(f32::to_bits),
-                "frame {}",
-                start + offset
-            );
-        }
-        start = end;
-        if start == input.len() {
-            break;
-        }
-    }
 }
 
 #[test]
@@ -222,6 +183,47 @@ fn true_peaks_see_between_the_samples() {
 }
 
 #[test]
+fn true_peak_matches_the_three_scalar_filters_bit_for_bit() {
+    let taps: [[f32; 32]; 3] = std::array::from_fn(|phase| PHASES.map(|row| row[phase]));
+    let mut meter = TruePeak::ZERO;
+    let mut history = History::ZERO;
+    let mut seed = 0x5a4b_d303_u32;
+    for _ in 0..4096 {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let sample = (seed as i32) as f32 / 2_147_483_648.0;
+        let window = history.push(sample);
+        let endpoint = window[15].abs().max(window[16].abs());
+        let expected = taps
+            .iter()
+            .map(|phase| dot(phase, window).abs())
+            .fold(endpoint, f32::max);
+        assert_eq!(meter.push(sample).to_bits(), expected.to_bits());
+    }
+}
+
+#[test]
+fn advancing_a_silent_detector_keeps_its_next_peak_bit_exact() {
+    let mut reference = TruePeak::ZERO;
+    let mut detector = TruePeak::ZERO;
+    for gap in [1, 7, 31, 32, 33] {
+        for i in 0..95 {
+            let sample = (i as f32 * 0.19).sin();
+            assert_eq!(
+                detector.push(sample).to_bits(),
+                reference.push(sample).to_bits()
+            );
+        }
+        for _ in 0..gap {
+            detector.advance_silence();
+            reference.push(0.0);
+        }
+    }
+    assert_eq!(detector.push(1.0).to_bits(), reference.push(1.0).to_bits());
+}
+
+#[test]
 fn a_mirrored_history_reads_as_a_shifted_one() {
     let mut history = History::<5>::ZERO;
     let mut shifted = [0.0_f32; 5];
@@ -238,13 +240,37 @@ fn a_mirrored_history_reads_as_a_shifted_one() {
 }
 
 #[test]
-fn moving_min_keeps_the_oldest_live_value_when_full() {
-    let mut minimum = MovingMin::<4>::EMPTY;
-    for index in 0usize..20 {
-        assert_eq!(
-            minimum.push(index as f64, 4),
-            index.saturating_sub(3) as f64
-        );
+fn moving_min_keeps_a_full_window_and_survives_timestamp_wrap() {
+    const SPAN: usize = 530;
+    for span in [1, 89, SPAN] {
+        for start in [0, u32::MAX - SPAN as u32] {
+            for shape in 0..3 {
+                let mut queue = MovingMin::<SPAN> {
+                    now: start,
+                    ..MovingMin::EMPTY
+                };
+                let values: Vec<f64> = (0..SPAN * 4)
+                    .map(|frame| match shape {
+                        0 => frame as f64,
+                        1 => -(frame as f64),
+                        _ => ((frame * 37) % 101) as f64,
+                    })
+                    .collect();
+                for (frame, &value) in values.iter().enumerate() {
+                    let first = (frame + 1).saturating_sub(span);
+                    let expected = values[first..=frame]
+                        .iter()
+                        .copied()
+                        .fold(f64::INFINITY, f64::min);
+                    assert_eq!(
+                        queue.push(value, span),
+                        expected,
+                        "span {span}, frame {frame}"
+                    );
+                    assert!(queue.len <= span);
+                }
+            }
+        }
     }
 }
 
@@ -319,39 +345,36 @@ fn decramped_high_shelf_and_peaking_match_analog_prototypes() {
 }
 
 #[test]
-fn a_low_pass_at_any_rate_matches_the_cookbook_written_out() {
-    // The Effect Studio and the sample editor wrote this design out by hand.
+fn low_pass_at_matches_butterworth_and_resonant_response_across_rates() {
+    let mag_at = |filter: Coefficients, hz: f64, rate: f64| filter.magnitude(hz * RATE / rate);
     for rate in [8000.0, 22_050.0, 44_100.0, 48_000.0, 96_000.0] {
         for hz in [20.0, 440.0, 5000.0, 19_000.0] {
             let hz = f64::min(hz, rate * 0.45);
-            for q in [0.5, std::f64::consts::FRAC_1_SQRT_2, 3.0, 15.5] {
-                let omega = 2.0 * PI * hz / rate;
-                let cosine = omega.cos();
-                let alpha = omega.sin() / (2.0 * q);
-                let a0 = 1.0 + alpha;
-                let b0 = (1.0 - cosine) / 2.0 / a0;
-                let written = [
-                    b0,
-                    (1.0 - cosine) / a0,
-                    b0,
-                    -2.0 * cosine / a0,
-                    (1.0 - alpha) / a0,
-                ];
-                assert_eq!(
-                    Coefficients::low_pass_at(hz, q, rate)
-                        .values()
-                        .map(f64::to_bits),
-                    written.map(f64::to_bits),
-                    "{hz} Hz, Q {q}, {rate} Hz"
+            for q in [0.5, std::f64::consts::FRAC_1_SQRT_2, 3.0] {
+                let filter = Coefficients::low_pass_at(hz, q, rate);
+                assert!(
+                    (mag_at(filter, 0.0, rate) - 1.0).abs() < 1e-6,
+                    "DC gain at {hz} Hz, Q {q}, {rate} Hz"
+                );
+                assert!(
+                    (mag_at(filter, hz, rate) - q).abs() < 1e-6,
+                    "cutoff gain at {hz} Hz, Q {q}, {rate} Hz"
+                );
+                assert!(
+                    mag_at(filter, 0.5 * rate, rate) < 1e-12,
+                    "Nyquist gain at {hz} Hz, Q {q}, {rate} Hz"
+                );
+            }
+            let butter = Coefficients::low_pass_at(hz, std::f64::consts::FRAC_1_SQRT_2, rate);
+            assert!((gain_to_db(mag_at(butter, hz, rate)) + 3.0103).abs() < 0.01);
+            if 2.0 * hz < 0.48 * rate {
+                assert!(
+                    gain_to_db(mag_at(butter, 2.0 * hz, rate)) < -12.0,
+                    "stopband at {hz} Hz, {rate} Hz"
                 );
             }
         }
     }
-    // The sample editor divided by the square root of two, not by 2 Q.
-    assert_eq!(
-        (2.0 * std::f64::consts::FRAC_1_SQRT_2).to_bits(),
-        std::f64::consts::SQRT_2.to_bits()
-    );
     assert_eq!(
         Coefficients::low_pass(1000.0, 0.7),
         Coefficients::low_pass_at(1000.0, 0.7, RATE)

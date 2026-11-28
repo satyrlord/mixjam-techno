@@ -133,23 +133,27 @@ impl Default for TrimEq {
 }
 
 fn default_sc_hpf_hz() -> f32 {
-    20.0
+    Knob::CompressorScHpf.range().default
 }
 
 fn is_default_sc_hpf_hz(hz: &f32) -> bool {
-    *hz == 20.0
+    *hz == default_sc_hpf_hz()
 }
 
 fn default_compressor_mix() -> f32 {
-    100.0
+    Knob::CompressorMix.range().default
 }
 
 fn is_default_compressor_mix(mix: &f32) -> bool {
-    *mix == 100.0
+    *mix == default_compressor_mix()
 }
 
-fn is_zero_f32(value: &f32) -> bool {
-    *value == 0.0
+fn default_compressor_makeup() -> f32 {
+    Knob::CompressorMakeup.range().default
+}
+
+fn is_default_compressor_makeup(makeup: &f32) -> bool {
+    *makeup == default_compressor_makeup()
 }
 
 /// Output limiting style of the master brickwall limiter.
@@ -194,7 +198,10 @@ pub struct BusCompressor {
     )]
     pub mix: f32,
     /// Output makeup gain in dB.
-    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    #[serde(
+        default = "default_compressor_makeup",
+        skip_serializing_if = "is_default_compressor_makeup"
+    )]
     pub makeup_db: f32,
 }
 impl Default for BusCompressor {
@@ -206,9 +213,9 @@ impl Default for BusCompressor {
             attack: Knob::CompressorAttack.range().default,
             release: Knob::CompressorRelease.range().default,
             key: 0,
-            sc_hpf_hz: 20.0,
-            mix: 100.0,
-            makeup_db: 0.0,
+            sc_hpf_hz: Knob::CompressorScHpf.range().default,
+            mix: Knob::CompressorMix.range().default,
+            makeup_db: Knob::CompressorMakeup.range().default,
         }
     }
 }

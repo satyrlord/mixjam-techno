@@ -28,7 +28,7 @@ Examples of `usability` notes:
 - An action gives no feedback.
 - The status text is stale or wrong.
 - An action has a surprising side effect.
-- A control is below the fold, or a panel hides it.
+- A control is outside the visible area, or a panel hides it.
 - A state does not persist after a close and reopen.
 - An action has no undo, or undo reverses more or less than the action.
 
@@ -44,7 +44,7 @@ Examples of `agent-gap` notes:
 - Screenshot: send `screenshot path=FULL_PATH.png` and keep the file in
   `tmp/SESSION/`. Name each file with the step number.
 - State: keep the `state` reply that shows the value that you claim.
-- Output file: write a small measurement script with the Write tool. Run it
+- Output file: write a small measurement script in `tmp/SESSION/`. Run it
   with `python -I`. Give it the path of the output file as an argument.
 - Audio output: render the output to a file. Measure the peak level of each
   step, the positions of the onsets, and the offset of the first hit. Compare

@@ -32,8 +32,8 @@ These cases are not cuts:
 A fade out does not make a cut whole: a clip that fades out inside its phrase
 still cuts it. measure.py reports the cuts on GATED lanes (all tonal roles:
 leads, keys, arps, bass, vocals, pads and atmospheres) as gate problems. It
-counts the cuts on effects and drums in its report without failing the gate;
-drum slices are a permitted device. Here --all lists those lanes too.
+counts the cuts on effects and drums in its report without failing the gate.
+Drum slices are a permitted device. Here --all lists those lanes too.
 """
 import json
 import sys
@@ -43,6 +43,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lanes import read_meta  # noqa: E402
 from mixjam import TICKS_PER_BAR, loop_bars, playback_bpm, read_wav, twin_base  # noqa: E402
 from pitch_clock import PitchClock  # noqa: E402
 
@@ -126,7 +127,7 @@ def source_span(p, src, clock=None):
 
 
 def cuts(document, lanes, roles=None):
-    """[(track, lane name, role, clip, what)] of the clips that cut their phrase. `what` names the cut edges."""
+    """[(track, lane name, role, clip, loop, what)] of the clips that cut their phrase. `what` names the cut edges."""
     samples = {s['id']: s for s in document['samples']}
     song_bpm = document['song']['bpm']
     loops = {}  # Re-read sources on the next check, including files replaced at the same path.
@@ -185,7 +186,7 @@ def cuts(document, lanes, roles=None):
             src = loop(p['sampleId'])
             return source_span(p, src, clock)
 
-        for k, p in enumerate(placements):
+        for p in placements:
             src = loop(p['sampleId'])
             if src is None or not src.figure:
                 continue
@@ -246,8 +247,8 @@ def main():
         raise SystemExit(__doc__)
     song = Path(args[0])
     document = json.loads(song.read_text(encoding='utf-8'))
-    meta_path = song.with_suffix('.meta.json')
-    lanes = json.loads(meta_path.read_text(encoding='utf-8'))['lanes'] if meta_path.exists() else {}
+    meta = read_meta(song)
+    lanes = meta['lanes'] if meta is not None else {}
     found = cuts(document, lanes, None if '--all' in args else GATED)
     by = defaultdict(list)
     for c in found:

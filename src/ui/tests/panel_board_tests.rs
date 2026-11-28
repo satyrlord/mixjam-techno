@@ -53,7 +53,7 @@ fn the_rail_mastering_and_step_synth_buttons_show_their_board_and_fold_the_lower
             );
         }
         // The lower panel's title names the board it shows.
-        assert!(shows_text(&output, &view::title_text(module.label())));
+        assert!(screen(&output).shows(&view::title_text(module.label())));
     }
     assert!(
         !app.session.unsaved(),
@@ -72,7 +72,7 @@ fn panel_switches_show_names_fold_the_lower_panel_and_keep_every_tool() {
     assert!(selected(&output, "Tools"));
     assert!(selected(&output, "Boards"));
     assert_eq!(
-        effects_control_rect(&output, "New").size(),
+        screen(&output).node("New").rect().size(),
         rail_button_size(RailForm::Names)
     );
     // The status-bar switch and the rail's own switch both change the names.
@@ -80,7 +80,7 @@ fn panel_switches_show_names_fold_the_lower_panel_and_keep_every_tool() {
     assert!(!app.session.layout().tool_names);
     assert!(!selected(&output, "Tools"));
     assert_eq!(
-        effects_control_rect(&output, "New").size(),
+        screen(&output).node("New").rect().size(),
         rail_button_size(RailForm::Icons)
     );
     output = click_named(&ctx, &mut app, "Show the tool names");
@@ -88,12 +88,12 @@ fn panel_switches_show_names_fold_the_lower_panel_and_keep_every_tool() {
     accessible_node(&output, "Shrink the tool rail to icons");
     // Folded, the lower panel leaves nothing behind and the rail keeps
     // every tool; the Mixer rail button opens it again.
-    assert!(shows_text(&output, "MIXER"));
+    assert!(screen(&output).shows("MIXER"));
     output = click_named(&ctx, &mut app, "Boards");
     assert!(!app.session.layout().boards);
     assert!(!selected(&output, "Boards"));
     assert!(
-        !shows_text(&output, "MIXER"),
+        !screen(&output).shows("MIXER"),
         "Folded, the lower panel's title row goes with it."
     );
     for icon in RailIcon::ALL {
@@ -124,7 +124,7 @@ fn folded_boards_reopen_from_their_rail_button_and_a_second_press_folds_them() {
             assert!(app.session.layout().boards, "Reopen the folded {name}.");
             assert_eq!(app.boards.module, module, "Restore the folded {name}.");
             click_named(&ctx, &mut app, name);
-            // A second press folds the lower panel (R6, R7).
+            // A second press folds the lower panel.
             assert!(!app.session.layout().boards, "Fold {name} again.");
             assert_eq!(app.boards.module, module);
             click_named(&ctx, &mut app, "Boards");

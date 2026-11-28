@@ -193,67 +193,76 @@ components:
 
 ## Overview
 
-**Creative North Star:** "A clear live-set score"
+**Design goal:** "A clear live-set score"
 
-MixJam Techno is a native Windows desktop studio built in Rust (`eframe`/`egui`
-at 100% display scaling) where the multitrack Arrangement commands center stage,
-flanked by a docked transport, sound browser, inspector, lower mixing and
-mastering boards, and collapsible floating hardware tools. Switching between its
-three themes changes palette, surface physics, corner silhouette, and typefaces
-in place without moving a widget rectangle, accessible name, or control
-behavior.
+MixJam Techno is a native desktop studio for Windows, built in Rust
+(`eframe`/`egui` at 100% display scaling). The multitrack Arrangement is the
+main work area. Docked panels hold the transport, the sound browser, the
+inspector, and the lower boards for mixing and mastering. Collapsible floating
+windows hold the hardware tools. A theme change updates palette, surface
+material, corner shape, and typefaces in place. It never moves a widget
+rectangle, accessible name, or control behavior.
 
-**Studio** (default) uses flat matte graphite paint and high-visibility lime
-accents; **Aero** renders soft Y2K molded plastic shells over deep cobalt and
-navy; **Vintage** pairs stark dark rack cabinets with brushed olive-sage
-anodized modular plates, corner slotted screws, amber indicators, and bespoke 3D
-hardware stompboxes. Procedural painters draw every chassis, dial, and unit
-motif in code, and the Vintage Mixer's ivory and graphite strips. The brand
-mark and rail masks use PNGs.
+Each theme gives the studio a distinct material:
+
+- **Studio** (default) uses flat matte graphite and bright lime accents.
+- **Aero** paints molded plastic shells in Y2K style over deep cobalt and navy.
+- **Vintage** pairs dark rack cabinets with brushed olive-sage plates, slotted
+  corner screws, amber indicators, and custom 3D stompboxes.
+
+Code painters draw every chassis, dial, and unit motif, plus the ivory and
+graphite Vintage Mixer strips. The brand mark and rail masks use PNGs.
 
 **Key Characteristics:**
 
-- Dark studio canvases paired with crisp off-white or warm silk-screen legends
-  across all themes.
-- Pixel-identical shared layout across Studio, Aero, and Vintage, with material
-  chrome isolated inside the central theme registry and shared control painters.
-- Six fixed tool palette identities (Utility, Marine, Granite, Red, Olive,
-  Indigo) plus bespoke per-unit Mastering and FX enclosures.
+- Dark studio canvases with crisp off-white or warm silk-screen legends in all
+  themes.
+- One shared layout across Studio, Aero, and Vintage, with material details
+  inside the theme registry and shared painters.
+- Six fixed tool palettes (Utility, Marine, Granite, Red, Olive, Indigo) and
+  custom enclosures for each Mastering and FX unit.
 - Product scope and compatibility specifications govern application behavior.
 
 ## Colors
 
-Each semantic role adapts its exact RGB values per theme in the theme registry
-while keeping contrast polarity and functional roles constant across workspace,
-rack boards, and floating tools.
+Each semantic role changes its RGB values per theme in the theme registry.
+Contrast polarity and functional roles stay constant across the workspace,
+boards, and floating tools.
 
 ### Primary
 
 - **Workspace Accent** (`accent` in Studio, `aero-accent` in Aero,
   `vintage-accent` in Vintage): Marks Play/Pause, primary empty-state actions,
   the playhead, active routing switches, and keyboard focus outlines.
-- **Signal Coral** (`coral`): Marks recording arm/capture, validation errors,
-  missing source states, and selected Step synth notes.
+- **Signal Coral** (`coral`): Marks record arm and capture, validation errors,
+  missing source states, and selected notes in Step synth.
 
 ### Secondary
 
 - **Category Identities** (`loop`, `drum`, `bass`, `sequence`, `sphere-wave`,
-  `effect`, `voice`, `other-sample`): Eight fixed colors shared across the
-  Sounds browser (20% row overlay) and Arrangement clips (full category fill
-  with dark ink text).
+  `effect`, `voice`, `other-sample`): Eight fixed colors identify sound
+  families. Sounds rows use a 20% overlay, and Arrangement clips use the full
+  fill with dark text.
 - **Metering & Reduction Lamps** (`meter-ivory`, `meter-green`, `meter-amber`,
-  `meter-red`): Drive the Input VU scale face, -14 LUFS target band,
-  gain-reduction LEDs/bars, -1 dBTP ceiling line, and latched `OVER` indicator.
+  `meter-red`): Drive the Input VU face and the -14 LUFS target band. They also
+  drive gain-reduction meters, the -1 dBTP ceiling line, and the latched `OVER`
+  indicator.
 
 ### Tertiary
 
-- **Tool & Board Palettes**: Marine cyan hosts Time Stretcher and the FX returns
-  bay; Granite hosts Sample Editor; Red hosts Effect Studio; Olive hosts Step
-  synth; Indigo hosts the Mastering rack bay; Utility hosts utility and blocking
-  dialogs. In Vintage Red, focus rings fall back to warm cream (`modular-cream`)
-  because the Red accent reaches only 2.6:1 against its chassis.
-- **Polarity & Override Highlights**: `mixer-amber` marks inverted polarity on
-  Mixer strips.
+**Tool & Board Palettes** assign one fixed palette to each tool or board:
+
+- Marine cyan: Time Stretcher and the FX returns bay.
+- Granite: Sample Editor.
+- Red: Effect Studio. In Vintage Red, focus rings use warm cream
+  (`modular-cream`) because the Red accent reaches 2.86:1 against its chassis,
+  below the 3:1 minimum.
+- Olive: Step synth.
+- Indigo: the Mastering rack bay.
+- Utility: utility windows and blocking dialogs.
+
+**Polarity & Override Highlights**: `mixer-amber` marks inverted polarity on
+Mixer strips.
 
 ### Neutral
 
@@ -262,202 +271,231 @@ rack boards, and floating tools.
   chrome, browser rows, dividers, and pointer drag badges.
 - **Hardware Chassis Neutrals** (`modular-ink`, `modular-cream`, `modular-face`,
   `modular-primary`, `modular-danger`): Define dark recessed bays, value wells,
-  pale-metal primary triggers, and rust-red destructive triggers (`Confirm
-  discard`), while `mixer-metal` and `mixer-ink` cover Mixer strips.
+  pale-metal primary buttons, and rust-red destructive triggers (`Confirm
+  discard`). `mixer-metal` and `mixer-ink` paint Vintage Mixer strips.
 
 ### Bespoke Pedal & FX Motifs
 
-The 13 Mastering pedals and 4 FX units render 16 procedural `MotifStyle` decks
-(`GraphicGrid`, `SteppedFrame`, `WoodCheeks`, `DiagonalStripe`, `TubeVents`,
-`AluminumCurve`, `RackMeterDeck`, `RadialSunburst`, `AtmosphericGradient`,
-`TapeDeckInset`, `PhaseBezel`, `TriBandWells`, `DualSubBays`, `CosmicNebula`,
-`DriveRail`, `EmptyBay`). Each pairs a scoped `KnobStyle` (`Default`,
-`Anodized`, `DarkPhenolic`, `BrushedChrome`) and preserves >= 5:1 ink contrast
-across both lit and bypassed states.
+The 13 Mastering pedals and 4 FX units paint 16 procedural `MotifStyle` decks:
+
+- Mastering decks: `GraphicGrid`, `SteppedFrame`, `WoodCheeks`,
+  `DiagonalStripe`, `TubeVents`, `AluminumCurve`, `RackMeterDeck`,
+  `RadialSunburst`, `AtmosphericGradient`, `TapeDeckInset`, `PhaseBezel`, and
+  `TriBandWells`.
+- FX decks: `DualSubBays`, `CosmicNebula`, `DriveRail`, and `EmptyBay`.
+
+Each unit pairs a scoped `KnobStyle` (`Default`, `Anodized`, `DarkPhenolic`,
+`BrushedChrome`). Every deck keeps at least 5:1 ink contrast in lit and
+bypassed states.
 
 ### Color rules
 
-**The Shared Category Rule.** Never assign a different color to the same sound
-family between the Sounds browser and the Arrangement, and always pair color
-with a visible name or category label.
+**The Shared Category Rule.** Use the same color for a sound family in the
+Sounds browser and the Arrangement. Always pair color with a visible name or
+category label.
 
 **The Theme Material Isolation Rule.** Keep Studio flat matte, Aero molded
-plastic, and Vintage brushed metal strictly separate; tool bodies must ask for
-theme roles or shared painters rather than branching on a theme enum.
+plastic, and Vintage brushed metal separate. Tool bodies must ask for theme
+roles or shared painters instead of a theme enum.
 
-**The Five-to-One Enamel Contrast Rule.** Every custom stompbox face and FX deck
-must preserve at least 5:1 text contrast across all silk-screen zones in both
-active and bypassed states.
+**The Five-to-One Enamel Contrast Rule.** Every custom pedal face and FX deck
+must keep at least 5:1 text contrast across all silk-screen zones. This rule
+applies in active and bypassed states.
 
 ## Typography
 
-**Display Font:** Syncopate Bold (700) — reserved strictly for the MIXJAM
-branding across every theme.
+**Display Font:** Syncopate Bold (700) paints only the MIXJAM brand in every
+theme.
 
-**Heading Font:** IBM Plex Sans SemiBold (Studio) / Michroma at 86% scale (Aero)
-/ Barlow Condensed SemiBold at 120% scale (Vintage).
+**Heading Font:** IBM Plex Sans SemiBold (Studio), Michroma at 86% scale
+(Aero), or Barlow Condensed SemiBold at 120% scale (Vintage).
 
-**Body Font:** Inter Medium (Studio) / Fira Sans Medium (Aero) / Barlow Medium
-(Vintage), with Inter Medium as the shared symbol fallback.
+**Body Font:** Inter Medium (Studio), Fira Sans Medium (Aero), or Barlow Medium
+(Vintage). Inter Medium supplies shared fallback symbols.
 
-Heading faces pin every uppercase title row to a uniform 1.041 em line box via
-measured per-face vertical rise offsets (`0.1555 em`, `0.176 em`, `0.2162 em`)
-so Aero and Vintage never reflow shared panel geometry.
+Heading faces pin every uppercase title row to a uniform 1.041 em line box.
+Measured rise offsets (`0.1555 em`, `0.176 em`, `0.2162 em`) keep panel
+geometry identical across themes.
 
 ### Hierarchy
 
-- **Display** (700, 20px base / 11px & 9px subtitle): `MIXJAM` header identity
-  paired with muted `TECHNO` sub-mark.
-- **Headline** (600, 20px) & **Section** (600, 18px, uppercase): Arrangement
-  header and floating tool window titles.
-- **Title** (600, 15px, uppercase) & **Module Tab** (600, 16px): Top-bar project
-  name (wrapping to a 9px floor below full width) and lower-panel board titles.
+- **Display** (700, 20px base, 11px or 9px subtitle): `MIXJAM` header mark with
+  the muted `TECHNO` sub-mark.
+- **Headline** (600, 20px) and **Section** (600, 18px, uppercase): Arrangement
+  header and floating window titles.
+- **Title** (600, 15px, uppercase) and **Board Heading** (600, 16px): Top-bar
+  project name and lower-panel board titles. The project name shrinks to a 9px
+  floor below full width.
 - **Body & Button** (500, 13px, 1.21 line-height): Form labels, actions, tool
   inputs, and track headers.
-- **Clip / Small / Metadata** (500, 12px / 11px / 10px): Arrangement clip names
-  (dropping to 10px under 28pt height), compact resets, and pedal eyebrows
-  (`8.5px`).
+- **Clip / Small / Metadata** (500, 12px / 11px / 10px): Arrangement clip
+  names, compact resets, and pedal eyebrows (`8.5px`). Clip names shrink to
+  10px below 28pt height.
 
 ### Typography rules
 
-**The Name Remains Rule.** Keep clip sample names visible at every zoom and lane
-height (one line below 38pt, up to two lines taller), truncating gracefully with
-full names in tooltips.
+**The Name Remains Rule.** Keep clip sample names visible at every zoom and
+lane height. Use one line below 38pt and up to two lines when taller. Truncate
+long names and show full names in tooltips.
 
 **The Latin Uppercase Transliteration Rule.** Transliterate Romanian diacritics
-(`Ș`, `Ş` -> `S`, `Ț`, `Ţ` -> `T`, `Â`, `Ă` -> `A`, `Î` -> `I`) before uppercase
-display rendering while preserving exact spelling in stored names and paths.
+before uppercase display: `Ș/Ş -> S`, `Ț/Ţ -> T`, `Â/Ă -> A`, `Î -> I`. Keep
+exact spelling in stored names and paths.
 
 ## Layout
 
-The native desktop viewport opens at 1440x1000 logical points with a strict
-960x720 minimum at 100% display scaling. Structural panels dock in
-outer-to-inner priority: 64pt top bar (narrowing 42x42 transport keys to 34x40
-below 1240pt), 30pt status bar, 84pt labeled (or 64pt icon-only) left tool rail,
-optional lower board panel, 250pt collapsible Sounds panel, 280pt collapsible
-Inspector (28pt strips when folded), and the Arrangement canvas (`60pt`
-overview, toolbar, `26pt` ruler, `196pt` lane headers).
+The native viewport opens at 1440x1000 logical points and enforces a 960x720
+minimum at 100% display scaling. Structural panels dock from outer to inner
+priority:
+
+- 64pt top bar, which narrows its 42x42 transport keys to 34x34 below 1240pt
+  when the title needs room.
+- 30pt status bar.
+- 84pt labeled (or 64pt icon-only) left tool rail.
+- Optional lower board panel.
+- 250pt collapsible Sounds panel and 280pt collapsible Inspector (28pt strips
+  when folded).
+- Arrangement canvas with a 60pt overview, toolbar, 26pt ruler, and 196pt lane
+  headers.
 
 Lower boards claim preferred minimum heights (`Mixer` 400pt, `Mastering` 346pt,
-`FX returns` 320pt, `Step synth` 580pt). Taller boards can shrink to 370pt
-to leave 150pt for the lanes. Floating windows open to content-fit sizes
-(`300x160` minimum),
-collapse in place to their 44pt header bar, and use solid scrollbars when
-overflowing; scrollable panes draw persistent 4pt floating scrollbars over
-content without consuming width.
+`FX returns` 320pt, `Step synth` 580pt). Taller boards can shrink to 370pt to
+leave 150pt for the lanes.
+
+Floating windows use the shared collapsible shell and collapse in place to
+their 44pt header bar. Resizable windows open to content-fit sizes (`300x160`
+minimum) and show solid scrollbars when content overflows. The Mastering and FX
+Deep Edit windows are fixed to their content size with no resize handles or
+scrollbars. Scrollable panes draw persistent 4pt floating scrollbars over
+content without taking width.
 
 ## Elevation & Depth
 
 Studio relies on tonal separation and hairline 1pt borders with flat borderless
-popups. Aero shades raised widgets vertically (+6% top highlight to -10% foot
-shade), adds a soft white upper gloss (alpha 10/255), and rims controls with
-inner highlights over translucent tool bays. Vintage sits brushed olive-sage
-plates inside stark rack cabinets with recessed seams, slotted corner screws,
-and 3D hardware bevels.
+popups. Aero shades raised widgets vertically from +6% at the top to -10% at
+the foot. It adds a soft white gloss (alpha 10/255) and rims controls over
+translucent tool bays. Vintage places brushed olive-sage plates inside dark
+rack cabinets with recessed seams, slotted corner screws, and 3D hardware
+bevels.
 
 ### Shadow Vocabulary
 
-- **Window Shadow**: Soft drop shadow (`[0, 5]`, blur 12, black alpha 85/255)
-  beneath every expanded or collapsed floating shell, plus black alpha 85/255
-  backdrop under blocking modals.
-- **Mastering Pedal Lift** (`mastering-pedal`): Upper-left 135 deg key light
-  casting `[5, 8]` blur-16 ambient + `[1, 2]` blur-4 contact shadows under a 4pt
-  extruded body, paired with a 6pt lit bevel and 4pt shade walls on Vintage
-  cards.
-- **Aero Card Drop** (`aero-card`): Quiet `[0, 3]` blur-8 shadow (alpha 100/255)
-  lifting molded-plastic stompbox and FX shells above the rack bay.
+- **Window Shadow**: A soft drop shadow (`[0, 5]`, blur 12, black alpha 85/255)
+  sits under every open or collapsed floating shell. Blocking modals add a
+  black alpha 85/255 backdrop.
+- **Mastering Pedal Lift** (`mastering-pedal`): An upper-left key light at 135
+  degrees casts `[5, 8]` blur-16 ambient and `[1, 2]` blur-4 contact shadows
+  under a 4pt extruded body. Vintage cards add a 6pt lit bevel and 4pt shade
+  walls.
+- **Aero Card Drop** (`aero-card`): A quiet `[0, 3]` blur-8 shadow (alpha
+  100/255) lifts molded-plastic pedal and FX shells above the rack bay.
 
 ### Depth rules
 
-**The Code-Only Hardware Rule.** Render every chassis bevel, screw, rotary dial,
-meter, pedal face, and Mixer strip with bounded procedural geometry in `egui`.
-Use the prepared artwork only for the brand mark and the rail alpha masks.
-Apply state changes immediately.
+**The Code-Only Hardware Rule.** Paint every chassis bevel, screw, rotary dial,
+meter, pedal face, and Mixer strip with procedural geometry in `egui`. Use
+prepared artwork only for the brand mark and rail alpha masks. Apply state
+changes immediately.
 
 ## Shapes
 
-Corner radii derive centrally from `Roles::corner(base)`: Studio compresses
-radii by `0.5x` (max `4pt`), Aero expands them by `1.6x` (max `14pt`, clips
-capped at `8pt` so names clear corners), and Vintage keeps nominal radii (`9pt`
-on 3D metal pedals, `8pt` on rack plates, `4pt` on Studio flat cards, `10pt` on
-Aero plastic cards). Resting controls take 1pt borders; selection and keyboard
-focus take 2pt rings. Rail tools mark selection via a 2pt left accent bar and
-reserve accent outlines strictly for keyboard focus.
+Corner radii come from `Roles::corner(base)`:
 
-Every Mastering pedal and FX return unit enforces an uninterrupted nameplate
-band above its deck rule: decorative motif frames, sunbursts, bezels, stripes,
-and phase waves stay bounded inside `HEADER + 4.0 .. FOOTER_TOP - 4.0`
-(Mastering) and `y = +72 .. -48` (FX) so strokes never strike through header
-titles or corner screws.
+- Studio halves radii to a `4pt` maximum (`4pt` on flat cards).
+- Aero scales radii by `1.6x` to a `14pt` maximum (`10pt` on plastic cards).
+  Clips cap at `8pt` so names clear corners.
+- Vintage keeps nominal radii: `9pt` on 3D metal pedals, `7pt` on Vintage
+  panels and rack cabinets, and `6pt` on metal bays.
+
+Resting controls use 1pt borders. Selection and keyboard focus use 2pt rings.
+Rail tools mark selection with a 2pt left accent bar and keep accent outlines
+only for keyboard focus.
+
+Every Mastering pedal and FX return unit keeps a clear nameplate band above its
+deck rule. Motif frames, sunbursts, bezels, stripes, and phase waves stay
+inside `HEADER + 4.0 .. FOOTER_TOP - 4.0` (Mastering) and `y = +72 .. -48`
+(FX). This bound ensures strokes never strike header titles or corner screws.
 
 ## Components
 
 ### Buttons
 
-Workspace primary (`action-primary`, Accent fill / dark ink) and secondary
-(`action-secondary`, Raised fill) buttons share 30pt heights with 2pt focus
-outlines. Hardware shell buttons unify pale-metal primary (`modular-primary` /
+Workspace primary (`action-primary`, Accent fill and dark ink) and secondary
+(`action-secondary`, Raised fill) buttons are 30pt tall with 2pt focus
+outlines. Hardware shell buttons use pale-metal primary (`modular-primary` /
 `modular-ink`), dark secondary (`modular-face` / `modular-cream`), and rust-red
-destructive triggers (`modular-danger`), depressing 1pt when pressed.
+destructive triggers (`modular-danger`). Pressed shell buttons move down 1pt.
 
 ### Chips
 
-Sounds browser category chips toggle active filters with a swatch and text label
-(`22pt` height). Under the Mastering pedalboard, a `30pt` well strip renders all
-13 pedals as signal-order color chips highlighted with each unit's family accent
-bar and a cream viewport outline around scrolled cards.
+Sounds browser category chips toggle active filters with a swatch and text
+label (`22pt` height). Under the Mastering pedalboard, a `30pt` well strip
+shows all 13 pedals as color chips in signal order. Each chip displays its
+family accent bar, and a cream outline frames the scrolled cards in view.
 
 ### Cards / Containers
 
-- **Mastering Pedalboard**: `228pt`-tall hardware cards (`184pt` min width,
-  `220pt` for 3-knob units) linked by `22pt` directional patch cables between an
-  enlarged `136pt` Input VU + Trim unit and `180pt` Output LUFS/true-peak +
-  `OVER` unit. Each card holds a `36pt` clean nameplate band (optional `Booster`
-  eyebrow at `y = 11`, `13pt` title, `38x20` `Edit` button, glowing active
-  lamp), inline `GR` LEDs or `164pt` 3-band strip, full `64pt` dial columns
-  (`56x20` wells, `13pt` readout, `11.5pt` label), and `28x24` left/right
-  reorder buttons bracketing a `30x22` center bat toggle. Clicking `Edit` or
-  double-clicking opens `Mastering deep edit` inside the neutral rack shell with
-  unit-skinned parameter bays (light-faced plates, motif art, knob caps,
-  editable dimmed off/chain-bypassed faces, `Reset`, amber `Bypass all`,
-  unit-accented scopes with `Booster EQ` response and `?` help) beside neutral
-  `Master telemetry`.
-- **FX Returns Rack**: Four `228pt`-tall cards (`198pt+` wide) side-by-side on
-  the Marine bay exposing `In`, `S`, `Lim`, `Edit`, effect/preset pickers, up to
-  4 full-size macro dials (`56x20` wells when wide, compact at minimum width),
-  return meters, and `Clear tail` above `y = +72 .. -48` motif decks, paired
-  with the `816x544` / `816x624` `FX deep edit` window featuring color-coded
-  `FX 1`–`FX 4` tabs, a single `Active` switch, pinned `Output`/`Return` dials,
-  a collapsible `Post-Limiter Ducker`, module-scoped knob caps and scopes,
-  `Reset`, and contextual `?` help.
-- **Floating Windows & Channel Strip**: One resizable, collapsible shared
-  hardware shell wraps Time Stretcher (`Marine`, `Original BPM` & `Target BPM`
-  modular bays with live ratio readout), Sample Editor (`Granite`, `Trim Range`
-  visual bar & `Pitch & Speed` bay), Effect Studio (`Red`, six accented modular
-  bays with `bat_toggle` switches and module-scoped knobs), Help windows,
-  blocking confirmations, and `Track N EQ` (`736x500` shared instrument scope
-  and dial window).
+**Mastering Pedalboard.** Hardware cards are `228pt` tall (`184pt` minimum
+width, `220pt` for 3-knob units). Directional `22pt` patch cables link them
+between a `136pt` Input VU + Trim unit and a `180pt` Output LUFS/true-peak +
+`OVER` unit. Each card holds:
+
+- a `36pt` nameplate band with an optional `Booster` eyebrow at `y = 11`, a
+  `13pt` title, a `38x20` `Edit` button, and a lit active lamp,
+- inline `GR` LEDs or a `164pt` 3-band strip,
+- full `64pt` dial columns (`56x20` wells, `13pt` readout, `11.5pt` label),
+- `28x24` left/right reorder buttons around a `30x22` center bat toggle.
+
+To open `Mastering deep edit`, click `Edit` on a card, click the `Booster EQ`
+curve, or double-click a signal-order chip. The neutral rack shell pairs
+unit-skinned parameter bays with neutral `Master telemetry`. Each bay keeps
+light-faced plates, motif art, knob caps, `Reset`, amber `Bypass all`, and
+unit-accented scopes with `Booster EQ` response and `?` help. Off and
+chain-bypassed faces dim but stay editable.
+
+**FX Returns Rack.** Four `228pt`-tall cards (`198pt+` wide) sit side by side
+on the Marine bay over `y = +72 .. -48` motif decks. Each card exposes `In`,
+`S`, `Lim`, `Edit`, effect and preset pickers, up to 4 macro dials, return
+meters, and `Clear tail`. Macro dials use `56x20` wells when wide and compact
+faces at minimum width. The `816x544` / `816x624` `FX deep edit` window adds
+color-coded `FX 1`–`FX 4` tabs, one `Active` switch, and pinned
+`Output`/`Return` dials. It also includes a collapsible `Post-Limiter Ducker`,
+module-scoped knob caps and scopes, `Reset`, and contextual `?` help.
+
+**Floating Windows & Channel Strip.** One collapsible shared hardware shell
+wraps the floating tools, Help windows, blocking dialogs, and `Track N EQ`.
+Most windows resize and scroll, while `Mastering deep edit` and `FX deep edit`
+stay fixed to their content size. Tool bodies include:
+
+- Time Stretcher (`Marine`): `Original BPM` and `Target BPM` bays with a live
+  ratio readout.
+- Sample Editor (`Granite`): `Trim Range` visual bar and `Pitch & Speed` bay.
+- Effect Studio (`Red`): six accented bays with `bat_toggle` switches and
+  shared rotary knobs.
+- `Track N EQ`: `736x500` shared instrument scope and dial window.
 
 ### Inputs / Fields
 
-Shared hardware dials provide 150pt vertical full-range drag, `Shift` fine
-precision, scroll-wheel stepping, double-click default reset, and recessed dark
-value wells accepting keyboard typed entry with optional units.
+Shared hardware dials give 150pt vertical full-range drag, `Shift` fine
+precision, scroll-wheel steps, and double-click reset. Recessed dark value
+wells accept typed keyboard entry with optional units.
 
 ### Navigation
 
-The top bar pairs transport, BPM, and project status; the left rail groups File,
-Clips, Mix, Sound, and Library actions above collapsible icon mode; lower-panel
-tabs switch Mixer, Mastering, FX returns, and Step synth in place; `Ctrl+K`
-opens the searchable 580pt command palette; status bar panel switches persist
-workspace visibility.
+- The top bar pairs transport, BPM, and project status.
+- The left rail groups File, Clips, Mix, Sound, and Library actions above
+  collapsible icon mode.
+- The tool rail switches Mixer, Mastering, FX returns, and Step synth in the
+  lower panel.
+- `Ctrl+K` opens the searchable 580pt command palette.
+- Status bar panel switches persist workspace visibility.
 
 ### Arrangement, Mixer & Step Synth
 
-Arrangement lanes support 20/30/40pt row heights with lane M/S switches and a
-small pan knob, a 108pt-wide Mixer board with piecewise dB faders and compact
-`Unity`/`Center`/routing switches, and a `836x512` Step synth board (`16`
-steps x `25` visible pitch rows).
+Arrangement lanes support 20pt, 30pt, and 40pt row heights with lane M/S
+switches and a small pan knob. The 108pt-wide Mixer board uses piecewise dB
+faders and compact `Unity`, `Center`, and routing switches. The 512pt-high Step
+synth board displays 1, 2, or 4 bars of 16 steps by 25 visible pitch rows.
 
 ## Detailed design pages
 
@@ -495,32 +533,33 @@ These pages hold the per-panel chapters and state matrices.
 - [Options, dialogs, and feedback](design/components-dialogs.md): Options,
   utility windows, blocking dialogs, empty states.
 
-## Do's and Don'ts
+## Rules
 
 ### Do
 
-- **Do** give every surface the current theme's roles and material, keeping
+- **Do** give every surface the current theme's roles and material. Keep
   `Syncopate` for the `MIXJAM` product mark in all themes.
-- **Do** keep track numbers stable, expose explicit accessible names on every
-  widget, and verify changed layouts at `960x720` (`100%` display scaling).
-- **Do** bound all pedal and FX motif borders below the header divider
-  (`HEADER + 4pt` / `y = 72`) without a redundant top edge stripe.
-- **Do** preserve the owner-accepted compact exceptions: Mixer
-  `Unity`/`Center`/rails below 24pt, Step synth `14pt` cells on a `16pt` row
-  pitch, icon-only collapsible rail mode (names in tooltips), a dual category
-  menu + chip row in Sounds, and an omitted web/mobile `Platform` tag for
-  Windows desktop.
+- **Do** keep track numbers stable and give every widget an explicit accessible
+  name. Verify changed layouts at `960x720` (`100%` display scaling).
+- **Do** bound pedal and FX motif borders below the header divider
+  (`HEADER + 4pt`, `y = 72`) without a redundant top stripe.
+- **Do** preserve these five owner-accepted compact exceptions:
+  - Mixer `Unity`, `Center`, and rail controls below 24pt.
+  - Step synth `14pt` cells on a `16pt` row pitch.
+  - Icon-only collapsible rail mode (names stay in tooltips).
+  - Both the category menu and the chip row in Sounds.
+  - No web or mobile `Platform` tag for Windows desktop.
 
-### Don't
+### Do not
 
-- **Don't** mix materials across themes (no metal bevels or ivory strips in
-  Studio/Aero; no plastic gloss in Studio) or resize controls for a single
-  theme.
-- **Don't** branch on a theme inside tool bodies or interaction logic; add
+- **Do not** mix materials across themes. Use no metal bevels or ivory strips in
+  Studio or Aero, and no plastic gloss in Studio.
+- **Do not** resize controls for a single theme.
+- **Do not** branch on a theme inside tool bodies or interaction logic. Add
   semantic roles to the theme registry or extend shared painters instead.
-- **Don't** use color as the sole cue for state, selection, or sound category
-  identity.
-- **Don't** put application rules in the visual layer or cite screenshots as
-  evidence for DSP parity, hardware behavior, or screen-reader support.
-- **Don't** render decorative frames or corner hardware overlapping pedal
-  nameplate text or move buttons.
+- **Do not** use color as the sole cue for state, selection, or sound category.
+- **Do not** put application rules in the visual layer.
+- **Do not** cite screenshots as evidence for DSP parity, hardware behavior, or
+  screen-reader support.
+- **Do not** let decorative frames or corner hardware overlap pedal nameplate
+  text or move buttons.

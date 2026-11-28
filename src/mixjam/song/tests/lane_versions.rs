@@ -191,13 +191,22 @@ fn only_version_23_songs_hold_return_lanes_repeat_gates_and_reversed_clips() {
         parse(&serde_json::to_vec(&earlier).unwrap()).unwrap(),
         expected
     );
-    // Version 23 takes empty lanes as none and a false switch as forward.
-    let mut quiet = document.clone();
+    // Version 23 accepts the keys, and takes empty lanes as none and a false
+    // switch as forward.
+    let mut v23 = document.clone();
+    v23["formatVersion"] = 23.into();
+    let mut expected_v23 = project;
+    before_version_27(&mut v23, &mut expected_v23);
+    assert_eq!(
+        parse(&serde_json::to_vec(&v23).unwrap()).unwrap(),
+        expected_v23
+    );
+    let mut quiet = v23;
     for (pointer, value) in &empty {
         let (parent, key) = pointer.rsplit_once('/').unwrap();
         quiet.pointer_mut(parent).unwrap()[key] = value.clone();
     }
-    let mut forward = project.clone();
+    let mut forward = expected_v23;
     forward.return_automation = Default::default();
     forward.tracks[5].automation.repeat_gate.clear();
     forward.clips[0].reverse = false;
@@ -331,8 +340,17 @@ fn only_version_20_lanes_hold_pan_automation() {
             .tracks,
         expected.tracks
     );
-    // Version 20 takes an empty list as no lane, and checks the values.
-    let mut empty = document.clone();
+    // Version 20 accepts the lane, takes an empty list as none, and checks
+    // the values.
+    let mut v20 = document;
+    v20["formatVersion"] = 20.into();
+    let mut expected_v20 = project;
+    before_version_27(&mut v20, &mut expected_v20);
+    assert_eq!(
+        parse(&serde_json::to_vec(&v20).unwrap()).unwrap(),
+        expected_v20
+    );
+    let mut empty = v20.clone();
     empty["lanes"][5]["automation"]["pan"] = serde_json::json!([]);
     assert!(
         parse(&serde_json::to_vec(&empty).unwrap()).unwrap().tracks[5]
@@ -344,12 +362,12 @@ fn only_version_20_lanes_hold_pan_automation() {
         (serde_json::json!(-1.5), "Pan automation values"),
         (serde_json::json!(null), "The automation is invalid"),
     ] {
-        let mut wrong = document.clone();
+        let mut wrong = v20.clone();
         wrong["lanes"][5]["automation"]["pan"][1]["value"] = value;
         let found = parse(&serde_json::to_vec(&wrong).unwrap()).unwrap_err();
         assert!(found.contains(error), "{found}");
     }
-    let mut wrong = document;
+    let mut wrong = v20;
     wrong["lanes"][5]["automation"]["pan"][1]["tick"] = 0.into();
     let found = parse(&serde_json::to_vec(&wrong).unwrap()).unwrap_err();
     assert!(found.contains("increasing tick order"), "{found}");
@@ -397,9 +415,17 @@ fn only_version_24_lanes_hold_pitch_automation() {
             .tracks,
         expected.tracks
     );
-    // Version 24 takes an empty list as no lane, and any value in the
-    // range, but none outside it.
-    let mut empty = document.clone();
+    // Version 24 accepts the lane, takes an empty list as none, and accepts
+    // any value in the range, but none outside it.
+    let mut v24 = document;
+    v24["formatVersion"] = 24.into();
+    let mut expected_v24 = project;
+    before_version_27(&mut v24, &mut expected_v24);
+    assert_eq!(
+        parse(&serde_json::to_vec(&v24).unwrap()).unwrap(),
+        expected_v24
+    );
+    let mut empty = v24.clone();
     empty["lanes"][5]["automation"]["pitch"] = serde_json::json!([]);
     assert!(
         parse(&serde_json::to_vec(&empty).unwrap()).unwrap().tracks[5]
@@ -408,7 +434,7 @@ fn only_version_24_lanes_hold_pitch_automation() {
             .is_empty()
     );
     for value in [-4800.0, -1234.5, 0.0, 2400.0] {
-        let mut each = document.clone();
+        let mut each = v24.clone();
         each["lanes"][5]["automation"]["pitch"][1]["value"] = value.into();
         assert!(
             parse(&serde_json::to_vec(&each).unwrap()).is_ok(),
@@ -420,12 +446,12 @@ fn only_version_24_lanes_hold_pitch_automation() {
         (serde_json::json!(2401.0), "Pitch automation values"),
         (serde_json::json!(null), "The automation is invalid"),
     ] {
-        let mut wrong = document.clone();
+        let mut wrong = v24.clone();
         wrong["lanes"][5]["automation"]["pitch"][1]["value"] = value;
         let found = parse(&serde_json::to_vec(&wrong).unwrap()).unwrap_err();
         assert!(found.contains(error), "{found}");
     }
-    let mut wrong = document;
+    let mut wrong = v24;
     wrong["lanes"][5]["automation"]["pitch"][1] = serde_json::json!([832, -1200.0]);
     assert_eq!(
         parse(&serde_json::to_vec(&wrong).unwrap()).unwrap_err(),
@@ -475,9 +501,17 @@ fn only_version_21_lanes_hold_repeat_automation() {
             .tracks,
         expected.tracks
     );
-    // Version 21 takes an empty list as no lane, and every division,
-    // 1/4 included, but no value between them.
-    let mut empty = document.clone();
+    // Version 21 accepts the lane, takes an empty list as none, and accepts
+    // every division, 1/4 included, but no value between them.
+    let mut v21 = document;
+    v21["formatVersion"] = 21.into();
+    let mut expected_v21 = project;
+    before_version_27(&mut v21, &mut expected_v21);
+    assert_eq!(
+        parse(&serde_json::to_vec(&v21).unwrap()).unwrap(),
+        expected_v21
+    );
+    let mut empty = v21.clone();
     empty["lanes"][5]["automation"]["repeat"] = serde_json::json!([]);
     assert!(
         parse(&serde_json::to_vec(&empty).unwrap()).unwrap().tracks[5]
@@ -486,7 +520,7 @@ fn only_version_21_lanes_hold_repeat_automation() {
             .is_empty()
     );
     for value in [0.0, 4.0, 8.0, 16.0, 32.0, 64.0] {
-        let mut each = document.clone();
+        let mut each = v21.clone();
         each["lanes"][5]["automation"]["repeat"][1]["value"] = value.into();
         assert!(
             parse(&serde_json::to_vec(&each).unwrap()).is_ok(),
@@ -500,12 +534,12 @@ fn only_version_21_lanes_hold_repeat_automation() {
         (serde_json::json!(2.0), "Repeat automation values"),
         (serde_json::json!(null), "The automation is invalid"),
     ] {
-        let mut wrong = document.clone();
+        let mut wrong = v21.clone();
         wrong["lanes"][5]["automation"]["repeat"][1]["value"] = value;
         let found = parse(&serde_json::to_vec(&wrong).unwrap()).unwrap_err();
         assert!(found.contains(error), "{found}");
     }
-    let mut wrong = document;
+    let mut wrong = v21;
     wrong["lanes"][5]["automation"]["repeat"][1]["tick"] = 256.into();
     let found = parse(&serde_json::to_vec(&wrong).unwrap()).unwrap_err();
     assert!(found.contains("increasing tick order"), "{found}");
@@ -529,7 +563,7 @@ fn drive_null_is_not_an_absent_setting_in_any_song_version() {
             if version == 11 {
                 let board = document["master"].as_object_mut().unwrap();
                 board.retain(|key, _| {
-                    ["order", "ejayEq", "ejayCompressor", "ejayWide"].contains(&key.as_str())
+                    key == "order" || BOOSTER_KEYS.iter().any(|(earlier, _)| key == *earlier)
                 });
                 board["order"].as_array_mut().unwrap().truncate(3);
             }
@@ -609,8 +643,16 @@ fn only_version_22_lanes_hold_a_drive() {
             .tracks,
         expected.tracks
     );
-    // Version 22 needs every key, knows no other, and holds each to its
-    // range.
+    // Version 22 accepts drive, needs every key, knows no other, and holds
+    // each to its range.
+    let mut v22 = document;
+    v22["formatVersion"] = 22.into();
+    let mut expected_v22 = project;
+    before_version_27(&mut v22, &mut expected_v22);
+    assert_eq!(
+        parse(&serde_json::to_vec(&v22).unwrap()).unwrap(),
+        expected_v22
+    );
     for (pointer, value, error) in [
         (
             "/lanes/5/drive/amount",
@@ -635,19 +677,19 @@ fn only_version_22_lanes_hold_a_drive() {
         ),
         ("/lanes/5/drive/on", serde_json::json!(1), "invalid type"),
     ] {
-        let mut wrong = document.clone();
+        let mut wrong = v22.clone();
         *wrong.pointer_mut(pointer).unwrap() = value;
         let found = parse(&serde_json::to_vec(&wrong).unwrap()).unwrap_err();
         assert!(found.contains(error), "{pointer}: {found}");
     }
-    let mut missing = document.clone();
+    let mut missing = v22.clone();
     missing["lanes"][5]["drive"]
         .as_object_mut()
         .unwrap()
         .remove("focus");
     let found = parse(&serde_json::to_vec(&missing).unwrap()).unwrap_err();
     assert!(found.contains("missing field `focus`"), "{found}");
-    let mut unknown = document;
+    let mut unknown = v22;
     unknown["lanes"][5]["drive"]["tone"] = 1.into();
     let found = parse(&serde_json::to_vec(&unknown).unwrap()).unwrap_err();
     assert!(found.contains("unknown field `tone`"), "{found}");
@@ -714,14 +756,8 @@ b"}]),
     ] {
         let mut document = document.clone();
         document["song"]["sections"] = sections;
-        let reopened: Document = serde_json::from_value(document).unwrap();
-        let error_text = reopened
-            .into_project()
-            .and_then(|p| p.validate().map(|()| p));
-        assert!(
-            error_text.as_ref().is_err_and(|text| text.contains(error)),
-            "{error_text:?}"
-        );
+        let found = parse(&serde_json::to_vec(&document).unwrap()).unwrap_err();
+        assert!(found.contains(error), "{found}");
     }
 }
 
@@ -747,41 +783,12 @@ fn only_version_25_songs_hold_the_emberform_drive() {
     );
     // Without the drive, version 24 opens the same buses with migrated v27 defaults.
     earlier["fxBuses"][2]["module"] = serde_json::json!({"type": "empty"});
-    for bus in earlier["fxBuses"].as_array_mut().unwrap() {
-        if let Some(module) = bus
-            .get_mut("module")
-            .and_then(serde_json::Value::as_object_mut)
-        {
-            for key in [
-                "levelMatch",
-                "linkTimes",
-                "smearPercent",
-                "filterResonance",
-                "bassMult",
-                "trebleMult",
-                "duckThresholdDb",
-            ] {
-                module.remove(key);
-            }
-        }
-    }
-    let mut expected = project.fx;
-    expected.buses[2].module = crate::fx::Module::Empty;
-    for bus in &mut expected.buses {
-        match &mut bus.module {
-            crate::fx::Module::EchoformDelay(d) => d.duck_threshold_db = -27.0,
-            crate::fx::Module::AetherformReverb(r) => {
-                r.bass_mult = 1.0;
-                r.treble_mult = 1.0;
-                r.duck_threshold_db = -27.0;
-            }
-            crate::fx::Module::EmberformDrive(d) => d.duck_threshold_db = -27.0,
-            crate::fx::Module::Empty => {}
-        }
-    }
+    let mut expected = project;
+    expected.fx.buses[2].module = crate::fx::Module::Empty;
+    before_version_27(&mut earlier, &mut expected);
     assert_eq!(
         parse(&serde_json::to_vec(&earlier).unwrap()).unwrap().fx,
-        expected
+        expected.fx
     );
 }
 
@@ -878,27 +885,9 @@ fn only_version_27_holds_v27_fx_parameters_and_earlier_versions_migrate_lossless
     ] {
         let mut earlier = document.clone();
         earlier["formatVersion"] = 26.into();
-        for (idx, b) in earlier["fxBuses"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .enumerate()
-        {
-            let m = b["module"].as_object_mut().unwrap();
-            for k in [
-                "levelMatch",
-                "linkTimes",
-                "smearPercent",
-                "filterResonance",
-                "bassMult",
-                "trebleMult",
-                "duckThresholdDb",
-            ] {
-                if !(idx == bus_idx && k == key) {
-                    m.remove(k);
-                }
-            }
-        }
+        strip_v27_fx_doc(&mut earlier);
+        earlier["fxBuses"][bus_idx]["module"][key] =
+            document["fxBuses"][bus_idx]["module"][key].clone();
         assert_eq!(
             parse(&serde_json::to_vec(&earlier).unwrap()).unwrap_err(),
             format!("Version 26 songs cannot contain FX version 27 parameter `{key}`.")
@@ -909,24 +898,7 @@ fn only_version_27_holds_v27_fx_parameters_and_earlier_versions_migrate_lossless
     legacy["formatVersion"] = 26.into();
     // Both spellings represent the same free time.
     legacy["fxBuses"][1]["module"]["timeMsL"] = 250.into();
-    for b in legacy["fxBuses"].as_array_mut().unwrap() {
-        if let Some(m) = b
-            .get_mut("module")
-            .and_then(serde_json::Value::as_object_mut)
-        {
-            for k in [
-                "levelMatch",
-                "linkTimes",
-                "smearPercent",
-                "filterResonance",
-                "bassMult",
-                "trebleMult",
-                "duckThresholdDb",
-            ] {
-                m.remove(k);
-            }
-        }
-    }
+    strip_v27_fx_doc(&mut legacy);
     let reopened = parse(&serde_json::to_vec(&legacy).unwrap()).unwrap();
     assert_eq!(
         reopened.fx.buses[0].module,

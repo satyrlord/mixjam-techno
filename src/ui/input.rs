@@ -68,7 +68,6 @@ impl MixJamApp {
             return;
         };
         if let Some(identity) = self.blocking_modal(ctx) {
-            dialog::expand(ctx, identity);
             self.error(format!(
                 "Finish or cancel {identity} before starting another file action."
             ));
@@ -106,44 +105,10 @@ impl MixJamApp {
             .take_board()
             .zip(self.step_synth.toolbar.take())
             .map(|(body, (toolbar, layer))| (body.union(toolbar), layer));
-        // The command list owns the keys while it is open.
-        if self.commands.is_some() {
+        if self.command_window_shortcut(ctx) {
             return;
         }
-        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
-            self.run_command(commands::Command::Options, ctx);
-            return;
-        }
-        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
-            self.commands = Some(commands::CommandList::new());
-            return;
-        }
-        // A window with a form ring keeps Tab inside it while it is on top.
-        let ringed = [
-            (self.options.is_some(), options::labels::WINDOW),
-            (self.sample_libraries_open(), libraries::TITLE),
-        ]
-        .into_iter()
-        .find(|(open, identity)| {
-            *open && !dialog::is_collapsed(ctx, identity) && dialog::top_window(ctx, identity)
-        });
-        if let Some((_, identity)) = ringed {
-            if !egui::Popup::is_any_open(ctx) {
-                let direction = ctx.input_mut(|input| {
-                    if input.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab) {
-                        Some(true)
-                    } else if input.consume_key(egui::Modifiers::NONE, egui::Key::Tab) {
-                        Some(false)
-                    } else {
-                        None
-                    }
-                });
-                if let Some(reverse) = direction {
-                    form::ring::cycle(ctx, identity, reverse);
-                }
-            }
-            // The top utility owns its keys. Its shell handles Escape after
-            // text fields and popups have had their normal input pass.
+        if self.utility_keyboard(ctx) {
             return;
         }
         let focused = ctx.memory(|memory| memory.focused());
@@ -155,90 +120,114 @@ impl MixJamApp {
         // only arrows, Home, and End, so the transport keeps Space there.
         let free = focused.is_none();
         let transport = free || focused == controls::arrow_key_focus(ctx);
-        // Held keys repeat. A toggle or a file action must run once per press.
-        let pressed_once = |key: egui::Key| {
-            ctx.input(|i| {
-                i.events.iter().any(|event| {
-                    matches!(
-                        event,
-                        egui::Event::Key { key: pressed, pressed: true, repeat: false, .. }
-                            if *pressed == key
-                    )
-                })
-            })
+        self.transport_shortcuts(ctx, free, transport);
+        self.synth_shortcuts(ctx, synth_board, focused);
+        self.file_and_edit_shortcuts(ctx);
+        self.workspace_shortcuts(ctx, transport);
+    }
+
+    fn command_window_shortcut(&mut self, ctx: &egui::Context) -> bool {
+        // The command list owns the keys while it is open.
+        if self.commands.is_some() {
+            return true;
+        }
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
+            self.run_command(commands::Command::Options, ctx);
+            return true;
+        }
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
+            self.commands = Some(commands::CommandList::default());
+            return true;
+        }
+        false
+    }
+
+    fn utility_keyboard(&self, ctx: &egui::Context) -> bool {
+        // A window with a form ring keeps Tab inside it while it is on top.
+        let ringed = [
+            (self.options.is_some(), options::labels::WINDOW),
+            (self.sample_libraries_open(), libraries::TITLE),
+        ]
+        .into_iter()
+        .find(|(open, identity)| {
+            *open && !dialog::is_collapsed(ctx, identity) && dialog::top_window(ctx, identity)
+        });
+        let Some((_, identity)) = ringed else {
+            return false;
         };
-        if transport && pressed_once(egui::Key::Space) {
+        if !egui::Popup::is_any_open(ctx)
+            && let Some(reverse) = tab_direction(ctx)
+        {
+            form::ring::cycle(ctx, identity, reverse);
+        }
+        true
+    }
+
+    fn transport_shortcuts(&mut self, ctx: &egui::Context, free: bool, transport: bool) {
+        if transport && pressed_once(ctx, egui::Key::Space) {
             self.run_command(commands::Command::PlayPause, ctx);
         }
-        if free && ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
+        if !free {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
             self.run_command(commands::Command::Delete, ctx);
         }
-        if free && ctx.input(|i| i.modifiers.shift) && pressed_once(egui::Key::F10) {
+        if ctx.input(|i| i.modifiers.shift) && pressed_once(ctx, egui::Key::F10) {
             self.clip_menu.by_key = true;
         }
-        // The Step synth board keeps its own undo: Ctrl+Z over it, or with
-        // focus in it, acts on its notes, and elsewhere on the song.
-        let focus_in_synth = synth_board.is_some_and(|(board, layer)| {
-            focused
-                .and_then(|id| ctx.read_response(id))
-                .is_some_and(|response| {
-                    response.layer_id == layer && board.intersects(response.interact_rect)
-                })
-        });
-        let in_synth = focus_in_synth
-            || synth_board.is_some_and(|(board, layer)| {
-                ctx.pointer_hover_pos()
-                    .is_some_and(|at| board.contains(at) && ctx.layer_id_at(at) == Some(layer))
-            });
-        // L plays or stops the pattern while the board shows. The board's
-        // grid, ruler, and lanes keep focus after a click and use no letters.
+    }
+
+    fn synth_shortcuts(
+        &mut self,
+        ctx: &egui::Context,
+        synth_board: Option<(Rect, egui::LayerId)>,
+        focused: Option<egui::Id>,
+    ) {
+        let focus_in_synth = board_has_focus(ctx, synth_board, focused);
         if synth_board.is_some()
-            && (free || focus_in_synth)
-            && ctx.input(|i| i.modifiers.is_none())
-            && !egui::Popup::is_any_open(ctx)
-            && pressed_once(egui::Key::L)
+            && (focused.is_none() || focus_in_synth)
+            && plain_key(ctx, egui::Key::L)
         {
             self.run_command(commands::Command::StepSynthListen, ctx);
         }
-        let undo = ctx.input(|i| {
-            if !i.modifiers.command {
-                None
-            } else if i.key_pressed(egui::Key::Z) {
-                Some(i.modifiers.shift)
-            } else if i.key_pressed(egui::Key::Y) {
-                Some(true)
-            } else {
-                None
+        let Some(redo) = history_key(ctx) else {
+            return;
+        };
+        if focus_in_synth
+            || synth_board.is_some_and(|(board, layer)| pointer_over_board(ctx, board, layer))
+        {
+            self.step_synth_undo(redo);
+        } else {
+            self.history_step(redo);
+        }
+    }
+
+    fn file_and_edit_shortcuts(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.modifiers.command) {
+            return;
+        }
+        use commands::Command;
+        let save = if ctx.input(|i| i.modifiers.shift) {
+            Command::SaveAs
+        } else {
+            Command::Save
+        };
+        for (key, command) in [
+            (egui::Key::S, save),
+            (egui::Key::N, Command::New),
+            (egui::Key::A, Command::SelectAll),
+            (egui::Key::D, Command::Duplicate),
+        ] {
+            if pressed_once(ctx, key) {
+                self.run_command(command, ctx);
             }
-        });
-        if let Some(redo) = undo {
-            if in_synth {
-                self.step_synth_undo(redo);
-            } else {
-                self.history_step(redo);
-            }
         }
-        if ctx.input(|i| i.modifiers.command) && pressed_once(egui::Key::S) {
-            self.run_command(
-                if ctx.input(|i| i.modifiers.shift) {
-                    commands::Command::SaveAs
-                } else {
-                    commands::Command::Save
-                },
-                ctx,
-            );
-        }
-        if ctx.input(|i| i.modifiers.command) && pressed_once(egui::Key::N) {
-            self.run_command(commands::Command::New, ctx);
-        }
-        if ctx.input(|i| i.modifiers.command) && pressed_once(egui::Key::A) {
-            self.run_command(commands::Command::SelectAll, ctx);
-        }
-        if ctx.input(|i| i.modifiers.command) && pressed_once(egui::Key::D) {
-            self.run_command(commands::Command::Duplicate, ctx);
-        }
+    }
+
+    fn workspace_shortcuts(&mut self, ctx: &egui::Context, transport: bool) {
         // F1 opens and closes Help, as the header's Help button does.
-        if pressed_once(egui::Key::F1) {
+        if pressed_once(ctx, egui::Key::F1) {
             if self.help.main {
                 self.help.main = false;
             } else {
@@ -246,15 +235,16 @@ impl MixJamApp {
             }
         }
         // F maximises the score or restores it; typing already returned.
-        if ctx.input(|i| i.modifiers.is_none())
-            && !egui::Popup::is_any_open(ctx)
-            && pressed_once(egui::Key::F)
-        {
+        if plain_key(ctx, egui::Key::F) {
             self.run_command(commands::Command::Maximise, ctx);
         }
-        if ctx.input(|i| i.modifiers.command) && pressed_once(egui::Key::O) {
+        if ctx.input(|i| i.modifiers.command) && pressed_once(ctx, egui::Key::O) {
             self.run_command(commands::Command::Open, ctx);
         }
+        self.cancel_score_gesture_on_escape(ctx, transport);
+    }
+
+    fn cancel_score_gesture_on_escape(&mut self, ctx: &egui::Context, transport: bool) {
         // Escape in an open popup closes only the popup.
         if transport
             && !egui::Popup::is_any_open(ctx)
@@ -270,4 +260,66 @@ impl MixJamApp {
             self.selection.place_on_click = false;
         }
     }
+}
+
+fn board_has_focus(
+    ctx: &egui::Context,
+    board: Option<(Rect, egui::LayerId)>,
+    focus: Option<egui::Id>,
+) -> bool {
+    board.is_some_and(|(board, layer)| {
+        focus
+            .and_then(|id| ctx.read_response(id))
+            .is_some_and(|response| {
+                response.layer_id == layer && board.intersects(response.interact_rect)
+            })
+    })
+}
+
+fn pointer_over_board(ctx: &egui::Context, board: Rect, layer: egui::LayerId) -> bool {
+    ctx.pointer_hover_pos()
+        .is_some_and(|at| board.contains(at) && ctx.layer_id_at(at) == Some(layer))
+}
+
+fn tab_direction(ctx: &egui::Context) -> Option<bool> {
+    ctx.input_mut(|input| {
+        if input.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab) {
+            Some(true)
+        } else if input.consume_key(egui::Modifiers::NONE, egui::Key::Tab) {
+            Some(false)
+        } else {
+            None
+        }
+    })
+}
+
+fn history_key(ctx: &egui::Context) -> Option<bool> {
+    ctx.input(|i| {
+        if !i.modifiers.command {
+            None
+        } else if i.key_pressed(egui::Key::Z) {
+            Some(i.modifiers.shift)
+        } else if i.key_pressed(egui::Key::Y) {
+            Some(true)
+        } else {
+            None
+        }
+    })
+}
+
+fn plain_key(ctx: &egui::Context, key: egui::Key) -> bool {
+    ctx.input(|i| i.modifiers.is_none()) && !egui::Popup::is_any_open(ctx) && pressed_once(ctx, key)
+}
+
+/// Held keys repeat. A toggle or a file action must run once per press.
+fn pressed_once(ctx: &egui::Context, key: egui::Key) -> bool {
+    ctx.input(|i| {
+        i.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::Key { key: pressed, pressed: true, repeat: false, .. }
+                    if *pressed == key
+            )
+        })
+    })
 }

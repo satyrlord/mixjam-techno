@@ -28,8 +28,8 @@ Do not challenge the decisions of the owner. These are hard limits:
 - the rule that the owner picks every new element by ear. Propose new
   elements as auditions only.
 
-If you cannot tell an owner decision from a habit that a critic or a composer
-wrote, treat the rule as an owner decision. Say so.
+If you cannot separate an owner decision from a critic or composer habit, treat
+the rule as an owner decision. Say so.
 
 ## Evidence
 
@@ -61,7 +61,7 @@ in [PROVOCATIONS.md](PROVOCATIONS.md) moves you out of it.
 2. Turn each card into one concrete move on this song. Trust the card when its
    fit is not clear: find the principle in it and apply that principle.
    Completion criterion: Each card has a move with bars, tracks, and tool
-   settings. Otherwise it has the reason why each move goes against an owner
+   settings. Otherwise it has the reason why each move conflicts with an owner
    decision.
 3. If a card has no permitted move, draw a replacement at random from the
    cards that you did not draw. Draw at most 4 replacements in total.

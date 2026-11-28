@@ -134,7 +134,7 @@ pub(super) fn first_text(bytes: &[u8]) -> String {
         .to_string()
 }
 
-// AMitte in the original D3, D4, T3, and House engines snaps the end and
+// AMitte in the original D3, D4, T3, and H1 engines snaps the end and
 // center regions, then uses Q8 balance factors with denominator 128 on both sides.
 pub(super) fn decode_pan(value: u16) -> Result<f32, String> {
     if value > 255 {
@@ -346,38 +346,9 @@ fn event_tuple(
     reader: &mut Reader<'_>,
     product: Product,
 ) -> Result<Event, String> {
-    if class == 2 || class == 6 {
-        return Err(format!(
-            "{} track {} contains an unsupported generated pattern (source {}).",
-            product.label(),
-            track + 1,
-            class
-        ));
-    }
-    if class != 0
-        && class != 3
-        && !(class == 1
-            && matches!(
-                product,
-                Product::D2 | Product::D3 | Product::D4 | Product::T3 | Product::H1
-            ))
-    {
-        return Err(format!(
-            "{} track {} uses unsupported source {}.",
-            product.label(),
-            track + 1,
-            class
-        ));
-    }
+    check_event_class(track, class, product)?;
     let native_position = native_position(position)?;
-    let (left_trim, right_trim, gain) = if position >= 0 {
-        let left = reader.u32()?;
-        let right = reader.u32()?;
-        let gain = checked_clip_gain(clip_gain(reader.i16()?))?;
-        (native_tick_count(left)?, native_tick_count(right)?, gain)
-    } else {
-        (0, 0, 1.0)
-    };
+    let (left_trim, right_trim, gain) = event_trim(reader, position)?;
     Ok(Event {
         track,
         position: native_position,
@@ -386,6 +357,37 @@ fn event_tuple(
         gain,
         reference: Reference::Native(sample),
     })
+}
+
+fn event_trim(reader: &mut Reader<'_>, position: i32) -> Result<(u32, u32, f32), String> {
+    Ok(if position >= 0 {
+        let left = reader.u32()?;
+        let right = reader.u32()?;
+        let gain = checked_clip_gain(clip_gain(reader.i16()?))?;
+        (native_tick_count(left)?, native_tick_count(right)?, gain)
+    } else {
+        (0, 0, 1.0)
+    })
+}
+
+fn check_event_class(track: usize, class: u8, product: Product) -> Result<(), String> {
+    if class == 2 || class == 6 {
+        return Err(format!(
+            "{} track {} contains an unsupported generated pattern (source {}).",
+            product.label(),
+            track + 1,
+            class
+        ));
+    }
+    if !matches!(class, 0 | 1 | 3) {
+        return Err(format!(
+            "{} track {} uses unsupported source {}.",
+            product.label(),
+            track + 1,
+            class
+        ));
+    }
+    Ok(())
 }
 
 // Native RWaveParam faders use signed input and truncate to signed Q16 gain.

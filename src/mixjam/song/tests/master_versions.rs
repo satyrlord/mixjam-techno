@@ -16,8 +16,13 @@ fn version_17_ducker_thresholds_move_by_the_master_gain() {
     .unwrap();
     let open =
         |document: &serde_json::Value| parse(&serde_json::to_vec(document).unwrap()).unwrap();
-    // Version 18 keeps the saved threshold.
+    // Current songs and version 18 keep the saved threshold.
     assert_eq!(open(&document), project);
+    let mut v18 = document.clone();
+    v18["formatVersion"] = 18.into();
+    let mut expected_v18 = project.clone();
+    before_version_27(&mut v18, &mut expected_v18);
+    assert_eq!(open(&v18), expected_v18);
     document["formatVersion"] = 17.into();
     let mut base_expected = project.clone();
     before_version_27(&mut document, &mut base_expected);
@@ -194,16 +199,17 @@ fn legacy_master_settings_reject_duplicate_fields_before_migration() {
         }
         let text = serde_json::to_string(&document).unwrap();
         parse(text.as_bytes()).unwrap();
-        let eq = serde_json::to_string(&document["master"]["ejayEq"]).unwrap();
-        let field = format!("\"ejayEq\":{eq}");
+        let (eq_key, _) = BOOSTER_KEYS[0];
+        let eq = serde_json::to_string(&document["master"][eq_key]).unwrap();
+        let field = format!("\"{eq_key}\":{eq}");
         for replacement in [
             format!("{field},{field}"),
             format!(
-                "\"ejayEq\":{}",
+                "\"{eq_key}\":{}",
                 eq.replacen("\"on\":false", "\"on\":false,\"on\":true", 1)
             ),
             format!(
-                "\"ejayEq\":{}",
+                "\"{eq_key}\":{}",
                 eq.replacen("\"on\":false", "\"on\":false,\"\\u006fn\":true", 1)
             ),
         ] {
@@ -617,6 +623,11 @@ fn version_28_master_fields_round_trip_migrate_and_reject_in_earlier_versions() 
     assert_eq!(doc["formatVersion"], FORMAT_VERSION);
     let reopened = parse(&serde_json::to_vec(&doc).unwrap()).unwrap();
     assert_eq!(reopened.master, base.master);
+
+    let mut v28 = doc.clone();
+    v28["formatVersion"] = 28.into();
+    let reopened_v28 = parse(&serde_json::to_vec(&v28).unwrap()).unwrap();
+    assert_eq!(reopened_v28.master, base.master);
 
     let mut legacy = doc.clone();
     legacy["formatVersion"] = 27.into();

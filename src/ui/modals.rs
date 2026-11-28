@@ -123,10 +123,10 @@ impl MixJamApp {
         action: &PendingAction,
         ctx: &egui::Context,
     ) {
-        if dialog::primary(ui, "Save changes").clicked() {
+        if controls::button(ui, "Save changes", controls::ButtonRole::Primary).clicked() {
             self.save_changes(action.clone(), ctx);
         }
-        if dialog::danger(ui, "Discard changes").clicked() {
+        if controls::button(ui, "Discard changes", controls::ButtonRole::Danger).clicked() {
             self.run_action(action.clone(), ctx);
         }
         if controls::button(ui, "Cancel", controls::ButtonRole::Secondary).clicked() {
@@ -194,6 +194,150 @@ impl MixJamApp {
                         .any(|conflict| !conflict.confirmed)))
     }
 
+    fn candidate_buttons(
+        ui: &mut egui::Ui,
+        conflict: &mixjam_techno::application::SampleConflict,
+    ) -> Option<usize> {
+        let mut choice = None;
+        for (index, path) in conflict.candidates.iter().enumerate() {
+            let path = display_paths(&path.to_string_lossy());
+            let selected = index == conflict.selected;
+            let action = if selected {
+                "Selected match"
+            } else {
+                "Use match"
+            };
+            let label = format!("{action} {}\n{path}", index + 1);
+            if controls::radio(ui, selected, &label).clicked() && !selected {
+                choice = Some(index);
+            }
+        }
+        choice
+    }
+
+    fn conflict_choices(&self, ui: &mut egui::Ui, recording: bool) -> Option<(usize, usize)> {
+        let mut choice = None;
+        egui::ScrollArea::vertical()
+            .id_salt("sample_conflict_choices")
+            .max_height((ui.ctx().viewport_rect().height() - 310.0).max(160.0))
+            .show(ui, |ui| {
+                for (index, conflict) in self.session.sample_conflicts().iter().enumerate() {
+                    ui.push_id(index, |ui| {
+                        if index > 0 {
+                            ui.add_space(8.0);
+                            ui.separator();
+                            ui.add_space(8.0);
+                        }
+                        ui.add(
+                            egui::Label::new(display_paths(&conflict.reference))
+                                .wrap()
+                                .selectable(true),
+                        );
+                        let instances = self
+                            .session
+                            .project()
+                            .clips
+                            .iter()
+                            .filter(|clip| conflict.sample_ids.contains(&clip.sample_id))
+                            .count();
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{instances} instances · {} matches",
+                                conflict.candidates.len()
+                            ))
+                            .color(roles().legend),
+                        );
+                        if let Some(candidate) = ui
+                            .add_enabled_ui(!recording, |ui| Self::candidate_buttons(ui, conflict))
+                            .inner
+                        {
+                            choice = Some((index, candidate));
+                        }
+                    });
+                }
+            });
+        view::name_scroll_area(ui, "sample_conflict_choices", "Conflict choices");
+        choice
+    }
+
+    fn conflict_controls(&mut self, ui: &mut egui::Ui, recording: bool) -> bool {
+        ui.add_space(10.0);
+        if recording {
+            ui.colored_label(
+                roles().coral,
+                "Stop recording before changing or confirming sample choices.",
+            );
+            if controls::button(ui, "Stop recording", controls::ButtonRole::Secondary).clicked() {
+                self.stop();
+            }
+        }
+        if let Some(error) = &self.conflicts.error {
+            ui.colored_label(roles().coral, display_paths(error));
+        }
+        ui.horizontal(|ui| {
+            let confirm = ui
+                .add_enabled_ui(!recording, |ui| {
+                    controls::button(ui, "Keep choices", controls::ButtonRole::Primary)
+                })
+                .inner
+                .clicked();
+            let playing = self.session.wants_playback();
+            if ui
+                .add_enabled_ui(!recording, |ui| {
+                    controls::button(
+                        ui,
+                        if playing { "Pause song" } else { "Play song" },
+                        controls::ButtonRole::Secondary,
+                    )
+                })
+                .inner
+                .clicked()
+            {
+                self.toggle_play_pause_command();
+            }
+            confirm
+        })
+        .inner
+    }
+
+    fn finish_conflict_dialog(
+        &mut self,
+        choice: Option<(usize, usize)>,
+        confirm: bool,
+        close: bool,
+    ) {
+        if let Some((conflict, candidate)) = choice {
+            match self.session.resolve_sample_conflict(conflict, candidate) {
+                Ok(()) => {
+                    self.conflicts.error = None;
+                    self.reconcile_selection();
+                    self.message("Updated all instances of the selected source.");
+                }
+                Err(error) => self.conflicts.error = Some(error),
+            }
+        }
+        if confirm {
+            match self.session.confirm_sample_conflicts() {
+                Ok(()) => {
+                    self.conflicts.open = false;
+                    self.conflicts.dismissed = false;
+                    self.conflicts.error = None;
+                    self.message("Sample choices retained.");
+                }
+                Err(error) => self.conflicts.error = Some(error),
+            }
+        } else if close {
+            // Escape or a click outside only hides the window. Confirmation is
+            // an undoable project change, so it needs the explicit button.
+            self.conflicts.open = false;
+            self.conflicts.dismissed = true;
+            self.conflicts.error = None;
+            self.message(
+                "Sample choices are not confirmed. Reopen from Sample conflicts in the status bar.",
+            );
+        }
+    }
+
     pub(super) fn sample_conflicts_dialog(&mut self, ctx: &egui::Context) {
         if !self.sample_conflicts_open()
             || self.files.path_prompt.is_some()
@@ -203,7 +347,6 @@ impl MixJamApp {
             return;
         }
         self.conflicts.open = true;
-        let conflicts = self.session.sample_conflicts().to_vec();
         let recording = self.session.is_recording();
         let mut choice = None;
         let mut confirm = false;
@@ -216,136 +359,13 @@ impl MixJamApp {
             );
             ui.label("Each choice updates every instance of that source in this song.");
             ui.add_space(10.0);
-            egui::ScrollArea::vertical()
-                .id_salt("sample_conflict_choices")
-                .max_height((ctx.viewport_rect().height() - 310.0).max(160.0))
-                .show(ui, |ui| {
-                    for (index, conflict) in conflicts.iter().enumerate() {
-                        ui.push_id(index, |ui| {
-                            if index > 0 {
-                                ui.add_space(8.0);
-                                ui.separator();
-                                ui.add_space(8.0);
-                            }
-                            ui.add(
-                                egui::Label::new(display_paths(&conflict.reference))
-                                    .wrap()
-                                    .selectable(true),
-                            );
-                            let instances = self
-                                .session
-                                .project()
-                                .clips
-                                .iter()
-                                .filter(|clip| conflict.sample_ids.contains(&clip.sample_id))
-                                .count();
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{instances} instances · {} matches",
-                                    conflict.candidates.len()
-                                ))
-                                .color(roles().legend),
-                            );
-                            ui.add_enabled_ui(!recording, |ui| {
-                                for (candidate_index, path) in
-                                    conflict.candidates.iter().enumerate()
-                                {
-                                    let path = display_paths(&path.to_string_lossy());
-                                    let selected = candidate_index == conflict.selected;
-                                    let label = format!(
-                                        "{}{}\n{path}",
-                                        if selected {
-                                            "Selected match "
-                                        } else {
-                                            "Use match "
-                                        },
-                                        candidate_index + 1
-                                    );
-                                    if controls::radio(ui, selected, &label).clicked() && !selected
-                                    {
-                                        choice = Some((index, candidate_index));
-                                    }
-                                }
-                            });
-                        });
-                    }
-                });
-            view::name_scroll_area(ui, "sample_conflict_choices", "Conflict choices");
-            ui.add_space(10.0);
-            if recording {
-                ui.colored_label(
-                    roles().coral,
-                    "Stop recording before changing or confirming sample choices.",
-                );
-                if controls::button(ui, "Stop recording", controls::ButtonRole::Secondary).clicked()
-                {
-                    self.stop();
-                }
-            }
-            if let Some(error) = &self.conflicts.error {
-                ui.colored_label(roles().coral, display_paths(error));
-            }
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled_ui(!recording, |ui| dialog::primary(ui, "Keep choices"))
-                    .inner
-                    .clicked()
-                {
-                    confirm = true;
-                }
-                let playing = self.session.wants_playback();
-                if ui
-                    .add_enabled_ui(!recording, |ui| {
-                        controls::button(
-                            ui,
-                            if playing { "Pause song" } else { "Play song" },
-                            controls::ButtonRole::Secondary,
-                        )
-                    })
-                    .inner
-                    .clicked()
-                {
-                    if playing {
-                        self.pause();
-                    } else {
-                        self.start_playback();
-                    }
-                }
-            });
+            choice = self.conflict_choices(ui, recording);
+            confirm = self.conflict_controls(ui, recording);
             ui.small(
                 "Esc closes this window without confirming. Reopen from Sample conflicts in the \
                  status bar.",
             );
         });
-        if let Some((conflict, candidate)) = choice {
-            match self.session.resolve_sample_conflict(conflict, candidate) {
-                Ok(()) => {
-                    self.conflicts.error = None;
-                    self.reconcile_selection();
-                    self.message("Updated all instances of the selected source.");
-                }
-                Err(error) => self.conflicts.error = Some(error),
-            }
-        }
-        if confirm && !recording {
-            match self.session.confirm_sample_conflicts() {
-                Ok(()) => {
-                    self.conflicts.open = false;
-                    self.conflicts.dismissed = false;
-                    self.conflicts.error = None;
-                    self.message("Sample choices retained.");
-                }
-                Err(error) => self.conflicts.error = Some(error),
-            }
-        } else if response.should_close() {
-            // Escape or a click outside only hides the window. Confirmation is
-            // an undoable project change, so it needs the explicit button.
-            self.conflicts.open = false;
-            self.conflicts.dismissed = true;
-            self.conflicts.error = None;
-            self.message(
-                "Sample choices are not confirmed. Reopen from Sample conflicts in the status bar.",
-            );
-        }
+        self.finish_conflict_dialog(choice, confirm && !recording, response.should_close());
     }
 }

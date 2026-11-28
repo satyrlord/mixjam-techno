@@ -36,9 +36,6 @@ class EnvTests(unittest.TestCase):
         self.assertEqual(env.get('SAMPLES_FOLDER', self.root), 'first')
         self.assertEqual(env.get('ARTIST_PROFILE', self.root), 'second')
 
-    def test_songs_folder_is_in_local_data(self):
-        self.assertEqual(env.songs_folder(self.root), self.root / 'local-data' / 'songs')
-
     def test_environment_overrides_the_file(self):
         self.write('SAMPLES_FOLDER="from-file"\n')
         self.assertEqual(env.get('SAMPLES_FOLDER', self.root), 'from-file')

@@ -25,7 +25,6 @@ fn saving_ends_a_control_gesture_before_the_next_edit() {
             ..Project::default()
         }
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -647,6 +646,54 @@ fn mono_below_and_filter_resonance_drags_are_one_undo_step_each() {
 }
 
 #[test]
+fn slope_switches_are_separate_undo_steps_and_do_not_merge_into_drags() {
+    let mut session = Session::headless(Arc::new(Library::empty()), Project::default()).unwrap();
+    session.gesture_gap = std::time::Duration::MAX;
+    let set = |session: &mut Session, change: &dyn Fn(&mut crate::engine::Track)| {
+        let mut track = session.project().tracks[2].clone();
+        change(&mut track);
+        session
+            .edit(EditCommand::SetTrack {
+                index: 2,
+                track: Box::new(track),
+            })
+            .unwrap();
+    };
+    set(&mut session, &|track| track.eq.low_cut = 40.0);
+    set(&mut session, &|track| {
+        track.eq.low_cut = 80.0;
+        track.eq.cut_slope = crate::eq::CutSlope::Slope24;
+    });
+    set(&mut session, &|track| track.filter_resonance = 20.0);
+    set(&mut session, &|track| {
+        track.filter_resonance = 40.0;
+        track.filter_slope = crate::automation::FilterSlope::Slope24;
+    });
+    assert!(session.history_step(false).unwrap());
+    assert_eq!(session.project().tracks[2].filter_resonance, 20.0);
+    assert_eq!(
+        session.project().tracks[2].filter_slope,
+        crate::automation::FilterSlope::Slope12
+    );
+    assert!(session.history_step(false).unwrap());
+    assert_eq!(session.project().tracks[2].filter_resonance, 0.0);
+    assert_eq!(session.project().tracks[2].eq.low_cut, 80.0);
+    assert_eq!(
+        session.project().tracks[2].eq.cut_slope,
+        crate::eq::CutSlope::Slope24
+    );
+    assert!(session.history_step(false).unwrap());
+    assert_eq!(session.project().tracks[2].eq.low_cut, 40.0);
+    assert_eq!(
+        session.project().tracks[2].eq.cut_slope,
+        crate::eq::CutSlope::Slope12
+    );
+    assert!(session.history_step(false).unwrap());
+    assert_eq!(session.project(), &Project::default());
+    assert!(!session.history_step(false).unwrap());
+}
+
+#[test]
 fn bypass_is_one_undo_step_that_keeps_the_mix_prepared() {
     let mut session = Session::headless(Arc::new(Library::empty()), Project::default()).unwrap();
     let mut chain = session.project().master;
@@ -720,7 +767,6 @@ fn a_longer_clip_cannot_cover_the_next_clip_on_its_track() {
         session.project().clips[1].start_tick,
         second.start_tick + 16
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn a_shorter_clip_shortens_its_fades_and_undo_restores_them() {
@@ -766,7 +812,6 @@ fn a_shorter_clip_shortens_its_fades_and_undo_restores_them() {
     assert!(session.edit(set(length, 2401)).is_err());
     assert!(session.history_step(false).unwrap());
     assert_eq!(session.project().clips[0].fades, fades);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn each_clip_control_drag_is_its_own_undo_step() {
@@ -804,7 +849,6 @@ fn each_clip_control_drag_is_its_own_undo_step() {
     assert_eq!(session.project().clips[0].gain, 0.6);
     assert!(session.history_step(false).unwrap());
     assert_eq!(session.project().clips[0].gain, 1.0);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

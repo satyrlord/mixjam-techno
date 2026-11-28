@@ -142,10 +142,7 @@ pub(in super::super) fn response_curve(ui: &mut egui::Ui, rect: Rect, eq: &Chann
     controls::instrument::eq_response_scope(ui, rect, "EQ Curve", &curve, EQ_MAX_DB, eq.on, accent);
     let a11y_name = format!("{name} response curve");
     let response = ui.interact(rect, ui.id().with(&a11y_name), Sense::hover());
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Other, true, a11y_name.clone())
-    });
-    name_control(response, &a11y_name);
+    view::name_region(response, &a11y_name);
 }
 
 /// Draw the static waveshaper transfer curve for `drive` inside `rect`.

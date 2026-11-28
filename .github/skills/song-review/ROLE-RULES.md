@@ -28,8 +28,8 @@ are a role, obey the [core rules](SKILL.md#core-rules) and all of these rules:
   [level history](REFERENCE-NOTES.md#level-history), read it. Do not move a
   control in a direction that it already tried.
 - If you are a critic, apply the
-  [audibility bar](REFERENCE-NOTES.md#audibility-bar) to each fix that changes
-  a level, EQ, width, send, drive, or fade.
+  [audibility bar](REFERENCE-NOTES.md#audibility-bar) to each level, EQ, width,
+  send, drive, or fade fix.
 - Give each finding its [kind](REFERENCE-FINDINGS.md#finding-kinds):
   correctness, taste, or identity.
 - Write your output to the output path in your brief. Return it as your final

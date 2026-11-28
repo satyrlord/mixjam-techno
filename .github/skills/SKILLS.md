@@ -12,7 +12,7 @@ first sentence of that description. If you change a description, change its row.
 
 | Skill | Action |
 | --- | --- |
-| [album-analysis](album-analysis/SKILL.md) | Add or correct an Album Review: a deep-listening analysis of a released album, or of the owner's own album or song, saved through the agent channel. |
+| [album-analysis](album-analysis/SKILL.md) | Add or correct an Album Review: a deep-listening analysis of a released album or the owner's own album or song. |
 | [create-skill](create-skill/SKILL.md) | Create, change, or audit a repository skill: its triggers, steps, completion criteria, references, and writing. |
 | [dead-code-audit](dead-code-audit/SKILL.md) | Audit MixJam Techno reachability and remove proven dead items. |
 | [deslop](deslop/SKILL.md) | Remove evidence-backed slop from code, prose, data, configuration, and tests. |

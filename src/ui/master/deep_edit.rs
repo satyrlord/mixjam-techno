@@ -197,7 +197,6 @@ fn move_follow_id() -> egui::Id {
 }
 
 fn reset_pedal_to_default(chain: &mut MasterChain, kind: PedalKind) {
-    let keep_on = chain.is_on(kind);
     let defaults = MasterChain::default();
     for knob in kind.knobs() {
         knob.set(chain, knob.get(&defaults));
@@ -208,7 +207,6 @@ fn reset_pedal_to_default(chain: &mut MasterChain, kind: PedalKind) {
     if kind == PedalKind::Limiter {
         chain.limiter.style = defaults.limiter.style;
     }
-    chain.set_on(kind, keep_on);
 }
 
 fn pedal_matches_default(chain: &MasterChain, kind: PedalKind) -> bool {
@@ -481,7 +479,7 @@ fn deep_scope_state(
     chain: &MasterChain,
     accent: Color32,
 ) -> controls::instrument::ScopeState<'static> {
-    let active = chain.is_on(kind) && !chain.bypass;
+    let active = chain.runs(kind);
     let status = if chain.bypass {
         Some("CHAIN BYPASSED")
     } else if !chain.is_on(kind) {
@@ -500,10 +498,9 @@ fn draw_gr_history_scope(
     ui: &egui::Ui,
     rect: Rect,
     kind: PedalKind,
-    chain: &MasterChain,
+    state: controls::instrument::ScopeState<'static>,
     metering: &Metering,
 ) {
-    let state = deep_scope_state(kind, chain, master_motif(kind).scope_accent());
     let current = if !state.active || !metering.playing {
         0.0
     } else if kind == PedalKind::BusCompressor {
@@ -591,7 +588,7 @@ fn scope_panel(
         }
         PedalKind::Imaging => draw_imaging_scope(ui, rect, chain, metering, accent),
         PedalKind::BusCompressor | PedalKind::Limiter => {
-            draw_gr_history_scope(ui, rect, kind, chain, metering);
+            draw_gr_history_scope(ui, rect, kind, state, metering);
         }
         PedalKind::Multiband => {
             let bands = if state.active && metering.playing {
@@ -628,19 +625,19 @@ fn draw_bay_controls(ui: &mut egui::Ui, chain: &mut MasterChain, bay: BayControl
         ui.visuals_mut().selection.bg_fill = motif.scope_accent();
         theme::with_knob_style(motif.knob, || {
             for (knob, &(cx, top)) in bay.knobs.iter().zip(bay.anchors) {
-                draw_deep_knob(ui, *knob, cx, top, bay.cell_w, chain, true);
+                draw_deep_knob(ui, *knob, cx, top, bay.cell_w, chain);
             }
             if bay.kind == PedalKind::Tape
                 && let Some(&(cx, top)) = bay.anchors.get(bay.knobs.len())
             {
-                draw_deep_tape_speed(ui, cx, top, bay.cell_w, chain, true);
+                draw_deep_tape_speed(ui, cx, top, bay.cell_w, chain);
             }
             if bay.kind == PedalKind::Limiter {
                 let style_row = Rect::from_min_max(
                     Pos2::new(bay.body.left(), bay.knob_area.bottom() + 4.0),
                     bay.body.max,
                 );
-                limiter_style_selector(ui, style_row, &mut chain.limiter.style, true);
+                limiter_style_selector(ui, style_row, &mut chain.limiter.style);
             }
         });
     });
@@ -707,7 +704,7 @@ fn bay_title(chain: &MasterChain, kind: PedalKind) -> String {
 
 fn parameter_bays(ui: &mut egui::Ui, rect: Rect, kind: PedalKind, chain: &mut MasterChain) {
     let motif = master_motif(kind);
-    let bay_active = chain.is_on(kind) && !chain.bypass;
+    let bay_active = chain.runs(kind);
     let knobs = kind.knobs();
     let total = knobs.len() + usize::from(kind == PedalKind::Tape);
     let (body, knob_area, cell_w, anchors, cells) = bay_grid_geometry(rect, kind, total);
@@ -734,7 +731,7 @@ fn parameter_bays(ui: &mut egui::Ui, rect: Rect, kind: PedalKind, chain: &mut Ma
     );
 }
 
-fn limiter_style_selector(ui: &mut egui::Ui, rect: Rect, style: &mut LimiterStyle, enabled: bool) {
+fn limiter_style_selector(ui: &mut egui::Ui, rect: Rect, style: &mut LimiterStyle) {
     let text_color = if ui.visuals().dark_mode {
         roles().legend
     } else {
@@ -751,35 +748,33 @@ fn limiter_style_selector(ui: &mut egui::Ui, rect: Rect, style: &mut LimiterStyl
         Pos2::new(rect.left() + 50.0, rect.center().y - 12.0),
         Pos2::new(rect.right() - 6.0, rect.center().y + 12.0),
     );
-    ui.add_enabled_ui(enabled, |ui| {
-        controls::instrument::key_strip(
-            ui,
-            controls::instrument::KeyStrip {
-                rect: strip,
-                vertical: false,
-                name: "Deep edit Limiter style",
-                accent: master_motif(PedalKind::Limiter).scope_accent(),
-            },
-            style,
-            &[
-                (
-                    LimiterStyle::Transparent,
-                    "Transparent",
-                    "Clean dual-stage limiting without pre-clipping.",
-                ),
-                (
-                    LimiterStyle::Punchy,
-                    "Punchy",
-                    "Fast transient recovery with light soft shaving to keep drum snap.",
-                ),
-                (
-                    LimiterStyle::Modern,
-                    "Modern",
-                    "Tightly linked release and soft micro-shave for dense club loudness.",
-                ),
-            ],
-        );
-    });
+    controls::instrument::key_strip(
+        ui,
+        controls::instrument::KeyStrip {
+            rect: strip,
+            vertical: false,
+            name: "Deep edit Limiter style",
+            accent: master_motif(PedalKind::Limiter).scope_accent(),
+        },
+        style,
+        &[
+            (
+                LimiterStyle::Transparent,
+                "Transparent",
+                "Clean dual-stage limiting without pre-clipping.",
+            ),
+            (
+                LimiterStyle::Punchy,
+                "Punchy",
+                "Fast transient recovery with light soft shaving to keep drum snap.",
+            ),
+            (
+                LimiterStyle::Modern,
+                "Modern",
+                "Tightly linked release and soft micro-shave for dense club loudness.",
+            ),
+        ],
+    );
 }
 
 fn draw_deep_knob(
@@ -789,7 +784,6 @@ fn draw_deep_knob(
     top: f32,
     cell_w: f32,
     chain: &mut MasterChain,
-    on: bool,
 ) {
     let (label, knob_name, hint, format) = face(knob);
     let deep_name = format!("Deep edit {knob_name}");
@@ -811,7 +805,7 @@ fn draw_deep_knob(
             format,
             choices: &[],
         },
-        on,
+        true,
         deep_well(cell_w),
     );
     if value != before {
@@ -830,7 +824,6 @@ fn draw_deep_tape_speed(
     top: f32,
     cell_w: f32,
     chain: &mut MasterChain,
-    on: bool,
 ) {
     tape_speed_dial(
         ui,
@@ -841,7 +834,7 @@ fn draw_deep_tape_speed(
         ],
         chain,
         "Deep edit Tape speed",
-        on,
+        true,
         Some(deep_well(cell_w)),
     );
 }

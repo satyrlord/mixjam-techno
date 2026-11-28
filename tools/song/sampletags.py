@@ -207,7 +207,7 @@ def tags_of(m):
 def edges(path):
     """end_db (RMS of the last 10 ms, dBFS), seam_step (the step from the last frame to the first against the
     mean step beside them) and seam_abs (that step's size)."""
-    rate, head = read_audio(path, EDGE_SECONDS)
+    _, head = read_audio(path, EDGE_SECONDS)
     _, tail = read_audio(path, EDGE_SECONDS, tail=True)
     if len(tail) < 16 or len(head) < 2:
         raise ValueError('The audio is too short for the edge measurements.')

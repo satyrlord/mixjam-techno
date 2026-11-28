@@ -386,14 +386,14 @@ class Song:
         clean lane. The lane keeps its power; `output` trims it in dB. For a held bass, set `focus`
         to about twice the lowest note, so the fundamental stays clean and only harmonics are
         added. on=False at the default settings removes the drive, as the app saves it."""
-        _whole_track(track)
+        track = _whole_track(track)
         settings = dict(amount=amount, character=character, mix=mix, focus=focus, output=output)
         settings = {name: float(value) for name, value in settings.items()}
         for name, (low, high) in DRIVE_RANGES.items():
             if not low <= settings[name] <= high:
                 raise ValueError(f'The drive setting {name} on track {track} is {settings[name]:g}. '
                                  f'It must be from {low:g} to {high:g}.')
-        lane = self.lanes[int(track) - 1]
+        lane = self.lanes[track - 1]
         drive = dict(on=bool(on), **settings)
         if drive == DRIVE_DEFAULT:
             lane.pop('drive', None)
@@ -406,7 +406,7 @@ class Song:
         fader: above `threshold` dBFS (the mean power of both channels) the level comes down
         by `ratio`, with a 6 dB soft knee; attack and release in ms, `makeup` in dB after it,
         and `sc_hpf_hz` sidechain high-pass cutoff in Hz (20 = off)."""
-        _whole_track(track)
+        track = _whole_track(track)
         settings = dict(threshold=threshold, ratio=ratio, attack=attack, release=release,
                         makeup=makeup, scHpfHz=sc_hpf_hz)
         settings = {name: float(value) for name, value in settings.items()}
@@ -416,7 +416,7 @@ class Song:
                                  f'It must be from {low:g} to {high:g}.')
         if settings['scHpfHz'] == 20.0:
             del settings['scHpfHz']
-        self.lanes[int(track) - 1]['compressor'] = dict(on=bool(on), **settings)
+        self.lanes[track - 1]['compressor'] = dict(on=bool(on), **settings)
 
     def width(self, track, percent, mono_below=None):
         """Set a lane's stereo width before its pan: 0 is mono, 100 leaves the lane as it is,

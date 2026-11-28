@@ -18,17 +18,20 @@ pub(crate) mod migration;
 pub(crate) mod oversample;
 pub(crate) mod parts;
 mod processor;
-mod reverb;
+pub(crate) mod reverb;
 mod settings;
 
 pub(crate) use adaa::sample_transfer_curve;
 pub(crate) use delay::sample_delay_taps;
 pub use reverb::ReverbProfile;
-pub(crate) use reverb::hadamard;
 pub(crate) use reverb::sample_reverb_profile;
 
 /// Build the shared tables before a processor reaches the audio thread.
-pub(crate) fn prepare_tables() {
+fn prepare_tables(quality: RenderQuality) {
+    if quality == RenderQuality::Offline {
+        oversample::prepare_tables();
+        crate::master::dsp::TruePeak::prepare();
+    }
     parts::warm_sinc_table();
     reverb::prepare_tables();
 }

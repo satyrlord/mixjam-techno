@@ -180,10 +180,6 @@ impl MixJamApp {
         Ok(id)
     }
 
-    pub(super) fn import_wav(&mut self) {
-        self.ask_path(FileRequest::ImportSound);
-    }
-
     /// Ask where to save `pcm`, then add the saved WAV to `group`.
     pub(super) fn save_pcm(&mut self, pcm: Pcm, name: &str, group: &'static str, source_bpm: f64) {
         self.ask_path(FileRequest::SaveSound {
@@ -202,7 +198,7 @@ impl MixJamApp {
 
     pub(super) fn save_recorded_take(&mut self) {
         if self.session.has_recorded_take() {
-            self.ask_path(FileRequest::SaveTake);
+            self.ask_path(FileRequest::Song(SongFile::SaveTake));
         }
     }
 
@@ -365,7 +361,7 @@ impl MixJamApp {
                 .hover_hint("The sound's original tempo, separate from project BPM.");
         });
         ui.horizontal(|ui| {
-            if dialog::primary(ui, "Import into Wave").clicked() {
+            if controls::button(ui, "Import into Wave", controls::ButtonRole::Primary).clicked() {
                 match self.register_file(path, "Wave", self.sample_import.bpm) {
                     Ok(_) => {
                         self.sample_import.path = None;
@@ -531,20 +527,7 @@ impl MixJamApp {
         let settings = self.stretch_settings();
         let listening = self.stretch_is_listening();
         let audition = self.stretch.feedback.audition.as_ref();
-        let audition_changed = audition.is_some_and(|heard| Some(heard.settings) != settings);
-        let playback_message = audition.filter(|_| listening).map(|heard| {
-            format!(
-                "Playing {} at {:.0} to {:.0} BPM.{}",
-                heard.name,
-                heard.settings.source_bpm,
-                heard.settings.target_bpm,
-                if audition_changed {
-                    " Settings changed since this preview."
-                } else {
-                    ""
-                },
-            )
-        });
+        let playback_message = self.stretch_playback_message(listening, settings);
         let action = stretch::show(
             ctx,
             &mut self.stretch.open,
@@ -579,6 +562,33 @@ impl MixJamApp {
             &mut self.stretch.target_bpm,
         );
         self.handle_stretch_action(action, settings);
+        if self.stretch.open && self.session.is_stretching() {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
+    }
+
+    /// The status of a playing preview, and a warning if `settings` changed
+    /// after it started.
+    fn stretch_playback_message(
+        &self,
+        listening: bool,
+        settings: Option<StretchSettings>,
+    ) -> Option<String> {
+        let heard = self
+            .stretch
+            .feedback
+            .audition
+            .as_ref()
+            .filter(|_| listening)?;
+        let changed = if Some(heard.settings) != settings {
+            " Settings changed since this preview."
+        } else {
+            ""
+        };
+        Some(format!(
+            "Playing {} at {:.0} to {:.0} BPM.{changed}",
+            heard.name, heard.settings.source_bpm, heard.settings.target_bpm,
+        ))
     }
 
     fn handle_stretch_action(
@@ -622,9 +632,6 @@ impl MixJamApp {
     }
 
     fn recorded_take_window(&mut self, ctx: &egui::Context) {
-        if self.stretch.open && self.session.is_stretching() {
-            ctx.request_repaint_after(Duration::from_millis(16));
-        }
         let show_take = (self.session.has_recorded_take() && !self.session.is_recording())
             || self.capture_view_is("recorded-take");
         if !show_take {
@@ -634,6 +641,7 @@ impl MixJamApp {
         dialog::window("Recorded take")
             .default_width(400.0)
             .default_height(92.0)
+            .fit(true)
             .show(ctx, |ui| {
                 ui.label("Unsaved take: stored in memory.");
                 if self.recording.discard_armed {
@@ -652,14 +660,14 @@ impl MixJamApp {
                 if controls::button(ui, "Keep take", controls::ButtonRole::Secondary).clicked() {
                     self.recording.discard_armed = false;
                 }
-                if dialog::danger(ui, "Confirm discard").clicked() {
+                if controls::button(ui, "Confirm discard", controls::ButtonRole::Danger).clicked() {
                     self.session.discard_recorded_take();
                     self.recording.discard_armed = false;
                     self.message("Recorded take discarded.");
                 }
                 return;
             }
-            if dialog::primary(ui, "Save take").clicked() {
+            if controls::button(ui, "Save take", controls::ButtonRole::Primary).clicked() {
                 self.save_recorded_take();
             }
             if controls::button(ui, "Listen", controls::ButtonRole::Secondary).clicked() {
@@ -667,7 +675,7 @@ impl MixJamApp {
                 self.sync_notice();
             }
             ui.add_space(16.0);
-            if dialog::danger(ui, "Discard take").clicked() {
+            if controls::button(ui, "Discard take", controls::ButtonRole::Danger).clicked() {
                 self.recording.discard_armed = true;
             }
         });

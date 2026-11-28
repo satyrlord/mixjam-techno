@@ -16,7 +16,7 @@ the track before the automation and the fader. The EQ of each track starts
 off. An EQ that is off keeps its settings and does not change the track.
 **Reset** sets all bands flat and returns the cut slope to 12 dB per octave.
 
-The **EQ** button comes on while one of these is true:
+The **EQ** button lights while one of these is true:
 
 - The EQ, the drive, the compressor, or the ducker is on.
 - Width, bass mono, or filter settings differ from their defaults.

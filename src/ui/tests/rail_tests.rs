@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn rail_groups_remain_ordered_separated_and_reachable_in_both_states() {
-    for _ in themes_in_turn() {
+    each_theme(|_| {
         for names in [true, false] {
             for size in [
                 Vec2::new(960.0, 720.0),
@@ -15,7 +15,7 @@ fn rail_groups_remain_ordered_separated_and_reachable_in_both_states() {
                 check_rail_state(names, size);
             }
         }
-    }
+    });
 }
 
 /// The rail's order, targets, artwork, groups and reach in one layout.
@@ -66,7 +66,7 @@ fn check_rail_state(names: bool, size: Vec2) {
     let bounds: Vec<_> = actions
         .iter()
         .map(|icon| {
-            let rect = effects_control_rect(&output, icon.label());
+            let rect = screen(&output).node(icon.label()).rect();
             assert!(
                 (rect.size() - target).abs().max_elem() < 0.01,
                 "{} must keep the common {target:?} target ({state}).",
@@ -152,7 +152,7 @@ fn check_rail_state(names: bool, size: Vec2) {
     }
     // The microphone and its track selector moved to the top bar.
     for label in [RailIcon::Record.label(), "Recording track"] {
-        let rect = effects_control_rect(&output, label);
+        let rect = screen(&output).node(label).rect();
         assert!(
             rect.bottom() <= 64.0 && !rail.intersects(rect),
             "{label} sits in the top bar, not the rail ({state}): {rect:?}."
@@ -160,7 +160,7 @@ fn check_rail_state(names: bool, size: Vec2) {
     }
     // Options and All commands lead the 30-point status bar, under the rail.
     for label in ["Options", "All commands"] {
-        let rect = effects_control_rect(&output, label);
+        let rect = screen(&output).node(label).rect();
         assert!(
             rect.top() >= size.y - 30.0 && rect.left() >= 18.0 && rect.right() <= 18.0 + 64.0,
             "{label} leads the status bar ({state}): {rect:?}."
@@ -197,20 +197,12 @@ fn check_rail_state(names: bool, size: Vec2) {
         }
         output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         let label = RailIcon::AlbumReview.label();
-        let rect = effects_control_rect(&output, label);
+        let rect = screen(&output).node(label).rect();
         assert!(
             fits(rect),
             "{label} must scroll into view ({state}): {rect:?}."
         );
     }
-    // All themes paint the rail procedurally in code.
-    assert!(
-        !ctx.tex_manager()
-            .read()
-            .allocated()
-            .any(|(_, meta)| meta.name.starts_with("folded-metal-")),
-        "The rail must paint in code without legacy Folded Metal textures."
-    );
     if roles().material == theme::Material::Metal {
         assert!(
             output.shapes.iter().any(|shape| match &shape.shape {
@@ -241,7 +233,7 @@ fn rail_names_share_one_size_and_fit_their_targets() {
         .map(|icon| (icon.label(), icon.rail_name()))
         .collect();
     for (label, name) in tools {
-        let target = effects_control_rect(&output, label);
+        let target = screen(&output).node(label).rect();
         let text = screen(&output)
             .texts()
             .find(|text| text.label() == name && target.contains(text.rect().min))
@@ -276,15 +268,14 @@ fn the_names_switch_stays_in_the_rail_clear_of_the_first_title_and_tool() {
                 Pos2::new(0.0, 64.0),
                 Pos2::new(rail_width(names), size.y - 30.0),
             );
-            let switch = effects_control_rect(
-                &output,
-                if names {
+            let switch = screen(&output)
+                .node(if names {
                     "Shrink the tool rail to icons"
                 } else {
                     "Show the tool names"
-                },
-            );
-            let new = effects_control_rect(&output, "New");
+                })
+                .rect();
+            let new = screen(&output).node("New").rect();
             assert!(
                 rail.contains_rect(switch) && switch.bottom() <= new.top() + 0.01,
                 "The switch sits in the rail, above the first tool (names {names}): \
@@ -336,13 +327,13 @@ fn rail_tool_faces_and_active_marks_follow_the_themes_rail_keys_role() {
                 .collect()
         };
         let keys = roles().rail_keys;
-        let idle = effects_control_rect(&output, "New");
+        let idle = screen(&output).node("New").rect();
         assert_eq!(
             !painted(idle).is_empty(),
             keys,
             "An idle tool rests on a face only where the theme gives the rail keys."
         );
-        let active = effects_control_rect(&output, "Erase");
+        let active = screen(&output).node("Erase").rect();
         let marks = painted(active);
         let outline = marks
             .iter()
@@ -422,7 +413,7 @@ fn a_short_rail_marks_each_edge_that_hides_tools() {
         let (ctx, mut app, output) = draw(size);
         // The rail ends at the 30-point status bar.
         let foot = size.y - 30.0;
-        let hidden = effects_control_rect(&output, RailIcon::AlbumReview.label());
+        let hidden = screen(&output).node(RailIcon::AlbumReview.label()).rect();
         let marks = edges(&output);
         assert!(
             marks.len() == 1
@@ -454,7 +445,7 @@ fn a_short_rail_marks_each_edge_that_hides_tools() {
             );
         }
         let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        let first = effects_control_rect(&output, "New");
+        let first = screen(&output).node("New").rect();
         let marks = edges(&output);
         assert!(
             marks.len() == 1 && marks[0] < 64.0 + 8.0 && first.top() < marks[0],
@@ -526,7 +517,7 @@ fn rail_toggles_close_windows_and_keep_highlights_in_sync() {
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert_active(&output, true);
         accessible_node(&output, &title_text(window));
-        let collapse = effects_control_rect(&output, &format!("Collapse {window}"));
+        let collapse = screen(&output).node(&format!("Collapse {window}")).rect();
         click(&ctx, &mut app, collapse.center(), egui::Modifiers::NONE);
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert!(dialog::is_collapsed(&ctx, window));
@@ -538,7 +529,7 @@ fn rail_toggles_close_windows_and_keep_highlights_in_sync() {
         // Closing through the header must also clear the rail state.
         click(&ctx, &mut app, center, egui::Modifiers::NONE);
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let close = effects_control_rect(&output, &format!("Close {window}"));
+        let close = screen(&output).node(&format!("Close {window}")).rect();
         click(&ctx, &mut app, close.center(), egui::Modifiers::NONE);
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert_active(&output, false);

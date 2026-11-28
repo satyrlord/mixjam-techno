@@ -22,6 +22,7 @@
 //! straight-line read held its last frame. A clip then starts at its
 //! sound's level, whatever came before its offset, and its end and fades
 //! keep their frames.
+use crate::master::dsp::{kaiser, sinc};
 use std::sync::LazyLock;
 
 #[cfg(test)]
@@ -52,7 +53,7 @@ static TABLE: LazyLock<Box<[[f32; 2]]>> = LazyLock::new(|| {
             return 0.0;
         }
         let distance = point as f64 / DENSITY as f64;
-        2.0 * CUTOFF * sinc(2.0 * CUTOFF * distance) * kaiser(distance)
+        2.0 * CUTOFF * sinc(2.0 * CUTOFF * distance) * kaiser(distance, HALF_WIDTH as f64, BETA)
     };
     (0..=EDGE)
         .map(|point| {
@@ -65,32 +66,6 @@ static TABLE: LazyLock<Box<[[f32; 2]]>> = LazyLock::new(|| {
 /// Build the table, off the audio thread.
 pub(crate) fn prepare() {
     LazyLock::force(&TABLE);
-}
-
-fn sinc(x: f64) -> f64 {
-    if x == 0.0 {
-        1.0
-    } else {
-        (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
-    }
-}
-
-fn bessel_i0(x: f64) -> f64 {
-    let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
-    loop {
-        term *= (x / (2.0 * k)).powi(2);
-        sum += term;
-        if term < sum * 1e-17 {
-            return sum;
-        }
-        k += 1.0;
-    }
-}
-
-/// The Kaiser window `distance` source frames from the kernel's centre.
-fn kaiser(distance: f64) -> f64 {
-    let ratio = distance / HALF_WIDTH as f64;
-    bessel_i0(BETA * (1.0 - ratio * ratio).max(0.0).sqrt()) / bessel_i0(BETA)
 }
 
 /// The kernel's scale for a read that moves `speed` source frames for each

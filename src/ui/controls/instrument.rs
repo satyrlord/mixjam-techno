@@ -514,7 +514,7 @@ pub(in super::super) fn key_strip<T: Copy + PartialEq>(
             *value = item.0;
             changed = true;
         }
-        if step != 0 && count > 0 {
+        if step != 0 {
             arrow_target = Some((index as isize + step).rem_euclid(count as isize) as usize);
         }
     }
@@ -726,16 +726,7 @@ fn paint_meter_bar(
 
     let r = roles();
     let painter = ui.painter();
-    let radius = match r.material {
-        Material::Flat => CornerRadius::same(3),
-        Material::Plastic => CornerRadius::same(5),
-        Material::Metal => CornerRadius::same(2),
-    };
-    let well_bg = if r.material == Material::Metal {
-        Color32::from_rgb(16, 20, 17)
-    } else {
-        r.strip_slot
-    };
+    let (radius, well_bg) = strip_well(r.material, r.strip_slot);
     painter.rect_filled(rect, radius, well_bg);
     painter.rect_stroke(
         rect,
@@ -888,6 +879,22 @@ fn meter_readout(reading: FxBusMeterReading) -> String {
     )
 }
 
+/// The recessed scope's `(bg, trace)` colors for `accent` in the current theme.
+pub(crate) fn scope_colors(accent: Color32) -> (Color32, Color32) {
+    let r = roles();
+    match r.material {
+        Material::Metal => (
+            Color32::from_rgb(12, 18, 15).lerp_to_gamma(accent, 0.05),
+            accent.lerp_to_gamma(Color32::from_rgb(236, 248, 232), 0.14),
+        ),
+        Material::Plastic => (
+            Color32::from_rgb(8, 22, 48).lerp_to_gamma(accent, 0.07),
+            accent.lerp_to_gamma(Color32::from_rgb(230, 248, 255), 0.16),
+        ),
+        Material::Flat => (r.strip_slot, accent),
+    }
+}
+
 /// Recessed scope box and theme colors (`bg`, `trace`, `grid`, `secondary_trace`).
 pub(in super::super) fn scope_well(
     ui: &egui::Ui,
@@ -896,28 +903,14 @@ pub(in super::super) fn scope_well(
 ) -> (Color32, Color32, Color32, Color32) {
     let r = roles();
     let painter = ui.painter();
-    let (bg, trace, grid) = match r.material {
-        Material::Metal => {
-            let trace = accent.lerp_to_gamma(Color32::from_rgb(236, 248, 232), 0.14);
-            (
-                Color32::from_rgb(12, 18, 15).lerp_to_gamma(accent, 0.05),
-                trace,
-                Color32::from_rgba_unmultiplied(trace.r(), trace.g(), trace.b(), 44),
-            )
+    let (bg, trace) = scope_colors(accent);
+    let grid = match r.material {
+        Material::Metal | Material::Plastic => {
+            Color32::from_rgba_unmultiplied(trace.r(), trace.g(), trace.b(), 44)
         }
-        Material::Plastic => {
-            let trace = accent.lerp_to_gamma(Color32::from_rgb(230, 248, 255), 0.16);
-            (
-                Color32::from_rgb(8, 22, 48).lerp_to_gamma(accent, 0.07),
-                trace,
-                Color32::from_rgba_unmultiplied(trace.r(), trace.g(), trace.b(), 44),
-            )
+        Material::Flat => {
+            Color32::from_rgba_unmultiplied(r.grid_line.r(), r.grid_line.g(), r.grid_line.b(), 64)
         }
-        Material::Flat => (
-            r.strip_slot,
-            accent,
-            Color32::from_rgba_unmultiplied(r.grid_line.r(), r.grid_line.g(), r.grid_line.b(), 64),
-        ),
     };
     let radius = CornerRadius::same(if r.material == Material::Plastic {
         7
@@ -948,7 +941,7 @@ pub(in super::super) fn scope_well(
     (bg, trace, grid, right_color)
 }
 
-pub(super) fn draw_scope_chrome(
+fn draw_scope_chrome(
     ui: &egui::Ui,
     rect: Rect,
     title: &str,
@@ -978,7 +971,7 @@ pub(in super::super) fn scope_frame(
     scope_frame_state(ui, rect, title, points, ScopeState::active(accent));
 }
 
-pub(super) fn draw_scope_status(painter: &egui::Painter, rect: Rect, state: ScopeState<'_>) {
+fn draw_scope_status(painter: &egui::Painter, rect: Rect, state: ScopeState<'_>) {
     if let Some(status) = state.status.filter(|_| !state.active) {
         painter.text(
             Pos2::new(rect.right() - 8.0, rect.top() + 9.0),
@@ -1046,12 +1039,7 @@ pub(in super::super) fn scope_frame_state(
     hover_access_label(ui, rect, title, summary);
 }
 
-pub(super) fn draw_glow_trace(
-    painter: &egui::Painter,
-    poly: Vec<Pos2>,
-    trace: Color32,
-    glow: bool,
-) {
+fn draw_glow_trace(painter: &egui::Painter, poly: Vec<Pos2>, trace: Color32, glow: bool) {
     if glow {
         painter.add(egui::Shape::line(
             poly.clone(),
@@ -1061,12 +1049,7 @@ pub(super) fn draw_glow_trace(
     painter.add(egui::Shape::line(poly, Stroke::new(1.8_f32, trace)));
 }
 
-pub(super) fn draw_horiz_fractions(
-    painter: &egui::Painter,
-    plot: Rect,
-    fractions: &[f32],
-    grid: Color32,
-) {
+fn draw_horiz_fractions(painter: &egui::Painter, plot: Rect, fractions: &[f32], grid: Color32) {
     for &frac in fractions {
         let y = plot.top() + frac * plot.height();
         painter.line_segment(
@@ -1076,7 +1059,7 @@ pub(super) fn draw_horiz_fractions(
     }
 }
 
-pub(super) fn hover_access_label(ui: &egui::Ui, rect: Rect, title: &str, value: String) {
+fn hover_access_label(ui: &egui::Ui, rect: Rect, title: &str, value: String) {
     let response = ui.interact(rect, ui.id().with(title), egui::Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, title));
     let hint = format!("{title}: {value}");
@@ -1213,7 +1196,7 @@ fn draw_delay_stem(
 }
 
 /// The color of the high band's curve, apart from the middle and low bands.
-pub(super) fn high_band_color(material: Material) -> Color32 {
+fn high_band_color(material: Material) -> Color32 {
     match material {
         Material::Metal => Color32::from_rgb(196, 226, 168),
         Material::Plastic => Color32::from_rgb(232, 240, 255),

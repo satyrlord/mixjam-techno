@@ -17,15 +17,12 @@ mod material;
 #[path = "mixer/strips.rs"]
 mod strips;
 use buttons::*;
-pub(super) use buttons::{
-    LIMITER_HINT, Look, bus_solo, bus_switches, bypass_button, center_button, edit_button,
-    eq_button, pan_slider, polarity_button, send_knob, switch_button, unity_button,
-};
+pub(super) use buttons::{LIMITER_HINT, Look, bus_solo, bus_switches};
 use gain::*;
-pub(super) use gain::{FaderRange, gain_keys, gain_semantics, gain_value};
+pub(super) use gain::{FaderRange, gain_keys, gain_semantics};
 #[cfg(test)]
 pub(super) use gain::{GAIN_FINE_STEP_DB, GAIN_STEP_DB, useful_taper_span};
-pub(super) use material::row_surface;
+pub(super) use material::card_surface;
 use material::*;
 pub(super) use strips::{MasterState, show};
 

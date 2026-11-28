@@ -209,7 +209,7 @@ fn rotary_ring(ui: &egui::Ui, response: &Response, center: Pos2, radius: f32, on
 
 fn rotary_paint(ui: &egui::Ui, response: &Response, rect: Rect, fraction: f32) {
     let center = rect.center();
-    // Every theme's knob has the 18-point face of the bitmap knob.
+    // Every theme's knob shares the same 18-point face radius.
     let radius = 18.0;
     // Dials sit in dark bays. On a light painted surface, which a caller marks
     // by turning `dark_mode` off, the scale and focus ring use ink instead.

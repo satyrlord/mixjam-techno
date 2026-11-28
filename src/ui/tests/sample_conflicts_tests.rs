@@ -242,10 +242,7 @@ fn missing_clip_context_menu_offers_manual_resolution_without_changing_project()
     assert_eq!(app.session.project(), &before);
 
     let dir = crate::test_folder::TestFolder::new("mixjam-ui-resolve");
-    let placeholder =
-        Session::headless(Arc::new(Library::fixture(vec![])), Project::default()).unwrap();
-    app.session =
-        std::mem::replace(&mut app.session, placeholder).with_settings_root(dir.join("settings"));
+    app.session = app.session.with_settings_root(dir.join("settings"));
     let status = app.status.clone();
     app.finish_path(FileRequest::ResolveMissing(id), None);
     assert_eq!(app.session.project(), &before);

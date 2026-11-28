@@ -45,7 +45,7 @@ original positions, spans, and musical trim offsets do not change. If you
 cancel, nothing changes.
 
 The application keeps imported audio in its data folder for saved projects.
-Keep that folder available when you open these projects again.
+When you open these projects again, keep that folder available.
 
 ## Sample paths of older releases
 

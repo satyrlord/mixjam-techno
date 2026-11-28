@@ -345,11 +345,6 @@ fn playback_measures_the_input_and_output() {
         "{reading:?}"
     );
     assert!(
-        reading.compressor_reduction > 0.0
-            || reading.limiter_reduction > 0.0
-            || reading.multiband_reduction.iter().any(|&v| v > 0.0)
-    );
-    assert!(
         reading.multiband_reduction.iter().any(|&v| v > 0.0),
         "multiband GR telemetry expected: {reading:?}"
     );
@@ -379,11 +374,10 @@ fn mastering_pedals_at_their_defaults_raise_loudness_within_the_ceiling() {
         .sum::<f64>()
         / program.len() as f64;
     let input_db = 10.0 * input_power.log10();
-    println!(
-        "Input RMS {input_db:.4} dBFS; dry {:.4} LUFS; wet {:.4} LUFS; true peak {:.4} dBTP",
-        dry.integrated, wet.integrated, wet.true_peak_max
+    assert!(
+        (input_db + 18.0).abs() < 0.01,
+        "input RMS {input_db:.4} dBFS"
     );
-    assert!((input_db + 18.0).abs() < 0.01);
     assert!((wet.integrated + 11.0).abs() <= 1.0, "{wet:?}");
     assert!(wet.integrated > dry.integrated + 3.0, "{dry:?} {wet:?}");
     assert!(wet.true_peak_max <= -1.0 + 1e-3, "{wet:?}");

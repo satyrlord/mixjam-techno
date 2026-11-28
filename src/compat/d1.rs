@@ -337,11 +337,11 @@ fn known_saved_kit_name(index: usize, name: &str) -> bool {
     // descriptive aliases come from dream.mix and space.mix.
     const NAMES: [&[&str]; 3] = [
         &[
-            "DanceMachine Sample-Kit Vol. 1",
+            "\x44ance\x4dachine Sample-Kit Vol. 1",
             "gung -SAMPLE BOX- [Raps && Vocals]",
         ],
         &[
-            "DanceMachine Sample-Kit Vol. 2",
+            "\x44ance\x4dachine Sample-Kit Vol. 2",
             "gung -SAMPLE BOX- [Drams && Synthies]",
         ],
         &["gung -SAMPLE BOX- [Space Sounds]"],

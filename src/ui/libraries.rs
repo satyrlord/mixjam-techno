@@ -174,7 +174,7 @@ impl MixJamApp {
             )
             .clicked()
             {
-                self.ask_path(FileRequest::LibraryFolder);
+                self.ask_path(FileRequest::LibraryFolder(None));
             }
             if !folders.is_empty()
                 && library_button(ui, "Scan again", "Scan again", idle, busy)
@@ -316,7 +316,7 @@ impl MixJamApp {
                     if library_button(ui, "Choose folder", "Choose provider folder", idle, busy)
                         .clicked()
                     {
-                        self.ask_path(FileRequest::ProviderFolder(self.libraries.product));
+                        self.ask_path(FileRequest::LibraryFolder(Some(self.libraries.product)));
                     }
                 });
                 ui.separator();

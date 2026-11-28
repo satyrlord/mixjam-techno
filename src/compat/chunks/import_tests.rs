@@ -11,46 +11,12 @@ use super::{
 };
 use crate::engine::{MissingReference, TRACK_COUNT, Track};
 use crate::test_folder::TestFolder;
-use sha2::{Digest, Sha256};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap},
     fs,
     io::Cursor,
-    path::PathBuf,
 };
-
-struct Scratch {
-    root: TestFolder,
-    created_assets: Vec<PathBuf>,
-}
-
-impl Scratch {
-    fn new() -> Self {
-        Self {
-            root: TestFolder::new("mixjam-d2-import"),
-            created_assets: Vec::new(),
-        }
-    }
-
-    fn track_asset(&mut self, bytes: &[u8]) -> PathBuf {
-        let path = crate::project_io::data_root()
-            .join("imported-audio")
-            .join(format!("{:x}.wav", Sha256::digest(bytes)));
-        if !path.exists() {
-            self.created_assets.push(path.clone());
-        }
-        path
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        for path in &self.created_assets {
-            let _ = fs::remove_file(path);
-        }
-    }
-}
 
 fn block(bytes: &mut Vec<u8>, value: &[u8]) {
     bytes.extend_from_slice(&(value.len() as u16).to_le_bytes());
@@ -131,25 +97,16 @@ fn wave(value: f32) -> Vec<u8> {
 
 #[test]
 fn counted_external_wave_conflicts_keep_distinct_references_and_repeated_ids() {
-    let mut scratch = Scratch::new();
+    let root = TestFolder::new("mixjam-d2-import");
     let wav = wave(0.2873);
-    scratch.track_asset(&wav);
     for folder in ["A", "B"] {
-        fs::create_dir(scratch.root.join(folder)).unwrap();
-        fs::write(scratch.root.join(folder).join("take.wav"), &wav).unwrap();
+        fs::create_dir(root.join(folder)).unwrap();
+        fs::write(root.join(folder).join("take.wav"), &wav).unwrap();
     }
     let mut library = Library::empty();
-    library.import_wav_folder(&scratch.root, 140.0).unwrap();
-    let old_reference = scratch
-        .root
-        .join("old/take.wav")
-        .to_string_lossy()
-        .into_owned();
-    let other_reference = scratch
-        .root
-        .join("other/take.wav")
-        .to_string_lossy()
-        .into_owned();
+    library.import_wav_folder(&root, 140.0).unwrap();
+    let old_reference = root.join("old/take.wav").to_string_lossy().into_owned();
+    let other_reference = root.join("other/take.wav").to_string_lossy().into_owned();
     let (bytes, _) = song(
         &[
             source_event(&old_reference, 0, 1, 0),
@@ -158,7 +115,7 @@ fn counted_external_wave_conflicts_keep_distinct_references_and_repeated_ids() {
         ],
         None,
     );
-    let path = scratch.root.join("song.mix");
+    let path = root.join("song.mix");
     fs::write(&path, bytes).unwrap();
     let project = load(&path, Product::D2, &library).unwrap();
     assert!(project.missing_samples.is_empty());
@@ -184,23 +141,15 @@ fn counted_external_wave_conflicts_keep_distinct_references_and_repeated_ids() {
 
 #[test]
 fn d2_embedded_packed_and_wave_import_reopen_and_render_without_original_paths() {
-    let mut scratch = Scratch::new();
-    let packed_path = scratch
-        .root
-        .join("missing.pxd")
-        .to_string_lossy()
-        .into_owned();
-    let wave_path = scratch
-        .root
-        .join("missing.wav")
-        .to_string_lossy()
-        .into_owned();
+    let root = TestFolder::new("mixjam-d2-import");
+    let packed_path = root.join("missing.pxd").to_string_lossy().into_owned();
+    let wave_path = root.join("missing.wav").to_string_lossy().into_owned();
     let pxd = packed(937);
     let wav = wave(0.1379);
     let decoded = packed_wave(&packed_path, &pxd).unwrap();
     assert_eq!(decoded.frames, 6);
-    let packed_destination = scratch.track_asset(&decoded.bytes);
-    let wave_destination = scratch.track_asset(&wav);
+    let packed_destination = expected_wave_path(&decoded.bytes);
+    let wave_destination = expected_wave_path(&wav);
     let (bytes, _) = song(
         &[
             source_event(&packed_path, 0, 1, 96),
@@ -209,7 +158,7 @@ fn d2_embedded_packed_and_wave_import_reopen_and_render_without_original_paths()
         ],
         Some(&[(&packed_path, &pxd), (&wave_path, &wav)]),
     );
-    let input = scratch.root.join("embedded.mix");
+    let input = root.join("embedded.mix");
     fs::write(&input, bytes).unwrap();
     let project = load(&input, Product::D2, &Library::empty()).unwrap();
     assert!(!Path::new(&packed_path).exists());
@@ -245,7 +194,7 @@ fn d2_embedded_packed_and_wave_import_reopen_and_render_without_original_paths()
             .iter()
             .all(|s| s.origin == Some(Product::D2))
     );
-    let saved = scratch.root.join("saved.json");
+    let saved = root.join("saved.json");
     project.save(&saved).unwrap();
     assert_eq!(Project::load(&saved).unwrap(), project);
     let (mut reopened, library) = crate::project_io::open(&saved, &Library::empty()).unwrap();
@@ -297,9 +246,9 @@ fn d2_footer_rejects_truncation_overcount_and_trailing_bytes() {
 
 #[test]
 fn d2_conflicting_embedded_paths_fail_before_publishing_earlier_audio() {
-    let mut scratch = Scratch::new();
+    let root = TestFolder::new("mixjam-d2-import");
     let good = wave(0.218731);
-    let candidate = scratch.track_asset(&good);
+    let candidate = expected_wave_path(&good);
     let previous = fs::read(&candidate).ok();
     let pxd = packed(123);
     let other = packed(124);
@@ -314,7 +263,7 @@ fn d2_conflicting_embedded_paths_fail_before_publishing_earlier_audio() {
             ("z:/UNAVAILABLE/BAD.pxd", &other),
         ]),
     );
-    let input = scratch.root.join("conflict.mix");
+    let input = root.join("conflict.mix");
     fs::write(&input, bytes).unwrap();
     let error = load(&input, Product::D2, &Library::empty()).unwrap_err();
     assert!(error.contains("different embedded"), "{error}");
@@ -323,9 +272,8 @@ fn d2_conflicting_embedded_paths_fail_before_publishing_earlier_audio() {
 
 #[test]
 fn d2_malformed_packed_audio_is_rejected_before_publication() {
-    let mut scratch = Scratch::new();
     let good = wave(0.271896);
-    let candidate = scratch.track_asset(&good);
+    let candidate = expected_wave_path(&good);
     let previous = fs::read(&candidate).ok();
     for malformed in [b"wrong header".to_vec(), packed(22)[..11].to_vec(), {
         let mut p = packed(22);
@@ -361,8 +309,8 @@ fn d2_malformed_packed_audio_is_rejected_before_publication() {
 
 #[test]
 fn d2_external_packed_file_decodes_with_its_saved_identity() {
-    let scratch = Scratch::new();
-    let path = scratch.root.join("original.pxd");
+    let root = TestFolder::new("mixjam-d2-import");
+    let path = root.join("original.pxd");
     fs::write(&path, packed(387)).unwrap();
     let text = path.to_string_lossy();
     let source = d2_source_wave(&text, &[], &[], &Library::empty()).unwrap();
@@ -385,8 +333,8 @@ fn d2_external_packed_file_decodes_with_its_saved_identity() {
 
 #[test]
 fn d2_external_pxd_catalog_resolution_uses_d1_full_code_identity() {
-    let scratch = Scratch::new();
-    let path = scratch.root.join("verified-source.wav");
+    let root = TestFolder::new("mixjam-d2-import");
+    let path = root.join("verified-source.wav");
     fs::write(&path, wave(0.3125)).unwrap();
     let id = Product::D1.global_sample_id(788).unwrap();
     let sample = crate::library::Sample {
@@ -636,7 +584,7 @@ fn missing_repeated_source_infers_enough_span_for_every_trim() {
 
 #[test]
 fn missing_framed_wave_keeps_exact_span_and_all_saved_metadata() {
-    let scratch = Scratch::new();
+    let root = TestFolder::new("mixjam-d2-import");
     let (bytes, _) = song(
         &[
             source_event("Z:\\unavailable\\named.wav", 0, 3, 96),
@@ -644,7 +592,7 @@ fn missing_framed_wave_keeps_exact_span_and_all_saved_metadata() {
         ],
         None,
     );
-    let input = scratch.root.join("missing.mix");
+    let input = root.join("missing.mix");
     fs::write(&input, bytes).unwrap();
     let (project, library) = crate::project_io::open(&input, &Library::empty()).unwrap();
     assert_eq!(project.clips.len(), 2);
@@ -657,7 +605,7 @@ fn missing_framed_wave_keeps_exact_span_and_all_saved_metadata() {
     assert_eq!(missing.metadata["Native label 2"], "Source label");
     assert_eq!(missing.metadata["Saved sample ID"], "10193");
     assert_eq!(missing.metadata["Declared bars"], "3");
-    let saved = scratch.root.join("saved.mixjam");
+    let saved = root.join("saved.mixjam");
     crate::project_io::save(&project, &saved).unwrap();
     let (reopened, _) = crate::project_io::open(&saved, &library).unwrap();
     assert_eq!(reopened.missing_samples, project.missing_samples);

@@ -108,19 +108,13 @@ fn beside(anchor: Rect, size: Vec2, viewport: Rect, min_height: f32) -> Geometry
     }
 }
 pub(super) fn top_window(ctx: &egui::Context, identity: &str) -> bool {
-    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new(identity));
-    ctx.memory(|memory| {
-        memory.top_modal_layer().is_none()
-            && memory
-                .layer_ids()
-                .filter(|other| {
-                    other.order == egui::Order::Middle && memory.areas().is_visible(other)
-                })
-                .last()
-                == Some(layer)
-    })
+    shell_on_top(
+        ctx,
+        egui::LayerId::new(egui::Order::Middle, egui::Id::new(identity)),
+        false,
+    )
 }
-fn set_collapsed(ctx: &egui::Context, identity: &str, value: bool) {
+pub(super) fn set_collapsed(ctx: &egui::Context, identity: &str, value: bool) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(("hardware-collapsed", identity)), value));
     if value && let Some(id) = ctx.memory(|m| m.focused()) {
         ctx.memory_mut(|m| m.surrender_focus(id));
@@ -875,7 +869,7 @@ impl<'a> Window<'a> {
                 blocking: false,
                 palette: self.palette,
                 inset_body: true,
-                fit: self.fit || self.title == "Recorded take",
+                fit: self.fit,
                 scroll: self.scroll,
                 fixed: self.fixed,
                 focus_controls: self.focus_controls,
@@ -978,12 +972,6 @@ pub(super) fn modal<R>(
     ModalResponse {
         close: result.close,
     }
-}
-pub(super) fn primary(ui: &mut egui::Ui, label: &str) -> Response {
-    controls::button(ui, label, controls::ButtonRole::Primary)
-}
-pub(super) fn danger(ui: &mut egui::Ui, label: &str) -> Response {
-    controls::button(ui, label, controls::ButtonRole::Danger)
 }
 
 #[cfg(test)]

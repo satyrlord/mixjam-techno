@@ -3,7 +3,6 @@
 //! summary of several selected clips. Its controls carry their own names
 //! ("Inspector track ...", "Inspector clip ..."), so they never share a name
 //! with the Mixer or the clip menu.
-use super::mixer::row_surface;
 use super::room::Panel;
 use super::sounds::{fold_button, panel_strip};
 use super::view::{GROUPS, group_color, section_color, title_text};
@@ -140,7 +139,7 @@ impl MixJamApp {
     }
 
     fn inspector_scroll(&mut self, ui: &mut egui::Ui, page: Page) {
-        let mut page_id = ui.id().with((self.boards.master_view_generation, page));
+        let mut page_id = ui.id().with((self.boards.view_generation, page));
         if matches!(page, Page::Clips(_)) {
             page_id = page_id.with(&self.selection.clips);
         }
@@ -173,7 +172,6 @@ impl MixJamApp {
         );
         self.category_counts(ui, &project.clips);
         section_heading(ui, "Sections");
-        let project = self.session.project();
         if project.sections.is_empty() {
             note(
                 ui,
@@ -353,9 +351,8 @@ impl MixJamApp {
             )],
         );
         let mut edited = project.tracks[index].clone();
-        let track = &mut edited;
-        let open_eq = channel_eq_button(ui, track);
-        let switched = channel_power_switches(ui, track, index);
+        let open_eq = channel_eq_button(ui, &edited);
+        channel_power_switches(ui, &mut edited, index);
 
         if open_eq {
             self.eq_track = Some(index);
@@ -365,11 +362,7 @@ impl MixJamApp {
                 index,
                 track: Box::new(edited),
             };
-            let result = if switched {
-                self.session.edit_discrete(command)
-            } else {
-                self.session.edit(command)
-            };
+            let result = self.session.edit_discrete(command);
             self.apply(result);
             ui.ctx().request_repaint();
         }
@@ -421,11 +414,10 @@ fn channel_eq_button(ui: &mut egui::Ui, track: &Track) -> bool {
         .clicked()
 }
 
-fn channel_power_switches(ui: &mut egui::Ui, track: &mut Track, index: usize) -> bool {
+fn channel_power_switches(ui: &mut egui::Ui, track: &mut Track, index: usize) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::hover());
     let half = (width - 6.0) / 2.0;
-    let mut switched = false;
     let ducker_was_on = track.ducker.on;
     let inserts = [
         ("EQ", "EQ power", &mut track.eq.on),
@@ -440,7 +432,6 @@ fn channel_power_switches(ui: &mut egui::Ui, track: &mut Track, index: usize) ->
         );
         let control = format!("{TRACK} {suffix}");
         let response = controls::toggle_at(ui, at, &control, label, on);
-        switched |= response.clicked();
         name_control(response, &control).hover_hint(format!(
             "{label} on this track: {}. Its settings stay when it is off.",
             if *on { "on" } else { "off" }
@@ -449,7 +440,6 @@ fn channel_power_switches(ui: &mut egui::Ui, track: &mut Track, index: usize) ->
     if !ducker_was_on && track.ducker.on {
         track.ducker.set_key(index, f64::from(track.ducker.key));
     }
-    switched
 }
 
 /// A group heading: small uppercase muted text.

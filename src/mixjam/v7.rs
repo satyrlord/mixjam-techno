@@ -68,9 +68,9 @@ const PARAMETERS: [(&str, Knob); 23] = [
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Document {
-    pub(super) format_version: u32,
+    format_version: u32,
     app_version: String,
-    pub(super) created_at: String,
+    created_at: String,
     modified_at: String,
     song: Song,
     lanes: Vec<Lane>,
@@ -83,7 +83,7 @@ pub(super) struct Document {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Song {
-    pub(super) bpm: f64,
+    bpm: f64,
     master_gain: f32,
     clip_edge_micro_fades: Fades,
 }
@@ -99,27 +99,27 @@ struct Fades {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Lane {
-    pub(super) id: String,
+    id: String,
     name: String,
-    pub(super) gain: f32,
-    pub(super) muted: bool,
-    pub(super) solo: bool,
-    pub(super) pan: f32,
+    gain: f32,
+    muted: bool,
+    solo: bool,
+    pan: f32,
     #[serde(default)]
     stereo_pair_id: Option<String>,
-    pub(super) sends: [f32; 4],
+    sends: [f32; 4],
     placements: Vec<Placement>,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Placement {
-    pub(super) id: String,
+    id: String,
     sample_ref: String,
     sample_name: String,
     #[serde(rename = "nativeBPM")]
     native_bpm: Option<f64>,
-    pub(super) start_tick: u32,
+    start_tick: u32,
     duration_ticks: u32,
     duration_seconds: Option<f64>,
     slot: Option<u8>,
@@ -128,20 +128,20 @@ struct Placement {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FxBus {
-    pub(super) id: String,
+    id: String,
     index: usize,
     name: String,
-    pub(super) module: Value,
-    pub(super) powered: bool,
-    pub(super) return_level: f64,
+    module: Value,
+    powered: bool,
+    return_level: f64,
     limiter_enabled: bool,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct MasterBus {
-    pub(super) order: Vec<String>,
-    pub(super) power: HashMap<String, bool>,
+    order: Vec<String>,
+    power: HashMap<String, bool>,
     params: HashMap<String, f64>,
     preset: Option<String>,
 }

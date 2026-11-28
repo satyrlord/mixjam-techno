@@ -85,11 +85,6 @@ impl MixJamApp {
         let (ink, quiet) = (roles().text, roles().muted);
         // From the left: the track number, the lane's name, M, S, and pan.
         let number = Pos2::new(rect.left() + lanes::NUMBER_X, rect.center().y);
-        ui.painter().rect_filled(
-            Rect::from_center_size(number, Vec2::new(25.0, row_height - 3.0)),
-            0.0,
-            roles().panel,
-        );
         ui.painter().text(
             number + Vec2::new(0.0, -1.0),
             Align2::CENTER_CENTER,

@@ -21,8 +21,9 @@ label.
 
 ## Neutral
 
-Canvas is the deepest structural surface. Panel is the surface of the top
-bar, the side panels, the lower panel, and the overview. Floating tools use
+Canvas is the deepest structural surface, used for the score, the top bar, and
+the status bar. Panel is the surface of the side panels, the lower panel, and
+the overview. Floating tools use
 their palette from `controls::Palette`. Raised and Hover mark controls and
 interaction states. Text is for primary labels. Muted is for counts, metadata,
 and status. Line separates surfaces. Selection and Warning keep their native
@@ -35,9 +36,13 @@ The hex values below belong to Vintage. `src/ui/theme.rs` holds all Studio,
 Aero, and Vintage tokens, and `src/ui/master/enclosure.rs` and `src/ui/fx.rs`
 define the per-unit stompbox and rack motifs shared across all three themes.
 
-The modular metal palettes pair olive-sage anodized panels with dark inset
-bays, cream silk-screen lettering, fluted dark-skirted silver-cap rotary dials,
-and cool metal primary buttons. Each tool has its own chassis color:
+The modular metal palettes combine olive-sage anodized panels with:
+
+- dark inset bays and cream silk-screen lettering,
+- rotary dials with fluted dark skirts and silver caps,
+- primary buttons in cool metal.
+
+Each tool has its own chassis color:
 
 | Palette | Window | Chassis | Active accent |
 | --- | --- | --- | --- |
@@ -52,23 +57,29 @@ Utility uses olive-sage grey with an orange signal accent. The Vintage Indigo
 palette keeps its name but paints a near-black graphite well. Use explicit names
 and states together with color. Coral marks errors and destructive actions. A
 palette change never alters control geometry or behavior. Keep these tokens
-local to the floating windows, boards, and rails; the arrangement and Sounds
+local to the floating windows, boards, and rails. The arrangement and Sounds
 panel keep their neutral workspace roles.
 
 Common controls use Face `#181c1a`, Cream `#f8f4e8`, Ink `#0c0e0d`, and brushed
 Primary `#daded6`. Disabled faces use `#2e3530` with `#c6ccc2` lettering.
 Palette accents mark focus, selection, and active indicators. A focus ring that
-crosses the chassis needs 3:1 against it; in Vintage Red, the ring uses Cream.
-Destructive buttons use Danger `#8a3024` with cream text. Error text uses Coral
-in every window.
+crosses the chassis needs 3:1 contrast against it. In Vintage Red, the ring
+uses Cream. Destructive buttons use Danger `#8a3024` with cream text. Error
+text uses Coral in every window.
 
 ## Mastering board and FX rack
 
 The Mastering board fills the lower panel on an Indigo rack bay, while the FX
 returns board sits on a Marine rack bay. In all three themes, every Mastering
-pedal and FX card renders a procedural per-unit `MotifSpec`: a base and a
-secondary color, a trim ink, a face polarity, one of 16 `MotifStyle` decks, and
-a scoped `KnobStyle`. Active units show bold colors, and bypassed units show
+pedal and FX card renders a procedural per-unit `MotifSpec`. Each `MotifSpec`
+sets:
+
+- a base color and a secondary color,
+- a trim ink and a face polarity,
+- one of 16 `MotifStyle` decks,
+- a scoped `KnobStyle`.
+
+Active units show bold colors, and bypassed units show
 muted tones that keep their hue. `MASTER_MOTIFS` in
 `src/ui/master/enclosure.rs` and `fx_motif` in `src/ui/fx.rs` hold the values:
 

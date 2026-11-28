@@ -15,23 +15,6 @@ impl MixJamApp {
         ctx: &egui::Context,
         request: Request,
     ) -> Result<Start, String> {
-        if matches!(
-            request,
-            Request::Place { .. }
-                | Request::MoveClips { .. }
-                | Request::DeleteClips { .. }
-                | Request::Select { .. }
-                | Request::Seek { .. }
-                | Request::SetLoop { .. }
-                | Request::SetSections { .. }
-                | Request::Automate { .. }
-                | Request::Clip { .. }
-        ) && let Some(modal) = self.blocking_modal(ctx)
-        {
-            return Err(format!(
-                "Arrangement commands are disabled while the {modal} modal is open."
-            ));
-        }
         match request {
             Request::Screenshot { .. }
             | Request::Click { .. }
@@ -50,7 +33,14 @@ impl MixJamApp {
             | Request::SetLoop { .. }
             | Request::SetSections { .. }
             | Request::Automate { .. }
-            | Request::Clip { .. } => self.agent_arrangement(request),
+            | Request::Clip { .. } => {
+                if let Some(modal) = self.blocking_modal(ctx) {
+                    return Err(format!(
+                        "Arrangement commands are disabled while the {modal} modal is open."
+                    ));
+                }
+                self.agent_arrangement(request)
+            }
             Request::Help
             | Request::State
             | Request::Samples { .. }

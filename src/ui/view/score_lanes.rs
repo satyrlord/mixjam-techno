@@ -216,8 +216,38 @@ impl MixJamApp {
                 );
             }
         }
+        self.paint_drop_preview(ui, response, painter, rect, visible);
+        if response.has_focus() {
+            painter.rect_stroke(
+                visible.shrink(1.0),
+                0.0,
+                Stroke::new(1.0_f32, roles().accent),
+                egui::StrokeKind::Inside,
+            );
+        }
+        if self.session.options().show_section_bookmarks {
+            for (index, section) in self.session.project().sections.iter().enumerate() {
+                let x = rect.left() + section.start_tick as f32 / TICKS_PER_BAR as f32 * bar_width;
+                painter.line_segment(
+                    [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+                    Stroke::new(1.5_f32, section_color(index).gamma_multiply(0.8)),
+                );
+            }
+        }
+        let play_x =
+            rect.left() + self.session.cursor_tick() as f32 / TICKS_PER_BAR as f32 * bar_width;
+        painter.line_segment(
+            [
+                Pos2::new(play_x, rect.top()),
+                Pos2::new(play_x, rect.bottom()),
+            ],
+            Stroke::new(1.7_f32, roles().accent),
+        );
+    }
+
+    fn incoming_sample(&self, response: &Response) -> Option<&Sample> {
         // Show where a dragged or click-placed sound will land.
-        let incoming = match &self.gestures.drag {
+        let id = match &self.gestures.drag {
             Some(DragItem::Sample(id)) => Some(*id),
             Some(DragItem::Clip { .. }) => None,
             None => self.selection.sample.filter(|_| {
@@ -226,8 +256,19 @@ impl MixJamApp {
                     && !self.automating()
                     && response.hovered()
             }),
-        };
-        if let Some(sample) = incoming.and_then(|id| self.session.library().sample_by_id(id))
+        }?;
+        self.session.library().sample_by_id(id)
+    }
+
+    fn paint_drop_preview(
+        &self,
+        ui: &egui::Ui,
+        response: &Response,
+        painter: &egui::Painter,
+        rect: Rect,
+        visible: Rect,
+    ) {
+        if let Some(sample) = self.incoming_sample(response)
             && let Some(pos) = ui.input(|i| i.pointer.latest_pos())
             && visible.contains(pos)
             && let Some(track) = self.timeline_track_at(pos)
@@ -262,32 +303,6 @@ impl MixJamApp {
                 egui::StrokeKind::Inside,
             );
         }
-        if response.has_focus() {
-            painter.rect_stroke(
-                visible.shrink(1.0),
-                0.0,
-                Stroke::new(1.0_f32, roles().accent),
-                egui::StrokeKind::Inside,
-            );
-        }
-        if self.sections.bookmarks {
-            for (index, section) in self.session.project().sections.iter().enumerate() {
-                let x = rect.left() + section.start_tick as f32 / TICKS_PER_BAR as f32 * bar_width;
-                painter.line_segment(
-                    [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                    Stroke::new(1.5_f32, section_color(index).gamma_multiply(0.8)),
-                );
-            }
-        }
-        let play_x =
-            rect.left() + self.session.cursor_tick() as f32 / TICKS_PER_BAR as f32 * bar_width;
-        painter.line_segment(
-            [
-                Pos2::new(play_x, rect.top()),
-                Pos2::new(play_x, rect.bottom()),
-            ],
-            Stroke::new(1.7_f32, roles().accent),
-        );
     }
 
     /// A click on a clip selects, previews, or erases it, and a click on an
@@ -402,7 +417,7 @@ impl MixJamApp {
             ui.close();
             self.delete_selection();
         }
-        self.clip_properties(ui, id, "Clip");
+        self.clip_properties(ui, id);
     }
 
     /// A drag that starts on a clip moves or copies the selection; one that
@@ -423,37 +438,49 @@ impl MixJamApp {
                 pos,
             )) = start
         {
-            if let Some(clip) = self.clip_at(pos, rect).cloned() {
-                let offset = self
-                    .position_tick(pos.x, rect, true)
-                    .saturating_sub(clip.start_tick);
-                if !self.selection.clips.contains(&clip.id) {
-                    self.select_clip(clip.id, false);
-                }
-                self.gestures.drag = Some(DragItem::Clip {
-                    id: clip.id,
-                    offset,
-                    copy: ui.input(|i| {
-                        i.modifiers.alt
-                            || i.modifiers.shift
-                            || button == egui::PointerButton::Secondary
-                    }),
-                    button,
-                });
-            } else if button == egui::PointerButton::Primary {
-                self.gestures.marquee_origin = Some(pos);
-                self.gestures.marquee_base = if ui.input(|i| i.modifiers.shift) {
-                    self.selection.clips.clone()
-                } else {
-                    BTreeSet::new()
-                };
-            }
+            self.start_lane_drag(ui, rect, pos, button);
         }
+        self.update_marquee(ui, painter, rect);
+    }
+
+    fn start_lane_drag(
+        &mut self,
+        ui: &egui::Ui,
+        rect: Rect,
+        pos: Pos2,
+        button: egui::PointerButton,
+    ) {
+        if let Some(clip) = self.clip_at(pos, rect).cloned() {
+            let offset = self
+                .position_tick(pos.x, rect, true)
+                .saturating_sub(clip.start_tick);
+            if !self.selection.clips.contains(&clip.id) {
+                self.select_clip(clip.id, false);
+            }
+            self.gestures.drag = Some(DragItem::Clip {
+                id: clip.id,
+                offset,
+                copy: ui.input(|i| {
+                    i.modifiers.alt || i.modifiers.shift || button == egui::PointerButton::Secondary
+                }),
+                button,
+            });
+        } else if button == egui::PointerButton::Primary {
+            self.gestures.marquee_origin = Some(pos);
+            self.gestures.marquee_base = if ui.input(|i| i.modifiers.shift) {
+                self.selection.clips.clone()
+            } else {
+                BTreeSet::new()
+            };
+        }
+    }
+
+    fn update_marquee(&mut self, ui: &egui::Ui, painter: &egui::Painter, rect: Rect) {
         if let Some(origin) = self.gestures.marquee_origin {
             if let Some(pos) = ui.input(|i| i.pointer.latest_pos()) {
                 let selection = Rect::from_two_pos(origin, pos).intersect(rect);
                 painter.rect_filled(selection, 0.0, roles().text.gamma_multiply(0.12));
-                outline(painter, selection, roles().text, 1.0);
+                marquee_outline(painter, selection);
                 self.selection.clips = self.gestures.marquee_base.clone();
                 let hits: Vec<_> = self
                     .session
@@ -555,4 +582,12 @@ fn paint_bar_lines(painter: &egui::Painter, frame: &ScoreFrame, rect: Rect, visi
             Stroke::new(1.0_f32, color),
         );
     }
+}
+
+fn marquee_outline(painter: &egui::Painter, rect: Rect) {
+    let stroke = Stroke::new(1.0_f32, roles().text);
+    painter.line_segment([rect.left_top(), rect.right_top()], stroke);
+    painter.line_segment([rect.right_top(), rect.right_bottom()], stroke);
+    painter.line_segment([rect.right_bottom(), rect.left_bottom()], stroke);
+    painter.line_segment([rect.left_bottom(), rect.left_top()], stroke);
 }

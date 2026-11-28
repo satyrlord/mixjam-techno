@@ -1,10 +1,11 @@
 # Runtime data folders and Album Review
 
 Some application data is beside the executable, and the application reads it at
-run time. The build does not compile it in. `src/runtime_data.rs` finds such a
-folder, `assets/<name>`, in the folder of the executable or in up to four
-folders above it. That is the repository root for a build in `target/release` or
-`target/debug/deps`, or the installation folder.
+run time. The build does not embed it. `src/runtime_data.rs` finds such a
+folder, `assets/<name>`, in the folder of the executable or in up to six
+folders above it. That reaches the installation folder or the repository root
+from `target/release`, `target/debug/deps`, or Cargo's build-dir layout
+(`target/debug/build/<package>/<hash>/out`).
 
 `src/catalog/releases.rs` reads the sample identity catalogs,
 `assets/catalog/*.json`. Each file (format 3) describes one release of one
@@ -32,7 +33,7 @@ the open enters the queue. It accepts the unsaved changes that the user already
 accepted for replacement. A Playback quality Apply does not cancel it, and a
 scan that starts again for a catalog change keeps it. If that scan cannot start,
 the error names the song. Each reading stays valid for the remainder of the
-process. Thus identities that the catalog gave out never dangle.
+process. Thus identities that the catalog returned never dangle.
 
 Releases of one product merge into one identity list when they agree on audio
 and timing for each native ID that they share. The loader keeps alternative

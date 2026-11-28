@@ -154,12 +154,24 @@ fn clip_length_gesture_includes_fades_already_shortened_to_fit() {
 }
 
 #[test]
-#[ignore = "opens the physical audio output for silence"]
-fn idle_audio_keeps_polling_for_capture_notices() {
+fn poll_delay_covers_busy_transport_and_idle_audio_polling() {
     let mut session = fixture();
     assert_eq!(session.poll(), None);
-    session.player = Some(Player::new().expect("opens the physical audio output"));
-    assert_eq!(session.poll(), Some(250));
+    // Idle open player still polls every 250 ms for capture notices.
+    assert_eq!(poll_delay_ms(false, false, false, false, None), None);
+    assert_eq!(poll_delay_ms(false, false, false, true, None), Some(250));
+    assert_eq!(poll_delay_ms(false, false, true, true, None), Some(40));
+    assert_eq!(poll_delay_ms(false, true, true, true, None), Some(30));
+    assert_eq!(poll_delay_ms(true, true, true, true, None), Some(20));
+    assert_eq!(
+        poll_delay_ms(false, false, false, true, Some(100)),
+        Some(100)
+    );
+    assert_eq!(poll_delay_ms(true, false, false, true, Some(100)), Some(20));
+    assert_eq!(
+        poll_delay_ms(false, false, false, false, Some(100)),
+        Some(100)
+    );
 }
 
 #[test]
@@ -319,7 +331,7 @@ fn render_worker_keeps_only_the_latest_pending_revision_and_cancels_it() {
     let mut worker = RenderWorker {
         sender,
         receiver,
-        in_flight: false,
+        deferred_error: None,
         current_revision: None,
         pending: None,
     };
@@ -356,7 +368,20 @@ fn render_worker_keeps_only_the_latest_pending_revision_and_cancels_it() {
         .unwrap();
     worker.poll().unwrap();
     assert!(requests.try_recv().is_err());
-    assert!(!worker.in_flight);
+    assert!(!worker.current_revision.is_some());
+}
+
+#[test]
+fn an_idle_disconnected_worker_accepts_the_next_render() {
+    let mut app = fixture();
+    (app.render_worker.sender, _) = mpsc::channel();
+    app.request_render().unwrap();
+    let result = app
+        .render_worker
+        .receiver
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("Replacement worker did not send the render result.");
+    assert_eq!(result.revision, app.revision);
 }
 
 #[test]
@@ -367,7 +392,7 @@ fn a_stopped_render_worker_fails_its_render_and_is_replaced() {
     let mut worker = RenderWorker {
         sender,
         receiver,
-        in_flight: false,
+        deferred_error: None,
         current_revision: None,
         pending: None,
     };
@@ -385,15 +410,66 @@ fn a_stopped_render_worker_fails_its_render_and_is_replaced() {
     assert_eq!(failed.revision, 1);
     assert!(failed.mix.is_err());
     // The replacement worker renders the request that was waiting.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let finished = loop {
         if let Some(result) = worker.poll() {
             break result;
         }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Replacement render worker did not finish."
+        );
         std::thread::sleep(std::time::Duration::from_millis(5));
     };
     assert_eq!(finished.revision, 2);
-    assert!(!worker.in_flight);
+    assert!(!worker.current_revision.is_some());
     assert!(worker.poll().is_none());
+}
+
+#[test]
+fn a_worker_stopping_after_an_older_result_respawns_for_the_pending_revision() {
+    let app = fixture();
+    let (sender, requests) = mpsc::channel();
+    let (results, receiver) = mpsc::channel::<RenderResult>();
+    let mut worker = RenderWorker {
+        sender,
+        receiver,
+        deferred_error: None,
+        current_revision: None,
+        pending: None,
+    };
+    let request = |revision| RenderRequest {
+        revision,
+        quality: crate::playback_quality::PlaybackQuality::FULL,
+        project: app.editor.project().clone(),
+        library: app.library.clone(),
+    };
+    worker.request(request(1)).unwrap();
+    worker.request(request(2)).unwrap();
+    // Worker finishes revision 1, then stops before taking revision 2.
+    let _ = requests.try_recv().unwrap();
+    results
+        .send(RenderResult {
+            revision: 1,
+            mix: Err("Fixture result".into()),
+        })
+        .unwrap();
+    drop((requests, results));
+    assert_eq!(worker.poll().unwrap().revision, 1);
+    assert!(worker.current_revision.is_some());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let finished = loop {
+        if let Some(result) = worker.poll() {
+            break result;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Replacement render worker did not finish revision 2."
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert_eq!(finished.revision, 2);
+    assert!(!worker.current_revision.is_some());
 }
 
 #[test]
@@ -404,7 +480,7 @@ fn render_results_cannot_replace_a_new_project_or_autoplay_after_pause() {
     app.render_worker = RenderWorker {
         sender,
         receiver,
-        in_flight: false,
+        deferred_error: None,
         current_revision: None,
         pending: None,
     };
@@ -459,7 +535,7 @@ fn sections_keep_pending_audio_render() {
         app.render_worker = RenderWorker {
             sender,
             receiver,
-            in_flight: false,
+            deferred_error: None,
             current_revision: None,
             pending: None,
         };
@@ -500,7 +576,7 @@ fn with_audio_output_each_edit_is_prepared_before_play() {
     app.render_worker = RenderWorker {
         sender,
         receiver,
-        in_flight: false,
+        deferred_error: None,
         current_revision: None,
         pending: None,
     };

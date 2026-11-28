@@ -35,6 +35,6 @@ pub(crate) use prepare::{mix_with_samples, prepare_project_reusing, render_with_
 #[cfg(test)]
 mod device_chain_tests;
 #[cfg(test)]
-mod realtime_bench;
+pub(crate) mod realtime_bench;
 #[cfg(test)]
 mod tests;

@@ -163,6 +163,17 @@ pub(super) fn level_db(samples: &[f32], frames: std::ops::Range<usize>) -> f64 {
     10.0 * (sum / frames.len() as f64).log10()
 }
 
+/// The RMS level difference between `a` and `b` over their shared length, in dB.
+pub(super) fn rms_db_delta(a: &[f32], b: &[f32]) -> f64 {
+    let n = a.len().min(b.len());
+    let rms = |s: &[f32]| -> f64 {
+        (s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / n as f64)
+            .sqrt()
+            .max(1e-12)
+    };
+    20.0 * (rms(&a[..n]) / rms(&b[..n])).log10()
+}
+
 /// One second of a stereo source: `left` and `right` of the frame.
 pub(super) fn stereo(left: impl Fn(usize) -> f32, right: impl Fn(usize) -> f32) -> Pcm {
     Pcm {

@@ -84,3 +84,11 @@ impl<'a> Reader<'a> {
         self.take(length)
     }
 }
+
+#[cfg(test)]
+fn expected_wave_path(bytes: &[u8]) -> std::path::PathBuf {
+    use sha2::{Digest, Sha256};
+    crate::project_io::data_root()
+        .join("imported-audio")
+        .join(format!("{:x}.wav", Sha256::digest(bytes)))
+}

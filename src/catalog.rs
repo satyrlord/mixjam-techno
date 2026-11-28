@@ -262,7 +262,7 @@ fn load_t1(root: &Path) -> Result<Vec<NativeSample>, String> {
                 code: metadata.path.clone(),
                 name: metadata.labels.join(" ").trim().to_owned(),
                 group_name: metadata.category.clone(),
-                bars: metadata.nominal_bars.unwrap_or(1).max(1),
+                bars: metadata.nominal_bars,
                 source_bpm: 180.0,
                 frame_count: frame_count(&header)?,
                 audio: NativeAudio::Packed { path },

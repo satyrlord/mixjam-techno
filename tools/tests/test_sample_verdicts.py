@@ -1,4 +1,5 @@
 """Checks for the sample index's edge measures, verdicts and palettes (tools/song)."""
+from contextlib import contextmanager
 import json
 import io
 import hashlib
@@ -18,14 +19,6 @@ import palette  # noqa: E402
 import sampletags  # noqa: E402
 import verdicts  # noqa: E402
 import mixjam  # noqa: E402
-
-
-def write_wav(path, frames, rate=44100):
-    """16-bit stereo PCM from float frames (n x 2)."""
-    data = np.clip(np.round(np.asarray(frames) * 32767), -32768, 32767).astype('<i2').tobytes()
-    header = (b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVEfmt '
-              + struct.pack('<IHHIIHH', 16, 1, 2, rate, rate * 4, 4, 16) + b'data' + struct.pack('<I', len(data)))
-    Path(path).write_bytes(header + data)
 
 
 class StemTests(unittest.TestCase):
@@ -73,7 +66,7 @@ class EdgeTests(unittest.TestCase):
         frames = np.zeros((44100, 2))
         frames[:22050] = 0.2 * np.sin(np.arange(22050) / 10)[:, None]
         frames[-1] = 0.28
-        write_wav(self.root / 'spike.wav', frames)
+        mixjam.write_wav(self.root / 'spike.wav', 44100, frames)
         m = sampletags.edges(self.root / 'spike.wav')
         m['rms_db'] = -20.0
         self.assertIn('end-spike', sampletags.edge_tags(m, loop=False))
@@ -82,8 +75,8 @@ class EdgeTests(unittest.TestCase):
         t = np.arange(44100 * 2)
         smooth = 0.3 * np.sin(2 * np.pi * 441 * t / 44100)  # whole cycles: the wrap continues the wave
         broken = 0.3 * np.sin(2 * np.pi * 441 * t / 44100 + 1.5)
-        write_wav(self.root / 'smooth.wav', np.column_stack([smooth, smooth]))
-        write_wav(self.root / 'broken.wav', np.column_stack([broken[:-37], broken[:-37]]))
+        mixjam.write_wav(self.root / 'smooth.wav', 44100, np.column_stack([smooth, smooth]))
+        mixjam.write_wav(self.root / 'broken.wav', 44100, np.column_stack([broken[:-37], broken[:-37]]))
         for name, expected in (('smooth.wav', False), ('broken.wav', True)):
             m = sampletags.edges(self.root / name)
             m['rms_db'] = -13.0
@@ -93,13 +86,13 @@ class EdgeTests(unittest.TestCase):
         t = np.arange(44100)
         left = 0.4 * np.sin(2 * np.pi * 441 * t / 44100)
         frames = np.column_stack([left, -0.98 * left])
-        write_wav(self.root / 'continuous.wav', frames)
+        mixjam.write_wav(self.root / 'continuous.wav', 44100, frames)
         continuous = sampletags.edges(self.root / 'continuous.wav')
         continuous['rms_db'] = -50
         self.assertNotIn('end-spike', sampletags.edge_tags(continuous, loop=False))
         frames[-441:] = 0
         frames[-1, 1] = 0.4
-        write_wav(self.root / 'spike-one-channel.wav', frames)
+        mixjam.write_wav(self.root / 'spike-one-channel.wav', 44100, frames)
         spike = sampletags.edges(self.root / 'spike-one-channel.wav')
         spike['rms_db'] = -50
         self.assertIn('end-spike', sampletags.edge_tags(spike, loop=False))
@@ -107,7 +100,7 @@ class EdgeTests(unittest.TestCase):
     def test_exact_antiphase_stereo_has_audible_level_and_cut_end(self):
         t = np.arange(44100)
         wave = 0.3 * np.sin(2 * np.pi * 441 * t / 44100)
-        write_wav(self.root / 'antiphase.wav', np.column_stack([wave, -wave]))
+        mixjam.write_wav(self.root / 'antiphase.wav', 44100, np.column_stack([wave, -wave]))
         result = sampletags.row_for((str(self.root), 'antiphase.wav', '1', '1', False))
         self.assertFalse(result.get('error'), result)
         self.assertGreater(float(result['rms_db']), -20)
@@ -118,7 +111,7 @@ class EdgeTests(unittest.TestCase):
     def test_older_failed_antiphase_measurement_is_retried(self):
         t = np.arange(44100)
         wave = 0.3 * np.sin(2 * np.pi * 441 * t / 44100)
-        write_wav(self.root / 'antiphase.wav', np.column_stack([wave, -wave]))
+        mixjam.write_wav(self.root / 'antiphase.wav', 44100, np.column_stack([wave, -wave]))
         target = self.root / 'tags.tsv'
         row = dict(root=str(self.root), path='antiphase.wav', bytes='1', mtime='1', type='wav', kind='pad', bars='')
         old = dict(root=row['root'], path=row['path'], bytes='1', mtime='1', error='a measurement is not a number')
@@ -134,7 +127,7 @@ class EdgeTests(unittest.TestCase):
     def test_cached_edge_tags_follow_new_loop_metadata(self):
         t = np.arange(44100 * 2 - 37)
         wave = 0.3 * np.sin(2 * np.pi * 441 * t / 44100 + 1.5)
-        write_wav(self.root / 'sound.wav', np.column_stack([wave, wave]))
+        mixjam.write_wav(self.root / 'sound.wav', 44100, np.column_stack([wave, wave]))
         target = self.root / 'tags.tsv'
         row = dict(root=str(self.root), path='sound.wav', bytes='1', mtime='1', type='wav', kind='pad', bars='')
         with mock.patch.object(sampletags, 'tags_path', return_value=target), \
@@ -151,7 +144,7 @@ class EdgeTests(unittest.TestCase):
     def test_failed_edge_upgrade_retries_without_remeasuring_the_rest(self):
         t = np.arange(44100)
         wave = 0.3 * np.sin(2 * np.pi * 441 * t / 44100)
-        write_wav(self.root / 'sound.wav', np.column_stack([wave, wave]))
+        mixjam.write_wav(self.root / 'sound.wav', 44100, np.column_stack([wave, wave]))
         target = self.root / 'tags.tsv'
         row = dict(root=str(self.root), path='sound.wav', bytes='1', mtime='1', type='wav', kind='pad', bars='1')
         with mock.patch.object(sampletags, 'tags_path', return_value=target), \
@@ -171,7 +164,7 @@ class EdgeTests(unittest.TestCase):
     def test_new_measurement_preserves_non_edge_data_when_edge_read_fails(self):
         t = np.arange(44100)
         wave = 0.3 * np.sin(2 * np.pi * 441 * t / 44100)
-        write_wav(self.root / 'sound.wav', np.column_stack([wave, wave]))
+        mixjam.write_wav(self.root / 'sound.wav', 44100, np.column_stack([wave, wave]))
         target = self.root / 'tags.tsv'
         row = dict(root=str(self.root), path='sound.wav', bytes='1', mtime='1', type='wav', kind='pad', bars='1')
         with mock.patch.object(sampletags, 'tags_path', return_value=target), \
@@ -217,7 +210,7 @@ class EdgeTests(unittest.TestCase):
     def test_old_edge_algorithm_is_remeasured(self):
         t = np.arange(44100)
         wave = 0.4 * np.sin(2 * np.pi * 441 * t / 44100)
-        write_wav(self.root / 'sound.wav', np.column_stack([wave, -0.98 * wave]))
+        mixjam.write_wav(self.root / 'sound.wav', 44100, np.column_stack([wave, -0.98 * wave]))
         target = self.root / 'tags.tsv'
         row = dict(root=str(self.root), path='sound.wav', bytes='1', mtime='1', type='wav', kind='pad', bars='1')
         with mock.patch.object(sampletags, 'tags_path', return_value=target), \
@@ -334,6 +327,14 @@ class PaletteTests(unittest.TestCase):
                     self.assertEqual(palette.allowed(chosen, path, roots, keys),
                                      palette.allowed(chosen, path, roots))
 
+    @staticmethod
+    @contextmanager
+    def fresh_catalog():
+        with mock.patch.object(palette, '_catalog', None), \
+                mock.patch.object(palette, '_codes', None), \
+                mock.patch.object(palette, '_catalog_source', None):
+            yield
+
     def test_the_catalog_is_read_again_when_its_folder_changes(self):
         with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second, \
                 tempfile.TemporaryDirectory() as names:
@@ -341,7 +342,7 @@ class PaletteTests(unittest.TestCase):
                 self.catalog_release('a', 'd4', [self.catalog_sample(7)])))
             Path(second, 'd4-b.json').write_text(json.dumps(
                 self.catalog_release('b', 'd4', [self.catalog_sample(8)])))
-            with mock.patch.object(palette, '_catalog', None), mock.patch.object(palette, '_codes', None):
+            with self.fresh_catalog():
                 with mock.patch.dict(os.environ, {'SAMPLE_CATALOGS': first, 'SAMPLE_CATALOG_NAMES': names}):
                     self.assertIn(5 * 100_000 + 7, palette.product_catalog())
                 with mock.patch.dict(os.environ, {'SAMPLE_CATALOGS': second, 'SAMPLE_CATALOG_NAMES': names}):
@@ -387,7 +388,7 @@ class PaletteTests(unittest.TestCase):
             Path(names, 'd4-cd.json').write_text(json.dumps(dict(product='d4', release='cd',
                                                                  names=[[7, 'deep pad 7']])))
             with mock.patch.dict(os.environ, {'SAMPLE_CATALOGS': folder, 'SAMPLE_CATALOG_NAMES': names}), \
-                    mock.patch.object(palette, '_catalog', None), mock.patch.object(palette, '_codes', None):
+                    self.fresh_catalog():
                 catalog = palette.product_catalog()
                 self.assertEqual(catalog[5 * 100_000 + 7], ('d4', 'Layer', 'deep pad 7'))
                 self.assertEqual(catalog[5 * 100_000 + 8], ('d4', 'Layer', 'pad8'))
@@ -407,7 +408,7 @@ class PaletteTests(unittest.TestCase):
             Path(folder, 'd4-a.json').write_text(json.dumps(release('lower', 'd4', '11')))
             Path(folder, 'D4-b.json').write_text(json.dumps(release('upper', '\x64ance4', '22')))
             with mock.patch.dict(os.environ, {'SAMPLE_CATALOGS': folder, 'SAMPLE_CATALOG_NAMES': names}), \
-                    mock.patch.object(palette, '_catalog', None), mock.patch.object(palette, '_codes', None):
+                    self.fresh_catalog():
                 self.assertEqual(palette.product_catalog()[5 * 100_000 + 7], ('d4', 'Layer', 'upper7'))
 
     def test_product_file_names_keep_compatible_release_codes(self):
@@ -418,7 +419,7 @@ class PaletteTests(unittest.TestCase):
             Path(names, 'a.json').write_text(json.dumps(dict(product='d4', release='a',
                                                            names=[[7, 'Deep pad']])))
             with mock.patch.dict(os.environ, {'SAMPLE_CATALOGS': folder, 'SAMPLE_CATALOG_NAMES': names}), \
-                    mock.patch.object(palette, '_catalog', None), mock.patch.object(palette, '_codes', None):
+                    self.fresh_catalog():
                 self.assertEqual(palette.product_file_name('alternate.wav', 100), 'Deep pad')
 
     def test_song_names_reject_wrong_audio_and_use_later_release_digest(self):
@@ -437,7 +438,7 @@ class PaletteTests(unittest.TestCase):
                                                            names=[[7, 'Deep pad']])))
             path = root / 'pad7.wav'
             with mock.patch.dict(os.environ, {'SAMPLE_CATALOGS': str(catalogs), 'SAMPLE_CATALOG_NAMES': names}), \
-                    mock.patch.object(palette, '_catalog', None), mock.patch.object(palette, '_codes', None):
+                    self.fresh_catalog():
                 for label, audio, rate, expected in [
                         ('original', pcm, 44100, 'Deep pad'),
                         ('constant offset', (pcm.astype(np.int32) + 17).astype('<i2'), 44100, 'Deep pad'),
@@ -461,11 +462,11 @@ class PaletteTests(unittest.TestCase):
                 Path(names, f'0-{release}.json').write_text(json.dumps(dict(
                     product='d4', release=release, names=[[7, f'Wrong {release} sound']])))
             with mock.patch.dict(os.environ, {'SAMPLE_CATALOGS': folder, 'SAMPLE_CATALOG_NAMES': names}):
-                with mock.patch.object(palette, '_catalog', None), mock.patch.object(palette, '_codes', None):
+                with self.fresh_catalog():
                     self.assertEqual(palette.product_catalog()[500007], ('d4', 'Layer', 'pad7'))
                 Path(names, 'd4-current.json').write_text(json.dumps(dict(
                     product='d4', release='current', names=[[7, 'Correct sound']])))
-                with mock.patch.object(palette, '_catalog', None), mock.patch.object(palette, '_codes', None):
+                with self.fresh_catalog():
                     self.assertEqual(palette.product_catalog()[500007], ('d4', 'Layer', 'Correct sound'))
 
     def test_invalid_catalog_name_files_do_not_partially_load_or_break_song_reports(self):
@@ -482,7 +483,7 @@ class PaletteTests(unittest.TestCase):
                         product='d4', release='current', names=entries)))
                     errors = io.StringIO()
                     with mock.patch.dict(os.environ, {'SAMPLE_CATALOGS': folder, 'SAMPLE_CATALOG_NAMES': names}), \
-                            mock.patch.object(palette, '_catalog', None), mock.patch.object(palette, '_codes', None), \
+                            self.fresh_catalog(), \
                             mock.patch.object(palette, 'roots', return_value=[]), mock.patch('sys.stderr', errors):
                         placed = palette.placed_samples(song)
                     self.assertEqual(placed[0]['name'], 'pad7')
@@ -552,7 +553,7 @@ class PaletteTests(unittest.TestCase):
     def test_enabling_a_palette_checks_already_linked_sounds(self):
         with tempfile.TemporaryDirectory() as folder:
             sound = Path(folder) / 'sound.wav'
-            write_wav(sound, np.column_stack([np.ones(441), np.ones(441)]) * 0.1)
+            mixjam.write_wav(sound, 44100, np.column_stack([np.ones(441), np.ones(441)]) * 0.1)
             chosen = Path(folder) / 'palette.json'
             chosen.write_text(json.dumps(dict(families=[], files=[])))
             song = mixjam.Song('test')

@@ -330,23 +330,21 @@ fn provider_audio_identity_ignores_riff_metadata() {
 fn retained_native_provider_requires_known_ids_and_preserves_audio_on_failure() {
     let root = TestFolder::new("mixjam-retained-provider");
     let metadata = crate::catalog::identities(Product::D1);
+    let unknown_id = (1..100_000)
+        .find(|id| !metadata.iter().any(|entry| entry.native_id == *id))
+        .unwrap();
+    let id = Product::D1.global_sample_id(unknown_id).unwrap();
+    let path = root.join("unmatched.wav");
+    let unknown = root.join("unknown");
+    let error = retain_native_provider(Product::D1, vec![(id, &path)], &unknown).unwrap_err();
+    assert_eq!(error, "The native sample has no catalog identity.");
+    assert_eq!(
+        fs::read_dir(unknown.join("native-providers").join(Product::D1.slug()))
+            .unwrap()
+            .count(),
+        0
+    );
     if metadata.len() < 2 {
-        // A public checkout need not contain the optional catalog files.
-        // In that case, exercise rejection of an unknown identity instead
-        // of indexing an empty local catalog or inventing factory sounds.
-        let native_id = (1..100_000)
-            .find(|id| !metadata.iter().any(|entry| entry.native_id == *id))
-            .unwrap();
-        let id = Product::D1.global_sample_id(native_id).unwrap();
-        let path = root.join("unmatched.wav");
-        let error = retain_native_provider(Product::D1, vec![(id, &path)], &root).unwrap_err();
-        assert_eq!(error, "The native sample has no catalog identity.");
-        assert_eq!(
-            fs::read_dir(root.join("native-providers").join(Product::D1.slug()))
-                .unwrap()
-                .count(),
-            0
-        );
         return;
     }
     let mut sources = Vec::new();

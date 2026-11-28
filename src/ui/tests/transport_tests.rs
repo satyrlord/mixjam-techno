@@ -21,7 +21,7 @@ fn transport_section_toggle_fits_beside_the_rail_at_supported_widths() {
         let content_left = rail_width(true) + 18.0;
         let content_right = size.x - 18.0;
         for name in ["Project BPM", "Zoom", "Follow", "Sections"] {
-            let rect = effects_control_rect(&output, name);
+            let rect = screen(&output).node(name).rect();
             assert!(
                 rect.left() >= content_left && rect.right() <= content_right,
                 "{name} must fit beside the rail at {size:?}: {rect:?}, \
@@ -53,7 +53,6 @@ fn section_drafts_end_when_the_bookmarks_or_project_change() {
     let (ctx, mut app) = fixture();
     let root = crate::test_folder::TestFolder::new("mixjam-section-options-ui");
     app.session = app.session.with_settings_root(root.clone());
-    app.sections.bookmarks = true;
     app.add_section(0);
     app.sections.menu = (Some(0), 0);
     app.clear_selection();
@@ -80,7 +79,6 @@ fn section_drafts_end_when_the_bookmarks_or_project_change() {
 #[test]
 fn section_replacement_does_not_commit_an_earlier_name_draft() {
     let (ctx, mut app, port) = agent_fixture();
-    app.sections.bookmarks = true;
     app.add_section(0);
     for _ in 0..2 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -99,13 +97,7 @@ fn section_replacement_does_not_commit_an_earlier_name_draft() {
     frame(
         &ctx,
         &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
+        vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
         egui::Modifiers::NONE,
     );
     assert_eq!(app.session.project().sections[0].name, "Replacement");
@@ -116,14 +108,6 @@ fn section_replacement_does_not_commit_an_earlier_name_draft() {
 fn a_new_section_opens_its_name_for_editing() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
-    app.sections.bookmarks = true;
-    let key = |key: egui::Key| egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    };
     app.add_section(4 * TICKS_PER_BAR);
     app.add_section(0);
     let names: Vec<_> = app
@@ -145,7 +129,7 @@ fn a_new_section_opens_its_name_for_editing() {
     frame(
         &ctx,
         &mut app,
-        vec![key(egui::Key::Enter)],
+        vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
         egui::Modifiers::NONE,
     );
     assert!(app.sections.rename.is_none());
@@ -160,7 +144,7 @@ fn a_new_section_opens_its_name_for_editing() {
     frame(
         &ctx,
         &mut app,
-        vec![key(egui::Key::Escape)],
+        vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)],
         egui::Modifiers::NONE,
     );
     assert!(app.sections.rename.is_none());
@@ -171,7 +155,6 @@ fn a_new_section_opens_its_name_for_editing() {
 fn adding_a_section_selects_the_default_name_so_typing_replaces_it() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
-    app.sections.bookmarks = true;
     app.add_section(4 * TICKS_PER_BAR);
     for _ in 0..2 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -191,13 +174,7 @@ fn adding_a_section_selects_the_default_name_so_typing_replaces_it() {
     frame(
         &ctx,
         &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
+        vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
         egui::Modifiers::NONE,
     );
     assert!(app.sections.rename.is_none());
@@ -265,7 +242,7 @@ fn score_toolbar_controls_fit_with_the_sounds_panel_open() {
                 "Zoom",
                 "Maximise the score",
             ]
-            .map(|name| effects_control_rect(&output, name));
+            .map(|name| screen(&output).node(name).rect());
             for rect in controls {
                 assert!(
                     rect.left() >= panel.right() + 18.0
@@ -325,7 +302,7 @@ fn the_song_name_stays_clear_of_the_transport_at_every_width() {
             retitle(&mut app, title);
             let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
             let (name, _) = song_name_text(&output, title);
-            let first = effects_control_rect(&output, TRANSPORT_BUTTONS[0]);
+            let first = screen(&output).node(TRANSPORT_BUTTONS[0]).rect();
             assert!(
                 name.right() <= first.left() - 4.0,
                 "{title} at {width}: {name:?} runs into {first:?}"
@@ -348,16 +325,16 @@ fn song_name_and_position_readout_share_the_top_bar() {
             let time = accessible_label(&output, "00 : 00");
             // One 64-point bar holds the brand, the name and the transport.
             assert!(name.bottom() <= 64.0 && time.bottom() <= 64.0, "{context}");
-            let buttons = TRANSPORT_BUTTONS.map(|button| effects_control_rect(&output, button));
+            let buttons = TRANSPORT_BUTTONS.map(|button| screen(&output).node(button).rect());
             assert!(
                 name.left() > text_rect(&output, "TECHNO").right()
                     && name.right() <= buttons[0].left() - 4.0,
                 "The song name follows the brand and leads the transport: {context}"
             );
             // Record, its track, the readout, the tempo, then the actions.
-            let track = effects_control_rect(&output, "Recording track");
-            let bpm = effects_control_rect(&output, "Project BPM");
-            let undo = effects_control_rect(&output, "Undo");
+            let track = screen(&output).node("Recording track").rect();
+            let bpm = screen(&output).node("Project BPM").rect();
+            let undo = screen(&output).node("Undo").rect();
             assert!(
                 buttons[7].right() <= track.left()
                     && track.right() <= time.left()
@@ -365,7 +342,7 @@ fn song_name_and_position_readout_share_the_top_bar() {
                     && bpm.right() <= undo.left(),
                 "{context}: {track:?} {time:?} {bpm:?} {undo:?}"
             );
-            let help = effects_control_rect(&output, "Help");
+            let help = screen(&output).node("Help").rect();
             assert!(help.right() <= size.x - 18.0 + 0.5, "{context}: {help:?}");
         }
     }
@@ -433,7 +410,7 @@ fn song_name_is_never_clipped_and_every_transport_button_fits() {
                 name.top() >= 8.0 - 0.5 && name.bottom() <= 56.0 + 0.5,
                 "{context}"
             );
-            let buttons = TRANSPORT_BUTTONS.map(|button| effects_control_rect(&output, button));
+            let buttons = TRANSPORT_BUTTONS.map(|button| screen(&output).node(button).rect());
             assert!(name.right() <= buttons[0].left() - 4.0, "{context}");
             for pair in buttons.windows(2) {
                 assert!(pair[0].right() <= pair[1].left(), "{context}");
@@ -455,10 +432,10 @@ fn song_name_is_never_clipped_and_every_transport_button_fits() {
             } else {
                 assert!(side >= 34.0, "{context}");
             }
-            let bpm = effects_control_rect(&output, "Project BPM");
+            let bpm = screen(&output).node("Project BPM").rect();
             assert!(buttons[7].right() <= bpm.left(), "{context}");
             for control in ["Follow", "Sections", "Maximise the score", "Help"] {
-                let control = effects_control_rect(&output, control);
+                let control = screen(&output).node(control).rect();
                 assert!(control.right() <= right + 0.5, "{context}: {control:?}");
             }
             // Real names keep at least the 9-point floor; a short name and
@@ -517,9 +494,9 @@ fn song_name_has_no_tooltip_and_its_mark_does_not_move_the_transport() {
     // The slot keeps room for the unsaved mark: the first edit moves nothing.
     let controls = |output: &egui::FullOutput| {
         TRANSPORT_BUTTONS
-            .map(|button| effects_control_rect(output, button))
+            .map(|button| screen(output).node(button).rect())
             .into_iter()
-            .chain(["Project BPM", "Follow", "Sections"].map(|c| effects_control_rect(output, c)))
+            .chain(["Project BPM", "Follow", "Sections"].map(|c| screen(output).node(c).rect()))
             .collect::<Vec<_>>()
     };
     let saved = controls(&output);
@@ -629,18 +606,14 @@ fn native_tempo_slider_and_pan_controls_accept_user_input() {
     )]);
     draw(mouse(notch(2) + Vec2::new(4.0, 0.0), false));
     assert_eq!(bpm.get(), 130.0);
-    let key = |key| egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    };
-    draw(vec![key(egui::Key::ArrowRight)]);
+    draw(vec![key_event(
+        egui::Key::ArrowRight,
+        egui::Modifiers::NONE,
+    )]);
     assert_eq!(bpm.get(), 135.0);
-    draw(vec![key(egui::Key::End)]);
+    draw(vec![key_event(egui::Key::End, egui::Modifiers::NONE)]);
     assert_eq!(bpm.get(), 180.0);
-    draw(vec![key(egui::Key::ArrowLeft)]);
+    draw(vec![key_event(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
     assert_eq!(bpm.get(), 160.0);
     let (_, _, pan_rect) = draw(vec![]);
     draw(mouse(
@@ -674,11 +647,11 @@ fn song_length_metadata_does_not_move_the_transport_controls() {
                 let size = Vec2::new(width, 1000.0);
                 let controls = |output: &egui::FullOutput| {
                     TRANSPORT_BUTTONS
-                        .map(|button| effects_control_rect(output, button))
+                        .map(|button| screen(output).node(button).rect())
                         .into_iter()
                         .chain(
                             ["Recording track", "Project BPM", "Help"]
-                                .map(|name| effects_control_rect(output, name)),
+                                .map(|name| screen(output).node(name).rect()),
                         )
                         .collect::<Vec<_>>()
                 };
@@ -735,7 +708,7 @@ fn top_bar_names_every_control_inside_the_bar_at_every_supported_size() {
         let bar = Rect::from_min_max(Pos2::ZERO, Pos2::new(size.x, 64.0)).expand(0.5);
         let mut rects: Vec<(&str, Rect)> = controls
             .iter()
-            .map(|name| (*name, effects_control_rect(&output, name)))
+            .map(|name| (*name, screen(&output).node(name).rect()))
             .collect();
         for text in ["MIXJAM", "TECHNO", "00 : 00"] {
             rects.push((text, accessible_label(&output, text)));
@@ -787,7 +760,7 @@ fn score_toolbar_controls_fit_with_the_inspector_open() {
                 "Zoom",
                 "Maximise the score",
             ]
-            .map(|name| effects_control_rect(&output, name));
+            .map(|name| screen(&output).node(name).rect());
             for rect in controls {
                 assert!(
                     rect.right() <= inspector.left() - 18.0 + 0.5,
@@ -808,7 +781,7 @@ fn a_secondary_press_on_the_tempo_slider_keeps_the_tempo() {
         ctx.enable_accesskit();
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let slider = effects_control_rect(&output, "Project BPM");
+        let slider = screen(&output).node("Project BPM").rect();
         let low = slider.left_center() + Vec2::new(8.0, 0.0);
         let aside = low + Vec2::new(2.0, 0.0);
         let before = app.session.project().bpm;

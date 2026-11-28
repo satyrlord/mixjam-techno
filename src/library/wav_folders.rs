@@ -34,7 +34,7 @@ impl Library {
         Self::open_wav_folders_with(&[root.to_path_buf()], source_bpm, progress, cache)
     }
 
-    /// Open up to [`MAX_LIBRARY_FOLDERS`] WAV folders as one library. One
+    /// Open up to [`super::MAX_LIBRARY_FOLDERS`] WAV folders as one library. One
     /// progress total covers every folder. A folder that cannot be read, or
     /// that has no readable WAV, is left out and listed in
     /// [`Self::unloaded_roots`]; the other folders load. The scan fails only
@@ -237,7 +237,7 @@ impl Library {
     /// library folder's WAVs. The provider and its folder stay the same, and
     /// identities the library already has keep their files.
     #[cfg(test)]
-    pub fn supplement_wav_product(
+    pub(super) fn supplement_wav_product(
         &mut self,
         product: Product,
         root: &Path,
@@ -253,26 +253,15 @@ impl Library {
     /// folder that identifies any of its samples becomes its provider, and
     /// each later folder fills only the identities still missing.
     #[cfg(test)]
-    pub fn register_wav_folders(
+    pub(super) fn register_wav_folders(
         &mut self,
         product: Product,
         roots: &[PathBuf],
         metadata: &[crate::catalog::WaveMetadata],
-    ) -> Result<(), String> {
-        self.register_wav_folders_with_aliases(product, roots, metadata, |_| &[])
-    }
-
-    #[cfg(test)]
-    fn register_wav_folders_with_aliases<'m>(
-        &mut self,
-        product: Product,
-        roots: &[PathBuf],
-        metadata: &[crate::catalog::WaveMetadata],
-        aliases: impl Fn(u32) -> &'m [crate::catalog::WaveMetadata] + Copy,
     ) -> Result<(), String> {
         for root in roots {
             let supplement = self.source_root(product).is_some();
-            self.identify_wav_product(product, root, metadata, supplement, aliases)?;
+            self.identify_wav_product(product, root, metadata, supplement, |_| &[])?;
         }
         Ok(())
     }

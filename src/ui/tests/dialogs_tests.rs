@@ -133,7 +133,7 @@ fn a_mixer_drag_cannot_change_a_replacement_song() {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let gain = effects_control_rect(&output, "Master gain");
+    let gain = screen(&output).node("Master gain").rect();
     let start = gain.center();
     pointer(&ctx, &mut app, start, true, egui::Modifiers::NONE);
     frame(
@@ -242,7 +242,7 @@ fn hardware_blocking_dialogs_keep_named_identity_and_safe_explicit_cancel() {
             "Import sound" => app.sample_import.path = Some(PathBuf::from(r"C:\Sounds\unread.wav")),
             "Choose path" => {
                 app.files.path_prompt = Some(PathPrompt {
-                    request: FileRequest::SaveSong,
+                    request: FileRequest::Song(SongFile::Save),
                     open_token: None,
                     text: String::new(),
                     error: None,
@@ -325,7 +325,7 @@ fn hardware_blocking_dialogs_keep_named_identity_and_safe_explicit_cancel() {
 fn hardware_utility_short_and_tall_dialogs_fit_and_keep_content_reachable_in_every_theme() {
     let size = Vec2::new(960.0, 720.0);
     let viewport = Rect::from_min_size(Pos2::ZERO, size);
-    for _ in themes_in_turn() {
+    each_theme(|_| {
         for tall in [false, true] {
             let ctx = egui::Context::default();
             configure_style(&ctx);
@@ -364,7 +364,7 @@ fn hardware_utility_short_and_tall_dialogs_fit_and_keep_content_reachable_in_eve
             for _ in 0..4 {
                 output = draw(vec![]);
             }
-            assert_folded_assets(&ctx, &output, "Utility");
+            assert_procedural_chassis(&output, "Utility");
             assert!(
                 viewport.contains_rect(text_rect(&output, "UTILITY FIXTURE")),
                 "The title must fit."
@@ -406,7 +406,7 @@ fn hardware_utility_short_and_tall_dialogs_fit_and_keep_content_reachable_in_eve
                 "Scrolling body content must not move the title out of view."
             );
         }
-    }
+    });
 }
 
 #[test]
@@ -442,7 +442,7 @@ fn resized_musical_content_keeps_nested_grid_effects_and_status_inside_the_chass
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let before = effects_control_rect(&output, title);
+        let before = screen(&output).node(title).rect();
         let grip = before.right_bottom() - Vec2::splat(3.0);
         pointer(&ctx, &mut app, grip, true, egui::Modifiers::NONE);
         frame(
@@ -462,7 +462,7 @@ fn resized_musical_content_keeps_nested_grid_effects_and_status_inside_the_chass
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
         let mut output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let window = effects_control_rect(&output, title);
+        let window = screen(&output).node(title).rect();
         assert!(
             window.width() < before.width() - 100.0 && window.height() < before.height() - 100.0,
             "Resize must shrink {tool}."
@@ -529,10 +529,10 @@ fn a_hovering_file_says_whether_it_opens_as_a_song() {
         ctx.run(input, |ctx| app.draw(ctx))
     };
     let output = hover(&mut app, "song.mixjam");
-    assert!(shows_text(&output, "Drop to open the song"));
+    assert!(screen(&output).shows("Drop to open the song"));
     let output = hover(&mut app, "notes.txt");
-    assert!(shows_text(&output, "Only song files open here"));
+    assert!(screen(&output).shows("Only song files open here"));
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert!(!shows_text(&output, "Drop to open the song"));
-    assert!(!shows_text(&output, "Only song files open here"));
+    assert!(!screen(&output).shows("Drop to open the song"));
+    assert!(!screen(&output).shows("Only song files open here"));
 }

@@ -134,9 +134,6 @@ pub(super) fn reduction_lamps(kind: PedalKind) -> Option<[f32; 6]> {
 }
 
 pub(super) fn pedal_width(kind: PedalKind) -> f32 {
-    if kind == PedalKind::BoosterEq {
-        return 184.0;
-    }
     let cols = card_dial_count(kind).max(1);
     (cols as f32 * CELL + 2.0 * PEDAL_PADDING).max(184.0)
 }

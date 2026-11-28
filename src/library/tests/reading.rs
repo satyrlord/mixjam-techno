@@ -59,7 +59,7 @@ fn native_packed_reads_unicode_host_paths_without_native_ansi_limits() {
     library.by_id.insert(100_731, 0);
     library
         .sources
-        .insert(100_731, AudioSource::T1Packed { path: path.clone() });
+        .insert(100_731, AudioSource::Packed { path: path.clone() });
     let pcm = library.read_pcm(100_731).unwrap();
     assert_eq!(pcm.samples, vec![74.0 / 32768.0; 3]);
     // A Step Synth source file decodes as the library does: from the header

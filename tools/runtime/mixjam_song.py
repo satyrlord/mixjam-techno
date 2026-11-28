@@ -22,7 +22,7 @@ def _reference(reference):
 
 # The Booster pedals' keys in a saved board and its order: the key of versions 11
 # to 15, then the key of version 16, which the projection uses. Match BOOSTER_KEYS
-# in src/mixjam/song.rs.
+# in src/mixjam/song/migration.rs.
 BOOSTER_KEYS = (('ejayEq', 'boosterEq'), ('ejayCompressor', 'boosterCompressor'),
                 ('ejayWide', 'boosterWide'))
 
@@ -52,7 +52,7 @@ def _master(document):
     version = document['formatVersion']
     if version >= 12:
         return _saved_master(document, version)
-    # Match MasterChain::default and the version-11 migration in song.rs.
+    # Match MasterChain::default and the version-11 migration in src/mixjam/song/migration.rs.
     # Keep this projection usable as a schema-4 JSON input to the executable.
     pedals = {
         'boosterEq': {'on': False, 'bands': [50] * 10},
@@ -108,10 +108,10 @@ _DUCKER_THRESHOLD = (-60.0, 0.0)
 
 def _ducker(lane, version, master_gain):
     """A lane's ducker as the current format reads it. Match
-    threshold_without_master_gain in src/mixjam/song.rs: a version 17 key held
-    the master gain, so its threshold moves by -20*log10(masterGain) dB, held
-    to its range. A master gain of 0 or less left the key silent: it stays.
-    So does a threshold outside its range, which the application rejects."""
+    threshold_without_master_gain in src/mixjam/song/migration.rs: a version 17
+    key held the master gain, so its threshold moves by -20*log10(masterGain)
+    dB, held to its range. A master gain of 0 or less left the key silent: it
+    stays. So does a threshold outside its range, which the application rejects."""
     ducker = deepcopy(lane.get('ducker', _NO_DUCKER))
     low, high = _DUCKER_THRESHOLD
     threshold = ducker.get('threshold')

@@ -318,12 +318,6 @@ pub(super) struct CommandList {
     current: usize,
 }
 
-impl CommandList {
-    pub(super) fn new() -> Self {
-        Self::default()
-    }
-}
-
 /// Every command with the lowercase text that a typed word is looked up in: its
 /// name and its group. A command's name and group never change, so the list is
 /// made once.
@@ -370,8 +364,8 @@ impl MixJamApp {
             Command::Open => self.request_action(PendingAction::Open, ctx),
             Command::Save => self.save(false),
             Command::SaveAs => self.save(true),
-            Command::Import => self.import_wav(),
-            Command::Export => self.export(),
+            Command::Import => self.ask_path(FileRequest::ImportSound),
+            Command::Export => self.ask_path(FileRequest::Song(SongFile::ExportMix)),
             _ => return false,
         }
         true
@@ -444,7 +438,7 @@ impl MixJamApp {
         true
     }
 
-    fn toggle_play_pause_command(&mut self) {
+    pub(super) fn toggle_play_pause_command(&mut self) {
         if self.session.wants_playback() {
             self.pause();
         } else {
@@ -707,30 +701,10 @@ fn command_row(ui: &mut egui::Ui, app: &MixJamApp, command: Command, current: bo
             .circle_filled(Pos2::new(x + 3.0, rect.center().y), 3.0, roles().accent);
     }
     x += 14.0;
-    let shortcut = command.shortcut().map(|keys| {
-        ui.painter().layout_no_wrap(
-            keys.to_owned(),
-            egui::FontId::monospace(11.0),
-            roles().muted,
-        )
-    });
-    let right = shortcut.as_ref().map_or(rect.right() - 10.0, |galley| {
-        let origin = Pos2::new(
-            rect.right() - 10.0 - galley.size().x,
-            rect.center().y - galley.size().y / 2.0,
-        );
-        ui.painter().galley(origin, galley.clone(), roles().muted);
-        origin.x - 12.0
-    });
-    let mut job = egui::text::LayoutJob::single_section(
-        name,
-        egui::TextFormat::simple(egui::FontId::proportional(13.0), roles().text),
-    );
-    job.wrap.max_width = (right - x).max(1.0);
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    job.wrap.overflow_character = Some('…');
-    let galley = ui.painter().layout_job(job);
+    let right = paint_shortcut(ui, rect, command);
+    let galley = ui
+        .painter()
+        .layout_job(elided(&name, 13.0, roles().text, right - x, 1));
     let after = x + galley.size().x + 8.0;
     ui.painter().galley(
         Pos2::new(x, rect.center().y - galley.size().y / 2.0),
@@ -739,15 +713,9 @@ fn command_row(ui: &mut egui::Ui, app: &MixJamApp, command: Command, current: bo
     );
     // The description takes what the name leaves and ends in an ellipsis.
     if right - after >= 24.0 {
-        let mut job = egui::text::LayoutJob::single_section(
-            description.to_owned(),
-            egui::TextFormat::simple(egui::FontId::proportional(12.0), roles().muted),
-        );
-        job.wrap.max_width = right - after;
-        job.wrap.max_rows = 1;
-        job.wrap.break_anywhere = true;
-        job.wrap.overflow_character = Some('…');
-        let galley = ui.painter().layout_job(job);
+        let galley =
+            ui.painter()
+                .layout_job(elided(description, 12.0, roles().muted, right - after, 1));
         ui.painter().galley(
             Pos2::new(after, rect.center().y - galley.size().y / 2.0),
             galley,
@@ -755,6 +723,24 @@ fn command_row(ui: &mut egui::Ui, app: &MixJamApp, command: Command, current: bo
         );
     }
     response
+}
+
+fn paint_shortcut(ui: &egui::Ui, rect: Rect, command: Command) -> f32 {
+    let shortcut = command.shortcut().map(|keys| {
+        ui.painter().layout_no_wrap(
+            keys.to_owned(),
+            egui::FontId::monospace(11.0),
+            roles().muted,
+        )
+    });
+    shortcut.as_ref().map_or(rect.right() - 10.0, |galley| {
+        let origin = Pos2::new(
+            rect.right() - 10.0 - galley.size().x,
+            rect.center().y - galley.size().y / 2.0,
+        );
+        ui.painter().galley(origin, galley.clone(), roles().muted);
+        origin.x - 12.0
+    })
 }
 
 /// The All commands button's accessible name and tooltip.

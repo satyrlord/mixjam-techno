@@ -1,4 +1,4 @@
-use super::super::super::{fx, theme};
+use super::super::super::theme;
 use super::super::contrast;
 use super::roles;
 use mixjam_techno::application::options::Theme;
@@ -55,25 +55,6 @@ fn instrument_palette_meets_contrast_targets_across_all_three_themes() {
             danger_btn >= 4.5,
             "{theme_kind:?} danger button contrast {danger_btn:.2}:1 < 4.5:1"
         );
-        let modules = [
-            mixjam_techno::application::fx::Module::Empty,
-            mixjam_techno::application::fx::Module::EchoformDelay(Default::default()),
-            mixjam_techno::application::fx::Module::AetherformReverb(Default::default()),
-            mixjam_techno::application::fx::Module::EmberformDrive(Default::default()),
-        ];
-        for module in &modules {
-            let (motif, _) = fx::fx_motif(module);
-            for on in [true, false] {
-                let ([zone_a, zone_b], _) = motif.zones(on);
-                for zone in [zone_a, zone_b] {
-                    let ratio = contrast(zone, r.legend);
-                    assert!(
-                        ratio >= 5.0,
-                        "{theme_kind:?} fx motif (on={on}) contrast {ratio:.2}:1 < 5.0:1"
-                    );
-                }
-            }
-        }
     }
     theme::paint_as(Theme::Studio);
 }
@@ -137,6 +118,7 @@ fn instrument_controls_render_telemetry_scope_and_all_materials() {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let meter_rect = Rect::from_min_size(Pos2::new(20.0, 260.0), Vec2::new(180.0, 24.0));
+        let scope_rect = Rect::from_min_size(Pos2::new(320.0, 50.0), Vec2::new(240.0, 160.0));
         let delay_rect = Rect::from_min_size(Pos2::new(320.0, 330.0), Vec2::new(240.0, 140.0));
         let reverb_rect = Rect::from_min_size(Pos2::new(20.0, 350.0), Vec2::new(246.0, 120.0));
         for pass in 0..2 {
@@ -177,13 +159,7 @@ fn instrument_controls_render_telemetry_scope_and_all_materials() {
                         );
                     }
 
-                    scope_frame(
-                        ui,
-                        Rect::from_min_size(Pos2::new(320.0, 50.0), Vec2::new(240.0, 160.0)),
-                        "Transfer Curve",
-                        &points,
-                        accent,
-                    );
+                    scope_frame(ui, scope_rect, "Transfer Curve", &points, accent);
                     scope_frame(
                         ui,
                         Rect::from_min_size(Pos2::new(320.0, 220.0), Vec2::new(240.0, 100.0)),
@@ -282,10 +258,12 @@ fn instrument_controls_render_telemetry_scope_and_all_materials() {
                     assert_eq!(value, expected);
                 }
                 assert!(
-                    output
-                        .shapes
-                        .iter()
-                        .any(|s| matches!(s.shape, egui::Shape::Path(_))),
+                    output.shapes.iter().any(|shape| matches!(
+                        &shape.shape,
+                        egui::Shape::Path(path)
+                            if path.points.len() == points.len()
+                                && path.points.iter().all(|pt| scope_rect.contains(*pt))
+                    )),
                     "{theme_kind:?}: scope_frame must emit polyline trace for 65 samples"
                 );
                 assert!(

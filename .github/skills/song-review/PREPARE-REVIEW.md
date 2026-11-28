@@ -20,8 +20,8 @@ This file holds the body of step 2 of the [song-review skill](SKILL.md).
    the song that it gets.
    Completion criterion: The original song and its metadata are unchanged.
 6. If the song's `formatVersion` is below 18, convert the working copy to the
-   [current song format](../../../docs/SONG-FORMAT.md). Do the same if its
-   linked WAVs need library folders. Use the steps in
+   [current song format](../../../docs/SONG-FORMAT.md). If its linked WAVs need
+   library folders, convert the working copy too. Use the steps in
    [Earlier songs](../../../tools/song/WRITING-METHODS.md#earlier-songs).
    If a source is missing, or you cannot confirm a sample conflict, report a
    blocker. Do not use a different sound in its place.

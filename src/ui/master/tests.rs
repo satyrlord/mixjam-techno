@@ -36,7 +36,7 @@ fn ink_stays_legible_on_every_enamel_lit_or_off() {
         for kind in PedalKind::ALL {
             let motif = master_motif(kind);
             let light_face = motif.light_face;
-            let ink = master_face_ink(kind);
+            let ink = motif.face_ink();
             for on in [true, false] {
                 let ([zone_a, zone_b], _) = motif.zones(on);
                 let extra = motif.extra_band_zones(on);
@@ -59,20 +59,6 @@ fn ink_stays_legible_on_every_enamel_lit_or_off() {
 fn deep_edit_ink_and_scopes_stay_legible_on_every_pedal() {
     for theme in theme::Theme::ALL {
         theme::paint_as(theme);
-        let r = roles();
-        let (scope_bg, tint_target, tint_mix) = match r.material {
-            theme::Material::Metal => (
-                Color32::from_rgb(12, 18, 15),
-                Color32::from_rgb(236, 248, 232),
-                0.14_f32,
-            ),
-            theme::Material::Plastic => (
-                Color32::from_rgb(8, 22, 48),
-                Color32::from_rgb(230, 248, 255),
-                0.16,
-            ),
-            theme::Material::Flat => (r.strip_slot, Color32::WHITE, 0.0),
-        };
         for kind in PedalKind::ALL {
             let motif = master_motif(kind);
             let ink = motif.face_ink();
@@ -92,17 +78,7 @@ fn deep_edit_ink_and_scopes_stay_legible_on_every_pedal() {
                     );
                 }
             }
-            let accent = motif.scope_accent();
-            let trace = if tint_mix > 0.0 {
-                accent.lerp_to_gamma(tint_target, tint_mix)
-            } else {
-                accent
-            };
-            let bg = match r.material {
-                theme::Material::Metal => scope_bg.lerp_to_gamma(accent, 0.05),
-                theme::Material::Plastic => scope_bg.lerp_to_gamma(accent, 0.07),
-                theme::Material::Flat => scope_bg,
-            };
+            let (bg, trace) = controls::instrument::scope_colors(motif.scope_accent());
             let ratio = controls::contrast(bg, trace);
             assert!(
                 ratio >= 5.0,

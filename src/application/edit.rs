@@ -82,6 +82,40 @@ pub struct ClipSound {
     pub reverse: bool,
 }
 
+impl ClipSound {
+    fn apply(mut self, clip: &mut crate::engine::Clip) -> Self {
+        self.fades = self.fades.fit(clip.length_ticks);
+        clip.gain = self.gain;
+        clip.fades = self.fades;
+        clip.pitch_cents = self.pitch_cents;
+        clip.reverse = self.reverse;
+        self
+    }
+}
+
+fn apply_sounds(project: &mut Project, sounds: &[ClipSound], indices: &[usize]) {
+    for (sound, &index) in sounds.iter().zip(indices) {
+        sound.apply(&mut project.clips[index]);
+    }
+}
+
+fn exchange_sounds(project: &mut Project, sounds: &mut [ClipSound], indices: &[usize]) -> bool {
+    let mut changed = false;
+    for (sound, &index) in sounds.iter_mut().zip(indices) {
+        let clip = &mut project.clips[index];
+        let previous = ClipSound {
+            id: clip.id,
+            gain: clip.gain,
+            fades: clip.fades,
+            pitch_cents: clip.pitch_cents,
+            reverse: clip.reverse,
+        };
+        changed |= sound.apply(clip) != previous;
+        *sound = previous;
+    }
+    changed
+}
+
 /// The on/off controls that the arrangement lane and the mixer strip share.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TrackSwitch {
@@ -308,8 +342,29 @@ impl Session {
         result
     }
     pub fn edit(&mut self, command: EditCommand) -> Result<(), String> {
+        let command = self.normalize_edit(command)?;
+        if matches!(&command, EditCommand::SetClipSounds(sounds) if sounds.is_empty()) {
+            return Ok(());
+        }
+        self.check_track_target(&command)?;
+        let (clip_index, sound_indices) = self.clip_targets(&command)?;
+        let (gesture, explicit) = self.edit_gesture(&command, &sound_indices);
+        let now = std::time::Instant::now();
+        let continuing = self.continues_gesture(gesture.as_ref(), explicit, now);
+        let generation = self.editor.generation();
+        let live = self.edit_live_part(&command);
+        let keys = self.project().side_keys();
+        self.apply_edit(command, continuing, clip_index, &sound_indices)?;
+        if self.editor.generation() != generation {
+            self.publish_edit(live, &keys);
+            self.gesture = gesture.map(|gesture| (gesture, now));
+        }
+        Ok(())
+    }
+
+    fn normalize_edit(&self, command: EditCommand) -> Result<EditCommand, String> {
         // A mix edit is a track edit that keeps the rest of the track.
-        let command = match command {
+        Ok(match command {
             EditCommand::SetTrackMix { index, mix } => {
                 let mut track = self
                     .project()
@@ -325,64 +380,24 @@ impl Session {
                 }
             }
             command => command,
-        };
-        let mut sound_indices = Vec::new();
-        let mut clip_index = None;
-        // Validate identifiers before a transaction. A stale UI command must fail visibly.
-        match &command {
-            EditCommand::SetClip {
-                id,
-                start_tick,
-                offset_frames,
-                length_ticks,
-                pitch_cents,
-                ..
-            } => {
-                check_pitch(*pitch_cents, "Clip pitch")?;
-                let index = self
-                    .project()
-                    .clips
-                    .iter()
-                    .position(|clip| clip.id == *id)
-                    .ok_or("The clip does not exist.")?;
-                clip_index = Some(index);
-                let clip = &self.project().clips[index];
-                let max_offset = if let Some(sample) = self.missing_sample(clip.sample_id) {
-                    (f64::from(sample.nominal_ticks) * f64::from(sample.sample_rate) * 240.0
-                        / sample.source_bpm
-                        / f64::from(TICKS_PER_BAR))
-                    .ceil() as u32
-                } else {
-                    self.library
-                        .sample_by_id(clip.sample_id)
-                        .ok_or("The sample is unavailable.")?
-                        .frame_count
-                };
-                if *offset_frames > max_offset.saturating_sub(1) {
-                    return Err("The trim start must be within the source audio.".into());
-                }
-                // A wider clip must not cover its neighbor. Other clip edits
-                // stay available for imported arrangements that already overlap.
-                let end = u64::from(*start_tick) + u64::from(*length_ticks);
-                if *start_tick < clip.start_tick
-                    || end > u64::from(clip.start_tick) + u64::from(clip.length_ticks)
-                {
-                    crate::engine::ensure_space(
-                        self.project(),
-                        Some(*id),
-                        clip.track,
-                        *start_tick,
-                        *length_ticks,
-                    )?;
-                }
-            }
+        })
+    }
+
+    fn check_track_target(&self, command: &EditCommand) -> Result<(), String> {
+        let track = match command {
             EditCommand::SetSwitch { track, .. }
             | EditCommand::SetAutomation { track, .. }
-            | EditCommand::SetTrack { index: track, .. }
-                if *track >= TRACK_COUNT.min(self.project().tracks.len()) =>
-            {
-                return Err("The track is outside the project.".into());
-            }
+            | EditCommand::SetTrack { index: track, .. } => Some(*track),
+            _ => None,
+        };
+        if track.is_some_and(|track| track >= self.project().tracks.len().min(TRACK_COUNT)) {
+            return Err("The track is outside the project.".into());
+        }
+        Self::check_automation_target(command)
+    }
+
+    fn check_automation_target(command: &EditCommand) -> Result<(), String> {
+        match command {
             EditCommand::SetAutomation { lane, points, .. } => {
                 if let crate::automation::Lane::Send(bus) = lane
                     && *bus >= crate::fx::BUSES
@@ -397,60 +412,154 @@ impl Session {
                 }
                 crate::automation::validate_return_points(points)?;
             }
-            EditCommand::DeleteClips(ids) => {
-                let existing: std::collections::HashSet<_> =
-                    self.project().clips.iter().map(|clip| clip.id).collect();
-                if ids.iter().any(|id| !existing.contains(id)) {
-                    return Err("A selected clip does not exist.".into());
-                }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn clip_targets(&self, command: &EditCommand) -> Result<(Option<usize>, Vec<usize>), String> {
+        match command {
+            EditCommand::SetClip {
+                id,
+                start_tick,
+                offset_frames,
+                length_ticks,
+                pitch_cents,
+                ..
+            } => {
+                let index = self.check_clip_target(
+                    *id,
+                    *start_tick,
+                    *offset_frames,
+                    *length_ticks,
+                    *pitch_cents,
+                )?;
+                Ok((Some(index), Vec::new()))
             }
             EditCommand::SetClipSounds(sounds) => {
-                if sounds.is_empty() {
-                    return Ok(());
-                }
-                sound_indices = clip_sound_indices(self.project(), sounds)?;
+                Ok((None, clip_sound_indices(self.project(), sounds)?))
+            }
+            EditCommand::DeleteClips(ids) => {
+                self.check_deleted_clips(ids)?;
+                Ok((None, Vec::new()))
+            }
+            _ => Ok((None, Vec::new())),
+        }
+    }
+
+    fn check_deleted_clips(&self, ids: &[u64]) -> Result<(), String> {
+        let existing: std::collections::HashSet<_> =
+            self.project().clips.iter().map(|clip| clip.id).collect();
+        if ids.iter().any(|id| !existing.contains(id)) {
+            return Err("A selected clip does not exist.".into());
+        }
+        Ok(())
+    }
+
+    fn check_clip_target(
+        &self,
+        id: u64,
+        start_tick: u32,
+        offset_frames: u32,
+        length_ticks: u32,
+        pitch_cents: i32,
+    ) -> Result<usize, String> {
+        check_pitch(pitch_cents, "Clip pitch")?;
+        let index = self
+            .project()
+            .clips
+            .iter()
+            .position(|clip| clip.id == id)
+            .ok_or("The clip does not exist.")?;
+        let clip = &self.project().clips[index];
+        let max_offset = self.clip_source_frames(clip.sample_id)?;
+        if offset_frames > max_offset.saturating_sub(1) {
+            return Err("The trim start must be within the source audio.".into());
+        }
+        // A wider clip must not cover its neighbor. Other clip edits
+        // stay available for imported arrangements that already overlap.
+        let end = u64::from(start_tick) + u64::from(length_ticks);
+        if start_tick < clip.start_tick
+            || end > u64::from(clip.start_tick) + u64::from(clip.length_ticks)
+        {
+            crate::engine::ensure_space(
+                self.project(),
+                Some(id),
+                clip.track,
+                start_tick,
+                length_ticks,
+            )?;
+        }
+
+        Ok(index)
+    }
+
+    fn clip_source_frames(&self, id: u32) -> Result<u32, String> {
+        if let Some(sample) = self.missing_sample(id) {
+            return Ok(
+                (f64::from(sample.nominal_ticks) * f64::from(sample.sample_rate) * 240.0
+                    / sample.source_bpm
+                    / f64::from(TICKS_PER_BAR))
+                .ceil() as u32,
+            );
+        }
+        Ok(self
+            .library
+            .sample_by_id(id)
+            .ok_or("The sample is unavailable.")?
+            .frame_count)
+    }
+
+    fn edit_gesture(
+        &mut self,
+        command: &EditCommand,
+        sound_indices: &[usize],
+    ) -> (Option<Gesture>, bool) {
+        match command {
+            EditCommand::SetAutomation { track, lane, .. }
+                if self.automation_gesture == Some((*track, *lane)) =>
+            {
+                return (Some(Gesture::Automation(*track, *lane)), true);
+            }
+            EditCommand::SetReturnAutomation { bus, .. } if self.return_gesture == Some(*bus) => {
+                return (Some(Gesture::Return(*bus)), true);
             }
             _ => {}
         }
-        let explicit_automation = match &command {
-            EditCommand::SetAutomation { track, lane, .. } => {
-                self.automation_gesture == Some((*track, *lane))
+        self.end_automation_gesture();
+        let gesture = match command {
+            EditCommand::SetClipSounds(sounds) => {
+                Gesture::clips(sounds, sound_indices, self.project())
             }
-            EditCommand::SetReturnAutomation { bus, .. } => self.return_gesture == Some(*bus),
-            _ => false,
+            _ => Gesture::of(command, self.project()),
         };
-        let gesture = if explicit_automation {
-            match &command {
-                EditCommand::SetReturnAutomation { bus, .. } => Some(Gesture::Return(*bus)),
-                _ => self
-                    .automation_gesture
-                    .map(|(track, lane)| Gesture::Automation(track, lane)),
-            }
-        } else {
-            self.end_automation_gesture();
-            match &command {
-                EditCommand::SetClipSounds(sounds) => {
-                    Gesture::clips(sounds, &sound_indices, self.project())
-                }
-                _ => Gesture::of(&command, self.project()),
-            }
-        };
-        let now = std::time::Instant::now();
-        let continuing = gesture.is_some()
+        (gesture, false)
+    }
+
+    fn continues_gesture(
+        &self,
+        gesture: Option<&Gesture>,
+        explicit: bool,
+        now: std::time::Instant,
+    ) -> bool {
+        self.editor.can_undo()
             && self.gesture.as_ref().is_some_and(|(previous, at)| {
-                Some(previous) == gesture.as_ref()
-                    && (explicit_automation || now.duration_since(*at) < self.gesture_gap)
-            });
-        let generation = self.editor.generation();
-        let master_only = matches!(
-            command,
-            EditCommand::SetMaster(_) | EditCommand::SetEffects(_)
-        );
-        let sections_only = matches!(command, EditCommand::SetSections(_));
-        // The mix renders the tracks that the pedals and the buses listen
-        // to, so a new key prepares it again.
-        let side_keys = self.project().side_keys();
-        let levels_only = match &command {
+                Some(previous) == gesture
+                    && (explicit || now.duration_since(*at) < self.gesture_gap)
+            })
+    }
+
+    fn edit_live_part(&self, command: &EditCommand) -> Option<LivePart> {
+        match command {
+            EditCommand::SetMaster(_) | EditCommand::SetEffects(_) => Some(LivePart::MasterAndFx),
+            EditCommand::SetSections(_) => Some(LivePart::Sections),
+            _ if self.changes_levels_only(command) => Some(LivePart::Levels),
+            _ => None,
+        }
+    }
+
+    fn changes_levels_only(&self, command: &EditCommand) -> bool {
+        match command {
             EditCommand::SetMixer { tracks, .. } => {
                 tracks.len() == self.project().tracks.len()
                     && self
@@ -464,201 +573,211 @@ impl Session {
                 levels_differ_only(&self.project().tracks[*index], track)
             }
             _ => false,
-        };
-        if continuing && self.editor.can_undo() {
-            match command {
-                EditCommand::SetTempo(bpm) => self.editor.transact_continuing_in_place(
-                    |p| {
-                        let old = std::mem::replace(&mut p.bpm, bpm);
-                        (old, old != p.bpm)
-                    },
-                    Project::validate_bpm,
-                    |p, old| p.bpm = old,
-                )?,
-                EditCommand::SetMixer {
-                    tracks,
-                    master_gain,
-                } => self.editor.transact_continuing_in_place(
-                    |p| {
-                        let old = (
-                            std::mem::replace(&mut p.tracks, tracks),
-                            std::mem::replace(&mut p.master_gain, master_gain),
-                        );
-                        let changed = old.0 != p.tracks || old.1 != p.master_gain;
-                        (old, changed)
-                    },
-                    |p| {
-                        p.validate_master_gain()?;
-                        p.validate_tracks()?;
-                        p.validate_keys()
-                    },
-                    |p, (tracks, master_gain)| {
-                        p.tracks = tracks;
-                        p.master_gain = master_gain;
-                    },
-                )?,
-                EditCommand::SetTrack { index, track } => {
-                    self.editor.transact_continuing_in_place(
-                        |p| {
-                            let old = std::mem::replace(&mut p.tracks[index], *track);
-                            let changed = old != p.tracks[index];
-                            (old, changed)
-                        },
-                        |p| {
-                            p.validate_track(index)?;
-                            p.validate_keys()
-                        },
-                        |p, old| p.tracks[index] = old,
-                    )?
-                }
-                EditCommand::SetMaster(chain) => self.editor.transact_continuing_in_place(
-                    |p| {
-                        let old = std::mem::replace(&mut p.master, chain);
-                        let changed = old != p.master;
-                        (old, changed)
-                    },
-                    |p| {
-                        p.master.validate()?;
-                        p.validate_keys()
-                    },
-                    |p, old| p.master = old,
-                )?,
-                EditCommand::SetEffects(buses) => self.editor.transact_continuing_in_place(
-                    |p| {
-                        let old = std::mem::replace(&mut p.fx, buses);
-                        let changed = old != p.fx;
-                        (old, changed)
-                    },
-                    |p| {
-                        p.fx.validate()?;
-                        p.validate_keys()
-                    },
-                    |p, old| p.fx = old,
-                )?,
-                EditCommand::SetAutomation {
-                    track,
-                    lane,
-                    points,
-                } => self.editor.transact_continuing_in_place(
-                    |p| {
-                        let target = p.tracks[track].automation.lane_mut(lane);
-                        let old = std::mem::replace(target, points);
-                        let changed = old != *target;
-                        (old, changed)
-                    },
-                    |p| p.validate_track(track),
-                    |p, old| *p.tracks[track].automation.lane_mut(lane) = old,
-                )?,
-                EditCommand::SetReturnAutomation { bus, points } => {
-                    self.editor.transact_continuing_in_place(
-                        |p| {
-                            let old = std::mem::replace(&mut p.return_automation[bus], points);
-                            let changed = old != p.return_automation[bus];
-                            (old, changed)
-                        },
-                        |p| p.validate_return_lane(bus),
-                        |p, old| p.return_automation[bus] = old,
-                    )?
-                }
-                EditCommand::SetClip {
-                    id: _,
-                    start_tick,
-                    gain,
-                    offset_frames,
-                    length_ticks,
-                    fades,
-                    pitch_cents,
-                    reverse,
-                } => {
-                    let index = clip_index.expect("validated clip index");
-                    self.editor.transact_continuing_in_place(
-                        |p| {
-                            let clip = &mut p.clips[index];
-                            let old = clip.clone();
-                            clip.start_tick = start_tick;
-                            clip.gain = gain;
-                            clip.offset_frames = offset_frames;
-                            clip.length_ticks = length_ticks;
-                            clip.fades = fades.fit(length_ticks);
-                            clip.pitch_cents = pitch_cents;
-                            clip.reverse = reverse;
-                            let changed = old != *clip;
-                            (old, changed)
-                        },
-                        |p| Project::validate_clip_fields(&p.clips[index]),
-                        |p, old| p.clips[index] = old,
-                    )?;
-                }
-                EditCommand::SetClipSounds(sounds) => self.editor.transact_continuing_in_place(
-                    |p| {
-                        let mut saved = Vec::with_capacity(sounds.len());
-                        let mut changed = false;
-                        for (sound, index) in sounds.into_iter().zip(sound_indices.iter().copied())
-                        {
-                            let clip = &mut p.clips[index];
-                            let old = clip.clone();
-                            clip.gain = sound.gain;
-                            clip.fades = sound.fades.fit(clip.length_ticks);
-                            clip.pitch_cents = sound.pitch_cents;
-                            clip.reverse = sound.reverse;
-                            changed |= old != *clip;
-                            saved.push((index, old));
-                        }
-                        (saved, changed)
-                    },
-                    |p| {
-                        for &index in &sound_indices {
-                            Project::validate_clip_fields(&p.clips[index])?;
-                        }
-                        Ok(())
-                    },
-                    |p, saved| {
-                        for (index, old) in saved {
-                            p.clips[index] = old;
-                        }
-                    },
-                )?,
-                other => {
-                    self.editor.transact_continuing(|project| match other {
-                        EditCommand::SetLoop(region) => project.loop_region = region,
-                        EditCommand::SetSections(sections) => project.sections = sections,
-                        EditCommand::SetSwitch { track, switch, on } => {
-                            *switch.get_mut(&mut project.tracks[track]) = on;
-                        }
-                        EditCommand::DeleteClips(ids) => {
-                            let ids: BTreeSet<_> = ids.into_iter().collect();
-                            project.clips.retain(|clip| !ids.contains(&clip.id));
-                        }
-                        _ => unreachable!("continuing variants handled in place"),
-                    })?;
-                }
+        }
+    }
+
+    fn publish_edit(&mut self, part: Option<LivePart>, keys: &[usize]) {
+        match part {
+            Some(LivePart::MasterAndFx) if self.project().side_keys() == keys => {
+                self.master_changed()
             }
-        } else {
-            let apply = |project: &mut Project| match command {
-                EditCommand::SetTempo(bpm) => project.bpm = bpm,
-                EditCommand::SetLoop(region) => project.loop_region = region,
-                EditCommand::SetSections(sections) => project.sections = sections,
-                EditCommand::SetMixer {
-                    tracks,
-                    master_gain,
-                } => {
-                    project.tracks = tracks;
-                    project.master_gain = master_gain;
-                }
-                EditCommand::SetTrack { index, track } => project.tracks[index] = *track,
-                EditCommand::SetTrackMix { .. } => unreachable!("normalised to SetTrack above"),
-                EditCommand::SetClip {
-                    id: _,
-                    start_tick,
-                    gain,
-                    offset_frames,
-                    length_ticks,
-                    fades,
-                    pitch_cents,
-                    reverse,
-                } => {
-                    if let Some(index) = clip_index {
-                        let clip = &mut project.clips[index];
+            Some(LivePart::Sections) => self.sections_changed(),
+            Some(LivePart::Levels) => self.levels_changed(),
+            _ => self.changed(),
+        }
+    }
+
+    fn apply_edit(
+        &mut self,
+        command: EditCommand,
+        continuing: bool,
+        clip_index: Option<usize>,
+        sound_indices: &[usize],
+    ) -> Result<(), String> {
+        match command {
+            EditCommand::SetTempo(bpm) => {
+                self.editor
+                    .set_control(continuing, bpm, |p| &mut p.bpm, Project::validate_bpm)
+            }
+            EditCommand::SetMaster(chain) => self.set_master_control(continuing, chain),
+            EditCommand::SetEffects(fx) => self.set_effects_control(continuing, fx),
+            EditCommand::SetLoop(_)
+            | EditCommand::SetSections(_)
+            | EditCommand::SetSwitch { .. }
+            | EditCommand::DeleteClips(_) => self.apply_discrete_command(command),
+            EditCommand::SetMixer { .. }
+            | EditCommand::SetTrack { .. }
+            | EditCommand::SetAutomation { .. }
+            | EditCommand::SetReturnAutomation { .. } => self.apply_lane_edit(command, continuing),
+            EditCommand::SetClip { .. } | EditCommand::SetClipSounds(_) => {
+                self.apply_clip_edit(command, continuing, clip_index, sound_indices)
+            }
+            EditCommand::SetTrackMix { .. } => unreachable!("track mix normalized before applying"),
+        }
+    }
+
+    fn set_master_control(&mut self, continuing: bool, chain: MasterChain) -> Result<(), String> {
+        self.editor.set_control(
+            continuing,
+            chain,
+            |p| &mut p.master,
+            |p| {
+                p.master.validate()?;
+                p.validate_keys()
+            },
+        )
+    }
+
+    fn set_effects_control(
+        &mut self,
+        continuing: bool,
+        fx: crate::fx::FxBuses,
+    ) -> Result<(), String> {
+        self.editor.set_control(
+            continuing,
+            fx,
+            |p| &mut p.fx,
+            |p| {
+                p.fx.validate()?;
+                p.validate_keys()
+            },
+        )
+    }
+
+    fn apply_discrete_command(&mut self, command: EditCommand) -> Result<(), String> {
+        self.editor.transact(|p| match command {
+            EditCommand::SetLoop(region) => p.loop_region = region,
+            EditCommand::SetSections(sections) => p.sections = sections,
+            EditCommand::SetSwitch { track, switch, on } => {
+                *switch.get_mut(&mut p.tracks[track]) = on
+            }
+            EditCommand::DeleteClips(ids) => {
+                let ids: BTreeSet<_> = ids.into_iter().collect();
+                p.clips.retain(|clip| !ids.contains(&clip.id));
+            }
+            _ => unreachable!("continuous edit sent as a discrete command"),
+        })
+    }
+
+    fn apply_lane_edit(&mut self, command: EditCommand, continuing: bool) -> Result<(), String> {
+        match command {
+            EditCommand::SetMixer {
+                tracks,
+                master_gain,
+            } => self.set_mixer_control(continuing, tracks, master_gain),
+            EditCommand::SetTrack { index, track } => {
+                self.set_track_control(continuing, index, *track)
+            }
+            EditCommand::SetAutomation {
+                track,
+                lane,
+                points,
+            } => self.set_track_lane(continuing, track, lane, points),
+            EditCommand::SetReturnAutomation { bus, points } => {
+                self.set_return_lane(continuing, bus, points)
+            }
+            _ => unreachable!("non-lane edit sent as a lane edit"),
+        }
+    }
+
+    fn set_track_control(
+        &mut self,
+        continuing: bool,
+        index: usize,
+        track: Track,
+    ) -> Result<(), String> {
+        self.editor.set_control(
+            continuing,
+            track,
+            |p| &mut p.tracks[index],
+            |p| {
+                p.validate_track(index)?;
+                p.validate_keys()
+            },
+        )
+    }
+
+    fn set_mixer_control(
+        &mut self,
+        continuing: bool,
+        tracks: Vec<Track>,
+        master_gain: f32,
+    ) -> Result<(), String> {
+        self.editor.transact_control(
+            continuing,
+            |p| {
+                let old = (
+                    std::mem::replace(&mut p.tracks, tracks),
+                    std::mem::replace(&mut p.master_gain, master_gain),
+                );
+                let changed = old.0 != p.tracks || old.1 != p.master_gain;
+                (old, changed)
+            },
+            |p| {
+                p.validate_master_gain()?;
+                p.validate_tracks()?;
+                p.validate_keys()
+            },
+            |p, (tracks, master_gain)| {
+                p.tracks = tracks;
+                p.master_gain = master_gain;
+            },
+        )
+    }
+
+    fn set_track_lane(
+        &mut self,
+        continuing: bool,
+        track: usize,
+        lane: crate::automation::Lane,
+        points: Vec<crate::automation::Point>,
+    ) -> Result<(), String> {
+        self.editor.set_control(
+            continuing,
+            points,
+            |p| p.tracks[track].automation.lane_mut(lane),
+            |p| p.validate_track(track),
+        )
+    }
+
+    fn set_return_lane(
+        &mut self,
+        continuing: bool,
+        bus: usize,
+        points: Vec<crate::automation::Point>,
+    ) -> Result<(), String> {
+        self.editor.set_control(
+            continuing,
+            points,
+            |p| &mut p.return_automation[bus],
+            |p| p.validate_return_lane(bus),
+        )
+    }
+
+    fn apply_clip_edit(
+        &mut self,
+        command: EditCommand,
+        continuing: bool,
+        clip_index: Option<usize>,
+        sound_indices: &[usize],
+    ) -> Result<(), String> {
+        match command {
+            EditCommand::SetClip {
+                id: _,
+                start_tick,
+                gain,
+                offset_frames,
+                length_ticks,
+                fades,
+                pitch_cents,
+                reverse,
+            } => {
+                let index = clip_index.expect("validated clip index");
+                self.editor.transact_control(
+                    continuing,
+                    |p| {
+                        let clip = &mut p.clips[index];
+                        let old = clip.clone();
                         clip.start_tick = start_tick;
                         clip.gain = gain;
                         clip.offset_frames = offset_frames;
@@ -666,55 +785,46 @@ impl Session {
                         clip.fades = fades.fit(length_ticks);
                         clip.pitch_cents = pitch_cents;
                         clip.reverse = reverse;
-                    }
-                }
-                EditCommand::SetClipSounds(sounds) => {
-                    for (sound, index) in sounds.into_iter().zip(sound_indices) {
-                        let clip = &mut project.clips[index];
-                        clip.gain = sound.gain;
-                        clip.fades = sound.fades.fit(clip.length_ticks);
-                        clip.pitch_cents = sound.pitch_cents;
-                        clip.reverse = sound.reverse;
-                    }
-                }
-                EditCommand::SetSwitch { track, switch, on } => {
-                    *switch.get_mut(&mut project.tracks[track]) = on;
-                }
-                EditCommand::DeleteClips(ids) => {
-                    let ids: BTreeSet<_> = ids.into_iter().collect();
-                    project.clips.retain(|clip| !ids.contains(&clip.id));
-                }
-                EditCommand::SetMaster(chain) => project.master = chain,
-                EditCommand::SetEffects(buses) => project.fx = buses,
-                EditCommand::SetAutomation {
-                    track,
-                    lane,
-                    points,
-                } => *project.tracks[track].automation.lane_mut(lane) = points,
-                EditCommand::SetReturnAutomation { bus, points } => {
-                    project.return_automation[bus] = points;
-                }
-            };
-            if continuing {
-                self.editor.transact_continuing(apply)?;
-            } else {
-                self.editor.transact(apply)?;
+                        let changed = old != *clip;
+                        (old, changed)
+                    },
+                    |p| Project::validate_clip_fields(&p.clips[index]),
+                    |p, old| p.clips[index] = old,
+                )
             }
-        }
-        // An accepted command that changes nothing is not an edit.
-        if self.editor.generation() != generation {
-            if master_only && self.project().side_keys() == side_keys {
-                self.master_changed();
-            } else if sections_only {
-                self.sections_changed();
-            } else if levels_only {
-                self.levels_changed();
-            } else {
-                self.changed();
+            EditCommand::SetClipSounds(sounds) => {
+                self.apply_clip_sounds(continuing, sounds, sound_indices)
             }
-            self.gesture = gesture.map(|gesture| (gesture, now));
+            _ => unreachable!("non-clip edits handled above"),
         }
-        Ok(())
+    }
+
+    fn apply_clip_sounds(
+        &mut self,
+        continuing: bool,
+        sounds: Vec<ClipSound>,
+        sound_indices: &[usize],
+    ) -> Result<(), String> {
+        if !continuing {
+            return self
+                .editor
+                .transact(|p| apply_sounds(p, &sounds, sound_indices));
+        }
+        self.editor.transact_control(
+            true,
+            |p| {
+                let mut previous = sounds;
+                let changed = exchange_sounds(p, &mut previous, sound_indices);
+                (previous, changed)
+            },
+            |p| {
+                for &index in sound_indices {
+                    Project::validate_clip_fields(&p.clips[index])?;
+                }
+                Ok(())
+            },
+            |p, previous| apply_sounds(p, &previous, sound_indices),
+        )
     }
     /// The length that `place` gives a new clip of this sample.
     pub fn placement_ticks(&self, sample_id: u32) -> Option<u32> {

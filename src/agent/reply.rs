@@ -78,13 +78,11 @@ pub struct TrackView {
     /// knob, `sends` or `pan`. Repeat and repeat gate points are steps. Pitch
     /// points are cents of playback speed.
     pub automation: crate::automation::Automation,
-    /// Whether the track's channel EQ is on.
     pub eq_on: bool,
     /// The track's channel EQ low/high cut slope.
     pub eq_cut_slope: crate::eq::CutSlope,
     /// The track's drive: its switch and settings.
     pub drive: crate::drive::Drive,
-    /// Whether the track's compressor is on.
     pub compressor_on: bool,
     /// The track's compressor sidechain high-pass cutoff in Hz.
     pub compressor_sc_hpf_hz: f32,

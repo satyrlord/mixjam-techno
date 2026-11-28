@@ -92,7 +92,7 @@ These sizes follow the strip. The strip uses physical pixels.
 
 Numeric format is only presentation. Rounded display values must not change
 stored drafts. Keep live content selectable where possible, and independent of
-the chassis bitmap.
+the chassis surface.
 
 **The Name Remains Rule.** Keep sample names visible on clips. Use one line
 below 38 points of clip height, and up to two lines at larger heights.

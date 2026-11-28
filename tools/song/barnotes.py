@@ -28,20 +28,28 @@ def shift_semitones(source_bpm, song_bpm, cents):
 
 def bar_notes(segment, rate, shift):
     """(strongest pitch classes, root candidate) of one bar."""
-    spectrum = np.abs(np.fft.rfft(segment * np.hanning(len(segment))))
-    freqs = np.fft.rfftfreq(len(segment), 1 / rate)
+    channels = segment.reshape(len(segment), -1)
+    windowed = channels * np.hanning(len(segment))[:, None]
+    spectrum = np.abs(np.fft.rfft(windowed, axis=0)).mean(axis=1)
+    freqs = np.fft.rfftfreq(len(segment), 1 / rate) * 2 ** (shift / 12)
     peaks = np.where((spectrum[1:-1] > spectrum[:-2]) & (spectrum[1:-1] > spectrum[2:]))[0] + 1
-    band = (freqs[peaks] >= 60) & (freqs[peaks] <= 2500)
-    peaks = peaks[band]
+    # Ignore components more than 80 dB below the loudest spectral bin.
+    # Quantization noise from an out-of-band sound can otherwise supply every note.
+    peaks = peaks[spectrum[peaks] > spectrum.max() * 1e-4]
+    peaks = peaks[(freqs[peaks] >= 40) & (freqs[peaks] <= 2500)]
     if len(peaks) == 0:
         return '', ''
-    peaks = peaks[spectrum[peaks] > spectrum[peaks].max() * 0.08]
-    midi = 69 + 12 * np.log2(freqs[peaks] / 440) + shift
+    levels = spectrum[peaks]
+    midi = np.rint(69 + 12 * np.log2(freqs[peaks] / 440)).astype(int)
+    low = (freqs[peaks] <= 400) & (levels > levels.max() * 0.25)
+    root = NOTES[midi[low][0] % 12] if np.any(low) else ''
+    tonal = freqs[peaks] >= 60
+    if not np.any(tonal):
+        return '', root
+    tonal &= levels > levels[tonal].max() * 0.08
     chroma = np.zeros(12)
-    np.add.at(chroma, np.round(midi).astype(int) % 12, spectrum[peaks])
+    np.add.at(chroma, midi[tonal] % 12, levels[tonal])
     top = [NOTES[i] for i in np.argsort(chroma)[::-1][:4] if chroma[i] > chroma.max() * 0.25]
-    low = [m for m, f, a in zip(midi, freqs[peaks], spectrum[peaks]) if 40 <= f <= 400 and a > spectrum[peaks].max() * 0.25]
-    root = NOTES[int(round(min(low))) % 12] if low else ''
     return ' '.join(top), root
 
 
@@ -54,11 +62,10 @@ def main():
         bpm, cents = float(bpm), float(cents)
         shift = shift_semitones(bpm, song_bpm, cents)
         rate, data = read_wav(path)
-        mono = data.mean(axis=1)
         bar = int(rate * 240 / playback_bpm(bpm, song_bpm))
         print(f'{Path(path).name}  (shift {shift:+.2f} st)')
-        for i in range(len(mono) // bar):
-            top, root = bar_notes(mono[i * bar:(i + 1) * bar], rate, shift)
+        for i in range(len(data) // bar):
+            top, root = bar_notes(data[i * bar:(i + 1) * bar], rate, shift)
             print(f'  bar {i + 1}: root {root:3s} notes {top}')
 
 

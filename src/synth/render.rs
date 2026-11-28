@@ -65,7 +65,7 @@ fn phrase_pitch_gain(
     timing: &Timing,
     semitones: &mut Vec<f64>,
     gains: &mut Vec<f64>,
-) -> (usize, usize) {
+) -> usize {
     let start = timing.frame(phrase[0].start);
     let end = timing
         .frame(phrase[phrase.len() - 1].end)
@@ -73,7 +73,7 @@ fn phrase_pitch_gain(
     semitones.clear();
     gains.clear();
     if start >= end {
-        return (start.min(end), end);
+        return end;
     }
     let mut current = 0;
     let mut slide_from = (f64::from(phrase[0].note), phrase[0].gain);
@@ -102,7 +102,7 @@ fn phrase_pitch_gain(
         gains.push(gain * env);
         env *= timing.amp_decay;
     }
-    (start, end)
+    start
 }
 
 #[inline]
@@ -114,7 +114,7 @@ fn read_source_frame(
     speed: f64,
     looped: bool,
 ) -> [f32; 2] {
-    let ch = usize::from(source.channels).clamp(1, 2);
+    let ch = usize::from(source.channels);
     if (speed - 1.0).abs() < 1e-9 && (position - position.round()).abs() < 1e-9 {
         let idx = (position.round() as usize).min(source.frames() as usize - 1) * ch;
         let l = source.samples[idx];
@@ -315,7 +315,7 @@ fn render_synth_voices(state: &StepSynthState, notes: &[Note], timing: &Timing) 
     let mut first = 0;
     while first < notes.len() {
         let phrase = next_phrase_slice(notes, &mut first);
-        let (start, _) = phrase_pitch_gain(phrase, timing, &mut semitones, &mut gains);
+        let start = phrase_pitch_gain(phrase, timing, &mut semitones, &mut gains);
         render_osc_phrase(&mut osc, &cfg, &semitones, &gains, &mut samples, start);
     }
     samples
@@ -342,7 +342,7 @@ fn render_sample_voices(
     let mut first = 0;
     while first < notes.len() {
         let phrase = next_phrase_slice(notes, &mut first);
-        let (start, _) = phrase_pitch_gain(phrase, timing, &mut semitones, &mut gains);
+        let start = phrase_pitch_gain(phrase, timing, &mut semitones, &mut gains);
         render_sample_phrase(
             src,
             state,
@@ -372,7 +372,7 @@ pub(super) fn render_measured(
         (2, render_synth_voices(state, &notes, &timing))
     } else {
         let src = source.ok_or("Choose a nonempty sample.")?;
-        let ch = usize::from(src.channels.clamp(1, 2));
+        let ch = usize::from(src.channels);
         (ch, render_sample_voices(src, state, &notes, &timing, ch)?)
     };
 

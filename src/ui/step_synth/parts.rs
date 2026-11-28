@@ -1,19 +1,15 @@
-//! The board's smaller parts: dials, the Length well, the toggle, the styles
-//! of its forms and scroll bars, and its lettering.
+//! The board's smaller parts: dials, the Length well, the styles of its
+//! forms and scroll bars, and its lettering.
 use super::*;
 
 /// A dial in a cell: the knob at the left, its name over its value well.
-pub(super) struct Dial<'a> {
-    pub(super) name: &'a str,
-    pub(super) low: f64,
-    pub(super) high: f64,
-    pub(super) reset: f64,
-    pub(super) step: f64,
-    pub(super) decimals: usize,
-    pub(super) logarithmic: bool,
-}
-
-pub(super) fn dial(ui: &mut egui::Ui, cell: Rect, value: &mut f64, spec: Dial<'_>, hint: &str) {
+pub(super) fn dial(
+    ui: &mut egui::Ui,
+    cell: Rect,
+    value: &mut f64,
+    spec: controls::RotarySpec<'_>,
+    hint: &str,
+) {
     let center = Pos2::new(cell.left() + 22.0, cell.center().y);
     let well = Pos2::new(cell.right() - 27.0, cell.bottom() - 11.0);
     left_text(
@@ -27,16 +23,7 @@ pub(super) fn dial(ui: &mut egui::Ui, cell: Rect, value: &mut f64, spec: Dial<'_
         ui,
         Rect::from_center_size(center, Vec2::splat(44.0)),
         value,
-        controls::RotarySpec {
-            name: spec.name,
-            low: spec.low,
-            high: spec.high,
-            reset: spec.reset,
-            step: spec.step,
-            decimals: spec.decimals,
-            logarithmic: spec.logarithmic,
-            choices: &[],
-        },
+        spec,
     );
     controls::reveal_focus(ui, &rotary);
     rotary.hover_hint(hint);
@@ -143,40 +130,6 @@ pub(super) fn lock_arrows(ui: &egui::Ui, response: &Response) {
             },
         )
     });
-}
-
-pub(super) fn toggle(
-    ui: &mut egui::Ui,
-    center: Pos2,
-    label_at: Pos2,
-    name: &str,
-    value: &mut bool,
-) {
-    let hit = Rect::from_min_size(
-        center - Vec2::new(14.0, 13.0),
-        Vec2::new((label_at.x - center.x + 90.0).max(110.0), 26.0),
-    );
-    // The compact source row places its label separately from the switch,
-    // so the full text fits before the settings column's scroll bar.
-    let response = controls::toggle_at(ui, hit, name, "", value);
-    left_text(ui, label_at, name, 13.0, roles().legend);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, response.enabled(), *value, name)
-    });
-    let status = format!("{name}: {}", if *value { "on" } else { "off" });
-    let tooltip = match name {
-        "Loop source" => format!(
-            "{status}\n\n\
-             On: Repeats the entire source audio from its beginning whenever it reaches the end, \
-             for as long as the current note is allowed to play. It does not use embedded loop points.\n\n\
-             Off: Plays the source once per note. If it ends before the next note, the remaining interval has no source audio.\n\n\
-             Every new note restarts the source, unless the note before it slides into it. \
-             Repetition lasts through the note's ties and its gate. \
-             Loop source does not repeat the pattern or lengthen the sound."
-        ),
-        _ => status,
-    };
-    response.hover_hint(tooltip);
 }
 
 pub(super) fn scroll_style(ui: &mut egui::Ui) {

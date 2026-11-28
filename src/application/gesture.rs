@@ -1,5 +1,5 @@
 //! Continuous control gestures: quick edits of one control form one undo step.
-use super::{ClipSound, EditCommand, Knob, Project, Session, TRACK_COUNT, TrackSwitch};
+use super::{ClipSound, EditCommand, Knob, Project, Session, TRACK_COUNT};
 
 /// One continuously adjustable control. Edits of the same control in quick
 /// succession, such as the frames of a slider drag, form one undo step.
@@ -178,6 +178,55 @@ impl Gesture {
         Some(Self::Clips(ids, control))
     }
 
+    /// Whether `old` and `new` differ in any discrete switch or automation lane.
+    fn track_switches_differ(old: &crate::engine::Track, new: &crate::engine::Track) -> bool {
+        // Name every field so a new discrete switch cannot be missed.
+        let crate::engine::Track {
+            gain: _,
+            polarity_inverted,
+            pan: _,
+            left_enabled,
+            right_enabled,
+            muted,
+            solo,
+            sends: _,
+            automation,
+            eq,
+            drive,
+            compressor,
+            width: _,
+            mono_below_hz: _,
+            filter_resonance: _,
+            filter_slope,
+            ducker,
+        } = old;
+        (
+            *polarity_inverted,
+            *left_enabled,
+            *right_enabled,
+            *muted,
+            *solo,
+            eq.on,
+            eq.cut_slope,
+            drive.on,
+            compressor.on,
+            ducker.on,
+            *filter_slope,
+        ) != (
+            new.polarity_inverted,
+            new.left_enabled,
+            new.right_enabled,
+            new.muted,
+            new.solo,
+            new.eq.on,
+            new.eq.cut_slope,
+            new.drive.on,
+            new.compressor.on,
+            new.ducker.on,
+            new.filter_slope,
+        ) || automation != &new.automation
+    }
+
     /// Adds the continuous controls that differ between `old` and `new`, the
     /// track at `index`. A switch is a step of its own, so it gives `None`.
     fn track_controls(
@@ -186,16 +235,7 @@ impl Gesture {
         new: &crate::engine::Track,
         controls: &mut Vec<Self>,
     ) -> Option<()> {
-        if old.polarity_inverted != new.polarity_inverted
-            || old.automation != new.automation
-            || old.eq.on != new.eq.on
-            || old.drive.on != new.drive.on
-            || old.compressor.on != new.compressor.on
-            || old.ducker.on != new.ducker.on
-            || TrackSwitch::ALL
-                .iter()
-                .any(|switch| switch.get(old) != switch.get(new))
-        {
+        if Self::track_switches_differ(old, new) {
             return None;
         }
         let scalars = [
@@ -222,6 +262,16 @@ impl Gesture {
                 controls.push(Self::Track(index, TrackControl::Send(bus)));
             }
         }
+        Self::track_processing_controls(index, old, new, controls);
+        Some(())
+    }
+
+    fn track_processing_controls(
+        index: usize,
+        old: &crate::engine::Track,
+        new: &crate::engine::Track,
+        controls: &mut Vec<Self>,
+    ) {
         for param in crate::eq::EqParam::ALL {
             if param.get(&old.eq) != param.get(&new.eq) {
                 controls.push(Self::Track(index, TrackControl::Eq(param)));
@@ -242,7 +292,6 @@ impl Gesture {
                 controls.push(Self::Track(index, TrackControl::Ducker(param)));
             }
         }
-        Some(())
     }
 
     /// Only one continuous FX control can continue a drag. A switch, module

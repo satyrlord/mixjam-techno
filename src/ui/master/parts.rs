@@ -81,8 +81,8 @@ pub(super) fn led(ui: &egui::Ui, center: Pos2, radius: f32, lit: bool, color: Co
     }
 }
 
-/// The pedal's lamp. Lit, it glows in the application's active lime.
-pub(crate) fn lamp(ui: &egui::Ui, center: Pos2, on: bool) {
+/// The pedal's lamp. Lit, it glows in the theme's active lamp color.
+pub(super) fn lamp(ui: &egui::Ui, center: Pos2, on: bool) {
     let painter = ui.painter();
     if on {
         for (radius, alpha) in [(12.0, 28), (9.0, 54)] {

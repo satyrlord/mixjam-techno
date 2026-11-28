@@ -22,7 +22,6 @@ fn layout_is_saved_beside_the_options_and_read_by_the_next_session() {
     assert_eq!(session.options_revision(), 0);
     assert!(!root.join("options.json").exists());
     assert_eq!(fixture().with_settings_root(root.clone()).layout(), layout);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -64,7 +63,6 @@ fn options_apply_is_atomic_and_independent_of_song_history() {
     assert_eq!(session.options(), &before);
     assert_eq!(session.options_revision(), revision);
     assert_eq!(session.project(), &project);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -89,7 +87,6 @@ fn invalid_options_require_explicit_restore_and_future_options_block_writes() {
             assert!(session.options_error().is_none());
         }
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -114,7 +111,6 @@ fn sections_toggle_works_for_the_session_when_the_options_file_cannot_take_it() 
     let shown = session.section_bookmarks_setting();
     assert!(session.remember_section_bookmarks(!shown).is_err());
     assert_eq!(session.section_bookmarks_setting(), !shown);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(windows)]
@@ -141,7 +137,6 @@ fn options_write_failure_retains_existing_file_and_active_values() {
     assert_eq!(session.options_revision(), 1);
     drop(held);
     assert_eq!(std::fs::read(&path).unwrap(), before);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -170,7 +165,6 @@ fn audio_options_wait_for_transport_but_workspace_changes_do_not() {
     assert!(session.apply_options(draft, 1, false).unwrap());
     assert_eq!(session.project(), &project);
     assert!(!session.unsaved());
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -206,7 +200,6 @@ fn a_theme_applies_during_playback_without_touching_song_history_or_render() {
         assert!(saved.error.is_none());
         assert_eq!(saved.values.theme, theme);
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -259,7 +252,7 @@ fn quality_apply_rejects_old_preparation_and_exports_use_full_quality() {
     session.render_worker = RenderWorker {
         sender,
         receiver,
-        in_flight: true,
+        deferred_error: None,
         current_revision: Some(old_revision),
         pending: None,
     };
@@ -318,7 +311,6 @@ fn quality_apply_rejects_old_preparation_and_exports_use_full_quality() {
         std::fs::read(async_path).unwrap(),
         std::fs::read(root.join("reference.wav")).unwrap()
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -345,5 +337,4 @@ fn fixed_song_folder_falls_back_without_forgetting_configured_path() {
             .apply_options(session.options().clone(), revision, false)
             .unwrap()
     );
-    std::fs::remove_dir_all(root).unwrap();
 }

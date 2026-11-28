@@ -34,6 +34,7 @@ if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
 # Each run has a new directory. Existing evidence and user settings stay intact.
 @'
 from copy import deepcopy
+import ctypes
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -51,12 +52,11 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 exe = Path(sys.argv[1]).resolve()
 base = Path(sys.argv[2]).resolve()
-sizes = sys.argv[3].split(',')
-views = sys.argv[4].split(',')
-themes = sys.argv[5].split(',')
+sizes, views, themes = [list(dict.fromkeys(arg.split(','))) for arg in sys.argv[3:6]]
+if not all(sys.argv[3:6]):
+    raise SystemExit('Select at least one size, view, and theme.')
 jobs = int(sys.argv[6])
 # The window must fit on the screen, because the capture is of the whole window.
-import ctypes
 screen = (ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1))
 too_big = [size for size in sizes
            if any(int(side) > limit for side, limit in zip(size.split('x'), screen))]
@@ -315,7 +315,7 @@ report = dict(executable=str(exe), executable_sha256=sha256(exe.read_bytes()).he
               captured_utc=datetime.now(timezone.utc).isoformat(), platform=platform.platform(),
               fixture='12 base synthetic WAVs plus a Step synth WAV and pattern at 22050 Hz, schema-2 native projects, 8/2/9/64 used tracks; schema-3 missing sources and sample conflict choices; import notices; expanded library adds 128 named copies; library-tempos uses an empty project and 60 folders with 3 WAVs each',
               output_directory=str(root), captures=[],
-              checks=['Native process exits successfully', 'BMP exists and dimensions match',
+              checks=['Native process exits successfully', 'BMP contains all 32-bit pixels at the requested dimensions',
                       'Dedicated per-case user data directory'],
               gaps=['Visual content requires image review', 'No microphone or physical listening check',
                     'Recorded-take capture checks presentation only; it does not simulate microphone input',
@@ -325,71 +325,78 @@ report = dict(executable=str(exe), executable_sha256=sha256(exe.read_bytes()).he
 def options_with(theme):
     # Every other field keeps its default. Studio runs without a file, which
     # is the default at the first start.
-    return dict(schemaVersion=1, drivePlaybackOversampling='4x', masterPlaybackOversampling='4x',
+    return dict(schemaVersion=1, drivePlaybackOversampling='2x', masterPlaybackOversampling='4x',
                 samplePlaybackQuality='high', previewLevelDb=0.0, previewMuted=False,
                 playbackBufferTarget='40ms', meterDisplayRate='normal', followOnStartup=True,
                 showSectionBookmarks=True, startingModule='sounds', showTooltips=True,
-                theme=theme, songFolderMode='lastUsed', fixedSongFolder=None)
+                theme=theme, laneHeight='30px', songFolderMode='lastUsed', fixedSongFolder=None)
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
 
 def run_case(theme, size, view):
-        name = f'{theme}-{view}-{size}'
-        capture = root / f'{name}.bmp'
-        env = os.environ.copy()
-        for key in ('MIXJAM_TECHNO_CAPTURE_TO', 'MIXJAM_TECHNO_CAPTURE_VIEW', 'MIXJAM_TECHNO_WINDOW_SIZE',
-                    'MIXJAM_TECHNO_REFERENCE_SAMPLES'):
-            env.pop(key, None)
-        env.update(MIXJAM_TECHNO_CAPTURE_TO=str(capture), MIXJAM_TECHNO_WINDOW_SIZE=size,
-                   MIXJAM_TECHNO_CAPTURE_VIEW='' if view in ('arrangement', 'sparse', 'first-run') else view,
-                   MIXJAM_TECHNO_DATA_DIR=str(root / 'user-data' / name))
-        if theme != 'studio':
-            data = root / 'user-data' / name
-            data.mkdir(parents=True, exist_ok=True)
-            (data / 'options.json').write_text(json.dumps(options_with(theme), indent=2), encoding='utf-8')
-        command = [str(exe), 'gui']
-        if view != 'first-run':
-            fixture = {
-                'sections': sections, 'sparse': sparse, 'track64': full, 'mixer-dense': full,
-                'mixer-empty': empty, 'mixer-states': mixer_states, 'mixer-eq': channel_strip,
-                'inspector-song': sections, 'inspector-track': channel_strip,
-                'inspector-clip': shaped, 'inspector-clips': shaped,
-                'follow': follow,
-                'fx-board': fx_rack, 'fx-deep-edit': fx_rack,
-                'fx-deep-edit-delay': fx_rack, 'fx-deep-edit-reverb': fx_rack,
-                'clip-fades': shaped, 'automation': shaped,
-                'automation-menu': shaped,
-                'missing': missing, 'missing-details': missing,
-                'missing-effects': missing, 'missing-edit': missing,
-                'missing-stretch': missing, 'missing-step-synth': missing,
-                'import-details': import_details, 'sample-details': metadata_details,
-                'sample-conflicts': sample_conflicts,
-            }.get(view, arrangement)
-            folder = tempo_sounds if view == 'library-tempos' else large_sounds if view == 'library-expanded' else sounds
-            command += ['--samples', str(folder)]
-            if view != 'library-tempos':
-                command += ['--mix', str(fixture)]
-        started = time.monotonic()
-        entry = dict(name=name, theme=theme, view=view, requested_size=size,
-                     path=str(capture), command=command)
-        try:
-            result = subprocess.run(command, cwd=root, env=env, capture_output=True, timeout=45,
-                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            (root / f'{name}.stdout.txt').write_bytes(result.stdout)
-            (root / f'{name}.stderr.txt').write_bytes(result.stderr)
-            entry['exit_code'] = result.returncode
-            assert result.returncode == 0, f'Native process returned {result.returncode}'
-            assert capture.is_file(), 'The native process produced no capture'
-            data = capture.read_bytes()
-            assert data[:2] == b'BM', 'Capture is not a BMP'
-            width, height = struct.unpack_from('<ii', data, 18)
-            entry['dimensions'] = [width, abs(height)]
-            entry['sha256'] = sha256(data).hexdigest()
-            expected = [int(side) for side in size.split('x')]
-            assert entry['dimensions'] == expected, 'Capture dimensions differ'
-            entry['passed'] = True
-        except (AssertionError, subprocess.TimeoutExpired, OSError, struct.error) as error:
-            entry.update(passed=False, error=str(error))
-        entry['seconds'] = round(time.monotonic() - started, 3)
-        return entry
+    name = f'{theme}-{view}-{size}'
+    capture = root / f'{name}.bmp'
+    env = os.environ.copy()
+    for key in [k for k in env if k.startswith('MIXJAM_TECHNO_')]:
+        env.pop(key)
+    env.update(MIXJAM_TECHNO_CAPTURE_TO=str(capture), MIXJAM_TECHNO_WINDOW_SIZE=size,
+               MIXJAM_TECHNO_CAPTURE_VIEW='' if view in ('arrangement', 'sparse', 'first-run') else view,
+               MIXJAM_TECHNO_DATA_DIR=str(root / 'user-data' / name))
+    if theme != 'studio':
+        data = root / 'user-data' / name
+        data.mkdir(parents=True, exist_ok=True)
+        (data / 'options.json').write_text(json.dumps(options_with(theme), indent=2), encoding='utf-8')
+    command = [str(exe), 'gui']
+    if view != 'first-run':
+        fixture = {
+            'sections': sections, 'sparse': sparse, 'track64': full, 'mixer-dense': full,
+            'mixer-empty': empty, 'mixer-states': mixer_states, 'mixer-eq': channel_strip,
+            'inspector-song': sections, 'inspector-track': channel_strip,
+            'inspector-clip': shaped, 'inspector-clips': shaped,
+            'follow': follow,
+            'fx-board': fx_rack, 'fx-deep-edit': fx_rack,
+            'fx-deep-edit-delay': fx_rack, 'fx-deep-edit-reverb': fx_rack,
+            'clip-fades': shaped, 'automation': shaped,
+            'automation-menu': shaped,
+            'missing': missing, 'missing-details': missing,
+            'missing-effects': missing, 'missing-edit': missing,
+            'missing-stretch': missing, 'missing-step-synth': missing,
+            'import-details': import_details, 'sample-details': metadata_details,
+            'sample-conflicts': sample_conflicts,
+        }.get(view, arrangement)
+        folder = tempo_sounds if view == 'library-tempos' else large_sounds if view == 'library-expanded' else sounds
+        command += ['--samples', str(folder)]
+        if view != 'library-tempos':
+            command += ['--mix', str(fixture)]
+    started = time.monotonic()
+    entry = dict(name=name, theme=theme, view=view, requested_size=size,
+                 path=str(capture), command=command)
+    try:
+        result = subprocess.run(command, cwd=root, env=env, capture_output=True, timeout=45,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        (root / f'{name}.stdout.txt').write_bytes(result.stdout)
+        (root / f'{name}.stderr.txt').write_bytes(result.stderr)
+        entry['exit_code'] = result.returncode
+        require(result.returncode == 0, f'Native process returned {result.returncode}')
+        require(capture.is_file(), 'The native process produced no capture')
+        data = capture.read_bytes()
+        require(data[:2] == b'BM', 'Capture is not a BMP')
+        width, height = struct.unpack_from('<ii', data, 18)
+        stored_size, offset = struct.unpack_from('<I4xI', data, 2)
+        planes, bits, compression = struct.unpack_from('<HHI', data, 26)
+        require((offset, planes, bits, compression) == (54, 1, 32, 0), 'Unexpected BMP format')
+        require(len(data) == stored_size == offset + width * abs(height) * 4, 'Incomplete BMP pixels')
+        entry['dimensions'] = [width, abs(height)]
+        entry['sha256'] = sha256(data).hexdigest()
+        expected = [int(side) for side in size.split('x')]
+        require(entry['dimensions'] == expected, 'Capture dimensions differ')
+        entry['passed'] = True
+    except (AssertionError, subprocess.TimeoutExpired, OSError, struct.error) as error:
+        entry.update(passed=False, error=str(error))
+    entry['seconds'] = round(time.monotonic() - started, 3)
+    return entry
 
 cases = [(t, s, v) for t in themes for s in sizes for v in views]
 with ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -409,5 +416,5 @@ report['passed'] = all(capture['passed'] for capture in report['captures'])
 (root / 'captures.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
 print(f"Report: {root / 'captures.json'}")
 raise SystemExit(0 if report['passed'] else 1)
-'@ | & python - $Executable $OutputDirectory ($Sizes -join ',') ($Views -join ',') ($Themes -join ',') $Jobs
+'@ | & python -I - $Executable $OutputDirectory ($Sizes -join ',') ($Views -join ',') ($Themes -join ',') $Jobs
 if ($LASTEXITCODE -ne 0) { throw 'Native UI capture verification failed. Inspect captures.json.' }

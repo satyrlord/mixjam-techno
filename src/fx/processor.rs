@@ -422,6 +422,13 @@ impl ReturnLanes {
 /// The return lanes, the block's first song frame, and an optional loop.
 pub type Lanes<'a> = Option<(&'a ReturnLanes, u64, Option<[u64; 2]>)>;
 
+struct ReturnInputs<'a> {
+    sends: Option<&'a [f32]>,
+    keys: crate::ducker::Keys<'a>,
+    lanes: Lanes<'a>,
+    solo_mask: u8,
+}
+
 fn lane_at(lanes: Lanes<'_>, bus: usize, frame: usize, offset: isize) -> Option<f64> {
     lanes.and_then(|(lanes, first, loop_region)| {
         let shifted = first as isize + frame as isize + offset;
@@ -488,7 +495,7 @@ impl ReturnsProcessor {
     }
 
     fn with_quality(settings: &FxBuses, bpm: f64, quality: RenderQuality) -> Self {
-        super::prepare_tables();
+        super::prepare_tables(quality);
         let mut buses: Box<[Bus; BUSES]> = Box::new(std::array::from_fn(|_| Bus::new(quality)));
         for (bus, settings) in buses.iter_mut().zip(&settings.buses) {
             bus.apply(settings, bpm, true);
@@ -603,20 +610,22 @@ impl ReturnsProcessor {
         let frames = block.len() / 2;
         let mut meters = [BusMeterAcc::default(); BUSES];
         if sends.is_some() || self.ringing() {
+            let inputs = ReturnInputs {
+                sends,
+                keys,
+                lanes,
+                solo_mask,
+            };
             let mut slots = self.key_slots(&keys);
             let mut sum = [[0.0_f64; 2]; CHUNK];
             for (number, chunk) in block.as_chunks_mut::<2>().0.chunks_mut(CHUNK).enumerate() {
                 self.seed_chunk(chunk, &mut sum, solo_mask);
                 self.accumulate_chunk(
                     number * CHUNK,
-                    chunk.len(),
-                    sends,
-                    &keys,
+                    &inputs,
                     &mut slots,
-                    lanes,
                     &mut meters,
-                    &mut sum,
-                    solo_mask,
+                    &mut sum[..chunk.len()],
                 );
                 for (out, sum) in chunk.iter_mut().zip(&sum) {
                     *out = [sum[0] as f32, sum[1] as f32];
@@ -642,24 +651,25 @@ impl ReturnsProcessor {
         }
     }
 
-    #[expect(clippy::too_many_arguments)]
     fn accumulate_chunk(
         &mut self,
         first: usize,
-        count: usize,
-        sends: Option<&[f32]>,
-        keys: &crate::ducker::Keys,
+        inputs: &ReturnInputs<'_>,
         slots: &mut [KeySlot; BUSES],
-        lanes: Lanes,
         meters: &mut [BusMeterAcc; BUSES],
-        sum: &mut [[f64; 2]; CHUNK],
-        solo_mask: u8,
+        sum: &mut [[f64; 2]],
     ) {
         for index in 0..BUSES {
-            let audible = solo_mask == 0 || (solo_mask & (1 << index)) != 0;
-            for (at, sum) in sum[..count].iter_mut().enumerate() {
-                let (l, r, duck_gr, lim_gr) =
-                    self.bus_frame(index, first + at, sends, keys, &mut slots[index], lanes);
+            let audible = inputs.solo_mask == 0 || (inputs.solo_mask & (1 << index)) != 0;
+            for (at, sum) in sum.iter_mut().enumerate() {
+                let (l, r, duck_gr, lim_gr) = self.bus_frame(
+                    index,
+                    first + at,
+                    inputs.sends,
+                    &inputs.keys,
+                    &mut slots[index],
+                    inputs.lanes,
+                );
                 meters[index].record(l, r, duck_gr, lim_gr);
                 if audible {
                     sum[0] += l;

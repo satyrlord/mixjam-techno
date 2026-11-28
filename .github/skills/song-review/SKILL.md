@@ -121,8 +121,8 @@ rater's score is information for the owner. It does not start or stop a round.
 
    Completion criterion: The round log names the reviewed pass and each stop
    rule that applies.
-2. If a stop rule applies, keep the reviewed pass and skip step 7. Continue at
-   step 8 if the user asked for a master. Otherwise, continue at step 9. If no
+2. If a stop rule applies, keep the reviewed pass and skip step 7. If the user
+   asked for a master, continue at step 8. Otherwise, continue at step 9. If no
    stop rule applies, continue at step 7.
    Completion criterion: The round log names the next step.
 
@@ -168,9 +168,9 @@ For Mastering, you saved and measured any fitted master.
    matching `.meta.json` name.
    Completion criterion: `SONG_FOLDER` has the song, the WAV, the available
    metadata, and each other output that the artist profile requires.
-2. If the artist profile names an A/B listening tool, make a page that
-   compares this pass with the last delivered one. Give it one row for each
-   change. Give the owner its path. Do not open or play the page yourself.
+2. If the profile names an A/B listening tool, make a page that compares this
+   pass with the last delivered pass. Give it one row for each change. Give the
+   owner its path. Do not open or play the page yourself.
    Completion criterion: The owner has the page's path, or the profile names
    no tool.
 3. Search the sample and library paths of the delivered song for paths in the

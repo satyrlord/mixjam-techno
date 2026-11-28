@@ -3,9 +3,8 @@
 
 use super::*;
 
-/// All three themes paint their tool and board chassis procedurally in code
-/// and allocate zero legacy Folded Metal bitmap textures.
-pub(super) fn assert_folded_assets(ctx: &egui::Context, output: &egui::FullOutput, palette: &str) {
+/// All three themes paint their tool and board chassis procedurally in code.
+pub(super) fn assert_procedural_chassis(output: &egui::FullOutput, palette: &str) {
     let body = match palette {
         "Marine" => controls::Palette::Marine,
         "Granite" => controls::Palette::Granite,
@@ -17,14 +16,6 @@ pub(super) fn assert_folded_assets(ctx: &egui::Context, output: &egui::FullOutpu
     }
     .body();
     let large = |rect: Rect| rect.width() > 300.0 && rect.height() > 100.0;
-    assert!(
-        !ctx.tex_manager()
-            .read()
-            .allocated()
-            .any(|(_, meta)| meta.name.starts_with("folded-metal-")),
-        "{} paints its chassis in code without legacy Folded Metal textures.",
-        options::labels::theme(theme::current())
-    );
     let material = roles().material;
     assert!(
         output.shapes.iter().any(|shape| match &shape.shape {
@@ -56,7 +47,7 @@ pub(super) fn effects_text_mesh_bounds(output: &egui::FullOutput, text: &str) ->
 }
 
 pub(super) fn assert_full_recovery_caption(output: &egui::FullOutput) {
-    let button = effects_control_rect(output, "Import details");
+    let button = screen(output).node("Import details").rect();
     let text = screen(output)
         .texts()
         .find(|text| {

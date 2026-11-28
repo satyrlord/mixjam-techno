@@ -1,7 +1,6 @@
 //! Bespoke per-unit hardware motifs rendered underneath unified enclosure
 //! finish passes (surface sheen, grain, edge rims, and corner screws) across
 //! Studio, Aero, and Vintage.
-use super::layout::{FOOTER_TOP, HEADER};
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +33,7 @@ pub(crate) struct MotifSpec {
     pub knob: theme::KnobStyle,
 }
 
-pub(crate) const DEEP_EDIT_DIM: f32 = 0.28;
+const DEEP_EDIT_DIM: f32 = 0.28;
 
 fn to_rgb([r, g, b]: [u8; 3]) -> Color32 {
     Color32::from_rgb(r, g, b)
@@ -137,7 +136,7 @@ struct MotifContext {
 }
 
 /// How far a dial cell's knob center sits below the cell's top.
-pub(crate) const DEEP_CELL_KNOB: f32 = 22.0;
+const DEEP_CELL_KNOB: f32 = 22.0;
 
 /// The rectangle a Deep Edit dial occupies: its column, from the top of the
 /// knob at `knob` to the bottom of its label at `label_y`.
@@ -939,21 +938,18 @@ fn paint_deep_phase_bezel(p: &egui::Painter, ctx: &MotifContext) {
 }
 
 fn draw_tri_band_wells(p: &egui::Painter, ctx: &MotifContext, wells_at: [Rect; 3]) {
-    let wells: [([u8; 3], [u8; 3]); 3] = [
-        ([24, 52, 62], [236, 174, 82]),
+    let wells: [(Color32, Color32); 3] = [
         (
-            [ctx.zone_b.r(), ctx.zone_b.g(), ctx.zone_b.b()],
-            [102, 212, 238],
+            dim_zone_by([24, 52, 62], ctx.dim_amount, ctx.light_face),
+            to_rgb([236, 174, 82]),
         ),
-        ([38, 34, 78], [186, 152, 246]),
+        (ctx.zone_b, to_rgb([102, 212, 238])),
+        (
+            dim_zone_by([38, 34, 78], ctx.dim_amount, ctx.light_face),
+            to_rgb([186, 152, 246]),
+        ),
     ];
-    for (idx, ((fill_rgb, cap_rgb), well)) in wells.into_iter().zip(wells_at).enumerate() {
-        let fill = if idx == 1 {
-            ctx.zone_b
-        } else {
-            dim_zone_by(fill_rgb, ctx.dim_amount, ctx.light_face)
-        };
-        let cap = to_rgb(cap_rgb);
+    for ((fill, cap), well) in wells.into_iter().zip(wells_at) {
         p.rect_filled(well, 4.0, fill);
         p.rect_stroke(
             well,
@@ -1071,7 +1067,7 @@ fn draw_empty_bay_accents(p: &egui::Painter, bay: Rect, radius: f32) {
     }
 }
 
-fn draw_empty_bay(p: &egui::Painter, _ctx: &MotifContext, bay: Rect) {
+fn draw_empty_bay(p: &egui::Painter, bay: Rect) {
     let r = roles();
     let (fill, radius, edge_alpha) = match r.material {
         theme::Material::Flat => (Color32::from_rgb(20, 23, 29), 5.0_f32, 0.55_f32),
@@ -1093,11 +1089,11 @@ fn paint_empty_bay(p: &egui::Painter, ctx: &MotifContext) {
         Pos2::new(ctx.inner.left() + 6.0, ctx.rect.top() + 72.0),
         Pos2::new(ctx.inner.right() - 6.0, ctx.rect.bottom() - 12.0),
     );
-    draw_empty_bay(p, ctx, bay);
+    draw_empty_bay(p, bay);
 }
 
 fn paint_deep_empty_bay(p: &egui::Painter, ctx: &MotifContext) {
-    draw_empty_bay(p, ctx, deep_deck(ctx));
+    draw_empty_bay(p, deep_deck(ctx));
 }
 
 fn fx_deck(ctx: &MotifContext, margin_x: f32) -> Rect {

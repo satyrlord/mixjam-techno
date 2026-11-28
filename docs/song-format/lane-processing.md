@@ -70,7 +70,7 @@ A lane whose compressor is off at the default settings (-20 dBFS, 4:1, 10 ms,
 
 `monoBelowHz` is the crossover frequency from 20 to 300 Hz. It reduces the
 stereo difference below that frequency. Values at or below 20.5 Hz bypass the
-crossover. The key exists from version 29 and is omitted at 20 Hz.
+crossover. The key exists from version 29. A lane at 20 Hz omits it.
 
 ## Filter settings
 

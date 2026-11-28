@@ -167,7 +167,7 @@ pub(crate) fn destination_path(path: &Path) -> Result<PathBuf, String> {
         Ok(metadata) if metadata.is_file() => return fs::canonicalize(path).map_err(error_text),
         Ok(_) => return Err(format!("{} is not a regular file.", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(error_text(error)),
     }
     fs::canonicalize(path.with_file_name("."))
         .map(|parent| parent.join(name))
@@ -183,20 +183,7 @@ fn commit_staged(paths: &[PathBuf], staged: &[PathBuf]) -> Result<(), String> {
     let mut committed = 0;
     let result = (|| {
         for (index, path) in paths.iter().enumerate() {
-            match fs::symlink_metadata(path) {
-                Ok(metadata) if metadata.is_file() => {
-                    let (backup, reservation) = sibling(path, "bak")?;
-                    drop(reservation);
-                    if let Err(error) = fs::rename(path, &backup) {
-                        let _ = fs::remove_file(&backup);
-                        return Err(error.to_string());
-                    }
-                    backups[index] = Some(backup);
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Ok(_) => return Err(format!("{} is not a regular file.", path.display())),
-                Err(error) => return Err(error.to_string()),
-            }
+            backups[index] = back_up_existing(path)?;
         }
         for (stage, path) in staged.iter().zip(paths) {
             fs::rename(stage, path).map_err(error_text)?;
@@ -205,12 +192,9 @@ fn commit_staged(paths: &[PathBuf], staged: &[PathBuf]) -> Result<(), String> {
         Ok(())
     })();
     if let Err(error) = result {
-        let recovery = restore_originals(paths, &backups, committed);
-        return Err(if recovery.is_empty() {
-            error
-        } else {
-            format!("{error} {}", recovery.join(" "))
-        });
+        let mut errors = vec![error];
+        errors.extend(restore_originals(paths, &backups, committed));
+        return Err(errors.join(" "));
     }
     // Every file is in place, so the write succeeded. A backup that cannot
     // be removed stays as a hidden sibling file.
@@ -218,6 +202,23 @@ fn commit_staged(paths: &[PathBuf], staged: &[PathBuf]) -> Result<(), String> {
         let _ = fs::remove_file(&backup);
     }
     Ok(())
+}
+
+fn back_up_existing(path: &Path) -> Result<Option<PathBuf>, String> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => {
+            let (backup, reservation) = sibling(path, "bak")?;
+            drop(reservation);
+            if let Err(error) = fs::rename(path, &backup) {
+                let _ = fs::remove_file(&backup);
+                return Err(error_text(error));
+            }
+            Ok(Some(backup))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(_) => Err(format!("{} is not a regular file.", path.display())),
+        Err(error) => Err(error_text(error)),
+    }
 }
 
 fn restore_originals(
@@ -230,8 +231,9 @@ fn restore_originals(
         if let Some(backup) = backup {
             if let Err(error) = fs::rename(backup, path) {
                 errors.push(format!(
-                    "Cannot restore {}: {error}. The original file remains at {}.",
+                    "Cannot restore {}: {} The original file remains at {}.",
                     path.display(),
+                    error_text(error),
                     backup.display()
                 ));
             }
@@ -239,8 +241,9 @@ fn restore_originals(
             && let Err(error) = fs::remove_file(path)
         {
             errors.push(format!(
-                "Cannot remove the new file {}: {error}.",
-                path.display()
+                "Cannot remove the new file {}: {}",
+                path.display(),
+                error_text(error)
             ));
         }
     }

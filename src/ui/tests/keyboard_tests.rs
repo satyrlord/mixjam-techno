@@ -12,7 +12,7 @@ fn focused_sound_list_shows_its_focus_without_a_current_sound() {
     app.selection.sample = None;
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let marked = |output: &egui::FullOutput| {
-        let list = effects_control_rect(output, "Sound list");
+        let list = screen(output).node("Sound list").rect();
         output.shapes.iter().any(|shape| {
             matches!(&shape.shape, egui::Shape::Rect(mark)
                 if mark.stroke.color == roles().accent
@@ -56,7 +56,7 @@ fn short_lists_show_whole_and_do_not_scroll() {
         click_named(&ctx, &mut app, list);
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let menu = effects_control_rect(&output, "Menu");
+        let menu = screen(&output).node("Menu").rect();
         assert!(
             Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 1000.0)).contains_rect(menu),
             "The {list} list stays in the window: {menu:?}."
@@ -86,7 +86,7 @@ fn focused_menu_surface_shows_a_focus_outline() {
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     // The outline goes round the whole surface, inside its edge.
     let marked = |output: &egui::FullOutput| {
-        let menu = effects_control_rect(output, "Menu");
+        let menu = screen(output).node("Menu").rect();
         output.shapes.iter().any(|shape| {
             matches!(&shape.shape, egui::Shape::Rect(mark)
                 if mark.stroke.color == roles().accent
@@ -231,7 +231,7 @@ fn tab_scrolls_rail_controls_into_view_in_short_windows() {
                 frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
                 let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
                 let label = focused_label(&output).expect("A rail control must have focus.");
-                let rect = effects_control_rect(&output, label);
+                let rect = screen(&output).node(label).rect();
                 // The rail ends at the 30-point status bar.
                 assert!(
                     rect.top() >= 64.0 && rect.bottom() <= size.y - 30.0,
@@ -304,12 +304,21 @@ fn focused_controls_keep_command_shortcuts_and_only_typing_blocks_them() {
         egui::Modifiers::COMMAND,
     );
     assert_eq!(app.session.project().bpm, other, "Ctrl+Y must redo.");
+    app.status.clear();
+    app.status_error = false;
+    app.session.take_notice();
     frame(
         &ctx,
         &mut app,
         vec![key_event(egui::Key::Space, egui::Modifiers::NONE)],
         egui::Modifiers::NONE,
     );
+    assert!(
+        !app.status_error && app.status == "Stopped.",
+        "Space on focused Stop activates Stop rather than PlayPause: {}",
+        app.status
+    );
+    assert!(app.session.take_notice().is_none());
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     focus_control(&ctx, &mut app, &output, "Find a sound");
     frame(
@@ -380,7 +389,11 @@ fn step_grid_is_one_tab_stop_with_arrow_key_navigation() {
     );
     focus_control(&ctx, &mut app, &output, "Step 1, +0 semitones");
     // egui holds arrow keys for a control from its second focused frame.
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        focused_label(&output),
+        Some("Pitch grid: step 1, +0 semitones")
+    );
     for key in [
         egui::Key::ArrowRight,
         egui::Key::ArrowRight,
@@ -410,6 +423,20 @@ fn step_grid_is_one_tab_stop_with_arrow_key_navigation() {
         app.board_shown(BottomModule::StepSynth),
         "Arrow keys must stay inside the grid."
     );
+    frame(
+        &ctx,
+        &mut app,
+        vec![key_event(egui::Key::Tab, egui::Modifiers::NONE)],
+        egui::Modifiers::NONE,
+    );
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let next = focused_label(&output).expect("Tab must leave the pitch grid.");
+    assert!(
+        !next.starts_with("Pitch grid:")
+            && !(next.starts_with("Step ")
+                && (next.ends_with("semitones") || next.ends_with("semitone"))),
+        "Tab must leave the pitch grid in one stop, got {next:?}"
+    );
 }
 
 #[test]
@@ -419,7 +446,7 @@ fn mixer_pointer_gain_edit_keeps_transport_and_history_shortcuts() {
     app.boards.module = BottomModule::Mixer;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let rail = effects_control_rect(&output, "Track 1 gain");
+    let rail = screen(&output).node("Track 1 gain").rect();
     click(
         &ctx,
         &mut app,

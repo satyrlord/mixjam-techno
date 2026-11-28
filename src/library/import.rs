@@ -857,9 +857,3 @@ fn resolve_file_tempos(
         .collect();
     (file_tempos, folder_tempos)
 }
-
-pub(super) fn unquote(text: &str) -> &str {
-    text.strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .unwrap_or(text)
-}

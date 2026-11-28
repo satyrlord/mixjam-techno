@@ -362,13 +362,7 @@ impl Review {
             ));
             return;
         };
-        let durations: Option<Vec<u32>> = self
-            .tracks
-            .iter()
-            .map(|track| clock_seconds(&track.duration))
-            .collect();
-        if let Some(durations) = durations {
-            let sum: u32 = durations.iter().sum();
+        if let Some(sum) = self.track_seconds() {
             let difference = runtime.abs_diff(sum);
             if difference > RUNTIME_TOLERANCE_SECONDS {
                 issues.push(format!(
@@ -381,7 +375,6 @@ impl Review {
     }
 
     /// The total length of the tracks, in seconds, when every duration is valid.
-    #[cfg(test)]
     pub fn track_seconds(&self) -> Option<u32> {
         self.tracks
             .iter()

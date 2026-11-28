@@ -40,10 +40,9 @@ bodies own their content and drafts. They have no window skins or button
 implementations of their own.
 
 The shared chassis across Utility, Marine, Granite, Red, Olive, and Indigo
-variants renders procedurally in code via `src/ui/controls/` and
-`src/ui/theme.rs`, with no chassis bitmap assets. Content reflows or scrolls
-when resized, keeping geometry and interaction identical across all three
-themes.
+variants renders procedurally in code through `src/ui/controls/` and
+`src/ui/theme.rs`, with no chassis bitmap assets. Content reflows or scrolls on
+resize, and geometry and interaction stay identical across all three themes.
 
 ## Collapse and blockers
 
@@ -95,8 +94,8 @@ folder. Then a sound keeps its table if these items stay the same:
 - The size and modified time of the file.
 
 The UI thread reads only that metadata. The worker reads all other sounds
-again. `Session::poll` collects finished tables. It keeps the view updating
-while tables are pending.
+again. `Session::poll` collects finished tables. It returns a poll delay while
+tables are pending, so the view repaints.
 
 `src/ui/sounds.rs` draws the Sounds panel from those tables, with the search,
 filters, sort, and sound actions of the library. `src/ui/waveform.rs` turns a
@@ -141,8 +140,8 @@ together. If two panels do not fit, the panel that the user opened last shows.
 `src/ui/room.rs` never changes the saved layout.
 
 `src/ui/inspector.rs` draws the Inspector, and `src/ui/inspector/clip/` its clip
-pages. Its page follows the clip and track selection; its track page keeps the
-EQ response curve button and channel processing power switches. The clip card
+pages. Its page follows the clip and track selection. Its track page keeps the
+EQ curve button and the power switches for channel processing. The clip card
 fields and the fade handles are in `src/ui/controls/clip_fields.rs`, which the
 clip context menu also uses. The fields edit through `SetTrack`, `SetClip`,
 and `SetClipSounds`. `SetClipSounds` sets the gain, fades, pitch, and reverse
@@ -177,8 +176,8 @@ folder and Scan again use the fallback BPM. The options draft and its Cancel
 action cannot commit, stop, or undo these operations.
 
 With an empty library at startup, the window opens by itself. It closes after
-the initial scan fills the library, unless the scan failed. Opening it by hand
-cancels that close.
+the initial scan fills the library, unless the scan failed. If the user opens
+the window manually, the automatic close stops.
 
 A new fixed song folder must be an absolute folder that exists when the user
 applies it. If a configured folder later becomes unavailable, it stays

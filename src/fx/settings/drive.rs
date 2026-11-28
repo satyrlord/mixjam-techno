@@ -12,9 +12,9 @@ pub enum DistortionShape {
     Tube,
     /// A symmetric soft curve with a softened top: thick and round.
     Tape,
-    /// A cubic soft clip with a firm knee: the crunch of a pedal.
+    /// An algebraic soft clip with a firm knee: the crunch of a pedal.
     Overdrive,
-    /// An exponential clip after 12 dB of extra gain: dense and buzzing.
+    /// A steep arctangent clip after 12 dB of extra gain: dense and buzzing.
     Fuzz,
     /// A straight cut at full scale: hard, bright, and aggressive.
     HardClip,

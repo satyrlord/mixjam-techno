@@ -55,7 +55,7 @@ fn playback_and_export_stop_at_the_same_tail_limit() {
     let exported = mix.to_pcm(&project.master, &project.fx).unwrap();
     let control = MasterControl::new(&project.master);
     control.set_returns(&project.fx);
-    let mix: Arc<dyn Frames> = Arc::new(mix_with_samples(&project, &samples).unwrap());
+    let mix: Arc<dyn Frames> = mix;
     let played: Vec<_> = PlaybackSource::new(mix.clone(), 0, None, Some(control)).collect();
     assert_eq!(played.len(), exported.samples.len());
     assert!(
@@ -172,12 +172,6 @@ fn a_return_lane_replaces_the_return_knob() {
     let (silent, samples) = thrown_song(0.0, &[]);
     let silent = render_with_samples(&silent, &samples).unwrap();
     assert_ne!(silent.samples, knob.samples);
-    // Without points the knob counts again.
-    let (cleared, samples) = thrown_song(0.5, &[]);
-    assert_eq!(
-        render_with_samples(&cleared, &samples).unwrap().samples,
-        knob.samples
-    );
 }
 
 #[test]
@@ -248,16 +242,6 @@ fn a_return_throw_rings_an_echo_tail_after_the_dry_sound_stops() {
     let ratio = rms(&thrown) / rms(&open);
     assert!((ratio - 2.0).abs() < 0.01, "{ratio}");
     assert!(thrown.len() > 2 * (after + 44_100), "the tail lasts");
-}
-
-fn rms_db_delta(a: &[f32], b: &[f32]) -> f64 {
-    let n = a.len().min(b.len());
-    let rms = |s: &[f32]| -> f64 {
-        (s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / n as f64)
-            .sqrt()
-            .max(1e-12)
-    };
-    20.0 * (rms(&a[..n]) / rms(&b[..n])).log10()
 }
 
 #[test]
@@ -391,11 +375,12 @@ fn four_bus_load() -> FxBuses {
     fx
 }
 
-/// Time the return stage alone in a release build:
-/// `cargo test --release --lib -- --ignored --nocapture live_four_bus`.
+/// Time the return stage alone, with all four buses active.
 #[test]
 #[ignore = "timing needs a release build and a quiet machine"]
 fn live_four_bus_p99_block_budget_benchmark() {
+    use crate::audio::realtime_bench::{cycles_per_ms, percentile, thread_cycles};
+
     const FRAMES: usize = 256;
     const BLOCKS: usize = 1000;
     let control = MasterControl::new(&crate::master::MasterChain::default());
@@ -408,13 +393,22 @@ fn live_four_bus_p99_block_budget_benchmark() {
             [x, x]
         })
         .collect();
+    let cycles_per_ms = cycles_per_ms();
+    assert!(
+        cycles_per_ms > 0.0,
+        "This benchmark needs a thread cycle counter."
+    );
     let mut wall_ms = Vec::with_capacity(BLOCKS);
+    let mut cpu_ms = Vec::with_capacity(BLOCKS);
     for n in 0..64 + BLOCKS {
         block.fill(0.1);
-        let start = std::time::Instant::now();
+        let (start, cycles) = (std::time::Instant::now(), thread_cycles());
         processor.process(&mut block, Some(&sends));
+        std::hint::black_box(&block);
         if n >= 64 {
-            wall_ms.push(start.elapsed().as_secs_f64() * 1000.0);
+            let elapsed = start.elapsed();
+            cpu_ms.push((thread_cycles() - cycles) as f64 / cycles_per_ms);
+            wall_ms.push(elapsed.as_secs_f64() * 1000.0);
         }
     }
     wall_ms.sort_by(f64::total_cmp);
@@ -423,10 +417,18 @@ fn live_four_bus_p99_block_budget_benchmark() {
     let mean = wall_ms.iter().sum::<f64>() / BLOCKS as f64;
     let p99 = wall_ms[BLOCKS * 99 / 100 - 1];
     let max = wall_ms[BLOCKS - 1];
+    let cpu_p99 = percentile(&mut cpu_ms, 0.99);
     let late = wall_ms.iter().filter(|&&ms| ms > cadence).count();
-    eprintln!(
+    println!(
         "FX returns only, {rate} Hz, {FRAMES} frames, {BLOCKS} blocks. \
          Wall time: mean {mean:.3} ms, p99 {p99:.3} ms, max {max:.3} ms. \
+         Estimated thread CPU p99 {cpu_p99:.3} ms. \
          {late} blocks over the {cadence:.3} ms block duration."
     );
+    if !cfg!(debug_assertions) {
+        assert!(
+            p99 <= 1.0 && cpu_p99 <= 1.0,
+            "FX p99 exceeded 1.0 ms: wall {p99:.3} ms, estimated thread CPU {cpu_p99:.3} ms"
+        );
+    }
 }

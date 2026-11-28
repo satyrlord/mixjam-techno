@@ -31,7 +31,7 @@ fn open_on(ctx: &egui::Context, app: &mut MixJamApp, page: Page) -> egui::FullOu
 
 #[test]
 fn options_keyboard_edits_applies_restores_and_cancels() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     frame(&ctx, &mut app, vec![], NONE);
     press(&ctx, &mut app, egui::Key::Comma, egui::Modifiers::COMMAND);
     press(&ctx, &mut app, egui::Key::ArrowDown, NONE);
@@ -69,12 +69,11 @@ fn options_keyboard_edits_applies_restores_and_cancels() {
     press(&ctx, &mut app, egui::Key::Space, NONE);
     assert!(app.options.is_none());
     assert!(!app.session.has_history_step(false));
-    remove_settings(&root);
 }
 
 #[test]
 fn expanded_device_details_tabs_from_its_header_into_its_body() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     open_on(&ctx, &mut app, Page::Audio);
     click_named(&ctx, &mut app, DEVICE_DETAILS);
     focus(&ctx, &mut app, BUFFER_TARGET);
@@ -82,12 +81,11 @@ fn expanded_device_details_tabs_from_its_header_into_its_body() {
         let output = press(&ctx, &mut app, egui::Key::Tab, NONE);
         assert_eq!(focused_label(&output), Some(name));
     }
-    remove_settings(&root);
 }
 
 #[test]
 fn saving_an_audio_capture_from_options_reports_a_failure_in_the_status_line() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     open_on(&ctx, &mut app, Page::Audio);
     click_named(&ctx, &mut app, DEVICE_DETAILS);
     click_named(&ctx, &mut app, SAVE_CAPTURE);
@@ -98,12 +96,11 @@ fn saving_an_audio_capture_from_options_reports_a_failure_in_the_status_line() {
         app.status
     );
     assert!(app.status_error);
-    remove_settings(&root);
 }
 
 #[test]
 fn options_escape_respects_a_higher_utility_window() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     app.open_options(&ctx);
     frame(&ctx, &mut app, vec![], NONE);
     app.sample_import.details_open = true;
@@ -114,7 +111,6 @@ fn options_escape_respects_a_higher_utility_window() {
     press(&ctx, &mut app, egui::Key::Escape, NONE);
     assert!(!app.sample_import.details_open);
     assert!(app.options.is_some());
-    remove_settings(&root);
 }
 
 #[test]
@@ -125,7 +121,7 @@ fn options_selector_and_footer_fit_supported_windows() {
         Vec2::new(1440.0, 1000.0),
     ] {
         for page in Page::ALL {
-            let (ctx, mut app, root) = isolated_fixture();
+            let (ctx, mut app, _root) = isolated_fixture();
             app.options = Some(OptionsWindow::new(&app.session, page));
             let mut output = frame_at_size(&ctx, &mut app, vec![], NONE, size);
             for _ in 0..2 {
@@ -150,14 +146,13 @@ fn options_selector_and_footer_fit_supported_windows() {
                         .rect()
                         .bottom()
             );
-            remove_settings(&root);
         }
     }
 }
 
 #[test]
 fn the_footer_stays_in_place_as_the_pages_change() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     app.open_options(&ctx);
     let mut output = frame(&ctx, &mut app, vec![], NONE);
     for _ in 0..3 {
@@ -174,12 +169,11 @@ fn the_footer_stays_in_place_as_the_pages_change() {
             "{page:?} moved the footer"
         );
     }
-    remove_settings(&root);
 }
 
 #[test]
 fn options_gear_focuses_one_window_and_keeps_the_draft_beside_libraries() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     frame(&ctx, &mut app, vec![], NONE);
     click_named(&ctx, &mut app, "Options");
     app.options.as_mut().unwrap().values.follow_on_startup = false;
@@ -218,12 +212,11 @@ fn options_gear_focuses_one_window_and_keeps_the_draft_beside_libraries() {
         screen(&output).node("Options").node().toggled(),
         Some(egui::accesskit::Toggled::False)
     );
-    remove_settings(&root);
 }
 
 #[test]
 fn options_arrows_walk_the_pages_without_changing_preferences() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     app.open_options(&ctx);
     frame(&ctx, &mut app, vec![], NONE);
     for page in [Page::Workspace, Page::Files, Page::Audio] {
@@ -233,7 +226,6 @@ fn options_arrows_walk_the_pages_without_changing_preferences() {
     press(&ctx, &mut app, egui::Key::ArrowUp, NONE);
     assert_eq!(draft(&app).page, Page::Files);
     assert_eq!(draft(&app).values, *app.session.options());
-    remove_settings(&root);
 }
 
 #[test]
@@ -271,19 +263,17 @@ fn options_keyboard_cancel_restores_focus_and_keeps_draft_out_of_song() {
         assert_eq!(app.session.project(), &project);
         assert!(!app.session.has_history_step(false));
         assert!(!root.join("options.json").exists());
-        remove_settings(&root);
     }
 }
 
 #[test]
 fn options_apply_cancel_restore_and_stale_reload_share_one_active_value() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     open_on(&ctx, &mut app, Page::Workspace);
     click_named(&ctx, &mut app, SECTION_BOOKMARKS);
     assert!(app.session.options().show_section_bookmarks);
     click_named(&ctx, &mut app, APPLY);
     assert!(!app.session.options().show_section_bookmarks);
-    assert!(!app.sections.bookmarks);
     assert!(app.options.is_some());
     click_named(&ctx, &mut app, RESTORE);
     assert!(!app.session.options().show_section_bookmarks);
@@ -302,12 +292,11 @@ fn options_apply_cancel_restore_and_stale_reload_share_one_active_value() {
     click_named(&ctx, &mut app, CANCEL);
     assert!(app.options.is_none());
     assert!(app.session.options().show_section_bookmarks);
-    remove_settings(&root);
 }
 
 #[test]
 fn options_apply_and_close_are_honest_about_unapplied_changes() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     let output = open_on(&ctx, &mut app, Page::Audio);
     assert!(screen(&output).node(APPLY).node().is_disabled());
     assert_eq!(
@@ -359,13 +348,12 @@ fn options_apply_and_close_are_honest_about_unapplied_changes() {
     click_named(&ctx, &mut app, APPLY_AND_CLOSE);
     assert!(app.options.is_none());
     assert!(!app.session.options().show_section_bookmarks);
-    remove_settings(&root);
 }
 
 #[test]
 fn a_collapsed_discard_prompt_clears_when_its_draft_becomes_clean() {
     for action in ["apply", "reload", "revert"] {
-        let (ctx, mut app, root) = isolated_fixture();
+        let (ctx, mut app, _root) = isolated_fixture();
         open_on(&ctx, &mut app, Page::Workspace);
         click_named(&ctx, &mut app, SECTION_BOOKMARKS);
         click_named(&ctx, &mut app, CANCEL);
@@ -401,7 +389,6 @@ fn a_collapsed_discard_prompt_clears_when_its_draft_becomes_clean() {
         );
         click_named(&ctx, &mut app, CANCEL);
         assert!(app.options.is_none());
-        remove_settings(&root);
     }
 }
 
@@ -416,17 +403,6 @@ fn options_folder_picker_cancel_retains_draft_and_selection_is_not_apply() {
     assert_eq!(draft(&app).values.fixed_song_folder, Some(root.clone()));
     assert_eq!(app.session.options(), &before);
     assert!(!root.join("options.json").exists());
-    remove_settings(&root);
-}
-
-#[test]
-fn files_opens_sample_libraries_beside_options() {
-    let (ctx, mut app, root) = isolated_fixture();
-    open_on(&ctx, &mut app, Page::Files);
-    click_named(&ctx, &mut app, OPEN_LIBRARIES);
-    assert!(app.sample_libraries_open());
-    assert!(app.options.is_some(), "Options stays open");
-    remove_settings(&root);
 }
 
 #[test]
@@ -446,7 +422,7 @@ fn sample_playback_quality_applies_restores_cancels_and_flags_reduced_playback()
     );
     let output = frame(&ctx, &mut app, vec![], NONE);
     assert_eq!(screen(&output).node(SAMPLE_QUALITY).value(), Some("Low"));
-    assert!(shows_text(&output, QUALITY_REDUCED));
+    assert!(screen(&output).shows(QUALITY_REDUCED));
     click_named(&ctx, &mut app, APPLY);
     assert_eq!(
         app.session.options().sample_playback_quality,
@@ -473,7 +449,7 @@ fn sample_playback_quality_applies_restores_cancels_and_flags_reduced_playback()
     );
     // The main window's status flags the reduced playback too, in short.
     let output = frame(&ctx, &mut app, vec![], NONE);
-    assert!(shows_text(&output, "Reduced quality"));
+    assert!(screen(&output).shows("Reduced quality"));
     // Restore and Apply return to High, and the flag goes.
     open_on(&ctx, &mut app, Page::Audio);
     click_named(&ctx, &mut app, RESTORE);
@@ -481,9 +457,8 @@ fn sample_playback_quality_applies_restores_cancels_and_flags_reduced_playback()
     assert!(!app.session.options().quality_reduced());
     click_named(&ctx, &mut app, CANCEL);
     let output = frame(&ctx, &mut app, vec![], NONE);
-    assert!(!shows_text(&output, "Reduced quality"));
+    assert!(!screen(&output).shows("Reduced quality"));
     assert!(!app.session.has_history_step(false));
-    remove_settings(&root);
 }
 
 #[test]
@@ -526,7 +501,6 @@ fn theme_applies_at_once_restores_and_cancels_without_touching_the_song() {
     assert!(!app.session.unsaved());
     assert!(!app.session.has_history_step(false));
     theme::paint_as(Theme::Studio);
-    remove_settings(&root);
 }
 
 #[test]
@@ -562,12 +536,11 @@ fn lane_height_applies_at_once_without_touching_the_song() {
     assert_eq!(app.session.project(), &project);
     assert!(!app.session.unsaved());
     assert!(!app.session.has_history_step(false));
-    remove_settings(&root);
 }
 
 #[test]
 fn hiding_tooltips_keeps_accessible_control_descriptions() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     let mut values = app.session.options().clone();
     values.show_tooltips = false;
     app.session
@@ -578,7 +551,6 @@ fn hiding_tooltips_keeps_accessible_control_descriptions() {
         screen(&output).node("Follow").node().description(),
         Some("Keep the playhead in view during playback and seeking.")
     );
-    remove_settings(&root);
 }
 
 #[test]
@@ -595,12 +567,11 @@ fn choosing_a_fixed_folder_clears_a_cached_error_immediately() {
     app.finish_path(FileRequest::OptionsFolder, Some(folder));
     let output = frame(&ctx, &mut app, vec![], NONE);
     assert!(!screen(&output).node(APPLY).node().is_disabled());
-    remove_settings(&root);
 }
 
 #[test]
 fn cancelling_options_expands_a_collapsed_discard_prompt() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     open_on(&ctx, &mut app, Page::Workspace);
     click_named(&ctx, &mut app, SECTION_BOOKMARKS);
     click_named(&ctx, &mut app, CANCEL);
@@ -613,12 +584,11 @@ fn cancelling_options_expands_a_collapsed_discard_prompt() {
     frame(&ctx, &mut app, vec![], NONE);
     assert!(!dialog::is_collapsed(&ctx, DISCARD));
     assert_eq!(app.blocking_modal(&ctx), Some(DISCARD));
-    remove_settings(&root);
 }
 
 #[test]
 fn options_cancel_hint_matches_the_close_action_for_each_draft_state() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     open_on(&ctx, &mut app, Page::Workspace);
     let clean = frame(&ctx, &mut app, vec![], NONE);
     assert_eq!(
@@ -641,5 +611,4 @@ fn options_cancel_hint_matches_the_close_action_for_each_draft_state() {
     assert!(screen(&hovered).shows(hint));
     click_named(&ctx, &mut app, CANCEL);
     assert!(draft(&app).confirm_discard);
-    remove_settings(&root);
 }

@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(not(test))]
 pub fn data_root() -> PathBuf {
     std::env::var_os("MIXJAM_TECHNO_DATA_DIR")
         .map(PathBuf::from)
@@ -26,8 +27,12 @@ fn default_data_root() -> PathBuf {
 /// Tests never touch the user's data folder: their imports and settings go
 /// to a folder of their own in the system temporary folder.
 #[cfg(test)]
-fn default_data_root() -> PathBuf {
-    std::env::temp_dir().join("mixjam-techno-tests")
+pub fn data_root() -> PathBuf {
+    thread_local! {
+        static ROOT: crate::test_folder::TestFolder =
+            crate::test_folder::TestFolder::new("mixjam-test-data");
+    }
+    ROOT.with(|root| root.to_path_buf())
 }
 
 /// The library folders that the Sounds panel merges, in order, and the
@@ -56,14 +61,25 @@ pub fn load_wave_config() -> Result<Option<WaveFolderConfig>, String> {
     load_wave_config_in(&data_root())
 }
 
+fn open_if_present(path: &Path) -> Result<Option<fs::File>, std::io::Error> {
+    match fs::File::open(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Read the library folders. A file with the earlier single `root` reads as
 /// a list of that one folder; the next save writes the list.
 pub fn load_wave_config_in(data_root: &Path) -> Result<Option<WaveFolderConfig>, String> {
     let path = data_root.join("sample-folder.json");
-    if !path.exists() {
+    let Some(file) = open_if_present(&path).map_err(|e| e.to_string())? else {
         return Ok(None);
-    }
-    let file = fs::File::open(path).map_err(|e| e.to_string())?;
+    };
+    read_wave_config(file).map(Some)
+}
+
+fn read_wave_config(file: fs::File) -> Result<WaveFolderConfig, String> {
     let mut bytes = Vec::new();
     file.take(MAX_WAVE_CONFIG_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -73,18 +89,13 @@ pub fn load_wave_config_in(data_root: &Path) -> Result<Option<WaveFolderConfig>,
     }
     let stored: StoredWaveConfig = serde_json::from_slice(&bytes)
         .map_err(|e| format!("Cannot read sample folder settings: {e}"))?;
-    let roots = match (stored.root, stored.roots) {
-        (Some(root), None) => vec![root],
-        (None, Some(roots)) => roots,
-        _ => {
-            return Err(
-                "The sample folder settings need either one root or a list of roots.".into(),
-            );
-        }
-    };
-    if roots.iter().any(|root| !root.is_absolute())
-        || !stored.source_bpm.is_finite()
-        || stored.source_bpm <= 0.0
+    parse_wave_config(stored)
+}
+
+fn parse_wave_config(stored: StoredWaveConfig) -> Result<WaveFolderConfig, String> {
+    let source_bpm = stored.source_bpm;
+    let roots = stored.into_roots()?;
+    if roots.iter().any(|root| !root.is_absolute()) || !source_bpm.is_finite() || source_bpm <= 0.0
     {
         return Err(
             "The sample folder settings need absolute paths and a positive source tempo.".into(),
@@ -92,10 +103,17 @@ pub fn load_wave_config_in(data_root: &Path) -> Result<Option<WaveFolderConfig>,
     }
     crate::library::check_library_folders(&roots)
         .map_err(|error| format!("Cannot use the sample folder settings: {error}"))?;
-    Ok(Some(WaveFolderConfig {
-        roots,
-        source_bpm: stored.source_bpm,
-    }))
+    Ok(WaveFolderConfig { roots, source_bpm })
+}
+
+impl StoredWaveConfig {
+    fn into_roots(self) -> Result<Vec<PathBuf>, String> {
+        match (self.root, self.roots) {
+            (Some(root), None) => Ok(vec![root]),
+            (None, Some(roots)) => Ok(roots),
+            _ => Err("The sample folder settings need either one root or a list of roots.".into()),
+        }
+    }
 }
 
 /// The probe cache of earlier folder scans. A missing, oversized, or
@@ -259,4 +277,24 @@ pub fn save_library_config(data_root: &Path, bindings: &[LibraryBinding]) -> Res
     fs::create_dir_all(data_root).map_err(|e| e.to_string())?;
     let bytes = serde_json::to_vec_pretty(bindings).map_err(|e| e.to_string())?;
     crate::atomic_file::write(&data_root.join("libraries.json"), &bytes)
+}
+
+#[cfg(test)]
+mod isolation_tests {
+    use super::*;
+
+    #[test]
+    fn test_data_roots_belong_to_their_threads() {
+        let own = data_root();
+        let other = std::thread::spawn(|| {
+            let path = data_root();
+            fs::write(path.join("fixture"), b"private").unwrap();
+            path
+        })
+        .join()
+        .unwrap();
+        assert_ne!(own, other);
+        assert!(!other.exists());
+        assert_eq!(own, data_root());
+    }
 }

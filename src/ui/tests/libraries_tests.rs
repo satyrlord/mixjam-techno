@@ -219,12 +219,7 @@ fn scan_adoption_clears_selection_and_drag_from_the_previous_palette() {
     app.scan_library_folders(vec![new.clone()]);
     app.selection.sample = Some(source);
     app.gestures.drag = Some(DragItem::Sample(source));
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    while app.session.wave_scan().is_some() {
-        assert!(std::time::Instant::now() < deadline);
-        app.poll_application(&context);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    finish_scan(&context, &mut app);
     assert_eq!(app.session.library().samples[0].id, source);
     assert!(
         app.selection.sample.is_none(),
@@ -263,13 +258,7 @@ fn startup_scan_closes_sample_libraries_only_when_it_fills_the_library() {
         if manual {
             app.scan_library_folders(vec![root.to_path_buf()]);
         }
-        let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        while app.session.wave_scan().is_some() {
-            assert!(std::time::Instant::now() < deadline);
-            app.poll_application(&context);
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        app.poll_application(&context);
+        finish_scan(&context, &mut app);
         app.sample_libraries_open()
     };
     assert!(
@@ -353,12 +342,11 @@ fn closing_sample_libraries_keeps_its_scan_and_the_adopted_folders() {
     );
     assert_eq!(app.session.library().samples.len(), 1);
     assert!(!app.session.has_history_step(false));
-    remove_settings(&root);
 }
 
 #[test]
 fn sample_libraries_window_acts_at_once_with_a_plain_fallback_tempo() {
-    let (ctx, mut app, root) = isolated_fixture();
+    let (ctx, mut app, _root) = isolated_fixture();
     app.open_sample_libraries(&ctx);
     let mut output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     for _ in 0..2 {
@@ -375,15 +363,11 @@ fn sample_libraries_window_acts_at_once_with_a_plain_fallback_tempo() {
         assert!(!has_control(&output, name), "{name} is in Sample libraries");
     }
     assert!(has_control(&output, "Tempo for files without one"));
-    assert!(shows_text(&output, "Changes take effect right away."));
-    assert!(shows_text(
-        &output,
-        "Applies to the next Add library folder or Scan again."
-    ));
+    assert!(screen(&output).shows("Changes take effect right away."));
+    assert!(screen(&output).shows("Applies to the next Add library folder or Scan again.",));
     assert!(app.options.is_none(), "Sample libraries opens alone");
     click_named(&ctx, &mut app, "Close Sample libraries");
     assert!(!app.sample_libraries_open());
-    remove_settings(&root);
 }
 
 #[test]
@@ -411,7 +395,6 @@ fn long_library_paths_wrap_in_full_without_a_hover() {
     // More than one line, inside the window.
     assert!(label.height() > 24.0, "{label:?}");
     assert!(label.right() <= size.x, "{label:?}");
-    remove_settings(&root);
 }
 
 #[test]
@@ -421,7 +404,7 @@ fn sample_libraries_opens_beside_options_when_room_and_stays_inside_compact_wind
         Vec2::new(1024.0, 768.0),
         Vec2::new(960.0, 720.0),
     ] {
-        let (ctx, mut app, root) = isolated_fixture();
+        let (ctx, mut app, _root) = isolated_fixture();
         // First paint the startup window without Options, so its centered
         // geometry is cached before the Files page opens it again.
         app.open_sample_libraries(&ctx);
@@ -506,7 +489,6 @@ fn sample_libraries_opens_beside_options_when_room_and_stays_inside_compact_wind
             }
             assert_eq!(dialog::window_rect(&ctx, libraries::TITLE), Some(moved));
         }
-        remove_settings(&root);
     }
 }
 
@@ -531,7 +513,6 @@ fn scan_labels_format_the_path_and_agent_status_keeps_its_spelling() {
     let label = format!("Scanning {}", display_paths(&path.to_string_lossy()));
     accessible_label(&output, &label);
     finish_scan(&ctx, &mut app);
-    remove_settings(&root);
     assert_eq!(
         actions::scan_subject(&[PathBuf::from("a"), PathBuf::from("b")]),
         "2 library folders"

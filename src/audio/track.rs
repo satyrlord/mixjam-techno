@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     automation::{Envelope, FilterSlope},
-    engine::FadeCurve,
+    engine::{FadeCurve, TRACK_MONO_BELOW},
     eq::Curve,
     fx::{BUSES, RenderQuality},
     master::dsp::{Biquad, Coefficients},
@@ -248,7 +248,7 @@ impl TrackChain {
     ) -> Self {
         let automation = &track.automation;
         let widens = track.widens();
-        let width_hpf = (widens && track.mono_below_hz > 20.5).then(|| {
+        let width_hpf = (widens && track.mono_below_hz > TRACK_MONO_BELOW.low + 0.5).then(|| {
             [Coefficients::high_pass(
                 f64::from(track.mono_below_hz),
                 std::f64::consts::FRAC_1_SQRT_2,

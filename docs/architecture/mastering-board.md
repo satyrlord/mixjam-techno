@@ -27,7 +27,7 @@ A project or library replacement advances a frontend generation for the
 control identities of the board and Deep Edit. Thus a held pedal or knob
 cannot edit the replacement project. This resets the board view. Meter latches
 keep a separate stable identity, so an OVER count that the user acknowledged
-does not come on again without another event.
+does not return without another event.
 
 The board and Deep Edit edit copies of the `MasterChain` of the project.
 `src/ui/view/boards.rs` sends a changed copy as `EditCommand::SetMaster` and

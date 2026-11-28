@@ -168,6 +168,7 @@ fn numeric_text_fits_and_centers_in_its_own_container() {
             );
         }
     }
+    theme::paint_as(theme::Theme::Studio);
 }
 
 #[test]
@@ -324,11 +325,18 @@ fn vintage_metal_chassis_and_dials_paint_in_code() {
         });
     });
     assert!(
-        !ctx.tex_manager()
+        ctx.tex_manager()
             .read()
             .allocated()
-            .any(|(_, meta)| meta.name.starts_with("folded-metal-")),
-        "Vintage chassis and knobs must paint in code with zero legacy bitmap textures."
+            .all(|(id, _)| *id == egui::TextureId::default()),
+        "Vintage chassis and knobs must paint in code with zero bitmap textures."
+    );
+    assert!(
+        output.shapes.iter().all(|shape| !matches!(
+            &shape.shape,
+            egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default()
+        )),
+        "Vintage chassis and knobs must not draw non-default texture meshes."
     );
     assert!(
         output.shapes.iter().any(|shape| matches!(

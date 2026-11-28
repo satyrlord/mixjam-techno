@@ -519,12 +519,12 @@ fn a_shrinking_space_bounds_each_read_head_during_the_depth_glide() {
         // depth is still gliding down from the larger space at this frame.
         core.lfo = Lfo::default();
         core.lfo.skip(1.0, (0.75 * RATE) as u64);
-        let phase = core.lfo.value(0.0);
+        let phase = core.lfo.sin();
         let depth = core.depth.next();
         let length = core.lengths[0];
         assert!(depth > length.length);
         let vintage = core.vintage.next();
-        let wander = core.wander.value(0.0);
+        let wander = core.wander.sin();
         let now = modulated_length(length.length, depth, phase, vintage, wander);
         let before = modulated_length(length.previous, depth, phase, vintage, wander);
         assert!(

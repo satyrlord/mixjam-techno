@@ -54,15 +54,9 @@ pub(super) struct Song {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "saved_sections"
+        deserialize_with = "present"
     )]
     pub(super) sections: Option<Vec<SavedSection>>,
-}
-
-fn saved_sections<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Vec<SavedSection>>, D::Error> {
-    Vec::<SavedSection>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Deserialize, Serialize)]

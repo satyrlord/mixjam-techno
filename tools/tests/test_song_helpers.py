@@ -1,6 +1,5 @@
 """Checks for the small shared helpers of the song tools: cli, wavio, lanes, midinotes, harmony, and mixjam."""
 import copy
-import importlib.util
 import json
 from pathlib import Path
 import struct

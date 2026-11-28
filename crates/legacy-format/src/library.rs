@@ -92,7 +92,7 @@ pub struct SampleMetadata {
     pub id: u16,
     pub path: String,
     /// Native catalog integer, stored in the original per-sample length table.
-    pub nominal_bars: Option<u32>,
+    pub nominal_bars: u32,
     pub category: String,
     pub labels: [String; 2],
 }
@@ -131,7 +131,7 @@ impl Library {
                 let entry = SampleMetadata {
                     id,
                     path,
-                    nominal_bars: Some(record.nominal_bars),
+                    nominal_bars: record.nominal_bars,
                     category: record.fields[2].clone(),
                     labels: [record.fields[4].clone(), record.fields[5].clone()],
                 };

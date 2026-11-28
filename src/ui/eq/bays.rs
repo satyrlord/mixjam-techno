@@ -1,6 +1,6 @@
 //! Hardware bay panels, slope selectors, and compact dial grids for the
 //! 3-theme Channel Strip window.
-use super::super::master::{Dial, Format, compact_dial, decimal};
+use super::super::master::{COMPACT_WELL, Dial, Format, compact_dial, decimal};
 use super::super::*;
 use super::Channel;
 use mixjam_techno::application::{
@@ -12,7 +12,6 @@ use mixjam_techno::application::{
     eq::{CutSlope, EqParam},
 };
 
-const COMPACT_WELL: f32 = super::super::master::COMPACT_WELL;
 const EQ_CELL_W: f32 = 59.0;
 const BAY_ROW_H: f32 = 86.0;
 const COMP_CELL_W: f32 = 64.0;
@@ -177,11 +176,7 @@ const COMP_META: [ParamMeta<CompressorParam>; 6] = [
         suffix: "ratio",
         label: "Ratio",
         hint: "Compression ratio.",
-        format: Format::Unit {
-            unit: ":1",
-            decimals: 1,
-            signed: false,
-        },
+        format: Format::tenths(":1"),
     },
     ParamMeta {
         param: CompressorParam::Attack,

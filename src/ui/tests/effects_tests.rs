@@ -14,7 +14,7 @@ fn effects_disabled_actions_explain_themselves_on_hover() {
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     for label in ["Listen", "Save sound"] {
         assert!(accessible_node(&output, label).1.is_disabled());
-        let center = effects_control_rect(&output, label).center();
+        let center = screen(&output).node(label).rect().center();
         frame(
             &ctx,
             &mut app,
@@ -35,7 +35,7 @@ fn effects_disabled_actions_explain_themselves_on_hover() {
 
 #[test]
 fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_settings() {
-    for _ in themes_in_turn() {
+    each_theme(|_| {
         let (ctx, mut app) = fixture();
         ctx.enable_accesskit();
         ctx.style_mut(|style| style.animation_time = 0.0);
@@ -58,14 +58,14 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
         for _ in 0..4 {
             output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
-        let window = effects_control_rect(&output, "EFFECT STUDIO");
+        let window = screen(&output).node("EFFECT STUDIO").rect();
         assert!(
             viewport.contains_rect(window),
             "The complete module must fit."
         );
-        let footer = effects_control_rect(&output, "Effect Studio status");
+        let footer = screen(&output).node("Effect Studio status").rect();
         assert!(window.contains_rect(footer));
-        assert_folded_assets(&ctx, &output, "Red");
+        assert_procedural_chassis(&output, "Red");
         assert_eq!(
             accessible_node(&output, "Source sound").1.value(),
             Some("warm pulse 2")
@@ -88,7 +88,7 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
             "Save sound",
             "Reset",
         ] {
-            let bounds = effects_control_rect(&output, name);
+            let bounds = screen(&output).node(name).rect();
             assert!(
                 window.contains_rect(bounds),
                 "{name} must fit the compact skin."
@@ -134,7 +134,7 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
             "Noise distortion",
             "Output volume",
         ] {
-            let slot = effects_control_rect(&output, &format!("{name} value"));
+            let slot = screen(&output).node(&format!("{name} value")).rect();
             // Only the window's own text, painted from its title on: the
             // arrangement's track numbers can lie beneath the slot.
             assert!(
@@ -168,7 +168,7 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
         ] {
             let heading = effects_text_mesh_bounds(&output, section);
             for name in controls {
-                let knob = effects_control_rect(&output, name).expand(1.0);
+                let knob = screen(&output).node(name).rect().expand(1.0);
                 // Aero and Vintage print tick marks; Studio draws a
                 // value arc.
                 let mut marks = 0;
@@ -210,7 +210,7 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let collapsed = effects_control_rect(&output, "EFFECT STUDIO");
+        let collapsed = screen(&output).node("EFFECT STUDIO").rect();
         assert_eq!(collapsed.min, window.min, "Collapse must stay in place.");
         assert!((collapsed.height() - 44.0).abs() < 0.1);
         assert_eq!(collapsed.width(), window.width());
@@ -228,7 +228,7 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
             egui::Modifiers::NONE,
         );
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        assert_eq!(effects_control_rect(&output, "EFFECT STUDIO"), window);
+        assert_eq!(screen(&output).node("EFFECT STUDIO").rect(), window);
         assert_eq!(
             app.effects.state, before,
             "Collapse must preserve processing settings."
@@ -263,7 +263,7 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
         );
         assert!(!app.effects.open, "The collapsed module must still close.");
         assert_eq!(app.effects.state, before);
-    }
+    });
 }
 
 #[test]
@@ -417,7 +417,7 @@ fn effects_knob_input_is_stable_bounded_and_accessible() {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let origin = effects_control_rect(&output, "Output volume").center();
+    let origin = screen(&output).node("Output volume").rect().center();
     for _ in 0..12 {
         frame(
             &ctx,
@@ -551,7 +551,7 @@ fn rack_double_click_resets_each_bay_to_its_audio_default() {
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let dial = effects_control_rect(&output, label).center();
+        let dial = screen(&output).node(label).rect().center();
         focus_control(&ctx, &mut app, &output, label);
         frame(
             &ctx,
@@ -715,7 +715,7 @@ fn effects_missing_audio_keeps_processing_disabled_and_details_reachable() {
     }
     // The status bar has its own Import details; Effect Studio's sits in
     // the window's status line.
-    let status = effects_control_rect(&output, "Effect Studio status");
+    let status = screen(&output).node("Effect Studio status").rect();
     assert!(
         screen(&output)
             .nodes()
@@ -829,7 +829,7 @@ fn a_secondary_drag_turns_no_knob() {
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let origin = effects_control_rect(&output, "Output volume").center();
+        let origin = screen(&output).node("Output volume").rect().center();
         let aside = origin + Vec2::new(30.0, 0.0);
         if add_primary {
             button_at(&ctx, &mut app, origin, egui::PointerButton::Secondary, true);
@@ -907,7 +907,7 @@ fn effects_presets_tail_mode_and_scopes_update_state() {
         accessible_node(&output, "Effect preset").1.value(),
         Some("Acid Squelch")
     );
-    let ring = effects_control_rect(&output, "Tail mode Ring").center();
+    let ring = screen(&output).node("Tail mode Ring").rect().center();
     click(&ctx, &mut app, ring, egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(

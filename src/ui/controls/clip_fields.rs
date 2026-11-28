@@ -428,85 +428,14 @@ pub(crate) fn fade_handle(
     spec: FadeHandleSpec<'_>,
     current_ticks: u32,
 ) -> Option<u32> {
-    let FadeHandleSpec {
-        rect,
-        tick_width,
-        sound_end,
-        split,
-        is_left,
-        name,
-        edge,
-        center,
-        room,
-    } = spec;
-    let mut hit = rect.intersect(Rect::from_center_size(
-        center,
-        Vec2::splat(view::FADE_HANDLE + 8.0),
-    ));
-    // Split overlapping targets at the midpoint. At the same x, the
-    // left and right halves still select different handles.
-    if is_left {
-        hit.max.x = hit.max.x.min(split);
-    } else {
-        hit.min.x = hit.min.x.max(split);
-    }
-    let response = ui.interact(hit, ui.id().with(name), Sense::click_and_drag());
-    let dragging = primary_drag_or_stop(ui, &response);
-    if response.hovered() || dragging {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-    }
-    if response.clicked() || (dragging && response.drag_started()) {
-        response.request_focus();
-    }
-    let fine = ui.input(|input| input.modifiers.ctrl);
+    let hit = fade_hit(&spec);
+    let response = ui.interact(hit, ui.id().with(spec.name), Sense::click_and_drag());
+    let fine = ui.input(|i| i.modifiers.ctrl);
     let step = if fine { 1 } else { TICKS_PER_BAR / 16 };
-    let mut edited = None;
-    if dragging && let Some(pos) = drag_position(ui, &response) {
-        let tick = f64::from((pos.x - rect.left()) / tick_width);
-        edited = Some(snapped_fade_ticks(edge, tick, sound_end, room, fine));
-    }
-    let mut direction = 0;
-    if response.has_focus() {
-        keep_transport_key(ui.ctx(), response.id);
-        ui.memory_mut(|memory| {
-            memory.set_focus_lock_filter(
-                response.id,
-                egui::EventFilter {
-                    horizontal_arrows: true,
-                    vertical_arrows: true,
-                    ..Default::default()
-                },
-            );
-        });
-        ui.input_mut(|input| {
-            let modifiers = input.modifiers;
-            for key in [egui::Key::ArrowUp, egui::Key::ArrowRight] {
-                direction += input.count_and_consume_key(modifiers, key) as i32;
-            }
-            for key in [egui::Key::ArrowDown, egui::Key::ArrowLeft] {
-                direction -= input.count_and_consume_key(modifiers, key) as i32;
-            }
-            if input.consume_key(modifiers, egui::Key::Home) {
-                edited = Some(0);
-            }
-            if input.consume_key(modifiers, egui::Key::End) {
-                edited = Some(room);
-            }
-        });
-        view::focus_outline(ui, &response, roles().accent);
-    }
-    ui.input(|input| {
-        use egui::accesskit::{Action, ActionData};
-        for request in input.accesskit_action_requests(response.id, Action::SetValue) {
-            if let Some(ActionData::NumericValue(beats)) = request.data
-                && beats.is_finite()
-            {
-                edited = Some((beats * f64::from(TICKS_PER_BEAT)).round() as u32);
-            }
-        }
-        direction += input.num_accesskit_action_requests(response.id, Action::Increment) as i32
-            - input.num_accesskit_action_requests(response.id, Action::Decrement) as i32;
-    });
+    let room = spec.room;
+    let mut edited = fade_pointer(ui, &response, &spec, fine);
+    let direction =
+        fade_keys(ui, &response, room, &mut edited) + fade_access_input(ui, &response, &mut edited);
     if direction != 0 {
         edited = Some(
             edited
@@ -518,18 +447,22 @@ pub(crate) fn fade_handle(
         }
     }
     let result = edited.map(|ticks| ticks.min(room));
-    let shown_ticks = result.unwrap_or(current_ticks);
+    fade_semantics(ui, response, &spec, result.unwrap_or(current_ticks));
+    result
+}
+
+fn fade_semantics(ui: &egui::Ui, response: Response, spec: &FadeHandleSpec<'_>, shown_ticks: u32) {
     let beats = |ticks| f64::from(ticks) / f64::from(TICKS_PER_BEAT);
     response.widget_info(|| {
         let value = beats(shown_ticks);
-        let mut info = egui::WidgetInfo::slider(response.enabled(), value, name);
+        let mut info = egui::WidgetInfo::slider(response.enabled(), value, spec.name);
         info.current_text_value = Some(format!("{value:.3} beats"));
         info
     });
     ui.ctx().accesskit_node_builder(response.id, |node| {
         use egui::accesskit::Action;
         node.set_min_numeric_value(0.0);
-        node.set_max_numeric_value(beats(room));
+        node.set_max_numeric_value(beats(spec.room));
         node.set_numeric_value_step(beats(TICKS_PER_BAR / 16));
         node.add_action(Action::SetValue);
         node.add_action(Action::Increment);
@@ -538,7 +471,87 @@ pub(crate) fn fade_handle(
     response.hover_hint(format!(
         "Drag or use the arrow keys to set fade {} in sixteenths. \
          Hold Ctrl for single ticks.",
-        edge.label()
+        spec.edge.label()
     ));
-    result
+}
+
+fn fade_hit(spec: &FadeHandleSpec<'_>) -> Rect {
+    let mut hit = spec.rect.intersect(Rect::from_center_size(
+        spec.center,
+        Vec2::splat(view::FADE_HANDLE + 8.0),
+    ));
+    // Split overlapping targets at the midpoint. At the same x, the
+    // left and right halves still select different handles.
+    if spec.is_left {
+        hit.max.x = hit.max.x.min(spec.split);
+    } else {
+        hit.min.x = hit.min.x.max(spec.split);
+    }
+    hit
+}
+
+fn fade_pointer(
+    ui: &egui::Ui,
+    response: &Response,
+    spec: &FadeHandleSpec<'_>,
+    fine: bool,
+) -> Option<u32> {
+    let dragging = primary_drag_or_stop(ui, response);
+    if response.hovered() || dragging {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+    if response.clicked() || (dragging && response.drag_started()) {
+        response.request_focus();
+    }
+    if !dragging {
+        return None;
+    }
+    let pos = drag_position(ui, response)?;
+    let tick = f64::from((pos.x - spec.rect.left()) / spec.tick_width);
+    Some(snapped_fade_ticks(
+        spec.edge,
+        tick,
+        spec.sound_end,
+        spec.room,
+        fine,
+    ))
+}
+
+fn fade_keys(ui: &egui::Ui, response: &Response, room: u32, edited: &mut Option<u32>) -> i32 {
+    let mut direction = 0;
+    if response.has_focus() {
+        lock_arrows(ui, response.id);
+        ui.input_mut(|input| {
+            let modifiers = input.modifiers;
+            for key in [egui::Key::ArrowUp, egui::Key::ArrowRight] {
+                direction += input.count_and_consume_key(modifiers, key) as i32;
+            }
+            for key in [egui::Key::ArrowDown, egui::Key::ArrowLeft] {
+                direction -= input.count_and_consume_key(modifiers, key) as i32;
+            }
+            if input.consume_key(modifiers, egui::Key::Home) {
+                *edited = Some(0);
+            }
+            if input.consume_key(modifiers, egui::Key::End) {
+                *edited = Some(room);
+            }
+        });
+        view::focus_outline(ui, response, roles().accent);
+    }
+    direction
+}
+
+fn fade_access_input(ui: &egui::Ui, response: &Response, edited: &mut Option<u32>) -> i32 {
+    ui.input(|input| {
+        use egui::accesskit::{Action, ActionData};
+        for request in input.accesskit_action_requests(response.id, Action::SetValue) {
+            if let Some(ActionData::NumericValue(beats)) = request.data
+                && beats.is_finite()
+            {
+                *edited = Some((beats * f64::from(TICKS_PER_BEAT)).round() as u32);
+            }
+        }
+        input.num_accesskit_action_requests(response.id, Action::Increment) as i32
+            - input.num_accesskit_action_requests(response.id, Action::Decrement) as i32
+    })
 }

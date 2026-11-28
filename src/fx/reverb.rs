@@ -30,13 +30,13 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 mod profile;
 mod shifter;
-use profile::{base_lengths, high_cut_share, reflection_times, size_factor};
+use profile::{high_cut_share, reflection_times, size_factor};
 use shifter::Shifter;
 
 pub use profile::ReverbProfile;
-pub(crate) use profile::sample_reverb_profile;
+pub(crate) use profile::{base_lengths, sample_reverb_profile};
 
-const LINES: usize = 16;
+pub(crate) const LINES: usize = 16;
 /// The frames of each delay line: the hall's longest line, its deepest
 /// modulation, and room to spare.
 const FDN_CAP: usize = 8192;
@@ -66,18 +66,18 @@ const VINTAGE_HIGH_CUT_DECAY: f64 = 0.4;
 const BASS_DECAY_CORNER: f64 = 280.0;
 const TREBLE_DECAY_CORNER: f64 = 4500.0;
 /// The mix of the lines: a signed permutation of the Hadamard transform.
-const PERM: [usize; LINES] = [3, 10, 5, 14, 1, 12, 7, 0, 11, 2, 15, 6, 9, 4, 13, 8];
-const PSIGN: [f64; LINES] = [
+pub(crate) const PERM: [usize; LINES] = [3, 10, 5, 14, 1, 12, 7, 0, 11, 2, 15, 6, 9, 4, 13, 8];
+pub(crate) const PSIGN: [f64; LINES] = [
     1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0, -1.0, 1.0, -1.0,
 ];
 /// The signs with which each side's input and output reach its lines.
-const SIGN_IN: [f64; LINES / 2] = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0];
-const SIGN_OUT: [[f64; LINES / 2]; 2] = [
+pub(crate) const SIGN_IN: [f64; LINES / 2] = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0];
+pub(crate) const SIGN_OUT: [[f64; LINES / 2]; 2] = [
     [1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0, -1.0],
     [1.0, -1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0],
 ];
 /// The energy-keeping share of the input and output of each line.
-const LINE_SHARE: f64 = 0.353_553_390_593_273_8;
+pub(crate) const LINE_SHARE: f64 = 0.353_553_390_593_273_8;
 const RING_C1: f64 = 0.923_879_532_511_286_7;
 const RING_S1: f64 = 0.382_683_432_365_089_8;
 const RING_D1: f64 = std::f64::consts::FRAC_1_SQRT_2;
@@ -362,26 +362,6 @@ pub(super) struct Core {
     high_cut: f64,
 }
 
-/// A delay line that holds `ms` milliseconds.
-fn line_ms(ms: f64) -> Line {
-    Line::new((ms / 1000.0 * RATE) as usize)
-}
-
-/// A setting that glides over 5 ms.
-fn glide(value: f64) -> Smoothed {
-    Smoothed::with_time(value, 0.005)
-}
-
-/// All-passes of the given lengths in milliseconds.
-fn allpass_chain<const N: usize>(times: [f64; N]) -> [FixedAllPass; N] {
-    times.map(|ms| FixedAllPass::new(ms / 1000.0))
-}
-
-/// All-passes of the given lengths whose read position can move.
-fn bloom_chain(times: [f64; 4]) -> [AllPass; 4] {
-    times.map(|ms| AllPass::with_modulation(ms / 1000.0, 12))
-}
-
 /// Build the shared tables before a processor reaches the audio thread.
 pub(super) fn prepare_tables() {
     shifter::warm();
@@ -389,8 +369,10 @@ pub(super) fn prepare_tables() {
 
 impl Core {
     pub(super) fn new() -> Self {
-        let (line, smooth) = (line_ms, glide);
-        let (chain, bloom) = (allpass_chain, bloom_chain);
+        let line = |ms: f64| Line::new((ms / 1000.0 * RATE) as usize);
+        let smooth = |value| Smoothed::with_time(value, 0.005);
+        let chain = |times: [f64; 4]| times.map(|ms| FixedAllPass::new(ms / 1000.0));
+        let bloom = |times: [f64; 4]| times.map(|ms| AllPass::with_modulation(ms / 1000.0, 12));
         Self {
             activity: 0.0,
             pre: [line(260.0), line(260.0)],
@@ -408,7 +390,6 @@ impl Core {
                 chain([5.23, 4.19, 13.61, 10.13]),
             ],
             bloom: [bloom([4.3, 7.9, 12.7, 17.9]), bloom([4.9, 8.6, 13.4, 18.7])],
-            // The hall's longest line plus the deepest modulation.
             lines: RingBank::new(),
             lengths: [Retime {
                 length: 1000.0,
@@ -785,17 +766,32 @@ impl Core {
         }
         x
     }
+    #[inline]
+    fn read_live_heads(&self, swing: &Swing) -> [f64; LINES] {
+        // Each odd harmonic turns by half a cycle eight lines later.
+        let phases: [f64; LINES / 2] = std::array::from_fn(|i| Self::line_phase(&swing.waves, i));
+        let delays = std::array::from_fn(|i| {
+            let phase = if i < LINES / 2 {
+                phases[i]
+            } else {
+                -phases[i - LINES / 2]
+            };
+            modulated_length(
+                self.lengths[i].length,
+                swing.depth,
+                phase,
+                swing.vintage,
+                swing.wander,
+            )
+        });
+        self.lines.read_cubic_all(delays)
+    }
     /// The raw outputs of the lines, each moved by the swing, with the old
     /// and new positions blended during a retime.
     #[inline]
     fn read_heads(&self, swing: &Swing, weight: f64, quality: RenderQuality) -> [f64; LINES] {
         if self.fade == 0 && quality == RenderQuality::Live {
-            return std::array::from_fn(|i| {
-                let phase = Self::line_phase(&swing.waves, i);
-                let frames = self.lengths[i].length;
-                let at = modulated_length(frames, swing.depth, phase, swing.vintage, swing.wander);
-                self.lines.read_cubic(i, at)
-            });
+            return self.read_live_heads(swing);
         }
         let fading = self.fade > 0;
         let mut taps = [0.0; LINES];

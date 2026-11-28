@@ -174,16 +174,14 @@ fn grain_fields_stay_finite_for_empty_or_zero_recipes() {
 
 #[test]
 fn the_fader_cap_stays_inside_its_block_with_a_legible_stripe() {
-    for pixel in [1.0, 0.5] {
-        let min = Pos2::new(10.0, 20.0);
-        let bounds =
-            Rect::from_min_size(min, Vec2::new(f32::from(CAP[0]), f32::from(CAP[1])) * pixel);
-        let drawn = fader_cap_mesh(min, pixel).calc_bounds();
-        assert!(
-            (drawn.min - bounds.min).length() < 1e-3 && (drawn.max - bounds.max).length() < 1e-3,
-            "the cap covers {drawn:?}, not {bounds:?}"
-        );
-    }
+    let pixel = 1.0;
+    let min = Pos2::new(10.0, 20.0);
+    let bounds = Rect::from_min_size(min, Vec2::new(f32::from(CAP[0]), f32::from(CAP[1])) * pixel);
+    let drawn = fader_cap_mesh(min, pixel).calc_bounds();
+    assert!(
+        (drawn.min - bounds.min).length() < 1e-3 && (drawn.max - bounds.max).length() < 1e-3,
+        "the cap covers {drawn:?}, not {bounds:?}"
+    );
     let stripe = cap_row(STRIPE + 1);
     for row in [STRIPE - 1, STRIPE + 3] {
         assert!(controls::contrast(stripe, cap_row(row)) >= 7.0);

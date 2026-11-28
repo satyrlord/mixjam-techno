@@ -4,15 +4,15 @@ use super::*;
 
 /// What the filtered palette depends on.
 #[derive(PartialEq)]
-pub(super) struct PaletteKey {
-    pub(super) catalog_revision: u64,
+struct PaletteKey {
+    catalog_revision: u64,
     /// The catalog's address and size also tell one session from another.
-    pub(super) catalog: (usize, usize),
+    catalog: (usize, usize),
     imported: usize,
-    pub(super) search: String,
-    pub(super) group: Option<String>,
-    pub(super) product: Option<Product>,
-    pub(super) sort: PaletteSort,
+    search: String,
+    group: Option<String>,
+    product: Option<Product>,
+    sort: PaletteSort,
     descending: bool,
 }
 
@@ -59,9 +59,9 @@ impl PaletteSort {
 
 /// The filtered sample indices and the category names of one catalog.
 pub(super) struct PaletteCache {
-    pub(super) key: PaletteKey,
-    pub(super) indices: Rc<Vec<usize>>,
-    pub(super) groups: Rc<Vec<String>>,
+    key: PaletteKey,
+    indices: Rc<Vec<usize>>,
+    groups: Rc<Vec<String>>,
 }
 
 impl MixJamApp {

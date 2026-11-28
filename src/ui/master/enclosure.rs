@@ -176,26 +176,6 @@ pub(super) fn master_motif(kind: PedalKind) -> MotifSpec {
         .1
 }
 
-/// True when the mastering faceplate uses a dark background and light legend ink.
-pub(super) fn master_face_dark_mode(kind: PedalKind) -> bool {
-    !master_motif(kind).light_face
-}
-
-/// High-contrast silk-screen ink for mastering cards and chips.
-pub(super) fn master_face_ink(kind: PedalKind) -> Color32 {
-    if master_face_dark_mode(kind) {
-        roles().legend
-    } else {
-        roles().ink
-    }
-}
-
-/// Primary base color used on the compact signal-order chip strip.
-pub(super) fn master_face_color(kind: PedalKind, on: bool) -> Color32 {
-    let ([primary, _], _) = master_motif(kind).zones(on);
-    primary
-}
-
 /// A signal-order chip with the same focus and appearance in both views.
 pub(super) fn signal_chip(
     ui: &mut egui::Ui,
@@ -230,8 +210,9 @@ fn paint_signal_chip(
     selected: bool,
     hovered: bool,
 ) {
-    let face = master_face_color(kind, on);
-    let ink = master_face_ink(kind);
+    let motif = master_motif(kind);
+    let ([face, _], _) = motif.zones(on);
+    let ink = motif.face_ink();
     let accent = family_accent(kind);
     let stripe = if on {
         accent
@@ -430,11 +411,6 @@ pub(crate) fn paint_motif_enclosure(
             );
         }
     }
-}
-
-/// Draw the 3-theme Mastering card chassis.
-pub(super) fn master_enclosure(ui: &egui::Ui, rect: Rect, kind: PedalKind, on: bool) {
-    paint_motif_enclosure(ui, rect, master_motif(kind), on, kind as u64 + 1);
 }
 
 #[derive(Clone, Copy)]

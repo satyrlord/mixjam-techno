@@ -89,7 +89,7 @@ impl MixJamApp {
             (self.help.sample_edit, "Sample editor help"),
             (self.help.master, "Mastering help"),
             (self.help.fx_returns, "FX returns help"),
-            (self.options.is_some(), "Options"),
+            (self.options.is_some(), options::labels::WINDOW),
             (self.sample_libraries_open(), libraries::TITLE),
             (self.sample_import.details_open, "Import details"),
             (self.effects.open, "Effect Studio"),
@@ -203,7 +203,7 @@ impl MixJamApp {
         }
     }
 
-    fn agent_step_synth(&self) -> mixjam_techno::application::agent::StepSynthView {
+    fn agent_step_synth(&self) -> wire::StepSynthView {
         use mixjam_techno::application::pattern;
         let board = &self.step_synth;
         let state = &board.state;
@@ -211,10 +211,10 @@ impl MixJamApp {
             .into_iter()
             .filter_map(|step| {
                 let note = state.steps[step];
-                let mixjam_techno::application::Trig::Note(pitch) = note.trig else {
+                let Trig::Note(pitch) = note.trig else {
                     return None;
                 };
-                Some(mixjam_techno::application::agent::StepNoteView {
+                Some(wire::StepNoteView {
                     step: step + 1,
                     pitch,
                     note: pattern::ROOTS[usize::from(pitch.rem_euclid(12) as u8)],
@@ -225,7 +225,7 @@ impl MixJamApp {
                 })
             })
             .collect();
-        mixjam_techno::application::agent::StepSynthView {
+        wire::StepSynthView {
             shown: self.board_shown(BottomModule::StepSynth),
             effects_shown: board.effects_expanded,
             view_bar: board.bar + 1,

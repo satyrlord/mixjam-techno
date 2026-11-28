@@ -67,12 +67,9 @@ pub(super) fn section_tags(
     chips
 }
 
-/// The section bookmarks on the bar ruler: whether they show, and their
-/// rename field and context menu.
+/// The section bookmarks on the bar ruler: their rename field and context menu.
 #[derive(Default)]
 pub(in super::super) struct SectionState {
-    /// Whether the arrangement shows the song's section bookmarks.
-    pub(in super::super) bookmarks: bool,
     /// The section whose name is being edited on the bar ruler.
     pub(in super::super) rename: Option<SectionRename>,
     /// What the bar ruler's context menu acts on: the start of the section

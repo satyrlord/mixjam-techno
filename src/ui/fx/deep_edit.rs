@@ -150,17 +150,20 @@ struct BaySkin {
 }
 
 impl BaySkin {
-    fn scope_state(self) -> ScopeState<'static> {
-        let status = if self.bypassed {
+    fn status_tag(self) -> Option<&'static str> {
+        if self.bypassed {
             Some("BYPASSED")
         } else if !self.active {
             Some("INACTIVE")
         } else {
             None
-        };
+        }
+    }
+
+    fn scope_state(self) -> ScopeState<'static> {
         ScopeState {
             active: self.active,
-            status,
+            status: self.status_tag(),
             accent: self.accent,
         }
     }
@@ -650,14 +653,7 @@ fn draw_bay_dials(
 }
 
 fn paint_inactive_bay_tag(ui: &egui::Ui, rect: Rect, skin: BaySkin) {
-    let tag = if skin.bypassed {
-        Some("BYPASSED")
-    } else if !skin.active {
-        Some("INACTIVE")
-    } else {
-        None
-    };
-    if let Some(tag) = tag {
+    if let Some(tag) = skin.status_tag() {
         ui.painter().text(
             Pos2::new(rect.right() - 14.0, rect.top() + 11.0),
             Align2::RIGHT_CENTER,
@@ -1322,7 +1318,7 @@ impl MixJamApp {
         let mut draft = buses;
         let solos: [bool; BUSES] = std::array::from_fn(|index| self.session.fx_solo(index));
         let meters = self.boards.fx_meter_display.read();
-        let generation = self.boards.master_view_generation;
+        let generation = self.boards.view_generation;
         let mut clear_tail = false;
         let mut solo_toggled = false;
         let mut discrete = false;

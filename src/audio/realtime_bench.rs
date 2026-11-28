@@ -33,7 +33,7 @@ const PERIOD_MS: f64 = 10.0;
 
 /// The cycles that the calling thread has run.
 #[cfg(windows)]
-fn thread_cycles() -> u64 {
+pub(crate) fn thread_cycles() -> u64 {
     let mut cycles = 0;
     // SAFETY: the pseudo handle names the calling thread.
     unsafe {
@@ -45,12 +45,12 @@ fn thread_cycles() -> u64 {
     cycles
 }
 #[cfg(not(windows))]
-fn thread_cycles() -> u64 {
+pub(crate) fn thread_cycles() -> u64 {
     0
 }
 
 /// Cycles per millisecond, from a busy wait of 200 ms.
-fn cycles_per_ms() -> f64 {
+pub(crate) fn cycles_per_ms() -> f64 {
     let (start, cycles) = (Instant::now(), thread_cycles());
     while start.elapsed() < Duration::from_millis(200) {
         std::hint::spin_loop();
@@ -387,7 +387,6 @@ fn full_strip_bench_project(tracks: usize, with_drive: bool) -> (Project, HashMa
 fn channel_strip_multitrack_bench() {
     use crate::audio::RenderState;
     let cycles = cycles_per_ms();
-    SYSTEM_PRIORITY.with(|system| system.set(true));
     let mut results = Vec::new();
     for (label, tracks, with_drive, limit_p99_ms) in [
         ("16 strips + 2x Drive", 16, true, 2.0),
@@ -450,7 +449,7 @@ fn channel_strip_multitrack_bench() {
 const BENCH_PASSES: u64 = 3;
 
 /// The value at fraction `q` of `values`, sorted in place.
-fn percentile(values: &mut [f64], q: f64) -> f64 {
+pub(crate) fn percentile(values: &mut [f64], q: f64) -> f64 {
     values.sort_by(f64::total_cmp);
     values[((values.len() - 1) as f64 * q).round() as usize]
 }

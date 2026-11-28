@@ -28,8 +28,8 @@ pub(in super::super) struct BoardsState {
     pub(in super::super) fx_meter_display: fx::MeterDisplay,
     /// A pedal that the Mastering module brings into view on its next frame.
     pub(in super::super) master_reveal: Option<PedalKind>,
-    /// Replacing the project invalidates the board's active widget gestures.
-    pub(in super::super) master_view_generation: u64,
+    /// Replacing the project invalidates active widget gestures across project-bound views.
+    pub(in super::super) view_generation: u64,
     /// An FX bus that the FX returns board brings into view on its next frame.
     pub(in super::super) fx_reveal: Option<usize>,
     /// Each track's sound summary, kept until the song or the catalog changes.
@@ -112,12 +112,6 @@ impl StepSynthAudition {
 }
 
 impl MixJamApp {
-    /// The lower panel's least height for the open board in a content area
-    /// `available` points high.
-    pub(in super::super) fn board_minimum(&self, module: BottomModule, available: f32) -> f32 {
-        module.minimum_height(available)
-    }
-
     /// True when `module`'s board shows in an open lower panel.
     pub(in super::super) fn board_shown(&self, module: BottomModule) -> bool {
         self.boards.module == module && self.panels.room.boards
@@ -179,11 +173,11 @@ impl MixJamApp {
         let height = (ctx.content_rect().height() * 0.28).clamp(220.0, 290.0);
         // Reserve the score toolbar, its ruler and a usable lane viewport.
         let available = ctx.available_rect().height();
-        let min_height = self.board_minimum(self.boards.module, available);
+        let min_height = self.boards.module.minimum_height(available);
         // Keep the resized section stable when switching to a shorter module.
         let shared_minimum = BottomModule::ALL
             .into_iter()
-            .map(|module| self.board_minimum(module, available))
+            .map(|module| module.minimum_height(available))
             .fold(0.0_f32, f32::max);
         let mut max_height = (available - 290.0).max(shared_minimum);
         if self.panels.room.sounds {
@@ -191,7 +185,7 @@ impl MixJamApp {
             // a drag never folds one of them.
             max_height = max_height.min((available - room::SOUNDS_MIN_HEIGHT).max(min_height));
         }
-        let sounds = egui::TopBottomPanel::bottom(LOWER_PANEL_ID)
+        let panel = egui::TopBottomPanel::bottom(LOWER_PANEL_ID)
             .default_height(height)
             .height_range(min_height..=max_height)
             .resizable(true)
@@ -214,8 +208,8 @@ impl MixJamApp {
                     BottomModule::StepSynth => self.step_synth_board(ui),
                 }
             });
-        help::note_board_rect(ctx, sounds.response.rect);
-        Self::paint_lower_panel_grip(ctx, sounds.response.rect);
+        help::note_board_rect(ctx, panel.response.rect);
+        Self::paint_lower_panel_grip(ctx, panel.response.rect);
     }
 
     /// Paint the lower panel resize splitter and name its drag edge for screen readers.
@@ -377,7 +371,7 @@ impl MixJamApp {
     }
 
     fn apply_new_source_defaults(&mut self, source: &Pcm) {
-        let start = mixjam_techno::application::pattern::first_hit(source);
+        let start = pattern::first_hit(source);
         let looped = self.step_synth.state.loop_source;
         if self.step_synth.state.start_ms == start && !looped {
             return;
@@ -465,8 +459,12 @@ impl MixJamApp {
     fn handle_step_synth_io_action(&mut self, action: step_synth::Action) -> bool {
         match action {
             step_synth::Action::SaveSound => self.save_step_synth_sound(),
-            step_synth::Action::SavePattern => self.ask_path(FileRequest::SavePattern),
-            step_synth::Action::LoadPattern => self.ask_path(FileRequest::LoadPattern),
+            step_synth::Action::SavePattern => {
+                self.ask_path(FileRequest::Pattern(PatternFile::Save))
+            }
+            step_synth::Action::LoadPattern => {
+                self.ask_path(FileRequest::Pattern(PatternFile::Load))
+            }
             step_synth::Action::Details => self.sample_import.details_open = true,
             step_synth::Action::Undo => self.step_synth_undo(false),
             step_synth::Action::Redo => self.step_synth_undo(true),
@@ -480,7 +478,9 @@ impl MixJamApp {
             return;
         }
         match action {
-            step_synth::Action::ChooseSource => self.ask_path(FileRequest::SynthSource),
+            step_synth::Action::ChooseSource => {
+                self.ask_path(FileRequest::Pattern(PatternFile::Source))
+            }
             step_synth::Action::PaletteSource => {
                 self.step_synth.grid.edit("the source change");
                 self.step_synth.state.source = None;
@@ -604,14 +604,9 @@ impl MixJamApp {
     /// The Mixer's toolbar: Export tracks, which writes each track and FX
     /// return to its own WAV file for mixing elsewhere.
     fn mixer_toolbar(&mut self, ui: &mut egui::Ui) {
-        self.export_tracks_button(ui, theme::type_size::BODY);
-    }
-
-    /// Export tracks…, in the Mixer's toolbar.
-    pub(in super::super) fn export_tracks_button(&mut self, ui: &mut egui::Ui, size: f32) {
         let response = ui.add_enabled(
             !self.session.is_exporting(),
-            egui::Button::new(egui::RichText::new("Export tracks…").size(size)),
+            egui::Button::new(egui::RichText::new("Export tracks…").size(theme::type_size::BODY)),
         );
         if name_control(response, "Export tracks")
             .hover_hint(
@@ -624,7 +619,7 @@ impl MixJamApp {
             .disabled_hint("Wait for the current export to finish.")
             .clicked()
         {
-            self.ask_path(FileRequest::ExportTracks);
+            self.ask_path(FileRequest::Song(SongFile::ExportTracks));
         }
     }
 
@@ -660,7 +655,7 @@ impl MixJamApp {
             .filter(|kind| board.is_on(*kind))
             .count();
         let changes = ui
-            .push_id(self.boards.master_view_generation, |ui| {
+            .push_id(self.boards.view_generation, |ui| {
                 mixer::show(
                     ui,
                     self.session.project(),
@@ -772,7 +767,7 @@ impl MixJamApp {
         let meters = self.boards.fx_meter_display.read();
         let solos = std::array::from_fn(|i| self.session.fx_solo(i));
         let action = ui
-            .push_id(self.boards.master_view_generation, |ui| {
+            .push_id(self.boards.view_generation, |ui| {
                 fx::show(ui, &buses, reveal, &meters, solos)
             })
             .inner;
@@ -843,7 +838,7 @@ impl MixJamApp {
         let reveal = self.boards.master_reveal.take();
         let chain = self.session.project().master;
         let action = ui
-            .push_id(self.boards.master_view_generation, |ui| {
+            .push_id(self.boards.view_generation, |ui| {
                 master::show(ui, &chain, &metering, reveal)
             })
             .inner;
@@ -878,7 +873,7 @@ impl MixJamApp {
             &mut active,
             &chain,
             &metering,
-            self.boards.master_view_generation,
+            self.boards.view_generation,
         );
         if let Some(updated) = outcome.chain {
             let cmd = EditCommand::SetMaster(updated);

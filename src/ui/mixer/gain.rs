@@ -77,7 +77,7 @@ impl FaderRange {
     }
 }
 
-pub(crate) fn gain_fraction(gain: f32) -> f32 {
+pub(super) fn gain_fraction(gain: f32) -> f32 {
     let low = db_to_amplitude(TAPER[0].1);
     if gain <= low {
         return TAPER[0].0 * gain / low;
@@ -92,7 +92,7 @@ pub(crate) fn gain_fraction(gain: f32) -> f32 {
     1.0
 }
 
-pub(crate) fn fraction_gain(fraction: f32) -> f32 {
+pub(super) fn fraction_gain(fraction: f32) -> f32 {
     let fraction = fraction.clamp(0.0, 1.0);
     if fraction <= TAPER[0].0 {
         return db_to_amplitude(TAPER[0].1) * fraction / TAPER[0].0;
@@ -196,7 +196,7 @@ impl GainEdit {
     }
 }
 
-pub(crate) fn gain_value(
+pub(super) fn gain_value(
     ui: &mut egui::Ui,
     rect: Rect,
     scale: f32,

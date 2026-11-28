@@ -73,7 +73,7 @@ impl MixJamApp {
         };
         let filter_active = !current.automation.filter.is_empty();
         let dynamics = scopes::Dynamics::read(&self.session, track);
-        let generation = self.boards.master_view_generation;
+        let generation = self.boards.view_generation;
         let name = format!("Track {} EQ", track + 1);
         let mut open = true;
         let mut event = WindowEvent::Action(Action::None);

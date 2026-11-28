@@ -325,28 +325,26 @@ fn the_sounds_panel_names_its_empty_list_and_offers_the_way_out() {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     // Headings paint in capitals.
-    assert!(shows_text(&output, "NO MATCHING SOUNDS"));
+    assert!(screen(&output).shows("NO MATCHING SOUNDS"));
     click_named(&ctx, &mut app, "Clear filters");
     assert!(app.sounds.search.is_empty() && app.sounds.group.is_none());
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert!(!shows_text(&output, "NO MATCHING SOUNDS"));
+    assert!(!screen(&output).shows("NO MATCHING SOUNDS"));
     app.session =
         Session::headless(Arc::new(Library::fixture(vec![])), Project::default()).unwrap();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert!(shows_text(&output, "NO SOUNDS"));
+    assert!(screen(&output).shows("NO SOUNDS"));
     assert!(has_control(&output, "Open sample libraries"));
 }
 
 #[test]
 fn a_sound_row_selects_previews_places_and_drags() {
-    #[derive(Debug, PartialEq)]
     struct Outcome {
         selected: Option<u32>,
         place_on_click: bool,
         clips: usize,
         dragging: bool,
-        previewing: bool,
         status: String,
     }
     let outcome = |app: &MixJamApp| Outcome {
@@ -354,22 +352,19 @@ fn a_sound_row_selects_previews_places_and_drags() {
         place_on_click: app.selection.place_on_click,
         clips: app.session.project().clips.len(),
         dragging: matches!(app.gestures.drag, Some(DragItem::Sample(1))),
-        previewing: app.session.is_previewing(),
         status: app.status.clone(),
     };
-    let act = |row: bool, action: &str| {
+    let act = |action: &str| {
         let (ctx, mut app) = fixture();
         ctx.enable_accesskit();
-        if row {
-            click_named(&ctx, &mut app, "Sounds");
-        }
+        click_named(&ctx, &mut app, "Sounds");
         app.selection.sample = None;
         app.selection.place_on_click = false;
         // An empty track, so a placed clip adds to the song.
         app.recording.track = 3;
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        assert_eq!(named_count(&output, "warm pulse 2"), usize::from(row));
-        let at = effects_control_rect(&output, "warm pulse 2").center();
+        assert_eq!(screen(&output).named_count("warm pulse 2"), 1);
+        let at = screen(&output).node("warm pulse 2").rect().center();
         let click = |app: &mut MixJamApp| {
             pointer(&ctx, app, at, true, egui::Modifiers::NONE);
             pointer(&ctx, app, at, false, egui::Modifiers::NONE);
@@ -406,12 +401,18 @@ fn a_sound_row_selects_previews_places_and_drags() {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         outcome(&app)
     };
-    // A click selects, a double-click selects too, Enter places, and a
-    // drag carries.
-    assert_eq!(act(true, "click").selected, Some(1));
-    assert_eq!(act(true, "double-click").selected, Some(1));
-    assert_eq!(act(true, "enter").clips, 3);
-    assert!(act(true, "drag").dragging);
+    // A click selects for placement and keeps the fixture status, a
+    // double-click previews, Enter places, and a drag carries.
+    let clicked = act("click");
+    assert_eq!(clicked.selected, Some(1));
+    assert!(clicked.place_on_click);
+    assert_eq!(clicked.status, "UI fixture");
+    let double_clicked = act("double-click");
+    assert_eq!(double_clicked.selected, Some(1));
+    assert_ne!(double_clicked.status, "UI fixture");
+    assert!(double_clicked.status.contains("warm pulse 2"));
+    assert_eq!(act("enter").clips, 3);
+    assert!(act("drag").dragging);
 }
 
 #[test]
@@ -486,7 +487,7 @@ fn open_sounds_header_is_uppercase_and_clears_fold_button() {
             Vec2::new(1440.0, 1000.0),
         );
         let title = text_rect(&output, "SOUNDS");
-        let fold = effects_control_rect(&output, "Fold the Sounds panel");
+        let fold = screen(&output).node("Fold the Sounds panel").rect();
         assert!(
             title.right() <= fold.left(),
             "{theme:?}: {title:?} must clear {fold:?}"

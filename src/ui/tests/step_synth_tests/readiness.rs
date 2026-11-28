@@ -81,7 +81,6 @@ impl Standalone {
                             )
                         })
                         .inner;
-                    let synth_mode = is_synth(state);
                     action = step_synth::show(
                         ui,
                         source(synth_mode),
@@ -161,7 +160,8 @@ fn step_synth_source_readiness_disables_audio_actions_but_keeps_draft_and_recove
             assert_eq!(
                 std::mem::discriminant(&action),
                 std::mem::discriminant(&expected),
-                "{label} must return its Session action without performing audio or file work in the view."
+                "{label} must return its Session action without performing audio or file work \
+                 in the view."
             );
             (output, _) = board.render(vec![]);
         }
@@ -272,7 +272,7 @@ fn standalone_synth_mode_enables_listen_and_save_without_sample_and_keeps_notes(
     app.step_synth.state.osc_octave = 0;
 
     let acid = step_synth_presets()
-        .into_iter()
+        .iter()
         .find(|p| p.name == "303 Acid Saw")
         .expect("303 Acid Saw preset");
     acid.apply(&mut app.step_synth.state);

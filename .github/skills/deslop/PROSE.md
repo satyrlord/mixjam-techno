@@ -25,7 +25,7 @@ Use these checks after the evidence pass. Form alone does not prove that a
 claim is true.
 
 - Use one word for one meaning. Use the term that the code uses.
-- Use simple, common words. Technical names and technical verbs are permitted.
+- Use simple, common words. You can use technical names and technical verbs.
 - Do not use phrasal verbs, contractions, idioms, or Latin abbreviations.
 - For an instruction or a rule, use the imperative, "must", or "do not". Do not
   use "should", "may", or "might". Use "can" only for ability or possibility.

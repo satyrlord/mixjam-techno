@@ -786,67 +786,18 @@ impl Watcher {
         );
         let advance = end.saturating_sub(self.written);
         self.written = end;
-        // A stalled stream supplies no new evidence. A gap larger than a
-        // window also breaks the run: the intervening audio was not read.
-        if advance == 0 || advance > samples as u64 {
-            self.noisy_samples = 0;
-        }
-        let mut fault = None;
-        // A window that the ring cannot fill yet is no reading.
-        if advance > 0 && self.recent.len() == samples {
-            let readings = self.detector.read(&self.recent);
-            let noisy = readings.iter().copied().filter(Reading::noisy).fold(
-                None::<Reading>,
-                |loudest, reading| match loudest {
-                    Some(loudest) if loudest.rms_dbfs >= reading.rms_dbfs => Some(loudest),
-                    _ => Some(reading),
-                },
-            );
-            let required = samples as u64 + samples as u64 / 2 * u64::from(NOISE_WINDOWS - 1);
-            let previous = self.noisy_samples;
-            self.noisy_samples = if noisy.is_none() {
-                0
-            } else if previous == 0 {
-                samples as u64
-            } else {
-                previous.saturating_add(advance)
-            };
-            if let Some(reading) = noisy
-                && previous < required
-                && self.noisy_samples >= required
-            {
-                fault = Some(format!(
-                    "Sustained broadband noise in the output: {:.1} dBFS RMS, spectral flatness {:.2}",
-                    reading.rms_dbfs, reading.flatness
-                ));
-            }
-            if let Ok(mut latest) = flight.readings.lock() {
-                *latest = readings;
-            }
-        }
-        let non_finite = flight.non_finite.load(Ordering::Relaxed);
-        if non_finite > self.non_finite {
-            fault = Some(format!(
-                "{} non-finite samples from the mixer were written as silence",
-                non_finite - self.non_finite
-            ));
-            self.non_finite = non_finite;
-        }
-        let errors = flight.stream_errors.load(Ordering::Relaxed);
-        if errors > self.stream_errors {
-            fault = Some("The audio stream reported an error".to_owned());
-            self.stream_errors = errors;
-        }
-        if let Some(fault) = fault {
+        let faults = [
+            self.check_noise(flight, samples, advance),
+            self.check_non_finite(flight),
+            self.check_stream_errors(flight),
+        ];
+        let mut capture = None;
+        for fault in faults.into_iter().flatten() {
             log("fault", fault.clone());
-            let allowed = self.pending.is_none()
-                && self
-                    .last
-                    .lock()
-                    .is_ok_and(|mut last| allow_automatic(&mut last, now));
-            if allowed {
-                self.pending = Some((now + AUTO_DELAY, format!("Automatic: {fault}")));
-            }
+            capture = Some(fault);
+        }
+        if let Some(fault) = capture {
+            self.schedule_capture(fault, now);
         }
         match &self.pending {
             Some((due, _)) if stopping || now >= *due => {
@@ -854,6 +805,94 @@ impl Watcher {
             }
             _ => None,
         }
+    }
+
+    fn check_noise(&mut self, flight: &Flight, samples: usize, advance: u64) -> Option<String> {
+        // A stalled stream supplies no new evidence. A gap larger than a
+        // window also breaks the run: the intervening audio was not read.
+        if advance == 0 {
+            self.noisy_samples = 0;
+            return None;
+        }
+        if advance > samples as u64 {
+            self.noisy_samples = 0;
+        }
+        // A window that the ring cannot fill yet is no reading.
+        if self.recent.len() != samples {
+            return None;
+        }
+        let readings = self.detector.read(&self.recent);
+        let noisy = loudest_noisy(&readings);
+        if let Ok(mut latest) = flight.readings.lock() {
+            *latest = readings;
+        }
+        let required = samples as u64 + samples as u64 / 2 * u64::from(NOISE_WINDOWS - 1);
+        let prev = self.noisy_samples;
+        self.noisy_samples = next_noisy_samples(prev, noisy.is_some(), samples as u64, advance);
+        let reading = noisy?;
+        (prev < required && self.noisy_samples >= required).then(|| {
+            format!(
+                "Sustained broadband noise in the output: {:.1} dBFS RMS, \
+                 spectral flatness {:.2}",
+                reading.rms_dbfs, reading.flatness
+            )
+        })
+    }
+
+    fn check_non_finite(&mut self, flight: &Flight) -> Option<String> {
+        let non_finite = flight.non_finite.load(Ordering::Relaxed);
+        if non_finite <= self.non_finite {
+            return None;
+        }
+        let added = non_finite - self.non_finite;
+        self.non_finite = non_finite;
+        Some(format!(
+            "{added} non-finite samples from the mixer were written as silence"
+        ))
+    }
+
+    fn check_stream_errors(&mut self, flight: &Flight) -> Option<String> {
+        let errors = flight.stream_errors.load(Ordering::Relaxed);
+        if errors <= self.stream_errors {
+            return None;
+        }
+        self.stream_errors = errors;
+        Some("The audio stream reported an error".to_owned())
+    }
+
+    fn schedule_capture(&mut self, fault: String, now: Instant) {
+        let allowed = self.pending.is_none()
+            && self
+                .last
+                .lock()
+                .is_ok_and(|mut last| allow_automatic(&mut last, now));
+        if allowed {
+            self.pending = Some((now + AUTO_DELAY, format!("Automatic: {fault}")));
+        }
+    }
+}
+
+fn loudest_noisy(readings: &[Reading]) -> Option<Reading> {
+    readings
+        .iter()
+        .copied()
+        .filter(Reading::noisy)
+        .reduce(|loudest, reading| {
+            if loudest.rms_dbfs >= reading.rms_dbfs {
+                loudest
+            } else {
+                reading
+            }
+        })
+}
+
+fn next_noisy_samples(previous: u64, noisy: bool, samples: u64, advance: u64) -> u64 {
+    if !noisy {
+        0
+    } else if previous == 0 {
+        samples
+    } else {
+        previous.saturating_add(advance)
     }
 }
 

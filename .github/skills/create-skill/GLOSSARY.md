@@ -48,7 +48,8 @@ task. A strong criterion is clear, checkable, and exhaustive.
 ### Post-completion steps
 
 Post-completion steps are the steps that come after the current step. If the
-agent can see later work, that work can pull attention from the current criterion.
+agent can see later work, that work can distract the agent from the current
+criterion.
 
 ### Reference
 
@@ -96,7 +97,7 @@ owner.
 ### Premature completion
 
 Premature completion ends a step before the step meets its criterion. Usually
-the criterion is not precise, or post-completion steps pull attention away.
+the criterion is not precise, or post-completion steps distract the agent.
 
 ### Duplication
 

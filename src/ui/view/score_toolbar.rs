@@ -75,10 +75,11 @@ impl MixJamApp {
         {
             self.score.last_follow_position = None;
         }
+        let mut bookmarks = self.session.options().show_section_bookmarks;
         let sections = toggled(
-            ui.toggle_value(&mut self.sections.bookmarks, "Sections"),
+            ui.toggle_value(&mut bookmarks, "Sections"),
             "Sections",
-            self.sections.bookmarks,
+            bookmarks,
         );
         if sections
             .hover_hint(
@@ -88,11 +89,8 @@ impl MixJamApp {
                  loops the section at the playhead.",
             )
             .changed()
-            && let Err(error) = self
-                .session
-                .remember_section_bookmarks(self.sections.bookmarks)
+            && let Err(error) = self.session.remember_section_bookmarks(bookmarks)
         {
-            self.sections.bookmarks = self.session.options().show_section_bookmarks;
             self.error(error);
         }
     }
@@ -216,7 +214,7 @@ impl MixJamApp {
 fn maximise_button(ui: &mut egui::Ui, on: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(30.0, 26.0), Sense::click());
     controls::icon_button_surface(ui, &response, on);
-    let color = rail_icon_color(ui, on);
+    let color = icon_ink(ui, on.then(|| roles().tools[0].1));
     let stroke = Stroke::new(1.5_f32, color);
     let mark = Rect::from_center_size(rect.center(), Vec2::splat(12.0));
     let arm = 4.0;

@@ -110,8 +110,7 @@ master gain, and then export again.
 
 ## Mastering
 
-Select **Mastering** in the lower panel to open the master
-pedalboard:
+Select **Mastering** in the tool rail to open the master pedalboard:
 
 1. The mix goes into the **Input** unit. Use **Trim** to set its level against
    the VU meter. After Trim, the board holds the mix to full scale. If the VU
@@ -144,12 +143,11 @@ scope for some pedals:
 - Stereo imaging shows a live M/S vectorscope and stereo correlation bar.
 
 The Bus compressor has three more dials in this window. **SC HPF** removes
-low frequencies from what the compressor listens to, so the kick does not
-pull down the full mix. **Mix** blends the compressed mix with the dry mix.
-**Makeup** adds level after the compression. The Limiter has a **Style**
-selector. **Transparent** only limits. **Punchy** and **Modern** also shave
-the loudest peaks softly before the limiter, and recover faster after a
-transient.
+low frequencies from the compressor detector, so the kick does not lower the
+full mix. **Mix** blends the compressed mix with the dry mix. **Makeup** adds
+level after the compression. The Limiter has a **Style** selector.
+**Transparent** only limits. **Punchy** and **Modern** also shave the loudest
+peaks softly before the limiter, and recover faster after a transient.
 
 ### Key dials
 
@@ -169,9 +167,9 @@ A muted key track is silent.
 
 The **Preset** selector loads a factory board: Subtle, Revive, Loud, or one of
 sixteen genre boards. A preset sets all pedals and their order, and it
-switches the Booster pedals off. It keeps your Trim, so a mix that you trimmed
-down stays down. It also keeps the keys of the pedals. Undo restores the board
-before the preset.
+switches the Booster pedals off. It keeps your Trim, so a mix that you lowered
+stays at that level. It also keeps the keys of the pedals. Undo restores the
+board before the preset.
 
 **Bypass all**, beside the selector, skips the full board, Trim included, for
 playback and export. Use it to master the exported mix in a different

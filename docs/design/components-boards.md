@@ -2,7 +2,7 @@
 
 ## Mixer
 
-In Vintage, Mixer uses compact ivory strips in a graphite surround; Studio and
+In Vintage, Mixer uses compact ivory strips in a graphite surround. Studio and
 Aero paint strips in their theme surfaces. Track identity and gain are first in
 the hierarchy. Strips show only for occupied tracks. Track and Master strips are
 108 points wide. Master stays outside the horizontal track scroller, and the
@@ -16,8 +16,8 @@ L/R routing uses small named toggle buttons with live enabled indicators. Two
 rows of buttons are at the foot of a track strip:
 
 - The upper row: a 26 by 24-point EQ button, Mute, and Solo. The EQ button
-  fills amber while the EQ, drive, compressor, or ducker is on, or while
-  width, bass mono, or filter settings differ from their defaults.
+  fills amber while the EQ, drive, compressor, or ducker is on. It also fills
+  amber when width, bass mono, or filter settings differ from defaults.
 - The lower row: polarity, L, and R.
 
 The status line under pan tells why a track is silent. The order is Muted, then
@@ -32,24 +32,28 @@ not become silent when it increases.
 
 Master uses the same dB presentation and stays outside the scroller. Its name
 uses the heading face at the 15-point section size, so it ranks above the
-13-point track names. Its
-summary line gives the pedalboard state: Bypassed, No pedals on, or the count
-of pedals that are on. In place of pan and routing, it shows the master meter:
-the Mastering true-peak bar (-24 to 0 dBTP, with the peak hold and the -1 dBTP
-line), the highest true peak of the playback in dBTP, and the OVER lamp. The
-lamp shares its latch with Mastering; a click on either clears it. Under them,
-an 80 by 24-point Bypass button, in line with the Edit buttons of the return
-strips, has a lamp bar over its label like M, S, L, and R. It lights and the
-face fills amber while the master pedalboard is on bypass. A Mastering board
-on bypass draws at 45% opacity and stays usable.
+13-point track names. Its summary line gives the pedalboard state: Bypassed, No
+pedals on, or the count of pedals that are on. In place of pan and routing,
+Master shows the master meter:
+
+- the Mastering true-peak bar (-24 to 0 dBTP, with peak hold and the -1 dBTP
+  line),
+- the highest true peak of the playback in dBTP,
+- the OVER lamp.
+
+The lamp shares its latch with Mastering. A click on either clears it. Under
+the meter sits an 80 by 24-point Bypass button, aligned with the return-strip
+Edit buttons. Like M, S, L, and R, it shows a lamp bar over its label. The lamp
+lights and the face fills amber while the master pedalboard is on bypass. A
+Mastering board on bypass draws at 45% opacity and stays usable.
 
 ### Channel Strip window
 
 The `Track N EQ` window uses the Utility palette and the shared instrument
 painters. Its header selects the track, shows the processing states, and
-resets the EQ. The next row shows the EQ response from 20 Hz to 20 kHz, the
-static Drive transfer curve, and separate gain-reduction histories for the
-compressor and ducker. The Inspector uses the same EQ response painter.
+resets the EQ. The next row shows the 20 Hz to 20 kHz EQ response and the
+static Drive transfer curve. It also shows separate gain-reduction histories
+for the compressor and ducker. The Inspector uses the same EQ response painter.
 
 The EQ bay groups its dials by band in signal order and has a cut slope
 selector. Under it, Drive, Compressor & Stereo, and Filter & Ducker group
@@ -88,9 +92,9 @@ The bottom segment maps linear amplitude to exact zero. The other segments
 interpolate in dB. Thus 72% of the travel serves -24 through +12 dB. The scale
 marks useful values and does not spread very quiet settings over most of the
 rail. Its labels are +12, 0, −12, −24, and −inf, with the minus sign U+2212
-and no tick marks; a tick before a minus sign reads as a second minus. The 0
-label sits left of the rail, beside the Unity button. These knots record the current
-implementation, not a universal DAW taper.
+and no tick marks. A tick before a minus sign reads as a second minus. The 0
+label sits left of the rail, beside the Unity button. These knots record the
+current implementation, not a universal DAW taper.
 
 ### Strip controls
 
@@ -137,19 +141,18 @@ readout (including 3-band L/M/H bars on Multiband), and Edit. The signal-order
 strip scrolls to a card on click and opens its editor on double-click. The
 floating Mastering deep edit window uses the shared shell and gives each pedal
 access to its full set of controls. Both Deep Edit windows take the size of
-their controls: they have no resize handles and no scroll bars, and on a small
-screen they extend past its edge. Its dial grid uses compact dials, and the
-Tape speed dial there has the same compact face as its neighbours. Two curves
-show the current settings: the saturation transfer curve and the 20 Hz to
-20 kHz EQ magnitude curve. Live scopes show the playback: GR history, 3-band
-GR, and a rotated M/S stereo vectorscope with phase correlation.
+their controls, with no resize handles or scroll bars. On a small screen, they
+extend past its edge. Its dial grid uses compact dials, and the Tape speed dial
+there has the same compact face as its neighbors. Two curves show the current
+settings: the saturation transfer curve and the 20 Hz to 20 kHz EQ magnitude
+curve. Live scopes show the playback: GR history, 3-band GR, and a rotated M/S
+stereo vectorscope with phase correlation.
 
-Each pedal paints its own procedural hardware motif and scoped knob caps (see
-[Colors](colors.md#mastering-board-and-fx-rack)): graphic grids, stepped
-frames, wood cheeks, tube vents, brushed aluminum curves, recessed rack decks,
-radial sunbursts, atmospheric gradients, tape decks, phase bezels, and 3-band
-wells. Studio paints them as matte color blocks, Aero as molded plastic, and
-Vintage as 3D brushed metal. All three themes use the same layout and controls.
+Each pedal paints its own procedural hardware motif and scoped knob caps.
+[Colors](colors.md#mastering-board-and-fx-rack) lists all 13 pedal motifs and
+their knob styles. Studio paints them as matte color blocks, Aero as molded
+plastic, and Vintage as 3D brushed metal. All three themes use the same layout
+and controls.
 
 ## FX returns board and Deep Edit
 
@@ -158,24 +161,24 @@ a 960-point window. At the lower panel's default height the cards fit the
 board's height, with no vertical scroll bar. If other panels reduce the room,
 the row scrolls horizontally. From top to bottom, each card has these rows:
 
-1. The header: the bus name and In at the left; S, Lim, and Edit at the right.
-   In, S, and Lim are the quiet bus switches, with the same labels, lamps, and
-   struck-off state. Edit opens the bus in the floating FX Deep Edit window.
-   Its width follows its label, so the full word shows.
+1. The header places the bus name and In at the left, and S, Lim, and Edit at
+   the right. In, S, and Lim are the quiet bus switches, with the same labels,
+   lamps, and struck-off state. Edit opens the bus in the floating FX Deep Edit
+   window. Its width follows its label, so the full word shows.
 2. The effect and preset selectors, at about 34% and 66% of the width. The
    effect shows its short name, such as Delay.
 3. Up to four main dials in equal columns, at most 76 points each. Each value
-   window keeps 4 points from its neighbours. When a value does not fit its
-   window, the window writes kilohertz as "k", such as "7.80k", and then drops
-   the space before the unit, such as "12.0dB". In Sync mode, the delay's time
-   dial steps through the note lengths, and the note length sits in the value
-   row.
+   window keeps 4 points from its neighbors. When a value does not fit its
+   window, kilohertz shortens to "k", such as "7.80k". If it still overflows,
+   the window drops the space before the unit, such as "12.0dB". In Sync mode,
+   the delay's time dial steps through the note lengths, and the note length
+   sits in the value row.
 4. The return meters and Clear tail, 26 points high. The meter has lanes with
-   8.5-point letters: L and R peaks from -48 to 0 dBFS, with breaks at -24 and
-   -12 dB, and D for the ducker's gain reduction. The D lane shows only while
-   the bus's duck amount is above zero. A silent lane still shows its track.
-   The right end shows the limiter's gain reduction, or a dot that lights while
-   the tail rings.
+   8.5-point letters. L and R show peaks from -48 to 0 dBFS, with breaks at
+   -24 and -12 dB. D shows the ducker's gain reduction. The D lane shows only
+   while the bus's duck amount is above zero. A silent lane still shows its
+   track. The right end shows the limiter's gain reduction, or a dot that
+   lights while the tail rings.
 
 The board toolbar also provides Clear all FX tails. Each effect paints its own
 procedural motif and scoped knob caps (see
@@ -186,15 +189,20 @@ procedural motif and scoped knob caps (see
 - Aetherform Reverb: a cosmic nebula starfield on indigo and violet.
 - Emberform Drive: a stepped drive rail on crimson and amber.
 - Empty slot: a beveled, recessed empty bay that holds one key for each
-  effect, each with the lamp colour of its pedal. An empty bus shows no
+  effect, each with the lamp color of its pedal. An empty bus shows no
   dials or meter, and its Input, Limiter, and Edit are off.
 
-An inactive or empty unit dims its enclosure. A choice of four options or
-fewer is a strip of keys, with the chosen key lit in the pedal's accent; a
-longer list is a menu. FX deep edit groups the
-effect's controls and shows the Emberform Drive transfer curve, the
-Echoform Delay stereo repeat preview, or the Aetherform Reverb Decay & Space
-scope. That scope shows the pre-delay and the bass, middle, and treble decay
+An inactive or empty unit dims its enclosure. A choice of four options or fewer
+uses a strip of keys, with the chosen key lit in the pedal's accent. A longer
+list uses a menu.
+
+FX deep edit groups the controls of the selected effect and shows its scope:
+
+- Emberform Drive: transfer curve,
+- Echoform Delay: stereo repeat preview,
+- Aetherform Reverb: Decay & Space scope.
+
+The Reverb scope shows the pre-delay and the bass, middle, and treble decay
 curves. Its footer gives the plotted time range and the decay times. A separate
 plot shows the left-channel early reflections after the pre-delay. The bus
 buttons select the controls and meters for that bus. Link L/R pairs Echoform's

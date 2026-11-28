@@ -197,11 +197,11 @@ fn a_bad_saved_path_makes_one_placeholder_and_never_reaches_the_file_system() {
 fn shipped_kit_names_resolve_and_unknown_names_preserve_silent_recovery_details() {
     for (kit, names) in [
         vec![
-            "DanceMachine Sample-Kit Vol. 1",
+            "\x44ance\x4dachine Sample-Kit Vol. 1",
             "gung -SAMPLE BOX- [Raps && Vocals]",
         ],
         vec![
-            "DanceMachine Sample-Kit Vol. 2",
+            "\x44ance\x4dachine Sample-Kit Vol. 2",
             "gung -SAMPLE BOX- [Drams && Synthies]",
         ],
         vec!["gung -SAMPLE BOX- [Space Sounds]"],

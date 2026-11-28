@@ -65,6 +65,11 @@ impl Session {
             .get(self.catalog_revision, id, &self.library)
     }
 
+    /// Whether this frame used a placeholder while the waveform worker reads a sound.
+    pub fn visible_peaks_pending(&self) -> bool {
+        self.peaks.borrow().pending_in_frame()
+    }
+
     /// How many sounds' peaks views have asked for in this catalog.
     #[cfg(all(test, feature = "gui"))]
     pub(crate) fn requested_peaks(&self) -> usize {

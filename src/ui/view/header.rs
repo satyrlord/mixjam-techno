@@ -9,7 +9,7 @@ const TRANSPORT_TITLE_SIZE: f32 = 15.0;
 
 const TRANSPORT_TITLE_FLOOR: f32 = 9.0;
 
-/// The transport row inside the panel's 10-point vertical margins.
+/// The transport row inside the panel's 8-point vertical margins.
 const TRANSPORT_ROW_HEIGHT: f32 = 48.0;
 
 /// Transport buttons are square. In a compact window they narrow when the song
@@ -78,6 +78,21 @@ impl MixJamApp {
         // edit does not move the controls.
         let rest_id = egui::Id::new(("transport-rest-width", compact));
         let rest = ui.ctx().data(|data| data.get_temp::<f32>(rest_id));
+        let (name, button) = self.transport_title(ui, rest, compact);
+        ui.add_space(if compact { 4.0 } else { 12.0 });
+        self.loop_button(ui, button);
+        self.playback_controls(ui, button);
+        self.recording_controls(ui, button, icons, compact);
+        self.position_and_tempo(ui, compact);
+        let measured = self.header_actions(ui, icons, compact, name, button);
+        if rest.is_none_or(|rest| (rest - measured).abs() > 0.5) {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(rest_id, measured));
+            ui.ctx().request_discard("The transport layout changed.");
+        }
+    }
+
+    fn transport_title(&self, ui: &mut egui::Ui, rest: Option<f32>, compact: bool) -> (Rect, f32) {
         let available = ui.available_width();
         let room =
             |button: f32| available - rest.unwrap_or_default() - TRANSPORT_BUTTON_COUNT * button;
@@ -99,6 +114,18 @@ impl MixJamApp {
         // The saved name lays out in the slot sized for the marked one: alone
         // it could fit one row wider than the slot.
         let galley = transport_title_galley(ui, &shown, fit, (slot.x + 0.5).min(width));
+        let name = self.paint_song_title(ui, fit, slot, &shown, galley);
+        (name, button)
+    }
+
+    fn paint_song_title(
+        &self,
+        ui: &mut egui::Ui,
+        fit: TitleFit,
+        slot: Vec2,
+        shown: &str,
+        galley: std::sync::Arc<egui::Galley>,
+    ) -> Rect {
         // Under a name on one line at full size, the song's length, where it
         // fits the name's room.
         let meta = (fit.size >= TRANSPORT_TITLE_SIZE && galley.rows.len() == 1)
@@ -124,10 +151,14 @@ impl MixJamApp {
             );
         }
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, title_text(&shown))
+            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, title_text(shown))
         });
-        ui.add_space(if compact { 4.0 } else { 12.0 });
-        let sections = self.sections.bookmarks && !self.session.project().sections.is_empty();
+        name
+    }
+
+    fn loop_button(&mut self, ui: &mut egui::Ui, button: f32) {
+        let sections = self.session.options().show_section_bookmarks
+            && !self.session.project().sections.is_empty();
         if transport_button(
             ui,
             button,
@@ -152,6 +183,9 @@ impl MixJamApp {
             let result = self.session.edit(EditCommand::SetLoop(region));
             self.apply(result);
         }
+    }
+
+    fn playback_controls(&mut self, ui: &mut egui::Ui, button: f32) {
         if transport_button(ui, button, TransportIcon::Start, false, "Go to start").clicked() {
             self.seek(0);
         }
@@ -161,6 +195,17 @@ impl MixJamApp {
         if transport_button(ui, button, TransportIcon::Stop, false, "Stop").clicked() {
             self.stop();
         }
+        self.play_pause_button(ui, button);
+        if transport_button(ui, button, TransportIcon::Forward, false, "Forward one bar").clicked()
+        {
+            self.seek(self.session.cursor_tick().saturating_add(TICKS_PER_BAR));
+        }
+        if transport_button(ui, button, TransportIcon::End, false, "Go to end").clicked() {
+            self.seek(self.session.project().end_tick());
+        }
+    }
+
+    fn play_pause_button(&mut self, ui: &mut egui::Ui, button: f32) {
         let play = transport_button(
             ui,
             button,
@@ -186,13 +231,15 @@ impl MixJamApp {
                 self.start_playback();
             }
         }
-        if transport_button(ui, button, TransportIcon::Forward, false, "Forward one bar").clicked()
-        {
-            self.seek(self.session.cursor_tick().saturating_add(TICKS_PER_BAR));
-        }
-        if transport_button(ui, button, TransportIcon::End, false, "Go to end").clicked() {
-            self.seek(self.session.project().end_tick());
-        }
+    }
+
+    fn recording_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        button: f32,
+        icons: Option<&RailIcons>,
+        compact: bool,
+    ) {
         if transport_button(
             ui,
             button,
@@ -219,6 +266,9 @@ impl MixJamApp {
         }
         let occupied = self.session.project().occupied_tracks();
         recording_destination(ui, &mut self.recording.track, &occupied);
+    }
+
+    fn position_and_tempo(&mut self, ui: &mut egui::Ui, compact: bool) {
         ui.add_space(if compact { 2.0 } else { 10.0 });
         transport_position(
             ui,
@@ -234,20 +284,27 @@ impl MixJamApp {
         ui.add_space(if compact { 2.0 } else { 10.0 });
         ui.label(egui::RichText::new("BPM").color(roles().muted));
         let mut bpm = self.session.project().bpm;
-        if name_control(
-            bpm_picker(
-                ui,
-                "Project BPM",
-                &mut bpm,
-                if compact { 64.0 } else { 88.0 },
-            ),
+        if bpm_picker(
+            ui,
             "Project BPM",
+            &mut bpm,
+            if compact { 64.0 } else { 88.0 },
         )
         .changed()
         {
             let result = self.session.edit(EditCommand::SetTempo(bpm));
             self.apply(result);
         }
+    }
+
+    fn header_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        icons: Option<&RailIcons>,
+        compact: bool,
+        name: Rect,
+        button: f32,
+    ) -> f32 {
         // Undo, Redo and Help against the right edge.
         let action_width = if compact { 32.0 } else { 40.0 };
         let help_gap = if compact { 4.0 } else { 8.0 };
@@ -279,11 +336,7 @@ impl MixJamApp {
         if action(ui, RailIcon::Help, "Help", true).clicked() {
             self.help.main = !self.help.main;
         }
-        if rest.is_none_or(|rest| (rest - measured).abs() > 0.5) {
-            ui.ctx()
-                .data_mut(|data| data.insert_temp(rest_id, measured));
-            ui.ctx().request_discard("The transport layout changed.");
-        }
+        measured
     }
 }
 

@@ -35,7 +35,17 @@ pub(in super::super) fn toolbar(
         Pos2::new(x + 12.0, rect.top() + 1.0),
         Vec2::new(128.0, 26.0),
     );
-    if missing && button(&mut strip, details, "Import details", true, false).clicked() {
+    if missing
+        && controls::button_at(
+            &mut strip,
+            details,
+            "Import details",
+            "Import details",
+            controls::ButtonRole::Secondary,
+            true,
+        )
+        .clicked()
+    {
         Action::Details
     } else {
         action

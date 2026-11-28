@@ -7,7 +7,7 @@ use legacy_format::packed::{self, DecodeOptions, HeaderKind};
 use std::{
     fs,
     io::{Read, Seek, SeekFrom},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 impl Library {
@@ -27,85 +27,46 @@ impl Library {
             .sources
             .get(&id)
             .ok_or("The sample has no audio source.")?;
-        let archive_path = match source {
+        match source {
             AudioSource::Wave {
                 path,
                 origin: Some(Product::T1),
-            } => return read_t1_wave(path),
-            AudioSource::Wave { path, .. } => return crate::audio::read_wav(path),
-            AudioSource::T1Packed { path } => return read_packed_file(path),
-            AudioSource::Archive { path } => path,
-        };
-        if sample.length > packed::MAX_PACKED_BYTES {
-            return Err("The compressed sample is too large.".into());
+            } => read_t1_wave(path),
+            AudioSource::Wave { path, .. } => crate::audio::read_wav(path),
+            AudioSource::Packed { path } => read_packed_file(path),
+            AudioSource::Archive { path } => read_archive_sample(path, sample),
         }
-        let mut archive = fs::File::open(archive_path)
-            .map_err(|e| format!("Cannot read the original sample archive: {e}"))?;
-        archive
-            .seek(SeekFrom::Start(sample.offset))
-            .map_err(|e| e.to_string())?;
-        let mut bytes = vec![0; sample.length as usize];
-        archive.read_exact(&mut bytes).map_err(|e| e.to_string())?;
-        let samples = decode_archive_record(&bytes, sample.frame_count)?;
-        Ok(crate::audio::Pcm {
-            sample_rate: legacy_format::NATIVE_SAMPLE_RATE,
-            channels: 1,
-            samples: samples
-                .into_iter()
-                .map(|sample| sample as f32 / 32768.0)
-                .collect(),
-        })
     }
+}
 
-    #[cfg(test)]
-    pub fn step_synth_sources(&self) -> Result<Vec<(PathBuf, String)>, String> {
-        if !self.wav_roots.is_empty() {
-            return Ok(self
-                .samples
-                .iter()
-                .filter_map(|sample| {
-                    sample
-                        .wav_path
-                        .as_ref()
-                        .map(|path| (path.clone(), sample.name.clone()))
-                })
-                .collect());
-        }
-        let packed = self
-            .archive_path
-            .parent()
-            .ok_or("The original archive path is invalid.")?;
-        let installation = packed
-            .parent()
-            .ok_or("The original archive path is invalid.")?;
-        let text = super::decode_1252(
-            &fs::read(installation.join("\x65jay").join("\x48ypsound"))
-                .map_err(|e| e.to_string())?,
-        );
-        let mut lines: Vec<_> = text.lines().collect();
-        while lines.last() == Some(&"") {
-            lines.pop();
-        }
-        if !lines.len().is_multiple_of(3) {
-            return Err("The generator source index has an incomplete record.".into());
-        }
-        let mut sources = Vec::new();
-        for row in lines.as_chunks::<3>().0 {
-            let relative = Path::new(row[0]);
-            if relative
-                .components()
-                .any(|component| !matches!(component, std::path::Component::Normal(_)))
-            {
-                return Err("The generator source index contains an invalid path.".into());
-            }
-            let path = packed.join(relative);
-            if !path.is_file() {
-                return Err(format!("Generator source {} is missing.", path.display()));
-            }
-            sources.push((path, row[1].trim().to_string()));
-        }
-        Ok(sources)
+fn read_archive_sample(
+    archive_path: &Path,
+    sample: &super::Sample,
+) -> Result<crate::audio::Pcm, String> {
+    let bytes = read_archive_bytes(archive_path, sample)?;
+    let samples = decode_archive_record(&bytes, sample.frame_count)?;
+    Ok(crate::audio::Pcm {
+        sample_rate: legacy_format::NATIVE_SAMPLE_RATE,
+        channels: 1,
+        samples: samples
+            .into_iter()
+            .map(|sample| sample as f32 / 32768.0)
+            .collect(),
+    })
+}
+
+fn read_archive_bytes(archive_path: &Path, sample: &super::Sample) -> Result<Vec<u8>, String> {
+    if sample.length > packed::MAX_PACKED_BYTES {
+        return Err("The compressed sample is too large.".into());
     }
+    let mut archive = fs::File::open(archive_path)
+        .map_err(|e| format!("Cannot read the original sample archive: {e}"))?;
+    archive
+        .seek(SeekFrom::Start(sample.offset))
+        .map_err(|e| e.to_string())?;
+    let mut bytes = vec![0; sample.length as usize];
+    archive.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes)
 }
 
 /// Decode one archive record. The catalog's frame count must be the count that
@@ -134,7 +95,7 @@ pub(super) fn read_t1_wave(path: &Path) -> Result<crate::audio::Pcm, String> {
         return Err("The WAV file is larger than 2 GiB.".into());
     }
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let wave = legacy_format::playback::FileSample::from_wave(PathBuf::from("import.wav"), &bytes)
+    let wave = legacy_format::playback::FileSample::from_wave(Path::new("import.wav"), &bytes)
         .map_err(|e| e.to_string())?;
     let samples = wave
         .samples()

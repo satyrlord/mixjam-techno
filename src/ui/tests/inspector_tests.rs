@@ -91,12 +91,20 @@ fn the_inspector_shows_the_song_a_track_one_clip_or_several_clips() {
     assert!(app.session.layout().inspector && app.panels.room.inspector);
 
     // Nothing selected: the song, its categories and sections.
+    app.score.zoom = 2.0;
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let before_offset = app.score.view.unwrap().offset;
     assert_eq!(app.inspector_page(), inspector::Page::Song);
     text_rect(&output, "CATEGORIES");
     text_rect(&output, "SECTIONS");
     assert!(has_control(&output, "Go to Intro, bar 1"));
     click_named(&ctx, &mut app, "Go to Drop, bar 9");
+    let view = app.score.view.unwrap();
+    assert!(
+        view.offset > before_offset,
+        "Drop must scroll the score: {view:?}"
+    );
+    assert_eq!(app.session.cursor_tick(), 0);
 
     // A track: its channel processing.
     click_named(&ctx, &mut app, "Show track 1 in the Inspector");
@@ -829,7 +837,7 @@ fn open_inspector_header_is_uppercase_beside_its_fold_button() {
         let size = Vec2::new(1440.0, 1000.0);
         let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         let title = text_rect(&output, "INSPECTOR");
-        let fold = effects_control_rect(&output, "Fold the Inspector");
+        let fold = screen(&output).node("Fold the Inspector").rect();
         assert!(
             title.right() <= fold.left(),
             "{theme:?}: {title:?} must clear {fold:?}"
@@ -868,9 +876,12 @@ fn inspector_fade_duration_and_curve_fit_side_by_side() {
         frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         for (edge, label) in [("in", "Exponential"), ("out", "Equal power")] {
-            let duration =
-                effects_control_rect(&output, &format!("Inspector clip fade {edge} (beats)"));
-            let curve = effects_control_rect(&output, &format!("Inspector clip fade {edge} curve"));
+            let duration = screen(&output)
+                .node(&format!("Inspector clip fade {edge} (beats)"))
+                .rect();
+            let curve = screen(&output)
+                .node(&format!("Inspector clip fade {edge} curve"))
+                .rect();
             assert!(
                 duration.right() < curve.left(),
                 "{theme:?}: {duration:?}, {curve:?}"

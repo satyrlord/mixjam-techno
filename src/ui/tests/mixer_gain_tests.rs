@@ -293,7 +293,7 @@ fn mixer_numeric_silence_origin_preserves_focus_and_exact_entries() {
             0.0,
             "Blurring after a decrease from silence must not commit a finite draft."
         );
-        let rect = effects_control_rect(&output, "Track 1 gain value");
+        let rect = screen(&output).node("Track 1 gain value").rect();
         let pos = rect.center();
         frame(
             &ctx,
@@ -515,7 +515,8 @@ fn mixer_gain_pan_and_routes_support_accessibility_and_keyboard_input() {
         let expected_gain = 10.0_f32.powf(expected_db / 20.0);
         assert!(
             (app.session.project().tracks[0].gain - expected_gain).abs() < 0.000_001,
-            "{key:?} with {modifiers:?} must set {expected_db} dB; lowering silence must keep exact zero."
+            "{key:?} with {modifiers:?} must set {expected_db} dB; \
+             lowering silence must keep exact zero."
         );
         assert!(
             app.session.project().tracks[0].polarity_inverted,
@@ -642,7 +643,8 @@ fn mixer_gain_taper_reaches_silence_and_favors_musically_useful_levels() {
         let restored = range.gain(range.fraction(gain));
         assert!(
             (restored - gain).abs() <= gain * 0.000_01,
-            "The rail must round-trip small positive amplitudes without an artificial silence floor."
+            "The rail must round-trip small positive amplitudes \
+             without an artificial silence floor."
         );
     }
 }
@@ -656,7 +658,15 @@ fn a_focused_send_knob_leaves_space_to_the_transport() {
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     focus_control(&ctx, &mut app, &output, "Track 1 send FX 1");
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let focused = ctx.memory(|memory| memory.focused());
-    assert!(focused.is_some());
-    assert_eq!(controls::arrow_key_focus(&ctx), focused);
+    app.status.clear();
+    app.status_error = false;
+    app.session.take_notice();
+    frame(
+        &ctx,
+        &mut app,
+        vec![key_event(egui::Key::Space, egui::Modifiers::NONE)],
+        egui::Modifiers::NONE,
+    );
+    assert!(app.status_error && app.status.contains("Audio output is unavailable"));
+    assert_eq!(app.session.project().tracks[0].sends[0], 0.0);
 }

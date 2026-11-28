@@ -10,7 +10,7 @@ when there is no profile:
 
 - Form and section contrast. Each section does its job. The intro sets the
   world of the song. A build-up builds. A chorus lifts. A breakdown breathes.
-  A riser pays off on its downbeat. The outro lets go.
+  A riser resolves on its downbeat. The outro releases the song.
 - Turnover and layering against the habits and the lane budget of the profile.
 - Transitions: fills, risers, filtered entries, stops, and fades.
 - Motif and harmony: the key, the progression, the tension and its release,

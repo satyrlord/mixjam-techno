@@ -34,9 +34,13 @@ generic targets when there is no profile:
 
 Read your inputs in [Role inputs](REFERENCE-INPUTS.md#role-inputs).
 
-Measure what the report does not give: solo renders of lane groups, sample
-steps at joins, and band levels in each section. Use `master.py` to test a
-board change, and `stereo.py` for mono safety.
+Measure what the report does not give:
+
+- solo renders of lane groups.
+- sample steps at joins.
+- band levels in each section.
+
+Use `master.py` to test a board change, and `stereo.py` for mono safety.
 
 Fix a mix problem in the mix. Propose a board change only for a problem that
 is in the master. The board settings are the work of the mastering engineer.

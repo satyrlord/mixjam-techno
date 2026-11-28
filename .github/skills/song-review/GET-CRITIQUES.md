@@ -14,9 +14,9 @@ launch a critic for one small change.
 
 1. Select the roles of the round. The Improvement loop needs the composition
    critic, the mix critic, and the blind rater. Evaluation needs only the
-   requested roles. Add the rhythm critic if the song has drums,
-   glitches, or ratchets. Do this only when the user or the artist profile
-   asks for a rhythm review.
+   requested roles. If the user or artist profile asks for a rhythm review,
+   check whether the song has drums, glitches, or ratchets. If it does, add the
+   rhythm critic.
    Completion criterion: The plan lists each role of the round, or the report
    says that no role applies.
 2. Write a brief for each selected role. Give it its role and the review folder.
@@ -40,11 +40,11 @@ launch a critic for one small change.
    [audibility bar](REFERENCE-NOTES.md#audibility-bar). Each proposed setting
    is inside its [control range](REFERENCE-CONTROLS.md#control-ranges), or the
    merged list names the limit.
-5. If the user or the artist profile asks for a Devil's advocate review, wait
-   for all other critiques of the round. Then write its brief as in substep 2.
-   Launch `song-devils-advocate` as a fresh agent.
+5. If the user or profile asks for a Devil's advocate review, wait for all
+   other critiques of the round. Then write its brief as in substep 2. Launch
+   `song-devils-advocate` as a fresh agent.
    Completion criterion: Its output follows `DEVILS-ADVOCATE.md`, and no
-   proposal goes against an owner decision or a standing note.
+   proposal conflicts with an owner decision or a standing note.
 
 The agents are in `.claude/agents/` for Claude Code and in `.codex/agents/` for
 Codex. The Codex names use underscores, for example `song_composition_critic`.

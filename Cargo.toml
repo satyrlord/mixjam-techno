@@ -1,6 +1,6 @@
 [package]
 name = "mixjam-techno"
-version = "1.152.0"
+version = "1.153.0"
 edition = "2024"
 description = "Native 64-track loop sequencer for classic sample libraries and songs"
 
@@ -25,7 +25,7 @@ image = { version = "=0.25.10", optional = true, default-features = false, featu
 deunicode = "=1.6.2"
 ureq = { version = "3", optional = true, default-features = false, features = ["rustls"] }
 
-# The version that cpal already uses, for the playback thread's priority.
+# The version that cpal already uses, for thread priority, atomic file moves, and local time.
 [target.'cfg(windows)'.dependencies]
 windows = { version = "=0.54.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 

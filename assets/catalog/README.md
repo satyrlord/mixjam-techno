@@ -27,12 +27,21 @@ Each catalog file (format 3) has these fields:
 - `fingerprint`: `catalog::fingerprint` of the sources
 - `samples`
 
-A file with an unknown or repeated field does not load. Each sample has
-`native_id`, `code` (its archive code), `label_key`, `group_name` (its
-category), `bars`, `source_bpm`, `frame_count` and `pcm_digest`. The
-`pcm_digest` field is optional. Catalogs of several releases of one product
-merge if they agree on every shared native ID. A catalog that conflicts does
-not load. Format 2 files, which held names and paths, do not load.
+A file with an unknown or repeated field does not load. Each sample has these
+fields:
+
+- `native_id`
+- `code`: its archive code
+- `label_key`
+- `group_name`: its category
+- `bars`
+- `source_bpm`
+- `frame_count`
+- `pcm_digest` (optional)
+
+Catalogs of several releases of one product merge if they agree on every shared
+native ID. A catalog that conflicts does not load. Format 2 files, which held
+names and paths, do not load.
 
 To regenerate the catalogs, use a research machine with configured original
 providers. Put each installation in `local-data/installations`, or set
@@ -50,7 +59,7 @@ for the song tools. Those files never ship.
 
 Each identity can carry `pcm_digest`. It is the first 128 bits of SHA-256 over
 the first differences of the declared-length mono PCM16 of the original, without
-the final frame (`catalog::pcm_identity`). For a stand-alone packed file with a
+the final frame (`catalog::pcm_identity`). For a standalone packed file with a
 metadata header, the declared frames start after the pending initial sample.
 They are zero-padded like the cleared buffer of the original. A WAV whose audio
 has that digest is the sample, whatever its filename or folder. A constant
@@ -78,9 +87,9 @@ A native code filename takes precedence over a label and over a folder hint. If
 a label maps one WAV to several native identities, the WAV stays unresolved. A
 folder named for one product, or a known extracted folder name, limits label
 matching to that product. Without that folder context, cross-product collisions
-stay unresolved. The app keeps unresolved files available as ordinary WAVs. If
-several files match the same native identity by name, that identity stays
-unresolved.
+stay unresolved. The application keeps unresolved files available as ordinary
+WAVs. If several files match the same native identity by name, that identity
+stays unresolved.
 
 Original catalog bar counts and tempos apply to identified native samples.
 For other WAVs, the application uses authenticated folder evidence, stated pack

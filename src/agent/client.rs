@@ -116,6 +116,40 @@ pub fn send(
 /// The `agent` command: `[--port N] COMMAND [name=value ...]`, or `-` to read
 /// request lines from standard input.
 pub fn run_client(arguments: &[String]) -> Result<bool, String> {
+    let (port, rest) = client_port(arguments)?;
+    let mut output = std::io::stdout().lock();
+    if matches!(rest, [word] if word == "help") {
+        writeln!(output, "{HELP}").map_err(|error| error.to_string())?;
+        return Ok(true);
+    }
+    let key_file = key_path(&crate::project_io::data_root(), port);
+    let key = read_session_key(&key_file)?;
+    let key = key.trim();
+    if matches!(rest, [word] if word == "-") {
+        let lines = std::io::stdin().lines().filter_map(input_request);
+        return send(port, key, lines, &mut output);
+    }
+    send(port, key, [request_line(rest)], &mut output)
+}
+
+fn read_session_key(key_file: &std::path::Path) -> Result<String, String> {
+    std::fs::read_to_string(key_file).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            format!(
+                "No session key at {}. Start the application with `gui --agent`, with the same \
+                 port and the same MIXJAM_TECHNO_DATA_DIR as this command.",
+                key_file.display()
+            )
+        } else {
+            format!(
+                "Cannot read the session key at {}: {error}",
+                key_file.display()
+            )
+        }
+    })
+}
+
+fn client_port(arguments: &[String]) -> Result<(u16, &[String]), String> {
     let mut port = DEFAULT_PORT;
     let mut rest = arguments;
     if let [flag, value, tail @ ..] = rest
@@ -126,28 +160,14 @@ pub fn run_client(arguments: &[String]) -> Result<bool, String> {
             .map_err(|_| "--port needs a port number.".to_string())?;
         rest = tail;
     }
-    let mut output = std::io::stdout().lock();
-    if matches!(rest, [word] if word == "help") {
-        writeln!(output, "{HELP}").map_err(|error| error.to_string())?;
-        return Ok(true);
+    Ok((port, rest))
+}
+
+fn input_request(line: std::io::Result<String>) -> Option<Result<String, String>> {
+    match line {
+        Ok(line) if line.trim().is_empty() || line.trim_start().starts_with('#') => None,
+        Ok(line) if line.trim_start().starts_with('{') => Some(request_line(&[line])),
+        Ok(line) => Some(request_line(&words(&line))),
+        Err(error) => Some(Err(error.to_string())),
     }
-    let key_file = key_path(&crate::project_io::data_root(), port);
-    let key = std::fs::read_to_string(&key_file).map_err(|_| {
-        format!(
-            "No session key at {}. Start the application with `gui --agent`, with the same port \
-             and the same MIXJAM_TECHNO_DATA_DIR as this command.",
-            key_file.display()
-        )
-    })?;
-    let key = key.trim();
-    if matches!(rest, [word] if word == "-") {
-        let lines = std::io::stdin().lines().filter_map(|line| match line {
-            Ok(line) if line.trim().is_empty() || line.trim_start().starts_with('#') => None,
-            Ok(line) if line.trim_start().starts_with('{') => Some(request_line(&[line])),
-            Ok(line) => Some(request_line(&words(&line))),
-            Err(error) => Some(Err(error.to_string())),
-        });
-        return send(port, key, lines, &mut output);
-    }
-    send(port, key, [request_line(rest)], &mut output)
 }

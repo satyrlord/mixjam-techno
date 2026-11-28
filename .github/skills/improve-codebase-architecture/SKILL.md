@@ -17,8 +17,8 @@ description: >
 2. If the user asks for an architecture change, use implementation mode. Do
    sections 2, 3, 4, and 5.
    Completion criterion: The requested change and its scope are clear.
-3. If the user asks for a refactor, or another skill sends a structural change
-   that must keep behavior, use refactor mode. Do sections 2 and 6.
+3. For a refactor, or a structural change from another skill that must keep
+   behavior, use refactor mode. Do sections 2 and 6.
    Completion criterion: The preserved behavior is the stated scope.
 
 ## 2. Make the system map
@@ -40,7 +40,7 @@ description: >
 1. Check the map for each condition in this list:
    - `Session`, engine, UI, persistence, or composition responsibilities leak
    - a wrapper hides no policy or complexity
-   - product-format branches go around their owning import adapter
+   - product-format branches bypass their owning import adapter
    - edit, undo, validation, or migration policy has more than one owner
    - audio device state or temporary visual state goes into project persistence
    - render frame count, latency, or allocation assumptions stay implicit

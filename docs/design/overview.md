@@ -18,11 +18,14 @@ of this document describes the shared layout and behavior, which no theme
 changes. Shared painters draw the panels, chassis, buttons, dials, pedals, and
 Mixer strips in all three themes.
 
-In Vintage, every window and board sits on black rack rails with olive-sage
-anodized modular plates, slotted corner screws, cream silk-screen legends,
-fluted dark-skirted silver-cap rotary dials, and orange-amber indicators.
-Studio paints flat matte software panels with vivid modular stompbox colors,
-and Aero paints molded plastic shells.
+In Vintage, every window and board sits on black rack rails with these details:
+
+- olive-sage anodized plates and slotted corner screws,
+- cream silk-screen legends and orange-amber indicators,
+- rotary dials with fluted dark skirts and silver caps.
+
+Studio paints flat matte panels with vivid stompbox colors, and Aero paints
+molded plastic shells.
 
 Every theme keeps the tool palette identities, in its own shades:
 
@@ -61,9 +64,9 @@ The implementation is native Windows Rust with eframe/egui:
   bar, score, clips, and the boards of the lower panel.
 - `src/ui/theme.rs` holds the theme roles.
 - `src/ui/mixer/` paints the Mixer.
-- `sounds.rs`, `inspector.rs`, `overview.rs`, and `commands.rs` hold the side
-  panels, the song overview, and the command list. `room.rs` decides which
-  panels fit.
+- `src/ui/sounds.rs`, `src/ui/inspector.rs`, `src/ui/overview.rs`, and
+  `src/ui/commands.rs` hold the side panels, the song overview, and the command
+  list. `src/ui/room.rs` decides which panels fit.
 - `src/ui/dialog.rs` owns every floating shell and its lifecycle.
 - `src/ui/controls/` owns the rendering and interaction of reusable controls.
 - `src/ui/stretch.rs`, `src/ui/effects.rs`, and `src/ui/sample_editor.rs`
@@ -71,6 +74,7 @@ The implementation is native Windows Rust with eframe/egui:
   board. `src/ui/tools.rs` holds the task adapters.
 - `src/application.rs` holds the application state and behavior.
 
-Sizes in this document use portable `px` labels for egui logical points. The
-front matter records native component metadata. It does not define browser
-components or application behavior.
+Front matter and typography tokens in `DESIGN.md` use portable `px` labels for
+egui logical points. Prose in `DESIGN.md` and these pages uses `pt` or
+`points`. The front matter records native component metadata. It does not
+define browser components or application behavior.

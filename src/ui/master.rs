@@ -38,7 +38,6 @@ use layout::*;
 pub(super) use layout::{MODULE_HEIGHT, WELL};
 pub(super) use motifs::deep_cell;
 pub(super) use motifs::{MotifSpec, MotifStyle};
-pub(super) use parts::lamp;
 use parts::*;
 use pedal_face::*;
 use units::*;

@@ -317,7 +317,6 @@ fn agent_operates_windows_sliders_toggles_text_and_combo_boxes_by_name() {
         reply["error"].as_str().unwrap().contains("index="),
         "{reply}"
     );
-    // A choice can be named by its distinct word.
     send(&mut app, &["select", "sample=1"]);
     send(&mut app, &["click", "target=Stretch"]);
     let reply = send(&mut app, &["set", "target=Target BPM", "value=180"]);
@@ -351,6 +350,11 @@ fn agent_operates_windows_sliders_toggles_text_and_combo_boxes_by_name() {
     assert_eq!(app.sounds.search, "pulse");
     send(&mut app, &["set", "target=Find a sound", "value="]);
     assert_eq!(app.sounds.search, "");
+    // A combo box choice can be named by its distinct word.
+    let reply = send(&mut app, &["set", "target=Sort order", "value=BPM"]);
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["control"]["text"], "By BPM", "{reply}");
+    assert_eq!(app.sounds.sort, PaletteSort::Bpm);
 
     let reply = send(&mut app, &["click", "target=No such control"]);
     assert_eq!(reply["ok"], false);
@@ -537,10 +541,7 @@ fn agent_types_file_paths_in_the_choose_path_modal_and_resumes_a_pending_save() 
     let (context, mut app, port) = agent_fixture();
     let send = |app: &mut MixJamApp, words: &[&str]| agent(&context, app, &port, words);
     let dir = crate::test_folder::TestFolder::new("mixjam-ui-agent");
-    let placeholder =
-        Session::headless(Arc::new(Library::fixture(vec![])), Project::default()).unwrap();
-    app.session =
-        std::mem::replace(&mut app.session, placeholder).with_settings_root(dir.join("settings"));
+    app.session = app.session.with_settings_root(dir.join("settings"));
 
     let reply = send(&mut app, &["click", "target=Export"]);
     assert_eq!(reply["modal"], "Choose path", "{reply}");

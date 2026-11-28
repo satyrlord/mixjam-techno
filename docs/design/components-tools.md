@@ -10,7 +10,7 @@
 selector has search, bounded long names, full-name tooltips, and a
 virtualized list. Each opening starts with an empty search that has focus.
 Original BPM accepts 30-300, and Original uses the shared rotary interaction.
-Target is the labelled tempo slider over 120, 125, 130, 135, 140, 160, and
+Target is the labeled tempo slider over 120, 125, 130, 135, 140, 160, and
 180. A double-click on Original restores the tempo of the selected source. A
 double-click on Target resets it to 140. Hover alone never changes a value.
 
@@ -56,8 +56,8 @@ marks, values, and labels in separate regions with measured clearance.
 
 An optional section pairs a named switch with a visible state. A disabled
 section dims its controls and keeps its settings. Reset restores the default
-draft. Cutoff and Color use a logarithmic scale. The source label truncates
-and keeps its full tooltip and accessible value.
+draft. Cutoff, Modulation rate, and Color use a logarithmic scale. The source
+label truncates and keeps its full tooltip and accessible value.
 
 Listen and Save sound need selected, available audio. Missing audio offers
 Import details. Processing and preview use synchronous application calls. The
@@ -121,7 +121,7 @@ metadata grid, and the links. Below them are:
 - the overview,
 - a timeline chart with one row per track, in which sections with the same
   name share a color,
-- each track, with its energy written out next to a colored label, so that
+- each track, with its energy shown as text next to a colored label, so that
   color is never the only cue.
 
 The empty states are explicit: No reviews folder, No albums available, and No

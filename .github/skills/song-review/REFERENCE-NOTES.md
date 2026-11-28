@@ -26,7 +26,7 @@ keeps them in `standing-notes.md` in the song's folder:
 
 - Write the judgement in the owner's words where possible. Give the bars and
   the tracks it covers.
-- Add a note when the owner gives a judgement that outlasts the next version.
+- When the owner gives a judgement that outlasts the next version, add a note.
   A note for the next version only goes in the round log.
 - When the owner reverses a note, delete it, and record the change in the round
   log.
@@ -41,8 +41,8 @@ finding limit.
 ## Level history
 
 A reviewer that sees one pass does not know why a level is where it is. The
-level history keeps a control from going back and forth over the rounds. The
-main agent keeps it in `level-history.md` in the song's folder:
+level history stops repeated reversals of a control across rounds. The main
+agent keeps it in `level-history.md` in the song's folder:
 
 ```markdown
 # Level history: SONG TITLE
@@ -52,8 +52,8 @@ main agent keeps it in `level-history.md` in the song's folder:
 | track 12 fader (String Pad A) | pass 3 -4, pass 5 -7, pass 6 -10, pass 7 -7, pass 8 -4 dB | critics: masking; then the repairs went back | pass 8: -4 dB is right |
 ```
 
-- Add a row when a control moves in two directions over the passes. Add a row
-  when the owner settles a value by ear.
+- When a control moves in two directions over the passes, add a row. When the
+  owner settles a value by ear, add a row.
 - Do not put a score, a rating, or a critique in the file.
 
 A role does not propose to move a control in the history in a direction that

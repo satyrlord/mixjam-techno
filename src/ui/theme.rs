@@ -993,77 +993,11 @@ fn metal_dial(
     metal_dial_cap(painter, center, cap, pointer, &colors, roles);
 }
 
-fn paint_metal_fader_cap(painter: &egui::Painter, rect: Rect, roles: &Roles) {
-    painter.rect_filled(
-        rect.translate(Vec2::new(0.0, 2.0)),
-        2.0,
-        Color32::from_black_alpha(110),
-    );
-    painter.rect_filled(rect, 2.5, roles.ink);
-    gradient(
-        painter,
-        rect.shrink(1.5),
-        1.5,
-        rgb(232, 236, 232),
-        rgb(144, 152, 146),
-    );
-    painter.rect_stroke(
-        rect,
-        2.5,
-        Stroke::new(1.0_f32, roles.ink),
-        egui::StrokeKind::Inside,
-    );
-    painter.line_segment(
-        [
-            rect.left_center() + Vec2::new(3.0, 0.0),
-            rect.right_center() - Vec2::new(3.0, 0.0),
-        ],
-        Stroke::new(2.2_f32, roles.ink),
-    );
-}
-
-/// A fader cap in code. Vintage draws a machined metal slider block.
-pub(super) fn fader_cap(painter: &egui::Painter, center: Pos2, size: Vec2) {
-    let roles = roles();
-    let rect = Rect::from_center_size(center, size);
-    match roles.material {
-        Material::Flat => {
-            painter.rect_filled(rect.translate(Vec2::new(0.0, 1.0)), 2.0, roles.ink);
-            painter.rect_filled(rect, 2.0, roles.cap);
-            painter.line_segment(
-                [
-                    rect.left_center() + Vec2::new(3.0, 0.0),
-                    rect.right_center() - Vec2::new(3.0, 0.0),
-                ],
-                Stroke::new(2.0_f32, roles.ink),
-            );
-        }
-        Material::Plastic => {
-            painter.rect_filled(
-                rect.translate(Vec2::new(0.0, 2.0)),
-                6.0,
-                Color32::from_black_alpha(90),
-            );
-            plastic(painter, rect, 6.0, roles.cap);
-            painter.line_segment(
-                [
-                    rect.left_center() + Vec2::new(4.0, 0.0),
-                    rect.right_center() - Vec2::new(4.0, 0.0),
-                ],
-                Stroke::new(2.0_f32, roles.ink),
-            );
-        }
-        Material::Metal => paint_metal_fader_cap(painter, rect, roles),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        super::super::controls::contrast(a, b)
-    }
+    use super::super::controls::contrast;
 
     /// The lightest and darkest colors a surface of `fill` shows. Plastic
     /// lightens its top, glosses its upper part, and shades its foot; the

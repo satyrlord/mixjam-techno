@@ -424,14 +424,7 @@ impl Frames for Mix {
     }
     fn prepare_state(&self, state: &mut RenderState) {
         state.drives.clear();
-        for (run, _) in self
-            .keys
-            .iter()
-            .chain(&self.chains)
-            .filter_map(|chain| chain.drive.as_ref())
-        {
-            state.drives.push(crate::drive::State::new(run));
-        }
+        self.ensure_drives(state);
     }
     fn tempo(&self) -> Option<f64> {
         Some(self.bpm)

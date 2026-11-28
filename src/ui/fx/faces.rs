@@ -1,11 +1,11 @@
 //! The parameter lettering of the FX returns units: which dials a unit
 //! shows, and each dial's printed label, name, hint, and format.
-use super::master::Format;
-use super::master::{Dial, compact_dial, dial};
+use super::master::{Dial, Format, compact_dial, dial};
 use super::*;
 use mixjam_techno::application::KnobRange;
 use mixjam_techno::application::fx::{
-    DelayParam, DistortionParam, FxBus, Module, Range, ReverbParam,
+    Aetherform, DelayParam, DistortionParam, DistortionShape, Echoform, Emberform, FxBus, Module,
+    Range, ReverbParam, TimeMode,
 };
 
 /// Hero macro dials displayed on each compact Layer 1 card (`<= 4` knobs).
@@ -80,8 +80,8 @@ pub(super) fn dial_slot(
 
 /// Whether the delay's dial for `param` acts: the times only in Free mode,
 /// and the right time only while it is not linked to the left.
-fn delay_dial_enabled(param: DelayParam, delay: &mixjam_techno::application::fx::Echoform) -> bool {
-    let free = delay.mode == mixjam_techno::application::fx::TimeMode::Free;
+fn delay_dial_enabled(param: DelayParam, delay: &Echoform) -> bool {
+    let free = delay.mode == TimeMode::Free;
     match param {
         DelayParam::TimeL => free,
         DelayParam::TimeR => free && !delay.link_times,
@@ -91,21 +91,15 @@ fn delay_dial_enabled(param: DelayParam, delay: &mixjam_techno::application::fx:
 
 /// Whether the reverb's dial for `param` acts: the shimmer amount only
 /// while Shimmer is on.
-fn reverb_dial_enabled(
-    param: ReverbParam,
-    reverb: &mixjam_techno::application::fx::Aetherform,
-) -> bool {
+fn reverb_dial_enabled(param: ReverbParam, reverb: &Aetherform) -> bool {
     param != ReverbParam::ShimmerAmount || reverb.shimmer_enabled
 }
 
 /// Whether the drive's dial for `param` acts: the crusher's bits and rate
 /// only with the Bitcrush type.
-fn drive_dial_enabled(
-    param: DistortionParam,
-    drive: &mixjam_techno::application::fx::Emberform,
-) -> bool {
+fn drive_dial_enabled(param: DistortionParam, drive: &Emberform) -> bool {
     !matches!(param, DistortionParam::Bits | DistortionParam::CrushRate)
-        || drive.shape == mixjam_techno::application::fx::DistortionShape::Bitcrush
+        || drive.shape == DistortionShape::Bitcrush
 }
 
 /// Where and how a slot's dial is drawn.
@@ -188,14 +182,14 @@ fn draw_face_dial(
 
 /// What one dial prints: its label, the name after the bus's, its hint, and
 /// the format of its value.
-pub(super) struct Face {
-    pub(super) label: &'static str,
-    pub(super) name: &'static str,
-    pub(super) hint: &'static str,
-    pub(super) format: Format,
+struct Face {
+    label: &'static str,
+    name: &'static str,
+    hint: &'static str,
+    format: Format,
 }
 
-/// The dials a unit shows: the return level first, then the effect's own.
+/// One dial slot on an FX unit: the bus return level or an effect parameter.
 pub(super) enum Slot {
     Return,
     Delay(DelayParam),
@@ -203,48 +197,7 @@ pub(super) enum Slot {
     Drive(DistortionParam),
 }
 
-#[cfg(test)]
-pub(super) fn slots(module: &Module) -> Vec<Slot> {
-    match module {
-        Module::Empty => Vec::new(),
-        Module::EchoformDelay(_) => std::iter::once(Slot::Return)
-            .chain(DelayParam::ALL.into_iter().map(Slot::Delay))
-            .collect(),
-        Module::AetherformReverb(_) => std::iter::once(Slot::Return)
-            .chain(
-                [
-                    ReverbParam::PreDelay,
-                    ReverbParam::Decay,
-                    ReverbParam::Size,
-                    ReverbParam::BassMult,
-                    ReverbParam::TrebleMult,
-                    ReverbParam::LateBalance,
-                    ReverbParam::Diffusion,
-                    ReverbParam::Density,
-                    ReverbParam::LowCut,
-                    ReverbParam::HighCut,
-                    ReverbParam::Width,
-                    ReverbParam::Drive,
-                    ReverbParam::ModRate,
-                    ReverbParam::ModDepth,
-                    ReverbParam::ShimmerAmount,
-                    ReverbParam::DuckThreshold,
-                    ReverbParam::DuckAmount,
-                    ReverbParam::DuckRelease,
-                    ReverbParam::DuckKey,
-                    ReverbParam::Output,
-                ]
-                .into_iter()
-                .map(Slot::Reverb),
-            )
-            .collect(),
-        Module::EmberformDrive(_) => std::iter::once(Slot::Return)
-            .chain(DistortionParam::ALL.into_iter().map(Slot::Drive))
-            .collect(),
-    }
-}
-
-pub(super) fn knob(range: Range) -> KnobRange {
+fn knob(range: Range) -> KnobRange {
     KnobRange {
         low: range.low,
         high: range.high,
@@ -263,7 +216,7 @@ const fn in_unit(unit: &'static str, decimals: usize) -> Format {
 }
 
 /// The lettering of the delay's dial for `param`.
-pub(super) fn delay_face(param: DelayParam) -> Face {
+fn delay_face(param: DelayParam) -> Face {
     match param {
         DelayParam::TimeL
         | DelayParam::TimeR
@@ -291,13 +244,13 @@ fn delay_time_face(param: DelayParam) -> Face {
             label: "Time L",
             name: "left time",
             hint: "The left delay in Free mode.",
-            format: in_unit("ms", 0),
+            format: Format::whole("ms"),
         },
         DelayParam::TimeR => Face {
             label: "Time R",
             name: "right time",
             hint: "The right delay in Free mode.",
-            format: in_unit("ms", 0),
+            format: Format::whole("ms"),
         },
         DelayParam::Feedback => Face {
             label: "Feedback",
@@ -402,7 +355,7 @@ fn delay_duck_face(param: DelayParam) -> Face {
 }
 
 /// The lettering of the reverb's dial for `param`.
-pub(super) fn reverb_face(param: ReverbParam) -> Face {
+fn reverb_face(param: ReverbParam) -> Face {
     match param {
         ReverbParam::PreDelay
         | ReverbParam::Decay
@@ -576,7 +529,7 @@ fn reverb_duck_face(param: ReverbParam) -> Face {
 }
 
 /// The lettering of the drive's dial for `param`.
-pub(super) fn drive_face(param: DistortionParam) -> Face {
+fn drive_face(param: DistortionParam) -> Face {
     match param {
         DistortionParam::Drive
         | DistortionParam::Asymmetry
@@ -690,7 +643,6 @@ fn drive_duck_face(param: DistortionParam) -> Face {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mixjam_techno::application::fx::{Aetherform, Echoform, Emberform};
 
     #[test]
     fn every_unit_fits_its_macro_dials_on_a_compact_card() {
@@ -703,9 +655,5 @@ mod tests {
             let macros = macro_slots(&module).len();
             assert!((1..=4).contains(&macros));
         }
-        assert_eq!(
-            slots(&Module::AetherformReverb(Aetherform::default())).len(),
-            21
-        );
     }
 }

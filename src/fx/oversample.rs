@@ -1,6 +1,6 @@
 //! Zero-allocation FX oversamplers for Live (polyphase IIR) and Offline
 //! (linear-phase integer-latency half-band FIR) processing.
-use crate::master::dsp::{Halfband, INNER, OUTER, halfband};
+use crate::master::dsp::{Halfband, INNER, OUTER, flush, halfband, kaiser, sinc};
 use std::sync::LazyLock;
 
 /// Selects playback or export processing for the effects and master board.
@@ -21,27 +21,12 @@ const DECIM_HALF: usize = DECIM_TAPS / 2;
 const DECIM_CUTOFF: f64 = 0.228;
 const DECIM_BETA: f64 = 9.5;
 
-fn kaiser_i0(x: f64) -> f64 {
-    let half_sq = 0.25 * x * x;
-    (1..28)
-        .scan(1.0_f64, |term, k| {
-            let kf = f64::from(k);
-            *term *= half_sq / (kf * kf);
-            Some(*term)
-        })
-        .fold(1.0_f64, |acc, t| acc + t)
-}
-
 static DECIM_LP_2X: LazyLock<[f32; DECIM_TAPS]> = LazyLock::new(|| {
-    let i0_beta = kaiser_i0(DECIM_BETA);
     let mut raw = [0.0_f64; DECIM_TAPS];
     for (i, slot) in raw.iter_mut().enumerate() {
         let m = i as f64 - DECIM_HALF as f64;
-        let ratio = m / DECIM_HALF as f64;
-        let win = kaiser_i0(DECIM_BETA * (1.0 - ratio * ratio).max(0.0).sqrt()) / i0_beta;
-        let arg = std::f64::consts::PI * 2.0 * DECIM_CUTOFF * m;
-        let sinc = if m == 0.0 { 1.0 } else { arg.sin() / arg };
-        *slot = 2.0 * DECIM_CUTOFF * sinc * win;
+        let win = kaiser(m, DECIM_HALF as f64, DECIM_BETA);
+        *slot = 2.0 * DECIM_CUTOFF * sinc(2.0 * DECIM_CUTOFF * m) * win;
     }
     let sum: f64 = raw.iter().sum();
     raw.map(|v| (v / sum) as f32)
@@ -49,13 +34,10 @@ static DECIM_LP_2X: LazyLock<[f32; DECIM_TAPS]> = LazyLock::new(|| {
 
 /// Force initialization of FX/master oversampler tap tables before audio starts.
 pub(crate) fn prepare_tables() {
+    LazyLock::force(&OUTER);
+    LazyLock::force(&INNER);
     LazyLock::force(&OUTER_MID);
     LazyLock::force(&DECIM_LP_2X);
-}
-
-#[inline]
-fn flush(v: f64) -> f64 {
-    if v.abs() < 1e-30 { 0.0 } else { v }
 }
 
 #[derive(Clone, Copy)]
@@ -361,8 +343,9 @@ mod tests {
     }
 
     #[test]
-    fn iir_and_fir_suppress_aliasing_from_hard_cubic_clip_above_90_db() {
-        // Test 4048 Hz sine clipped strongly (odd+even polynomial) through 2x IIR and 8x FIR.
+    fn iir_and_fir_suppress_aliasing_from_asymmetric_algebraic_clip() {
+        // 4048 Hz sine through an asymmetric algebraic clip:
+        // 2x IIR (< -45 dBc), 8x FIR (< -70 dBc), and 16x FIR (< -90 dBc).
         let nfft = 16384;
         let f0 = 4048.0;
         let run = |mode_fir: Option<bool>| {

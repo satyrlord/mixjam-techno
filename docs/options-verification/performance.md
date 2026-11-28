@@ -17,9 +17,9 @@ All three streams must open, and the probe must report no stream errors.
 
 CPAL does not expose the negotiated capacity. The initial writable frames, the
 frames of the last callback, the timestamp lead, and the buffer capacity are
-different values. Do not state that a request changes the callback interval
-or the delay unless the measurement shows it. These silent runs do not prove
-song playback without glitches, or the acoustic latency.
+different values. Unless the measurement shows a change, do not state that a
+request changes the callback interval or the delay. These silent runs do not
+prove song playback without glitches, or the acoustic latency.
 
 ## Drive tradeoff
 
@@ -43,9 +43,9 @@ full mixed output of the Drive.
 Export keeps the 71-frame integer stage delay and its chain compensation. Its
 curve and reference lag by one eighth of a frame. Both playback modes have no
 lookahead and do not delay the track. Their curve and reference lag the track
-by one sample at the processing rate: one frame at Off and half a frame at
-`2x`, plus the phase of the IIR filters at `2x`. Thus the difference that Mix
-adds lags the track a little in playback.
+by one sample at the processing rate. That is one frame at Off, or half a frame
+plus the phase of the IIR filters at `2x`. Thus the difference that Mix adds
+lags the track a little in playback.
 
 ## Playback performance
 

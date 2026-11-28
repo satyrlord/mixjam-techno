@@ -40,7 +40,7 @@ point.
 
 At a speed above 1, the cutoff falls by the speed and the span widens by the
 same factor. Thus the read removes the content above the Nyquist frequency of
-the output before it can fold back. The gain uses that same rounded tap
+the output before it can alias. The gain uses that same rounded tap
 spacing. Tap sums use double precision to keep steady levels during long
 reads. Preparation rejects a speed when its tap spacing rounds to zero. This
 includes the maximum saved Pitch value. Very high speeds that the format can

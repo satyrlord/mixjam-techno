@@ -20,7 +20,7 @@ earlier song writes version 29, which earlier builds cannot open.
 | 20 | Adds the lane automation `pan`. | No pan automation. |
 | 21 | Adds the lane automation `repeat`. | No repeat automation. |
 | 22 | Adds the lane `drive`. | Every drive off. |
-| 23 | Adds FX bus return automation, the lane automation `repeatGate`, and the placement `reverse`. | Static returns, full-length repeats, no reversed clips. |
+| 23 | Adds return automation for FX buses, the lane automation `repeatGate`, and the placement `reverse`. | Static returns, full-length repeats, no reversed clips. |
 | 24 | Adds the lane automation `pitch`. | No pitch automation. |
 | 25 | Adds the FX bus module `emberform-drive`. | No drive returns. |
 | 26 | Adds the lane automation `compression`. | The lane compressor fully in. |

@@ -180,7 +180,7 @@ fn sample_source_controls(
         ui,
         at.rect(0.0, 122.0, half, 48.0),
         &mut state.start_ms,
-        Dial {
+        controls::RotarySpec {
             name: "Start",
             low: *pattern::START_MS_RANGE.start(),
             high,
@@ -188,6 +188,7 @@ fn sample_source_controls(
             step: 1.0,
             decimals: 0,
             logarithmic: false,
+            choices: &[],
         },
         "Start is where each note starts to read the source, in ms. Raise it to \
          cut the silence before the sound's first hit, so notes play on the beat.",
@@ -210,15 +211,46 @@ fn sample_source_controls(
         action = Some(Action::FindStart);
     }
     let looped = state.loop_source;
-    toggle(
+    loop_source_toggle(
         ui,
         at.point(half + 14.0, 163.0),
         at.point(half + 30.0, 163.0),
-        "Loop source",
         &mut state.loop_source,
     );
     named_change(editor, looped, state.loop_source, "the loop source change");
     action
+}
+
+fn loop_source_toggle(ui: &mut egui::Ui, center: Pos2, label_at: Pos2, value: &mut bool) {
+    let hit = Rect::from_min_size(
+        center - Vec2::new(14.0, 13.0),
+        Vec2::new((label_at.x - center.x + 90.0).max(110.0), 26.0),
+    );
+    // The compact source row places its label separately from the switch,
+    // so the full text fits before the settings column's scroll bar.
+    let response = controls::toggle_at(ui, hit, "Loop source", "", value);
+    left_text(ui, label_at, "Loop source", 13.0, roles().legend);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Checkbox,
+            response.enabled(),
+            *value,
+            "Loop source",
+        )
+    });
+    let status = format!("Loop source: {}", if *value { "on" } else { "off" });
+    let tooltip = format!(
+        "{status}\n\n\
+         On: Repeats the entire source audio from its beginning whenever it reaches the end, \
+         for as long as the current note is allowed to play. It does not use embedded loop \
+         points.\n\n\
+         Off: Plays the source once per note. If it ends before the next note, the remaining \
+         interval has no source audio.\n\n\
+         Every new note restarts the source, unless the note before it slides into it. \
+         Repetition lasts through the note's ties and its gate. \
+         Loop source does not repeat the pattern or lengthen the sound."
+    );
+    response.hover_hint(tooltip);
 }
 
 fn synth_source_controls(
@@ -303,7 +335,7 @@ fn synth_source_controls(
         ui,
         at.rect(0.0, 122.0, half, 48.0),
         &mut sub_pct,
-        Dial {
+        controls::RotarySpec {
             name: "Sub",
             low: 0.0,
             high: 100.0,
@@ -311,6 +343,7 @@ fn synth_source_controls(
             step: 2.0,
             decimals: 0,
             logarithmic: false,
+            choices: &[],
         },
         "Sub mixes a square oscillator one octave below the primary waveform.",
     );
@@ -525,7 +558,7 @@ fn tempo_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
         ui,
         at.rect(0.0, 382.0, half, 48.0),
         &mut swing,
-        Dial {
+        controls::RotarySpec {
             name: "Swing",
             low: 50.0,
             high: 75.0,
@@ -533,6 +566,7 @@ fn tempo_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             step: 1.0,
             decimals: 0,
             logarithmic: false,
+            choices: &[],
         },
         "Swing delays every second sixteenth, in percent of the eighth: \
          50 is straight, 67 a triplet feel, and 75 a dotted feel.",
@@ -543,7 +577,7 @@ fn tempo_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
         ui,
         at.rect(half + 6.0, 382.0, half, 48.0),
         &mut gate,
-        Dial {
+        controls::RotarySpec {
             name: "Gate",
             low: 5.0,
             high: 100.0,
@@ -551,6 +585,7 @@ fn tempo_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             step: 5.0,
             decimals: 0,
             logarithmic: false,
+            choices: &[],
         },
         "Gate is how much of its last step a note sounds for, in percent. \
          A note that slides into the next one ignores it.",
@@ -596,7 +631,6 @@ fn voice_preset_combo(
     response.hover_hint("Load Voice and Effects preset while keeping all notes.");
 }
 
-#[inline]
 fn snap_amp_decay(before: f64, raw: f64) -> f64 {
     let min = *pattern::AMP_DECAY_MS_RANGE.start();
     let max = *pattern::AMP_DECAY_MS_RANGE.end();
@@ -629,7 +663,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
         ui,
         at.rect(0.0, 504.0, half, 48.0),
         &mut state.accent_db,
-        Dial {
+        controls::RotarySpec {
             name: "Accent",
             low: 0.0,
             high: 12.0,
@@ -637,6 +671,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             step: 0.5,
             decimals: 1,
             logarithmic: false,
+            choices: &[],
         },
         "Accent is how much louder an accented note plays, in dB.",
     );
@@ -644,7 +679,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
         ui,
         at.rect(half + 6.0, 504.0, half, 48.0),
         &mut state.slide_ms,
-        Dial {
+        controls::RotarySpec {
             name: "Slide time",
             low: 1.0,
             high: 1000.0,
@@ -652,6 +687,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             step: 1.0,
             decimals: 0,
             logarithmic: true,
+            choices: &[],
         },
         "Slide time is how long a slide takes to reach the next note's pitch, in ms.",
     );
@@ -660,7 +696,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
         ui,
         at.rect(0.0, 558.0, half, 48.0),
         &mut amp_decay,
-        Dial {
+        controls::RotarySpec {
             name: "Amp decay",
             low: 0.0,
             high: *pattern::AMP_DECAY_MS_RANGE.end(),
@@ -668,6 +704,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             step: 5.0,
             decimals: 0,
             logarithmic: false,
+            choices: &[],
         },
         "Exponential volume decay per phrase in ms; 0 keeps full note gate sustain.",
     );
@@ -677,7 +714,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
         ui,
         at.rect(half + 6.0, 558.0, half, 48.0),
         &mut env_pct,
-        Dial {
+        controls::RotarySpec {
             name: "Filter env",
             low: -100.0,
             high: 100.0,
@@ -685,6 +722,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             step: 2.0,
             decimals: 0,
             logarithmic: false,
+            choices: &[],
         },
         "Bipolar filter envelope depth in percent; accented notes boost the sweep.",
     );
@@ -693,7 +731,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
         ui,
         at.rect(0.0, 612.0, half, 48.0),
         &mut state.filter_env_decay_ms,
-        Dial {
+        controls::RotarySpec {
             name: "Env decay",
             low: *pattern::FILTER_ENV_DECAY_MS_RANGE.start(),
             high: *pattern::FILTER_ENV_DECAY_MS_RANGE.end(),
@@ -701,6 +739,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             step: 5.0,
             decimals: 0,
             logarithmic: true,
+            choices: &[],
         },
         "Filter envelope sweep decay time in ms.",
     );

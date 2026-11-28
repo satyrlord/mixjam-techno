@@ -34,11 +34,11 @@ pub(crate) fn focus_color(ui: &egui::Ui) -> Color32 {
     Palette::of(ui).focus()
 }
 
-/// A rail tool's surface. Where the theme gives the rail keys, every tool is
-/// a secondary key and the active one is outlined in the accent. Elsewhere a
-/// tool sits bare on the chassis and gains the key face on hover or press; the
-/// active tool keeps the face and a short accent bar at its leading edge. Rail
-/// tools touch, so the focus ring stays inside the target.
+/// A rail tool's surface. Where the theme gives the rail keys, every tool rests
+/// on a secondary key face; elsewhere a tool sits bare on the chassis until
+/// hover, press, or active. In every theme, the active tool shows a 2-point
+/// accent bar at its leading edge, and the interior accent outline is reserved
+/// for keyboard focus.
 pub(crate) fn rail_surface(ui: &egui::Ui, response: &Response, active: bool) {
     let keys = roles().rail_keys;
     let touched = response.hovered() || response.is_pointer_button_down_on();
@@ -186,14 +186,19 @@ fn key_face(ui: &egui::Ui, response: &Response, role: ButtonRole, raised: bool) 
     face
 }
 
-pub(crate) fn button(ui: &mut egui::Ui, label: &str, role: ButtonRole) -> Response {
-    let width = ui
+/// The width of a `button` with `label`.
+pub(crate) fn button_width(ui: &egui::Ui, label: &str) -> f32 {
+    let text = ui
         .painter()
         .layout_no_wrap(label.into(), FontId::proportional(13.0), roles().ink)
         .size()
-        .x
-        + 26.0;
-    let (_, response) = ui.allocate_exact_size(Vec2::new(width.max(72.0), 30.0), Sense::click());
+        .x;
+    (text + 26.0).max(72.0)
+}
+
+pub(crate) fn button(ui: &mut egui::Ui, label: &str, role: ButtonRole) -> Response {
+    let (_, response) =
+        ui.allocate_exact_size(Vec2::new(button_width(ui, label), 30.0), Sense::click());
     paint_button(ui, &response, label, role);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)

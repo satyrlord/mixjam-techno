@@ -247,14 +247,14 @@ fn error_code_text_inside_a_selected_filename_stays_intact() {
         "Saved C:\\Songs\\sound (os error 5)",
         "Keep (os error x) as is.",
     ] {
-        assert_eq!(status_text(message), message);
+        assert_eq!(display_paths(message), message);
     }
 }
 
 #[test]
 fn status_paths_drop_the_long_path_prefix_without_changing_the_filename() {
     assert_eq!(
-        status_text(r"Saved \\?\C:\Songs\sound (os error 5) copy.wav and added it to Wave."),
+        display_paths(r"Saved \\?\C:\Songs\sound (os error 5) copy.wav and added it to Wave."),
         r"Saved C:\Songs\sound (os error 5) copy.wav and added it to Wave."
     );
 }

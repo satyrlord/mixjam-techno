@@ -252,9 +252,12 @@ fn step_synth_source_undo_redo_preserves_start_and_loop_after_redraw() {
                 ..before.clone()
             };
             app.session.save_pattern(&pattern, &next).unwrap();
-            app.finish_path(FileRequest::LoadPattern, Some(pattern));
+            app.finish_path(FileRequest::Pattern(PatternFile::Load), Some(pattern));
         } else {
-            app.finish_path(FileRequest::SynthSource, Some(second.clone()));
+            app.finish_path(
+                FileRequest::Pattern(PatternFile::Source),
+                Some(second.clone()),
+            );
         }
         settle(&ctx, &mut app, 3);
         let after = app.step_synth.state.clone();

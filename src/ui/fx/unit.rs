@@ -3,7 +3,6 @@ use super::super::mixer::{Look, bus_solo, bus_switches};
 use super::faces::{Slot, dial_slot, macro_slots};
 use super::master::{COMPACT_WELL, paint_motif_enclosure};
 use super::*;
-use super::{DIALS_Y, FOOTER_H, FOOTER_Y, MAX_CELL, PADDING, SELECT_Y};
 use mixjam_techno::application::FxBusMeterReading;
 use mixjam_techno::application::fx::{
     Aetherform, DelayParam, Division, Echoform, Emberform, FxBus, Module, TimeMode,
@@ -16,7 +15,7 @@ pub(super) enum CardAction {
     OpenDeepEdit,
 }
 
-pub(super) fn at(rect: Rect, x: f32, y: f32) -> Pos2 {
+fn at(rect: Rect, x: f32, y: f32) -> Pos2 {
     rect.min + Vec2::new(x, y)
 }
 
@@ -154,20 +153,18 @@ fn division_choice_style(ui: &mut egui::Ui, rect: Rect, label: &str) -> egui::Ri
 
 /// Fits a choice's combo to `rect`: it keeps the height it is given, so it
 /// lines up with its row. A narrow choice takes smaller lettering and a
-/// smaller arrow; a note length in a dial's value row, the narrowest, takes
-/// the smallest. Returns the lettering of the chosen `label`.
+/// smaller arrow. Returns the lettering of the chosen `label`.
 fn choice_style(ui: &mut egui::Ui, rect: Rect, label: &str) -> egui::RichText {
     ui.spacing_mut().interact_size.y = rect.height();
     let selected = egui::RichText::new(label);
     if rect.width() >= 120.0 {
         return selected;
     }
-    let tight = rect.width() < 60.0;
     let spacing = ui.spacing_mut();
-    spacing.button_padding.x = if tight { 2.0 } else { 3.0 };
-    spacing.icon_width = if tight { 7.0 } else { 9.0 };
-    spacing.icon_spacing = if tight { 1.0 } else { 2.0 };
-    selected.size(if tight { 10.0 } else { 11.0 })
+    spacing.button_padding.x = 3.0;
+    spacing.icon_width = 9.0;
+    spacing.icon_spacing = 2.0;
+    selected.size(11.0)
 }
 
 pub(super) fn module_and_preset_combos(
@@ -338,7 +335,7 @@ fn paint_effect_tile(
     let name = format!("{} {}", style.prefix, style.full);
     let id = ui.id().with(&name);
     let response = ui.interact(rect, id, Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+    named(&response, egui::WidgetType::Button, &name);
     let (motif, lamp) = super::fx_motif(module);
     let ([face, _], trim) = motif.deep_zones(true);
     let r = roles();
@@ -387,7 +384,7 @@ fn paint_effect_tile(
         );
     }
     paint_tile_body(ui, rect, style, lamp);
-    name_control(response, &name)
+    response
         .hover_hint(format!(
             "Load {} on this bus, from its first preset.",
             style.full
@@ -468,7 +465,7 @@ fn compact_effect_label(label: &str) -> &str {
     }
 }
 
-pub(super) fn note_division(ui: &mut egui::Ui, rect: Rect, name: &str, division: &mut Division) {
+fn note_division(ui: &mut egui::Ui, rect: Rect, name: &str, division: &mut Division) {
     let options = Division::ALL.map(|option| (option, option.label()));
     let current = options
         .iter()
@@ -491,7 +488,7 @@ pub(super) fn note_division(ui: &mut egui::Ui, rect: Rect, name: &str, division:
     });
 }
 
-pub(super) fn left_division(ui: &mut egui::Ui, rect: Rect, prefix: &str, delay: &mut Echoform) {
+fn left_division(ui: &mut egui::Ui, rect: Rect, prefix: &str, delay: &mut Echoform) {
     let before = delay.division_l;
     note_division(
         ui,
@@ -814,7 +811,7 @@ pub(super) fn synced_time_dial(
         },
     );
     let hint = "Turn to step the note length. Double-click to reset.";
-    name_control(response, &name)
+    response
         .hover_hint(hint)
         .disabled_hint("Unlink L/R to adjust the right channel independently.");
     let chosen = Division::ALL[(step.round() as usize).min(steps.len() - 1)];

@@ -7,7 +7,7 @@ fn band_range_db(band: usize) -> f64 {
     if band == 0 || band == 9 { 12.0 } else { 18.0 }
 }
 
-pub(super) fn band_db(band: usize, value: f64) -> f64 {
+fn band_db(band: usize, value: f64) -> f64 {
     let range = band_range_db(band);
     value / f64::from(EQ_BAND_MAX) * 2.0 * range - range
 }

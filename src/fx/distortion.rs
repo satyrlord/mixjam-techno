@@ -95,6 +95,18 @@ impl Side {
     }
 }
 
+struct DriveFrame {
+    gain: f64,
+    asymmetry: f64,
+    tape: f64,
+    from: Option<DistortionShape>,
+    weight: f64,
+    crushing: bool,
+    hold: bool,
+    dither: f64,
+    quality: RenderQuality,
+}
+
 pub(super) struct Core {
     sides: [Side; 2],
     crush_pre: [Biquad; 4],
@@ -237,7 +249,6 @@ impl Core {
             side.iir.clear();
             side.fir_8x.clear();
             side.fir_16x.clear();
-            side.bias_env = 0.0;
         }
         self.crush_pre.iter_mut().for_each(Biquad::clear);
         self.crush_post.iter_mut().for_each(Biquad::clear);
@@ -318,17 +329,7 @@ impl Core {
         0.5 - 0.5 * (PI * progress).cos()
     }
 
-    #[expect(clippy::too_many_arguments)]
-    fn shape_crushed(
-        &mut self,
-        index: usize,
-        driven: f64,
-        from: Option<DistortionShape>,
-        weight: f64,
-        hold: bool,
-        dither: f64,
-        quality: RenderQuality,
-    ) -> (f64, usize) {
+    fn shape_crushed(&mut self, index: usize, driven: f64, frame: &DriveFrame) -> (f64, usize) {
         let crush_filter = self.crush_rate_hz < 20_000.0;
         let pre = if crush_filter {
             cascade(&mut self.crush_pre, index, driven)
@@ -336,8 +337,8 @@ impl Core {
             driven
         };
         let side = &mut self.sides[index];
-        if hold {
-            let noise = if pre.abs() > 1e-6 { dither } else { 0.0 };
+        if frame.hold {
+            let noise = if pre.abs() > 1e-6 { frame.dither } else { 0.0 };
             side.held = quantize(pre, self.levels, noise);
         }
         let rec = if crush_filter && self.high_cut_hz < 19_500.0 {
@@ -345,33 +346,21 @@ impl Core {
         } else {
             side.held
         };
-        let Some(old) = from else {
+        let Some(old) = frame.from else {
             return (rec, 0);
         };
         let shape = self.shape;
-        let (analog, latency) = self.sides[index].analog(driven, shape, Some(old), weight, quality);
+        let (analog, latency) =
+            self.sides[index].analog(driven, shape, Some(old), frame.weight, frame.quality);
         let analog_weight = if shape == DistortionShape::Bitcrush {
-            1.0 - weight
+            1.0 - frame.weight
         } else {
-            weight
+            frame.weight
         };
         (rec + (analog - rec) * analog_weight, latency)
     }
 
-    #[expect(clippy::too_many_arguments)]
-    fn process_side(
-        &mut self,
-        index: usize,
-        input: f64,
-        gain: f64,
-        asym: f64,
-        tape: f64,
-        from: Option<DistortionShape>,
-        weight: f64,
-        hold: bool,
-        dither: f64,
-        quality: RenderQuality,
-    ) -> (f64, f64) {
+    fn process_side(&mut self, index: usize, input: f64, frame: &DriveFrame) -> (f64, f64) {
         let x = {
             let side = &mut self.sides[index];
             let x0 = side.low_cut[0].high(input);
@@ -385,26 +374,24 @@ impl Core {
             side.bias_env += (abs_x - side.bias_env) * env_k;
             x
         };
-        let driven = biased_input(x, gain, asym, self.sides[index].bias_env);
+        let driven = biased_input(x, frame.gain, frame.asymmetry, self.sides[index].bias_env);
         let shape = self.shape;
-        let crushing =
-            shape == DistortionShape::Bitcrush || from == Some(DistortionShape::Bitcrush);
-        let (y_shaped, used_lat) = if crushing {
-            self.shape_crushed(index, driven, from, weight, hold, dither, quality)
+        let (y_shaped, used_lat) = if frame.crushing {
+            self.shape_crushed(index, driven, frame)
         } else {
-            self.sides[index].analog(driven, shape, from, weight, quality)
+            self.sides[index].analog(driven, shape, frame.from, frame.weight, frame.quality)
         };
         let mut y = self.sides[index].dc.process(y_shaped, self.dc_pole);
-        if tape > 0.0 {
+        if frame.tape > 0.0 {
             let soft = self.sides[index].soften.low(y);
-            y += tape * (soft - y);
+            y += frame.tape * (soft - y);
         }
         // Apply high_cut BEFORE wet power matching so darker EQ stays loudness-balanced.
         if self.high_cut_hz < 19_999.0 {
             let y0 = self.sides[index].high_cut[0].low(y);
             y = self.sides[index].high_cut[1].low(y0);
         }
-        if quality == RenderQuality::Offline {
+        if frame.quality == RenderQuality::Offline {
             y = self.align_offline(index, y, used_lat);
             self.clean_delay[index].push(x as f32);
             let clean = f64::from(self.clean_delay[index].at(Self::OFFLINE_LATENCY + 1));
@@ -448,13 +435,19 @@ impl Core {
         let crushing =
             self.shape == DistortionShape::Bitcrush || from == Some(DistortionShape::Bitcrush);
         let (hold, dither) = self.crush_step(active_input, asym, crushing);
-        let weight = self.next_fade_weight();
-        let (c0, w0) = self.process_side(
-            0, left, gain, asym, tape, from, weight, hold, dither, quality,
-        );
-        let (c1, w1) = self.process_side(
-            1, right, gain, asym, tape, from, weight, hold, dither, quality,
-        );
+        let frame = DriveFrame {
+            gain,
+            asymmetry: asym,
+            tape,
+            from,
+            weight: self.next_fade_weight(),
+            crushing,
+            hold,
+            dither,
+            quality,
+        };
+        let (c0, w0) = self.process_side(0, left, &frame);
+        let (c1, w1) = self.process_side(1, right, &frame);
         let matched_gain = self.update_level_match([c0, c1], [w0, w1]);
         let matched = [w0 * matched_gain, w1 * matched_gain];
         self.activity = matched[0].abs().max(matched[1].abs());

@@ -12,9 +12,7 @@ static TABLE_INITIALIZATIONS: std::sync::atomic::AtomicUsize =
 /// Prepare every shared table before a processor reaches the audio thread.
 /// Even a bypassed board can later enable a pedal or start its meters.
 pub(crate) fn prepare_tables() {
-    LazyLock::force(&OUTER);
-    LazyLock::force(&INNER);
-    LazyLock::force(&PHASES);
+    TruePeak::prepare();
     crate::fx::oversample::prepare_tables();
     crate::drive::prepare_tables();
 }
@@ -103,11 +101,11 @@ pub(crate) fn flush32(value: f32) -> f32 {
 /// keep the lowest gain need of their hold with it.
 #[derive(Clone, Copy)]
 pub(crate) struct MovingMin<const N: usize> {
-    pub(crate) values: [f64; N],
-    pub(crate) times: [u32; N],
-    pub(crate) len: usize,
-    pub(crate) head: usize,
-    pub(crate) now: u32,
+    values: [f64; N],
+    times: [u32; N],
+    len: usize,
+    head: usize,
+    now: u32,
 }
 impl<const N: usize> MovingMin<N> {
     pub(crate) const EMPTY: Self = Self {
@@ -155,7 +153,7 @@ impl Held for f64 {
         flush(lowest + (held - lowest) * pole)
     }
 }
-/// The master limiter's gain, which has always released without a flush.
+/// The maximizer's `PeakGuard` gain, which releases without a flush.
 impl Held for f32 {
     const ONE: Self = 1.0;
     fn from_need(need: f64) -> Self {
@@ -266,7 +264,7 @@ pub(crate) fn reduction(level: f64, threshold: f64, ratio: f64, knee: f64) -> f6
     }
 }
 
-fn sinc(x: f64) -> f64 {
+pub(crate) fn sinc(x: f64) -> f64 {
     if x == 0.0 {
         1.0
     } else {
@@ -287,7 +285,7 @@ fn bessel_i0(x: f64) -> f64 {
 }
 
 /// The Kaiser window at `position`, which runs from `-half` to `half`.
-fn kaiser(position: f64, half: f64, beta: f64) -> f64 {
+pub(crate) fn kaiser(position: f64, half: f64, beta: f64) -> f64 {
     let ratio = position / half;
     bessel_i0(beta * (1.0 - ratio * ratio).max(0.0).sqrt()) / bessel_i0(beta)
 }
@@ -886,51 +884,17 @@ impl Oversampler {
     /// 63 frames for the outer stage and 6 for the inner one.
     pub(crate) const LATENCY: usize = 69;
 
-    #[cfg(test)]
-    #[inline]
-    pub(crate) fn process(&mut self, sample: f32, curve: impl FnMut(f32) -> f32) -> f32 {
-        self.process_with_outer::<false, 64>(sample, &OUTER, curve)
-    }
-
-    /// Run two curves on the same upsampled input, with separate output
-    /// filters. Both histories must start at ZERO and remain paired: the
-    /// reference's input filters are unused, so do not call `process` on it.
-    /// Each output keeps the arithmetic order of an independent processor.
-    #[cfg(test)]
-    #[inline]
-    pub(crate) fn process_pair(
-        &mut self,
-        reference: &mut Self,
-        sample: f32,
-        mut curve: impl FnMut(f32) -> [f32; 2],
-    ) -> [f32; 2] {
-        let (outer, inner) = (&*OUTER, &*INNER);
-        let [a, b] = self.outer.up(outer, sample);
-        let [p0, p1] = self.inner.up(inner, a);
-        let [p2, p3] = self.inner.up(inner, b);
-        let shaped = [p0, p1, p2, p3].map(&mut curve);
-        let mut output = [0.0; 2];
-        for (index, state) in [self, reference].into_iter().enumerate() {
-            let c = state
-                .inner
-                .down(inner, [shaped[0][index], shaped[1][index]]);
-            let d = state
-                .inner
-                .down(inner, [shaped[2][index], shaped[3][index]]);
-            let pair = [state.held, c];
-            state.held = d;
-            output[index] = state.outer.down(outer, pair);
-        }
-        output
-    }
-}
-
-impl Oversampler {
     pub(crate) const ZERO: Self = Self {
         outer: Halfband::ZERO,
         inner: Halfband::ZERO,
         held: 0.0,
     };
+
+    #[cfg(test)]
+    #[inline]
+    pub(crate) fn process(&mut self, sample: f32, curve: impl FnMut(f32) -> f32) -> f32 {
+        self.process_with_outer::<false, 64>(sample, &OUTER, curve)
+    }
 
     #[inline]
     pub(crate) fn process_live_saturation<const TAPS: usize>(
@@ -1018,11 +982,11 @@ impl<const N: usize> Delay<N> {
 
 /// The three points between two samples, at quarters, as a 32-tap
 /// Kaiser-windowed sinc gives them: within 0.06 dB up to 20 kHz. Each
-/// row's taps sum to one.
-static PHASES: LazyLock<[[f32; 32]; 3]> = LazyLock::new(|| {
+/// phase has unit gain. Store one tap of each phase together for SIMD.
+static PHASES: LazyLock<[[f32; 4]; 32]> = LazyLock::new(|| {
     #[cfg(test)]
     TABLE_INITIALIZATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::array::from_fn(|phase| {
+    let phases: [[f32; 32]; 3] = std::array::from_fn(|phase| {
         let fraction = (phase + 1) as f64 / 4.0;
         // History entry `i` holds the sample `i` frames ago; the interval
         // runs from entry 16 to entry 15.
@@ -1032,7 +996,8 @@ static PHASES: LazyLock<[[f32; 32]; 3]> = LazyLock::new(|| {
         });
         let sum: f64 = raw.iter().sum();
         raw.map(|tap| (tap / sum) as f32)
-    })
+    });
+    std::array::from_fn(|tap| [phases[0][tap], phases[1][tap], phases[2][tap], 0.0])
 });
 
 /// True-peak estimates for one channel by four-times interpolation, in the
@@ -1042,6 +1007,10 @@ pub(crate) struct TruePeak {
     history: History<32>,
 }
 impl TruePeak {
+    pub(crate) fn prepare() {
+        LazyLock::force(&PHASES);
+    }
+
     /// The interval that `push` measures starts this many frames before
     /// the sample it takes.
     pub(crate) const DELAY: usize = 16;
@@ -1049,20 +1018,32 @@ impl TruePeak {
         history: History::ZERO,
     };
 
+    /// Advance an unused detector so a later reading has the correct history.
+    pub(crate) fn advance_silence(&mut self) {
+        self.history.push(0.0);
+    }
+
     /// Take the next sample and return the peak of the interval from the
     /// sample `DELAY` frames ago to the next one, both samples included.
     #[inline]
     pub(crate) fn push(&mut self, sample: f32) -> f32 {
         let history = self.history.push(sample);
-        PHASES
+        let mut phases = [0.0_f32; 4];
+        for (&sample, taps) in history.iter().zip(PHASES.iter()) {
+            for (phase, tap) in phases.iter_mut().zip(taps) {
+                *phase += sample * tap;
+            }
+        }
+        phases[..3]
             .iter()
-            .map(|taps| dot(taps, history).abs())
-            .fold(history[15].abs().max(history[16].abs()), f32::max)
+            .fold(history[15].abs().max(history[16].abs()), |peak, phase| {
+                peak.max(phase.abs())
+            })
     }
 }
 
-/// A first-order high-pass at 5 Hz that removes the offset an asymmetric
-/// curve leaves behind.
+/// A first-order high-pass with a caller-supplied pole that removes the DC
+/// offset an asymmetric curve leaves behind.
 #[derive(Clone, Copy)]
 pub(crate) struct DcBlocker {
     input: f64,

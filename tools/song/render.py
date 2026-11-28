@@ -63,7 +63,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import audible  # noqa: E402
 import env  # noqa: E402
-from lanes import add, lane_groups, lane_roles, mix_down, read_meta, song_end_tick  # noqa: E402,F401
+from lanes import add, lane_groups, lane_roles, mix_down, read_meta, song_end_tick  # noqa: E402
 from mixjam import (FORMAT_VERSION, IMPORTED_ID_START, MAX_BARS, TICKS_PER_BAR,
                     atomic_write_text, board_off as _board_off, read_wav, valid_section_name,
                     write_wav)  # noqa: E402

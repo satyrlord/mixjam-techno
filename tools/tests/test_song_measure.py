@@ -264,7 +264,7 @@ class MeasureTests(unittest.TestCase):
             data[-4410:] = 0
             mixjam.write_wav(source, 44100, data)
             song = mixjam.Song('pitch fall')
-            clip = song.clip(1, source, 128, 149)
+            song.clip(1, source, 128, 149)
             document = song.document()
             roles = {'1': {'name': 'Pad', 'role': 'pad'}}
             self.assertEqual(measure.mechanical(document, roles), [])

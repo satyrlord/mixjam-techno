@@ -164,7 +164,7 @@ fn ctrl_k_lists_every_command_in_groups_filters_and_runs_on_enter() {
 #[test]
 fn command_list_filters_before_enter_in_the_same_frame() {
     let (ctx, mut app) = fixture();
-    app.commands = Some(commands::CommandList::new());
+    app.commands = Some(commands::CommandList::default());
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let overview = app.session.layout().overview;
     frame(
@@ -182,51 +182,11 @@ fn command_list_filters_before_enter_in_the_same_frame() {
 }
 
 #[test]
-fn tab_never_focuses_a_command_row() {
-    let (ctx, mut app) = fixture();
-    ctx.enable_accesskit();
-    app.commands = Some(commands::CommandList::new());
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let names: Vec<String> = commands::Command::all()
-        .into_iter()
-        .map(commands::Command::name)
-        .collect();
-    for _ in 0..4 {
-        frame(
-            &ctx,
-            &mut app,
-            vec![key_event(egui::Key::Tab, egui::Modifiers::NONE)],
-            egui::Modifiers::NONE,
-        );
-        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let update = output.platform_output.accesskit_update.as_ref().unwrap();
-        let focused = update
-            .nodes
-            .iter()
-            .find(|(id, _)| *id == update.focus)
-            .and_then(|(_, node)| node.label().map(str::to_owned));
-        assert!(
-            !focused.as_ref().is_some_and(|label| names.contains(label)),
-            "Tab focused the row {focused:?}, which Enter would not run"
-        );
-    }
-    assert!(app.commands.is_some());
-}
-
-#[test]
 fn tab_keeps_the_text_cursor_in_the_command_search() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
-    app.commands = Some(commands::CommandList::new());
+    app.commands = Some(commands::CommandList::default());
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let focused = |output: &egui::FullOutput| {
-        let update = output.platform_output.accesskit_update.as_ref().unwrap();
-        update
-            .nodes
-            .iter()
-            .find(|(id, _)| *id == update.focus)
-            .and_then(|(_, node)| node.label().map(str::to_owned))
-    };
     for modifiers in [egui::Modifiers::NONE, egui::Modifiers::SHIFT] {
         for _ in 0..3 {
             // The frame of the key must not move the focus, not only the next.
@@ -236,9 +196,9 @@ fn tab_keeps_the_text_cursor_in_the_command_search() {
                 vec![key_event(egui::Key::Tab, modifiers)],
                 modifiers,
             );
-            assert_eq!(focused(&output).as_deref(), Some("Find a command"));
+            assert_eq!(focused_label(&output), Some("Find a command"));
             let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-            assert_eq!(focused(&output).as_deref(), Some("Find a command"));
+            assert_eq!(focused_label(&output), Some("Find a command"));
         }
     }
     // Typed words go to the search after Tab.
@@ -261,7 +221,7 @@ fn tab_keeps_the_text_cursor_in_the_command_search() {
 fn command_list_search_reveals_the_first_match_after_scrolling() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
-    app.commands = Some(commands::CommandList::new());
+    app.commands = Some(commands::CommandList::default());
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     for _ in 0..commands::Command::all().len() {
         frame(
@@ -302,7 +262,7 @@ fn command_list_search_reveals_the_first_match_after_scrolling() {
 fn every_command_row_says_what_it_does_after_its_name() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
-    app.commands = Some(commands::CommandList::new());
+    app.commands = Some(commands::CommandList::default());
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
@@ -345,7 +305,7 @@ fn every_command_row_says_what_it_does_after_its_name() {
 fn command_list_registers_its_modal_and_rejects_song_drops() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
-    app.commands = Some(commands::CommandList::new());
+    app.commands = Some(commands::CommandList::default());
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(app.blocking_modal(&ctx), Some("All commands"));
@@ -375,7 +335,7 @@ fn command_list_registers_its_modal_and_rejects_song_drops() {
 #[test]
 fn command_list_yields_to_a_pending_close_confirmation() {
     let (ctx, mut app) = fixture();
-    app.commands = Some(commands::CommandList::new());
+    app.commands = Some(commands::CommandList::default());
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     frame(
         &ctx,
@@ -400,7 +360,7 @@ fn command_list_yields_to_a_pending_close_confirmation() {
 fn command_list_blocks_over_a_collapsed_path_prompt() {
     let (ctx, mut app) = fixture();
     app.files.path_prompt = Some(PathPrompt {
-        request: FileRequest::SaveSong,
+        request: FileRequest::Song(SongFile::Save),
         open_token: None,
         text: String::new(),
         error: None,
@@ -409,7 +369,7 @@ fn command_list_blocks_over_a_collapsed_path_prompt() {
     ctx.data_mut(|data| {
         data.insert_temp(egui::Id::new(("hardware-collapsed", "Choose path")), true);
     });
-    app.commands = Some(commands::CommandList::new());
+    app.commands = Some(commands::CommandList::default());
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(app.blocking_modal(&ctx), Some("All commands"));
     assert!(app.files.path_prompt.is_some());

@@ -101,7 +101,7 @@ pub(super) fn high_cut_share(vintage: bool, high_cut: f64) -> f64 {
 }
 
 /// Line lengths in milliseconds at full size, by model.
-pub(super) fn base_lengths(model: SpaceModel) -> [f64; LINES] {
+pub(crate) fn base_lengths(model: SpaceModel) -> [f64; LINES] {
     match model {
         SpaceModel::Room => [
             11.3, 12.4, 13.7, 15.1, 16.6, 18.3, 20.1, 22.2, 24.4, 26.9, 29.7, 32.7, 36.0, 39.6,

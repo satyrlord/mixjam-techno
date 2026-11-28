@@ -1,14 +1,6 @@
 use super::*;
+use crate::test_folder::TestFolder;
 use std::fs;
-
-/// A temporary folder that is removed even when the test fails.
-struct Folder(crate::test_folder::TestFolder);
-
-impl Folder {
-    fn new(prefix: &str) -> Self {
-        Self(crate::test_folder::TestFolder::new(prefix))
-    }
-}
 
 fn text(bytes: &mut Vec<u8>, value: &str) {
     bytes.extend_from_slice(&((value.len() + 2) as u16).to_le_bytes());
@@ -101,22 +93,20 @@ fn observed_product_labels_require_a_complete_supported_arrangement() {
 
 #[test]
 fn framed_wave_records_preserve_nominal_span_trim_and_source_identity() {
-    let folder = Folder::new("t2-custom-wave");
-    let root = folder.0.as_path();
+    let folder = TestFolder::new("t2-custom-wave");
+    let root = folder.as_path();
     let path = root.join("custom-take.wav");
     let mut samples = vec![0; 37_800];
     samples.extend(vec![8192; 37_800]);
-    fs::write(
-        &path,
-        legacy_format::wav::PcmWave {
-            sample_rate: 22_050,
-            channels: 1,
-            samples,
-        }
-        .encode()
-        .unwrap(),
-    )
+    let wav = legacy_format::wav::PcmWave {
+        sample_rate: 22_050,
+        channels: 1,
+        samples,
+    }
+    .encode()
     .unwrap();
+
+    fs::write(&path, &wav).unwrap();
     let mut library = Library::empty();
     library.import_wav_folder(root, 140.0).unwrap();
     let records = [
@@ -187,6 +177,7 @@ fn embedded_pcm_cannot_supply_an_arrangement_candidate() {
     let arrangement_start = custom_song(&current_label(), &[]).len() - 16 * 5 - TRAILER.len();
     let mut bytes = custom_song(&current_label(), &[wave_record(path, -1, 1)]);
     bytes.extend(wave_appendix(&[(path, &wav)]));
+
     let project = load_bytes(&bytes, &Library::empty()).unwrap();
     assert_eq!(project.clips.len(), 1);
     assert_eq!(project.imported_samples.len(), 1);
@@ -209,6 +200,7 @@ fn early_release_wave_appendix_supplies_the_imported_audio() {
     let path = r"c:\legacy\MIXWAVES\absent-take.wav";
     let mut bytes = custom_song(&current_label(), &[wave_record(path, -1, 1)]);
     bytes.extend(wave_appendix(&[(path, &wav)]));
+
     let project = load_bytes(&bytes, &Library::empty()).unwrap();
     assert!(project.missing_samples.is_empty());
     assert_eq!(project.imported_samples.len(), 1);
@@ -362,8 +354,8 @@ fn missing_sample_diagnostic_requires_the_exact_trailer() {
 
 #[test]
 fn t2_native_ids_import_from_a_wav_only_provider() {
-    let folder = Folder::new("t2-wav");
-    let root = folder.0.as_path();
+    let folder = TestFolder::new("t2-wav");
+    let root = folder.as_path();
     let path = root.join("sample.wav");
     fs::write(
         &path,
@@ -422,8 +414,8 @@ fn t2_native_ids_import_from_a_wav_only_provider() {
 
 #[test]
 fn trimmed_wav_sources_render_the_same_audio_at_different_sample_rates() {
-    let folder = Folder::new("t2-trim");
-    let root = folder.0.as_path();
+    let folder = TestFolder::new("t2-trim");
+    let root = folder.as_path();
     let path = root.join("sample.wav");
     for sample_rate in [22_050, 44_100, 48_000] {
         let bar_frames = (f64::from(sample_rate) * 240.0 / 140.0).round() as usize;
@@ -513,9 +505,14 @@ fn trimmed_wav_sources_render_the_same_audio_at_different_sample_rates() {
 
 #[test]
 fn missing_wave_labels_with_multibyte_text_remain_placeholders() {
-    let folder = Folder::new("t2-missing-label");
-    let path = folder.0.join("missing.wav").to_string_lossy().into_owned();
-    for label in [&b"\x80xy"[..], b"\xe9xyz", b"caf\xe9.WAV", b"abc"] {
+    let folder = TestFolder::new("t2-missing-label");
+    let path = folder.join("missing.wav").to_string_lossy().into_owned();
+    for (label, expected) in [
+        (b"\x80xy".as_slice(), "€xy"),
+        (b"\xe9xyz".as_slice(), "éxyz"),
+        (b"caf\xe9.WAV".as_slice(), "café.WAV"),
+        (b"abc".as_slice(), "abc"),
+    ] {
         let mut record = vec![1];
         record.extend_from_slice(&(-1i32).to_le_bytes());
         record.extend_from_slice(&10200u16.to_le_bytes());
@@ -534,7 +531,7 @@ fn missing_wave_labels_with_multibyte_text_remain_placeholders() {
         assert!(project.imported_samples.is_empty());
         let missing = &project.missing_samples[0];
         assert_eq!(missing.id, project.clips[0].sample_id);
-        assert_eq!(missing.metadata["Native label 1"], decode_1252(label));
+        assert_eq!(missing.metadata["Native label 1"], expected);
         assert_eq!(missing.metadata["Native label 2"], r"C:\Original\[time]");
         assert!(matches!(
             &missing.reference,
@@ -546,8 +543,8 @@ fn missing_wave_labels_with_multibyte_text_remain_placeholders() {
 
 #[test]
 fn missing_time_stretcher_copies_are_rebuilt_from_the_original_sound() {
-    let folder = Folder::new("t2-stretch");
-    let root = folder.0.as_path();
+    let folder = TestFolder::new("t2-stretch");
+    let root = folder.as_path();
     // Two bars at 180 BPM, as a T1 loop.
     let samples = (0..117_600)
         .map(|i| ((i % 100) * 200 - 10_000) as i16)
@@ -610,7 +607,9 @@ fn missing_time_stretcher_copies_are_rebuilt_from_the_original_sound() {
     };
     let stretched = record("LOOP0037.WAV", r"F:\samples\Pack\LOOP\-1[time]");
     let song = custom_song(&earlier_label(), &[stretched]);
+
     let project = load_bytes(&song, &library).unwrap();
+
     assert!(project.missing_samples.is_empty());
     let sample = &project.imported_samples[0];
     assert_eq!(sample.name, format!("{own_name} 140 BPM"));

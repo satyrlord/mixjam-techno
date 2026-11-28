@@ -51,7 +51,7 @@ fn hard_clip_antiderivs(x: f64) -> (f64, f64, f64) {
 }
 
 #[inline]
-pub(crate) fn eval_shape(shape: DistortionShape, x: f64) -> (f64, f64, f64) {
+fn eval_shape(shape: DistortionShape, x: f64) -> (f64, f64, f64) {
     match shape {
         DistortionShape::Tube => tube_antiderivs(x),
         DistortionShape::Tape => atan_curve_antiderivs(x, FRAC_PI_2, 1.0 / FRAC_PI_2),
@@ -104,7 +104,7 @@ pub(crate) fn curve_only(shape: DistortionShape, x: f64) -> f64 {
 }
 
 #[inline]
-pub(crate) fn pre_gain(shape: DistortionShape) -> f64 {
+pub(super) fn pre_gain(shape: DistortionShape) -> f64 {
     match shape {
         DistortionShape::Fuzz => 4.0,
         _ => 1.0,
@@ -186,7 +186,7 @@ impl Adaa2State {
 
 /// Sample the normalized transfer curve `y(x)` over `x in [-1.0, 1.0]` into `points`
 /// for the Deep Edit scope visualizer.
-pub fn sample_transfer_curve(settings: &Emberform, points: &mut [f32]) {
+pub(crate) fn sample_transfer_curve(settings: &Emberform, points: &mut [f32]) {
     if points.is_empty() {
         return;
     }

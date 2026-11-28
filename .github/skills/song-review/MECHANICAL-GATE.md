@@ -21,8 +21,8 @@ This file holds the body of step 3 of the [song-review skill](SKILL.md).
    pass.
    Completion criterion: Both substeps pass on the same copy, or your report
    names the blocker.
-4. Apply the audibility limit of the artist profile to `OUT/audible.txt`, if
-   the profile sets one.
+4. If the artist profile sets an audibility limit, apply it to
+   `OUT/audible.txt`.
    Completion criterion: Each lane over that limit is a gate failure. Without
    a profile limit, the table goes to the critics only.
 5. Read the report's "Harmonic fit (tonal lanes)" section. In the

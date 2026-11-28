@@ -1,10 +1,10 @@
 ---
 name: album-analysis
 description: >
-  Add or correct an Album Review: a deep-listening analysis of a released
-  album, or of the owner's own album or song, saved through the agent channel.
-  Use when the user asks to add a review, to correct a review, or to review
-  their own work.
+  Add or correct an Album Review: a deep-listening analysis of a released album
+  or the owner's own album or song. Save reviews through the agent channel. Use
+  when the user asks to add a review, to correct a review, or to review their
+  own work.
 ---
 
 # Album analysis
@@ -28,7 +28,7 @@ A saved review is a repository file. Commit it only when the user asks.
 | Review a released album | Reference | All steps |
 | Correct an existing review | Correction | Step 1 finds the review. Steps 2 to 5 apply only to the fields that change. Step 7 uses `update_review`. |
 | Review the owner's own album or song | Own work | Steps 2 and 3 use local files. `kind` is `own`. |
-| Review more than one album | Several albums | Do step 1 once. Steps 2 to 6 make one draft for each album. Do steps 7 to 9 for each draft. |
+| Review more than one album | Several albums | Do steps 1 and 10 once. Steps 2 to 6 make one draft for each album. Do steps 7 to 9 for each draft. |
 
 For several albums, if sub-agents are available, give each sub-agent this
 skill and one album. Ask it for a draft and its evidence only. A sub-agent must
@@ -167,3 +167,22 @@ cover, omit `coverUrl`. The window then shows its placeholder.
    `docs/ALBUM-REVIEW-RESEARCH.md` and in `docs/album-review-research/`.
    Remove it.
    Completion criterion: The shortlist has no item for the reviewed album.
+
+## Step 10: End the session
+
+1. End the isolated session as the `operate-app` skill states.
+   Completion criterion: The application process has ended.
+2. Delete each temporary JSON file that this session wrote in `tmp/`.
+   Completion criterion: No temporary JSON file from this session stays in
+   `tmp/`.
+
+## Completion criterion
+
+The work is complete when these conditions are true:
+
+- The application saved the validated review through `add_review` or
+  `update_review`.
+- You checked the review card and page in the Album Review window.
+- The research shortlist has no item for the reviewed album.
+- You deleted each temporary JSON file that this session wrote in `tmp/`.
+- The application process has ended.

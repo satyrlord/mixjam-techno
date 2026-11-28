@@ -1,12 +1,18 @@
 # Native UI icons
 
-The native left-hand tool rail and the header Undo, Redo, and Help actions use
-the PNG files in this directory. Each PNG is 96 by 96 pixels with a transparent
-background, antialiased edges, and navy (`#05092a`) artwork. These PNGs are the
-canonical source assets. Edit them directly with raster tools. The UI supplies
-each action's name as a tooltip and accessible name.
-Help has its own question-mark artwork. Options uses a gear. Sample library
-management is part of Options and has no icon of its own.
+These UI areas use the PNG files in this directory:
+
+- the left-hand tool rail
+- the header (recording destination, Undo, Redo, and Help)
+- the status bar (Options)
+- the Step synth board (Open, Save, Undo, and Redo)
+
+Each PNG is 96 by 96 pixels with a transparent background, antialiased edges,
+and navy (`#05092a`) artwork. These PNGs are the canonical source assets. Edit
+them directly with raster tools. The UI supplies each action's name as a
+tooltip and accessible name. Help has its own question-mark artwork. Options
+uses a gear. Sample library management is part of Options and has no icon of
+its own.
 
 The `20` subfolder contains the prepared 20-pixel display PNGs. They serve a
 nominal 20-point control at 100% display scaling, the only scale in scope.
@@ -35,7 +41,7 @@ the straight strokes on pixel boundaries of the 20-pixel display size.
 | `open` | Open folder |
 | `options` | Eight-tooth gear with shallow teeth |
 | `new` | Document with a plus |
-| `step-synth` | Piano roll: a key ladder and three notes stepping up |
+| `step-synth` | Piano roll: a key ladder and three notes in ascending steps |
 | `edit` | Waveform between two brackets, the sample's edges |
 | `stretch` | Outward arrows between two sample boundaries |
 | `record` | Microphone on its stand |
@@ -56,13 +62,24 @@ python tools/assets/render-rail-icons.py
 
 The helper reads the canonical PNGs and does not change their pixels or bytes.
 It prepares each display PNG offline with LANCZOS resampling of the alpha
-channel and keeps the exact artwork color.
-It checks PNG dimensions, transparency, antialiased edges, artwork color, and
-distinct hashes. It writes the display PNGs and updates `manifest.json` and
-`contact-sheet.png`. The native UI embeds the individual PNG files. Use the
-contact sheet and manifest for review.
-To check the existing assets, every prepared display PNG, and their manifest
-hashes without writing files, run
-`python tools/assets/render-rail-icons.py --check`.
+channel and keeps the exact artwork color. It checks these items:
+
+- the PNG dimensions
+- the transparency
+- the antialiased edges
+- the artwork color
+- distinct hashes
+
+It writes the display PNGs and updates `manifest.json` and `contact-sheet.png`.
+The native UI embeds the individual PNG files. Use the contact sheet and
+manifest for review.
+
+Run `python tools/assets/render-rail-icons.py --check` to verify these items
+with no file writes:
+
+- the canonical PNGs
+- the prepared display PNGs
+- the manifest hashes
+
 To check the raster-only asset policy of the repository, run
 `python tools/assets/check-raster-assets.py`.

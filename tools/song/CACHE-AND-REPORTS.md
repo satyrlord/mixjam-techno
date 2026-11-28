@@ -6,7 +6,7 @@ The lane cache is in `lane-cache` beside the output folder by default. It keeps
 the most recently used 4 GB in a versioned subfolder. Cache cleanup touches
 only its named entries. It also removes orphaned digests and temporary files
 more than a day old. The age of a temporary file starts when the tool stages
-it. Cleanup leaves other cache versions and unrelated files alone.
+it. Cleanup does not change other cache versions or unrelated files.
 
 A lane WAV in an output folder and its cache entry are hard links to one file.
 An unchanged lane takes no more disk space in each new output folder. On
@@ -21,12 +21,14 @@ keeps that lane's previous WAV. Use `--no-cache` to render every lane.
 
 Caching needs these conditions:
 
-- The song is format 18 to 26.
+- The song is format 18 to 29.
 - The song has directly linked, absolute, imported WAV paths with a source
   tempo.
 - The song has no native, library, missing-source, conflict, or origin
   dependency.
 - The song has no sections, or all its sections are valid.
+- Any format-29 channel-strip keys (`cutSlope`, `scHpfHz`, `monoBelowHz`,
+  `filterResonance`, `filterSlope`) are valid and appear only in format 29.
 
 Other songs still render, with no cache reuse. Cache keys include the content
 of the source files, the render settings, the global Solo state, the master

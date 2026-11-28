@@ -51,7 +51,7 @@ lower panel, so that the score fills the window. The top bar, the song
 overview, the score toolbar, and the status bar stay. To restore the panels,
 press F again or use the Maximise switch. The Tools, Boards, Sounds, and
 Inspector switches also restore them. Overview only folds or opens the
-overview. Each panel gets back its own choices unchanged. While the score is
+overview. Each panel restores its own choices unchanged. While the score is
 maximised, Tools, Boards, Sounds, and Inspector read off. The application
 saves the state in `layout.json`. A text field that has focus keeps F for text
 entry.

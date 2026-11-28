@@ -314,7 +314,7 @@ fn earlier_document(expected: &mut Project, version: u32) -> serde_json::Value {
 }
 
 /// Strip version 27 FX parameters from a document snapshot when simulating
-/// pre-27 versions, updating expected migrated FX defaults accordingly.
+/// pre-27 versions.
 fn strip_v27_fx_doc(document: &mut serde_json::Value) {
     if let Some(buses) = document["fxBuses"].as_array_mut() {
         for bus in buses {

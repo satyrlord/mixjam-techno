@@ -68,8 +68,8 @@ this mix.
 | softClip | Acts only on peaks above its knee. After a large negative trim, it can stay inactive. |
 | tube | Small drives change little. Large drives lower the level and the crest. |
 | trimEq | A high-pass (12 dB per octave) and cuts at about 250 Hz and 3.5 kHz. |
-| busCompressor | No makeup gain. A low threshold shrinks the loud-to-quiet spread. |
-| maximizer | Drives a soft clip at -1 dBFS. It adds level with little change to the spectrum. |
+| busCompressor | Has sidechain high-pass (`scHpfHz`), parallel `mix`, and `makeupDb` (0-12 dB). A low threshold shrinks the loud-to-quiet spread. |
+| maximizer | Drives a soft clip at -1.35 dBFS with a true-peak guard below -1 dBTP. It adds level with little change to the spectrum. |
 | liftEq | Shelves at about 90 Hz and 12 kHz, 0-2 dB. |
 | tape | Saturation, a head bump (lower at the higher speed), and a treble shelf. It darkens the top. |
 | imaging | Mid/side width with the side high-passed below `monoBelow`. The mono sum does not change. |

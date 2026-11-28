@@ -21,7 +21,7 @@ domain behavior in its caller.
 
 A mixer widget draws in a `Look`. It uses `Look::Strip(scale)` on a Mixer strip
 and `Look::Quiet` for FX bus mini-switches. Change how a control looks in one
-place, keeping its name, keys, and hint consistent.
+place. Keep its name, keys, and hint consistent.
 
 A mixer view edits a `TrackMix`, not a whole `Track`, and sends it as
 `EditCommand::SetTrackMix`. Domain rules such as `TrackMix::silence` and

@@ -4,7 +4,6 @@
 
 use super::{
     AudioSource, Library, Sample, decode_1252,
-    import::unquote,
     naming::{canonical_group, compact_name, packed_folder, slug},
 };
 use crate::products::{IMPORTED_ID_START, LibraryBinding, Product};
@@ -261,7 +260,7 @@ impl Library {
                 }
                 crate::catalog::NativeAudio::Packed { path } => {
                     let length = fs::metadata(&path).map_err(|e| e.to_string())?.len();
-                    (AudioSource::T1Packed { path }, 0, length)
+                    (AudioSource::Packed { path }, 0, length)
                 }
             };
             let sample = Sample {
@@ -296,35 +295,24 @@ impl Library {
         let mut library = Self::empty();
         for metadata in native.samples() {
             let path = root.join("\x50XD").join(&metadata.path);
-            let mut file = fs::File::open(&path)
-                .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-            let mut prefix = vec![
-                0;
-                file.metadata()
-                    .map_err(|e| e.to_string())?
-                    .len()
-                    .min(packed::MAX_HEADER_BYTES as u64) as usize
-            ];
-            file.read_exact(&mut prefix).map_err(|e| e.to_string())?;
-            let header = packed::parse_header(&prefix).map_err(|e| e.to_string())?;
+            let (length, frames) = packed_file_extent(&path)?;
             let id = Product::T1.global_sample_id(u32::from(metadata.id))?;
             let sample = Sample {
                 id,
                 code: metadata.path.clone(),
                 name: metadata.labels.join(" ").trim().into(),
-                bars: metadata.nominal_bars.unwrap_or(1).max(1),
+                bars: metadata.nominal_bars,
                 group_name: canonical_group(&metadata.category),
                 offset: 0,
-                length: file.metadata().map_err(|e| e.to_string())?.len(),
-                frame_count: u32::try_from(header.decoded_samples)
-                    .map_err(|_| "The native sample is too long.")?,
+                length,
+                frame_count: frames,
                 sample_rate: legacy_format::NATIVE_SAMPLE_RATE,
                 source_bpm: 180.0,
                 channels: 1,
                 wav_path: None,
                 digest: None,
             };
-            library.sources.insert(id, AudioSource::T1Packed { path });
+            library.sources.insert(id, AudioSource::Packed { path });
             library.by_id.insert(id, library.samples.len());
             library.samples.push(sample);
         }
@@ -480,6 +468,27 @@ impl Library {
         self.bindings.retain(|binding| binding.product != product);
         self.bindings.push(LibraryBinding { product, root });
     }
+}
+
+fn packed_file_extent(path: &Path) -> Result<(u64, u32), String> {
+    let mut file =
+        fs::File::open(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+    let length = file.metadata().map_err(|e| e.to_string())?.len();
+    let mut prefix = vec![0; length.min(packed::MAX_HEADER_BYTES as u64) as usize];
+    file.read_exact(&mut prefix).map_err(|e| e.to_string())?;
+    let frames = packed_frame_count(&prefix)?;
+    Ok((length, frames))
+}
+
+fn packed_frame_count(prefix: &[u8]) -> Result<u32, String> {
+    let header = packed::parse_header(prefix).map_err(|e| e.to_string())?;
+    u32::try_from(header.decoded_samples).map_err(|_| "The native sample is too long.".into())
+}
+
+fn unquote(text: &str) -> &str {
+    text.strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(text)
 }
 
 #[derive(Deserialize)]

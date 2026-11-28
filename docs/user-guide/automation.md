@@ -98,9 +98,9 @@ compressor of a track. At the bottom of the row, 0% gives the sound before
 compression. At the top, 100% gives the full effect of the compressor settings.
 Points snap in 5% steps.
 
-Use it when one phrase of a compressed track must keep its dynamics. Draw the
-lane down to 0% just before the phrase. Draw it up to 100% just after the
-phrase.
+When one phrase of a compressed track must keep its dynamics, use this lane.
+Draw the lane down to 0% just before the phrase. Draw it up to 100% just after
+the phrase.
 
 The lane holds its first and last values outside its points and moves in
 straight lines between points. Without points, the compressor applies in

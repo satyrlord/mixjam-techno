@@ -75,6 +75,7 @@ follows, then the controls of that board:
   switch. The state of the board follows in 12-point text that truncates. The
   Mastering help button is at the right margin.
 - Mixer: the Export tracks… button.
+- FX returns: the Clear all FX tails button.
 - Step synth: Notes and Effects, and the undo and redo keys. Import details
   shows when the audio of the palette sound is missing. The Step synth help
   button follows.
@@ -136,11 +137,13 @@ The timeline scrolls horizontally. The track labels stay in place.
 
 ## Windows
 
-All in-app tools, utility windows, and blocking dialogs use one resizable
-shell. The initial dimensions follow the content. They do not use fixed raster
-dimensions. Drag any edge or corner to resize a window. Reflow or scroll the
-body without scaling its controls. A body that overflows shows a solid scroll
-bar with a cream handle, so that hidden content is visible as such. Source
+All in-app tools, utility windows, and blocking dialogs use one shared shell.
+Its initial dimensions follow the content, not fixed raster dimensions.
+Mastering deep edit and FX deep edit use the shell in fixed content-sized mode
+without resize handles or scroll bars. In all other windows, drag any edge or
+corner to resize. Reflow or scroll the body without scaling its controls. When
+a body overflows, it shows a solid scroll bar with a cream handle, so hidden
+content stays visible. Source
 names, action labels, and long feedback must stay reachable at the minimum
 supported viewport. Keep a common title bar, margins, gaps, and action
 hierarchy. Specialized bodies such as the note grid keep their domain layout.
@@ -155,17 +158,15 @@ the user requests another file action.
 
 ## Material and grain
 
-Fixed raster detail fades from opaque texture to transparency over the
-matching solid chassis color. A resize grows the solid regions. It does not
-stretch bitmap edges or repeat a visible texture seam. Keep labels, control
-values, indicators, and interaction states live. For the prepared PNG sizes,
-see [Top bar](components-score.md#top-bar).
-
-Painted backgrounds use restrained, static, monochromatic Gaussian grain. Its
-mean is zero and its standard deviation is about 1.5 RGB levels. Apply the
-same offset to all channels, so that each module keeps its color. Align the
-prepared grain to physical pixels and fade it before the perimeter. Do not
+Chassis panels, bays, buttons, and dials paint in code without raster bitmaps.
+Vintage Mixer strips and active Vintage pedals generate seeded seamless grain
+tiles in code (`src/ui/grain.rs`, `src/ui/mixer/material.rs`, and
+`src/ui/master/enclosure.rs`). Align tiled grain to physical pixels. Do not
 animate the noise or add grain over labels and control values.
+
+Keep labels, control values, indicators, and interaction states live. Only the
+brand mark and rail icons use prepared PNGs. For the prepared PNG sizes, see
+[Top bar](components-score.md#top-bar).
 
 ## Scope
 

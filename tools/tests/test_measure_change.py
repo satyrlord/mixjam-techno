@@ -56,12 +56,20 @@ class ChangedLinesTests(unittest.TestCase):
         self.assertEqual(measure.changed_lines(diff), {'src/sp ace.rs': {1}, 'src/q"uote.rs': {1}})
 
 
+def clean_git_env():
+    return {key: value for key, value in os.environ.items()
+            if not key.upper().startswith('GIT_')}
+
+
 def run_git(root, *arguments):
     subprocess.run(['git', '-C', str(root), *arguments], check=True, capture_output=True)
 
 
 class ChangeDiffTests(unittest.TestCase):
     def setUp(self):
+        patcher = mock.patch.dict(os.environ, clean_git_env(), clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.folder = tempfile.TemporaryDirectory()
         self.root = Path(self.folder.name)
         run_git(self.root, 'init', '-q')
@@ -222,7 +230,7 @@ class DuplicationTests(unittest.TestCase):
         self.assertEqual([(c.first, c.second) for c in clones], [(('src/a.rs', 1, 8), ('src/d.rs', 40, 47))])
 
     def test_fast_mode_without_lcov_checks_complexity_and_clones(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with mock.patch.dict(os.environ, clean_git_env(), clear=True), tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             run_git(root, 'init', '-q')
             for key, value in (('user.email', 'a@b.c'), ('user.name', 'a')):

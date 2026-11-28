@@ -3,6 +3,7 @@
 //! 16x FIR + ADAA2 nonlinear processing, and built-in presets.
 use crate::audio::Pcm;
 use crate::fx::oversample::FirOversampler;
+use crate::master::dsp::flush;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
@@ -25,11 +26,11 @@ const RING_OUT_MAX_SECONDS: f64 = 6.0;
 const RING_OUT_SILENCE_RMS: f64 = 0.000_251_188_64; // -72 dBFS
 const RING_OUT_CHUNK: usize = 1024;
 
-pub(super) trait StereoTailEngine {
+trait StereoTailEngine {
     fn step_tail(&mut self, dry: [f64; 2], produce: bool) -> [f64; 2];
 }
 
-pub(super) fn run_stereo_tail_engine<E: StereoTailEngine>(
+fn run_stereo_tail_engine<E: StereoTailEngine>(
     engine: &mut E,
     stereo: &mut Vec<[f64; 2]>,
     warm_passes: usize,
@@ -54,13 +55,13 @@ pub(super) fn run_stereo_tail_engine<E: StereoTailEngine>(
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct TptPole {
+struct TptPole {
     s: f64,
     g: f64,
     active: bool,
 }
 impl TptPole {
-    pub(super) fn new(hz: f64, rate: f64, active: bool) -> Self {
+    fn new(hz: f64, rate: f64, active: bool) -> Self {
         if !active {
             return Self {
                 s: 0.0,
@@ -77,14 +78,13 @@ impl TptPole {
     }
 
     #[inline]
-    pub(super) fn tick(&mut self, x: f64) -> f64 {
+    fn tick(&mut self, x: f64) -> f64 {
         if !self.active {
             return x;
         }
         let v = (x - self.s) * self.g;
         let y = v + self.s;
-        let next = y + v;
-        self.s = if next.abs() < 1e-30 { 0.0 } else { next };
+        self.s = flush(y + v);
         y
     }
 }
@@ -478,15 +478,6 @@ pub(crate) struct FilterMod<'a> {
     pub res_boost: &'a [f32],
 }
 
-#[cfg(test)]
-pub(crate) fn process_synth(
-    input: &Pcm,
-    state: &EffectsState,
-    bpm: f64,
-) -> Result<(Pcm, f32), String> {
-    process_synth_voiced(input, state, bpm, None)
-}
-
 /// Process a Step Synth sequence with optional per-sample cutoff and resonance modulation.
 pub(crate) fn process_synth_voiced(
     input: &Pcm,
@@ -512,11 +503,7 @@ pub(crate) fn process_synth_voiced(
 }
 
 /// Shared zero-latency 16x linear-phase FIR runner with optional loop pre-roll.
-pub(crate) fn run_oversampled_16x(
-    samples: &mut [f64],
-    looped: bool,
-    shape: impl FnMut(f64) -> f64,
-) {
+fn run_oversampled_16x(samples: &mut [f64], looped: bool, shape: impl FnMut(f64) -> f64) {
     oversample_with_preroll(samples, looped, 256, shape);
 }
 
@@ -530,7 +517,7 @@ fn oversample_with_preroll(
     if n == 0 {
         return;
     }
-    crate::fx::prepare_tables();
+    crate::fx::oversample::prepare_tables();
     let lat = FirOversampler::LATENCY_16X;
     let pre = if looped { warm_frames } else { 0 };
     let pre_start = n - pre % n;

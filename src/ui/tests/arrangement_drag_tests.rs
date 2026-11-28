@@ -783,7 +783,7 @@ fn a_secondary_drag_on_the_ruler_sets_no_loop() {
 #[test]
 fn a_primary_ruler_drag_keeps_its_anchor_through_another_button_release() {
     let (ctx, mut app) = fixture();
-    app.session.remember_section_bookmarks(true).unwrap();
+    assert!(app.session.options().show_section_bookmarks);
     let ruler = app.score.ruler_rect.unwrap();
     let bar = app.score.bar_width;
     let from = Pos2::new(ruler.left() + 0.5 * bar, ruler.center().y);

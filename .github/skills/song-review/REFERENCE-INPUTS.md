@@ -87,5 +87,6 @@ State each limit that applies in the brief or in the report.
   profile gives a target measured on masters, apply it to a master only.
 - Without a song file, a bar grid from the tempo alone can sit a fraction of
   a bar off the real bar lines. Find the real bar lines before you place an
-  event inside a bar, or call it early or late against a section change. Use
-  the step times of clear entries, such as a beat or a hat layer that starts.
+  event inside a bar. Do the same before you call an event early or late
+  against a section change. Use the step times of clear entries, such as a
+  beat or a hat layer that starts.

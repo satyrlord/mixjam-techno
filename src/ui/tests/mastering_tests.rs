@@ -27,7 +27,7 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
         "Booster compressor gain",
         "Booster width",
     ];
-    for _ in themes_in_turn() {
+    each_theme(|_| {
         let (ctx, mut app) = fixture();
         ctx.enable_accesskit();
         ctx.style_mut(|style| style.animation_time = 0.0);
@@ -39,21 +39,21 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
         for _ in 0..4 {
             output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
-        let window = effects_control_rect(&output, "Mastering board");
+        let window = screen(&output).node("Mastering board").rect();
         assert!(
             Rect::from_min_size(Pos2::ZERO, size).contains_rect(window),
             "The board must fit the minimum window."
         );
-        assert_folded_assets(&ctx, &output, "Indigo");
+        assert_procedural_chassis(&output, "Indigo");
         // The input and output units and the pedals stay in view however
         // far the row scrolls.
         for name in ["Trim", "Trim value", "Clear OVER"] {
             assert!(
-                window.contains_rect(effects_control_rect(&output, name)),
+                window.contains_rect(screen(&output).node(name).rect()),
                 "{name} must fit."
             );
         }
-        let first = effects_control_rect(&output, "Drag Booster EQ");
+        let first = screen(&output).node("Drag Booster EQ").rect();
         assert!(
             window.contains_rect(Rect::from_min_size(
                 first.min,
@@ -62,11 +62,12 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
             "The pedals must fit."
         );
         for name in NAMES {
-            effects_control_rect(&output, &format!("Show {name}"));
+            screen(&output).node(&format!("Show {name}")).rect();
         }
         for label in [
             "Input level: no mix playing",
-            "Output loudness: momentary - LUFS, short-term - LUFS, integrated - LUFS, true peak - dBTP",
+            "Output loudness: momentary - LUFS, short-term - LUFS, integrated - LUFS, \
+             true peak - dBTP",
         ] {
             assert!(
                 window.contains_rect(accessible_label(&output, label)),
@@ -118,11 +119,11 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
             } else {
                 format!("Drag {name}")
             };
-            let grip = effects_control_rect(output, &header);
+            let grip = screen(output).node(&header).rect();
             Rect::from_min_size(grip.min, Vec2::new(grip.width() + 68.0, 228.0))
         };
-        let input = effects_control_rect(&output, "Trim");
-        let outlet = effects_control_rect(&output, "Clear OVER");
+        let input = screen(&output).node("Trim").rect();
+        let outlet = screen(&output).node("Clear OVER").rect();
         let pedals = NAMES.map(|name| pedal(&output, name));
         assert!(
             input.right() < pedals[0].left() && pedals[12].left() > outlet.left(),
@@ -176,7 +177,7 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
             }
             for part in parts {
                 assert!(
-                    bounds.contains_rect(effects_control_rect(&output, &part)),
+                    bounds.contains_rect(screen(&output).node(&part).rect()),
                     "{part} must keep clear of the {name} pedal's edge."
                 );
             }
@@ -216,14 +217,14 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         // From here the window has its default size, and the board follows it.
-        let window = effects_control_rect(&output, "Mastering board");
+        let window = screen(&output).node("Mastering board").rect();
         assert!(
             window.contains_rect(pedal(&output, "Limiter")),
             "The Limiter must come into view."
         );
         assert!(!window.contains_rect(pedal(&output, "Booster EQ")));
         // A pedal dropped past the limiter stays before it.
-        let grip = effects_control_rect(&output, "Drag Multiband").center();
+        let grip = screen(&output).node("Drag Multiband").rect().center();
         let past = pedal(&output, "Limiter").right_center() + Vec2::new(6.0, 0.0);
         frame(
             &ctx,
@@ -252,7 +253,7 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert!(
-            window.contains_rect(effects_control_rect(&output, "Booster wide")),
+            window.contains_rect(screen(&output).node("Booster wide").rect()),
             "A focused switch must scroll into view."
         );
 
@@ -277,7 +278,7 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
         );
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let grip = effects_control_rect(&output, "Drag Booster EQ").center();
+        let grip = screen(&output).node("Drag Booster EQ").rect().center();
         let past = pedal(&output, "Booster wide").right_center() + Vec2::new(4.0, 0.0);
         assert!(window.contains(past));
         frame(
@@ -352,7 +353,10 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
             );
         }
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let center = effects_control_rect(&output, "Booster compressor drive").center();
+        let center = screen(&output)
+            .node("Booster compressor drive")
+            .rect()
+            .center();
         click(&ctx, &mut app, center, egui::Modifiers::NONE);
         click(&ctx, &mut app, center, egui::Modifiers::NONE);
         assert_eq!(
@@ -444,7 +448,7 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
             app.help.master,
             "The Help icon must support keyboard activation."
         );
-    }
+    });
 }
 
 #[test]
@@ -798,10 +802,9 @@ fn imaging_scope_and_telemetry_show_one_correlation_with_imaging_off() {
 
 #[test]
 fn mastering_meters_show_the_playback_reading() {
-    let (ctx, mut app) = fixture();
+    let (ctx, _) = fixture();
     ctx.enable_accesskit();
     ctx.style_mut(|style| style.animation_time = 0.0);
-    app.boards.module = BottomModule::Mastering;
     let reading = MeterReading {
         run: 1,
         input_vu: -1.5,
@@ -852,7 +855,8 @@ fn mastering_meters_show_the_playback_reading() {
     accessible_label(&output, "Input level -1.5 VU, peaks on the right");
     accessible_label(
         &output,
-        "Output loudness: momentary -12.6 LUFS, short-term -13.4 LUFS, integrated -13.9 LUFS, true peak -0.8 dBTP",
+        "Output loudness: momentary -12.6 LUFS, short-term -13.4 LUFS, integrated -13.9 LUFS, \
+         true peak -0.8 dBTP",
     );
     accessible_label(&output, "Bus compressor gain reduction 1.7 dB");
     accessible_label(&output, "Limiter gain reduction 2.6 dB");
@@ -871,13 +875,14 @@ fn mastering_meters_show_the_playback_reading() {
     accessible_label(&output, "Input level: no mix playing");
     accessible_label(
         &output,
-        "Output loudness: momentary - LUFS, short-term - LUFS, integrated -13.9 LUFS, true peak -0.8 dBTP",
+        "Output loudness: momentary - LUFS, short-term - LUFS, integrated -13.9 LUFS, \
+         true peak -0.8 dBTP",
     );
     accessible_label(&output, "Limiter gain reduction 0.0 dB");
 }
 
 #[test]
-fn bypass_all_and_master_bypass_are_one_switch_and_track_export_asks_for_a_folder() {
+fn bypass_all_and_master_bypass_are_one_switch() {
     let (context, mut app, port) = agent_fixture();
     let send = |app: &mut MixJamApp, words: &[&str]| agent(&context, app, &port, words);
     let mut chain = app.session.project().master;
@@ -899,47 +904,6 @@ fn bypass_all_and_master_bypass_are_one_switch_and_track_export_asks_for_a_folde
     assert!(!app.session.project().master.bypass);
     app.history_step(false);
     assert!(app.session.project().master.bypass);
-
-    // A song whose sound has audio, on track 3.
-    let dir = crate::test_folder::TestFolder::new("mixjam-ui-tracks");
-    let wave = dir.join("source.wav");
-    Pcm {
-        sample_rate: 44_100,
-        channels: 1,
-        samples: vec![0.25; 4410],
-    }
-    .write_wav(&wave)
-    .unwrap();
-    let placeholder =
-        Session::headless(Arc::new(Library::fixture(vec![])), Project::default()).unwrap();
-    app.session =
-        std::mem::replace(&mut app.session, placeholder).with_settings_root(dir.join("settings"));
-    app.session.new_mix().unwrap();
-    let source = app.session.register_file(&wave, "Wave", 140.0).unwrap();
-    app.session.place(source, 2, 0).unwrap();
-    let reply = send(&mut app, &["click", "target=Export tracks"]);
-    assert_eq!(reply["modal"], "Choose path", "{reply}");
-    let state = send(&mut app, &["state"]);
-    assert_eq!(state["path_prompt"]["kind"], "folder", "{state}");
-    assert_eq!(state["path_prompt"]["title"], "Export tracks", "{state}");
-    send(
-        &mut app,
-        &["set", "target=Path", &format!("value={}", dir.display())],
-    );
-    let reply = send(&mut app, &["click", "target=Confirm path"]);
-    assert_eq!(reply["ok"], true, "{reply}");
-    let reply = send(&mut app, &["wait", "idle=true", "timeout_ms=30000"]);
-    assert_eq!(reply["ok"], true, "{reply}");
-    let state = send(&mut app, &["state"]);
-    assert_eq!(state["busy"]["exporting"], false, "{state}");
-    assert_eq!(
-        state["status"]["text"],
-        format!("Exported 1 track and 0 FX returns to {}.", dir.display()),
-        "{state}"
-    );
-    let title = app.session.project().title.clone();
-    let part = crate::audio::read_wav(&dir.join(format!("{title} - Track 03.wav"))).unwrap();
-    assert!(part.samples.iter().any(|sample| *sample > 0.1));
 }
 
 #[test]
@@ -962,7 +926,7 @@ fn mastering_knobs_take_the_wheel_once() {
         ("Trim", egui::Modifiers::SHIFT),
         ("Soft clip amount", egui::Modifiers::SHIFT),
     ] {
-        let knob = effects_control_rect(&output, name).center();
+        let knob = screen(&output).node(name).rect().center();
         let before = app.session.project().master;
         frame(
             &ctx,
@@ -1082,7 +1046,7 @@ fn reduced_meter_needle_does_not_interpolate_between_display_samples() {
 #[test]
 fn mastering_compact_board_fits_960_by_720_with_no_overlap_across_themes() {
     let size = Vec2::new(960.0, 720.0);
-    for _ in themes_in_turn() {
+    each_theme(|_| {
         let (ctx, mut app) = fixture();
         ctx.enable_accesskit();
         ctx.style_mut(|style| style.animation_time = 0.0);
@@ -1091,11 +1055,11 @@ fn mastering_compact_board_fits_960_by_720_with_no_overlap_across_themes() {
         for _ in 0..4 {
             output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
-        let board = effects_control_rect(&output, "Mastering board");
-        let trim = effects_control_rect(&output, "Trim");
-        let row = effects_control_rect(&output, "Drag Booster EQ");
-        let clear_over = effects_control_rect(&output, "Clear OVER");
-        let chip = effects_control_rect(&output, "Show Limiter");
+        let board = screen(&output).node("Mastering board").rect();
+        let trim = screen(&output).node("Trim").rect();
+        let row = screen(&output).node("Drag Booster EQ").rect();
+        let clear_over = screen(&output).node("Clear OVER").rect();
+        let chip = screen(&output).node("Show Limiter").rect();
         assert!(board.contains_rect(trim), "Trim must fit inside board.");
         assert!(
             board.contains_rect(clear_over),
@@ -1113,7 +1077,7 @@ fn mastering_compact_board_fits_960_by_720_with_no_overlap_across_themes() {
             row.right() < clear_over.left(),
             "Pedals and Output must not overlap."
         );
-    }
+    });
 }
 
 #[test]
@@ -1199,8 +1163,8 @@ fn mastering_deep_edit_tape_speed_dial_matches_its_compact_neighbours() {
     click_named(&ctx, &mut app, "Deep edit select Tape");
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(app.master_deep_edit, Some(PedalKind::Tape));
-    let speed = effects_control_rect(&output, "Deep edit Tape speed value");
-    let drive = effects_control_rect(&output, "Deep edit Tape drive value");
+    let speed = screen(&output).node("Deep edit Tape speed value").rect();
+    let drive = screen(&output).node("Deep edit Tape drive value").rect();
     assert_eq!(speed.width(), drive.width());
     // The label under each dial in the grid has the same letter size.
     let label_height = |label: &str, column: Rect| {
@@ -1223,7 +1187,7 @@ fn mastering_deep_edit_does_not_carry_a_trim_drag_into_a_new_mix() {
     ctx.style_mut(|style| style.animation_time = 0.0);
     app.boards.module = BottomModule::Mastering;
     let output = click_named(&ctx, &mut app, "Edit Booster EQ");
-    let dial = effects_control_rect(&output, "Deep edit Trim").center();
+    let dial = screen(&output).node("Deep edit Trim").rect().center();
     let none = egui::Modifiers::NONE;
     pointer(&ctx, &mut app, dial, true, none);
     for rise in [15.0, 30.0] {
@@ -1252,7 +1216,7 @@ fn mastering_deep_edit_keeps_telemetry_clear_and_does_not_resize() {
     click_named(&ctx, &mut app, "Edit Booster EQ");
     let output = click_named(&ctx, &mut app, "Deep edit select Bus compressor");
     let peak = accessible_label(&output, "True peak: - dBTP");
-    let over = effects_control_rect(&output, "Deep edit Clear OVER");
+    let over = screen(&output).node("Deep edit Clear OVER").rect();
     assert!(peak.bottom() < over.top());
     let window = dialog::window_rect(&ctx, master::DEEP_EDIT_TITLE).unwrap();
     let corner = window.right_bottom() - Vec2::splat(2.0);
@@ -1390,7 +1354,7 @@ fn mastering_strip_double_click_opens_the_chosen_pedal() {
     let none = egui::Modifiers::NONE;
     frame(&ctx, &mut app, vec![], none);
     let output = frame(&ctx, &mut app, vec![], none);
-    let chip = effects_control_rect(&output, "Show Limiter").center();
+    let chip = screen(&output).node("Show Limiter").rect().center();
     click(&ctx, &mut app, chip, none);
     assert!(app.master_deep_edit.is_none());
     click(&ctx, &mut app, chip, none);

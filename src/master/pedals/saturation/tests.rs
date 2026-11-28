@@ -101,63 +101,10 @@ fn reduced_saturation_keeps_integer_impulse_delay_and_parallel_dry_paths() {
 #[test]
 fn offline_saturation_pedals_suppress_4048hz_aliasing_below_minus_90_db() {
     let input = sine_4048(16_384, -3.0);
-    type SatConfigFn = fn(&mut SoftClip, &mut Tube, &mut Maximizer, &mut Tape) -> u8;
-    let run_case = |configure: SatConfigFn| {
-        let mut soft = SoftClip::with_render_quality(RenderQuality::Offline, Oversampling::FourX);
-        let mut tube = Tube::with_render_quality(RenderQuality::Offline, Oversampling::FourX);
-        let mut max = Maximizer::with_render_quality(RenderQuality::Offline, Oversampling::FourX);
-        let mut tape = Tape::with_render_quality(RenderQuality::Offline, Oversampling::FourX);
-        let which = configure(&mut soft, &mut tube, &mut max, &mut tape);
-        soft.clear();
-        tube.clear();
-        max.clear();
-        tape.clear();
-        let out: Vec<f32> = input
-            .iter()
-            .map(|&(l, r)| match which {
-                0 => soft.process(l, r).0,
-                1 => tube.process(l, r).0,
-                2 => max.process(l, r).0,
-                _ => tape.process(l, r).0,
-            })
-            .collect();
-        measure_nonharm_and_worst_spur(&out[8192..8192 + 4096])
-    };
-    let cases: [(&str, SatConfigFn); 4] = [
-        ("SoftClip", |s, _, _, _| {
-            s.set(&settings::SoftClip {
-                on: true,
-                amount: 4.0,
-                ceiling: -1.0,
-            });
-            0
-        }),
-        ("Tube", |_, t, _, _| {
-            t.set(&settings::Tube {
-                on: true,
-                drive: 6.0,
-                mix: 100.0,
-            });
-            1
-        }),
-        ("Maximizer", |_, _, m, _| {
-            m.set(&settings::Maximizer {
-                on: true,
-                boost: 25.0,
-            });
-            2
-        }),
-        ("Tape", |_, _, _, p| {
-            p.set(&settings::Tape {
-                on: true,
-                drive: 6.0,
-                speed: 30,
-            });
-            3
-        }),
-    ];
-    for (name, cfg) in cases {
-        let (alias_db, spur_dbc, worst_hz) = run_case(cfg);
+    fn check(input: &[(f32, f32)], name: &str, mut process: impl FnMut(f32, f32) -> (f32, f32)) {
+        let out: Vec<f32> = input.iter().map(|&(l, r)| process(l, r).0).collect();
+        let (alias_db, spur_dbc, worst_hz) =
+            measure_nonharm_and_worst_spur(&out[8192..8192 + 4096]);
         assert!(
             alias_db < -90.0,
             "{name} alias={alias_db:.2} dB (worst_spur={spur_dbc:.2} dBc at {worst_hz:.1} Hz)"
@@ -167,6 +114,41 @@ fn offline_saturation_pedals_suppress_4048hz_aliasing_below_minus_90_db() {
             "{name} worst spur={spur_dbc:.2} dBc at {worst_hz:.1} Hz"
         );
     }
+
+    let mut soft = SoftClip::with_render_quality(RenderQuality::Offline, Oversampling::FourX);
+    soft.set(&settings::SoftClip {
+        on: true,
+        amount: 4.0,
+        ceiling: -1.0,
+    });
+    soft.clear();
+    check(&input, "SoftClip", |l, r| soft.process(l, r));
+
+    let mut tube = Tube::with_render_quality(RenderQuality::Offline, Oversampling::FourX);
+    tube.set(&settings::Tube {
+        on: true,
+        drive: 6.0,
+        mix: 100.0,
+    });
+    tube.clear();
+    check(&input, "Tube", |l, r| tube.process(l, r));
+
+    let mut max = Maximizer::with_render_quality(RenderQuality::Offline, Oversampling::FourX);
+    max.set(&settings::Maximizer {
+        on: true,
+        boost: 25.0,
+    });
+    max.clear();
+    check(&input, "Maximizer", |l, r| max.process(l, r));
+
+    let mut tape = Tape::with_render_quality(RenderQuality::Offline, Oversampling::FourX);
+    tape.set(&settings::Tape {
+        on: true,
+        drive: 6.0,
+        speed: 30,
+    });
+    tape.clear();
+    check(&input, "Tape", |l, r| tape.process(l, r));
 }
 
 #[test]
@@ -245,7 +227,9 @@ fn maximizer_preserves_nominal_alignment_and_level_between_quality_modes() {
             .sum::<f64>();
         levels[index] = 10.0 * (power / 4096.0).log10();
     }
-    assert!((levels[0] - levels[2]).abs() <= 0.5, "{levels:?}");
+    for live in &levels[..2] {
+        assert!((live - levels[2]).abs() <= 0.5, "{levels:?}");
+    }
 }
 
 #[test]

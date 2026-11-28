@@ -8,8 +8,8 @@ window, it keeps the height of the tallest page shown since it opened, up to the
 height of the screen. So the footer does not move between pages. A longer page
 scrolls. A fixed action row holds the tertiary Restore all defaults at the left.
 The status, Apply, and Cancel are at the right. While changes wait, the status
-and the page markers use the warning colour. The selected page takes the
-selection colour. The page selection and the scroll position of each page stay
+and the page markers use the warning color. The selected page takes the
+selection color. The page selection and the scroll position of each page stay
 through collapse and navigation while the window is open.
 
 At 960x720, 1024x768, and 1440x1000, all controls and actions must be
@@ -22,8 +22,8 @@ such as Mute previews and Show tooltips, use the shared switch.
 Apply is enabled only while the draft differs from the active options. It is
 also enabled while restored defaults must replace a file that is not valid. Each
 page with changes that wait shows a dot on its selector button. The dot is ink
-on the selected face, and the warning colour on the other buttons. The footer
-shows the count in the warning colour. Screen readers get the count as the
+on the selected face, and the warning color on the other buttons. The footer
+shows the count in the warning color. Screen readers get the count as the
 button description and as a polite live footer.
 
 Escape, close, and Cancel close a clean draft at once. If the draft has changes
@@ -44,9 +44,9 @@ Master playback oversampling (4x or Off), then Sample playback quality (High or
 Low). Each control has its help line under it. High is the default and reads
 clips band-limited. Low reads them in straight lines between samples, for less
 CPU. Exports use High for sample reading, 8x for track Drive, and 8x for master
-saturation when the board runs. Low is a playback preference. If one of the three
-controls reduces the quality, Options and the accessible workspace status show
-"Playback quality reduced; exports use full quality".
+saturation when the board runs. Low is a playback preference. If one of the
+three controls reduces the quality, Options and the accessible workspace status
+show "Playback quality reduced; exports use full quality".
 
 Keep the buffer target, the requested frames, and the measured callback
 interval as separate facts. Give a negotiated capacity that is not available
@@ -65,11 +65,11 @@ active options. Keep the draft edits until the user selects Reload active
 options. Show persistence and validation errors in the window. Restore all
 defaults edits only the draft, on every page.
 
-Each colour has one meaning:
+Each color has one meaning:
 
 - coral for an error or a value that blocks Apply,
-- the warning colour for a state that waits or that reduces quality,
-- the help colour for guidance.
+- the warning color for a state that waits or that reduces quality,
+- the help color for guidance.
 
 The application checks the fixed song folder where the user types it, with the
 same words that keep Apply disabled.
@@ -106,7 +106,7 @@ These windows use the same shell and controls as the musical tools:
 
 - Help, Time Stretcher help, Effect Studio help, Mastering help, FX returns
   help, Step synth help, and Sample editor help,
-- Options, Album Review, Import details, and Recorded take,
+- Options, Sample libraries, Album Review, Import details, and Recorded take,
 - Save your changes?, Discard changes?, Sample conflicts, Choose path, and
   Import sound.
 
@@ -133,11 +133,11 @@ is a project change that the user can undo. Dismissal does not confirm. Esc
 hides the window without an edit, and Sample conflicts in the status bar opens
 it again.
 
-Vintage panels, bays, buttons, and fluted dials paint procedurally in code via
-`src/ui/controls/` and `src/ui/theme.rs`, sharing geometry across Utility,
-Marine, Granite, Red, Olive, and Indigo variants. Content reflows or scrolls
-when resized without scaling controls. Check open and collapsed states, both
-resize directions, long content, focus, and all button states.
+Code in `src/ui/controls/` and `src/ui/theme.rs` paints Vintage panels, bays,
+buttons, and fluted dials. Utility, Marine, Granite, Red, Olive, and Indigo
+variants share the same geometry. Content reflows or scrolls when resized
+without scaling controls. Check open and collapsed states, both resize
+directions, long content, focus, and all button states.
 
 ## Empty states and feedback
 
@@ -168,7 +168,7 @@ The Help of a tool or a board shows only its own page, in the palette of that
 tool. It opens beside the tool window, or above the lower panel for a board. So
 it does not cover the controls that it explains. A test checks that each tool of
 the rail has a page. At compact sizes, a short scrolling page fits above the
-tool. If no adjacent area can fit a page, Help opens at the centre. Move or
+tool. If no adjacent area can fit a page, Help opens at the center. Move or
 resize either window to make room.
 
 Show full file system paths without the Windows extended-length prefix. Show

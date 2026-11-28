@@ -93,7 +93,8 @@ fn sample_editor_readiness_keeps_actions_visible_and_offers_missing_source_recov
         }
         if !ready {
             let reason = if missing {
-                "This sound is missing and plays silence. Open Import details to inspect or resolve it."
+                "This sound is missing and plays silence. Open Import details to inspect or \
+                 resolve it."
             } else if !available || frames == 0 {
                 "Select a nonempty sound or clip before editing."
             } else {
@@ -116,7 +117,7 @@ fn sample_editor_readiness_keeps_actions_visible_and_offers_missing_source_recov
                 "The status footer must explain unavailable processing."
             );
             for label in ["Listen edit", "Save edited sound"] {
-                let center = effects_control_rect(&output, label).center();
+                let center = screen(&output).node(label).rect().center();
                 render(vec![egui::Event::PointerMoved(center)]);
                 let mut shown = false;
                 for _ in 0..4 {
@@ -250,7 +251,7 @@ fn sample_editor_native_fields_slider_and_steppers_edit_only_the_draft() {
 fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edits() {
     let size = Vec2::new(960.0, 720.0);
     let viewport = Rect::from_min_size(Pos2::ZERO, size);
-    for _ in themes_in_turn() {
+    each_theme(|_| {
         let (ctx, mut app) = fixture();
         ctx.enable_accesskit();
         ctx.style_mut(|style| style.animation_time = 0.0);
@@ -269,10 +270,10 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
         for _ in 0..4 {
             output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
-        let window = effects_control_rect(&output, "SAMPLE EDITOR");
-        assert_folded_assets(&ctx, &output, "Granite");
+        let window = screen(&output).node("SAMPLE EDITOR").rect();
+        assert_procedural_chassis(&output, "Granite");
         assert!(viewport.contains_rect(window));
-        let footer = effects_control_rect(&output, "Sample editor status");
+        let footer = screen(&output).node("Sample editor status").rect();
         assert!(window.contains_rect(footer));
         let controls = [
             "Start frame",
@@ -284,13 +285,13 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
             "Collapse Sample editor",
             "Close Sample editor",
         ];
-        let bounds = controls.map(|label| effects_control_rect(&output, label));
+        let bounds = controls.map(|label| screen(&output).node(label).rect());
         for (label, bounds) in controls.iter().zip(bounds) {
             assert!(window.contains_rect(bounds), "{label} must fit the skin.");
             assert!(!bounds.intersects(footer), "{label} must not touch status.");
         }
-        let start_value = effects_control_rect(&output, "Start frame");
-        let end_value = effects_control_rect(&output, "End frame");
+        let start_value = screen(&output).node("Start frame").rect();
+        let end_value = screen(&output).node("End frame").rect();
         assert!(
             (start_value.width() - end_value.width()).abs() < 0.1,
             "Frame fields must share a width."
@@ -301,7 +302,7 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
         );
         for name in ["Start frame", "End frame", "Pitch value"] {
             let value = accessible_node(&output, name).1.value().unwrap();
-            let container = effects_control_rect(&output, name);
+            let container = screen(&output).node(name).rect();
             let glyph = screen(&output)
                 .texts()
                 .map(|text| (text.label(), text.shape().visual_bounding_rect()))
@@ -314,8 +315,8 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
                 "{name} glyph offset {offset:?}"
             );
         }
-        let pitch_value = effects_control_rect(&output, "Pitch value");
-        let pitch_rail = effects_control_rect(&output, "Pitch (semitones)");
+        let pitch_value = screen(&output).node("Pitch value").rect();
+        let pitch_rail = screen(&output).node("Pitch (semitones)").rect();
         assert!(
             (pitch_value.center().y - pitch_rail.center().y).abs() < 0.6,
             "Pitch rail and value must align vertically."
@@ -344,7 +345,9 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
         }
         for label in ["Listen edit", "Save edited sound"] {
             assert!(
-                effects_control_rect(&output, label)
+                screen(&output)
+                    .node(label)
+                    .rect()
                     .shrink(2.0)
                     .contains_rect(effects_text_mesh_bounds(&output, label)),
                 "{label} needs clear space inside its button."
@@ -361,7 +364,7 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
             frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
         let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        let collapsed = effects_control_rect(&output, "SAMPLE EDITOR");
+        let collapsed = screen(&output).node("SAMPLE EDITOR").rect();
         assert_eq!(collapsed.min, window.min);
         assert_eq!(collapsed.width(), window.width());
         assert!((collapsed.height() - 44.0).abs() < 0.1);
@@ -396,7 +399,7 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
             frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
         let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        assert_eq!(effects_control_rect(&output, "SAMPLE EDITOR"), window);
+        assert_eq!(screen(&output).node("SAMPLE EDITOR").rect(), window);
         assert_eq!(
             (
                 app.sample_edit.start,
@@ -421,7 +424,7 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
             ),
             before
         );
-    }
+    });
 }
 
 #[test]
@@ -490,7 +493,7 @@ fn collapsed_sample_editor_retains_trim_when_palette_changes_away_and_back() {
 
 #[test]
 fn sample_editor_trim_uses_stereo_source_frames_and_an_exclusive_end() {
-    let (context, mut app, dir) = sample_conflicts_fixture("sample-editor-trim");
+    let (context, mut app, _dir) = sample_conflicts_fixture("sample-editor-trim");
     app.session.confirm_sample_conflicts().unwrap();
     app.conflicts.open = false;
     app.selection.sample = Some(1_000_000);
@@ -548,12 +551,11 @@ fn sample_editor_trim_uses_stereo_source_frames_and_an_exclusive_end() {
     );
     app.sample_edit.pitch = -12.0;
     assert_eq!(app.edited_pcm().unwrap().frames(), 4000);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn sample_editor_resets_its_range_when_a_conflict_replaces_the_same_source_id() {
-    let (context, mut app, dir) = sample_conflicts_fixture("edit-range");
+    let (context, mut app, _dir) = sample_conflicts_fixture("edit-range");
     app.session.confirm_sample_conflicts().unwrap();
     app.conflicts.open = false;
     app.selection.sample = Some(1_000_000);
@@ -575,7 +577,6 @@ fn sample_editor_resets_its_range_when_a_conflict_replaces_the_same_source_id() 
     app.history_step(false);
     frame(&context, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!((app.sample_edit.start, app.sample_edit.end), (0, 2000));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

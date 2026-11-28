@@ -319,6 +319,16 @@ pub(super) fn name_dialog(ui: &egui::Ui, title: &str) {
 }
 
 impl MixJamApp {
+    fn confirm_window_close(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.files.allow_close
+            && (self.session.needs_save_confirmation() || self.session.is_recording())
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.request_action(PendingAction::Close, ctx);
+        }
+    }
+
     pub(super) fn draw(&mut self, ctx: &egui::Context) {
         self.poll_application(ctx);
         self.boards.fx_meter_display.sample(
@@ -337,19 +347,10 @@ impl MixJamApp {
         // An applied theme repaints the next frame; songs, history, and audio
         // are untouched.
         theme::adopt(ctx, self.session.options().theme);
-        self.sections.bookmarks = self.session.options().show_section_bookmarks;
         ctx.data_mut(|data| {
             data.insert_temp(hover_hints_id(), self.session.options().show_tooltips)
         });
-        if ctx.input(|i| i.viewport().close_requested())
-            && !self.files.allow_close
-            && (self.session.unsaved()
-                || self.session.has_recorded_take()
-                || self.session.is_recording())
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.request_action(PendingAction::Close, ctx);
-        }
+        self.confirm_window_close(ctx);
         self.capture_keyboard(ctx);
         if self.blocking_modal(ctx).is_none() {
             self.keyboard(ctx);

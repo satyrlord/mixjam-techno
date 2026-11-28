@@ -41,12 +41,13 @@ category keeps its ID. Category matching ignores ASCII letter case. An import
 with a saved product origin keeps a separate ID from an ordinary WAV import.
 The Techno 1 decoder reads the source as mono audio at 44.1 kHz.
 
-When a WAV is replaced, its entries in other categories keep their names and
-tempos. Entries that use the same decoder share the new audio measurements.
-If the sample rate changes, registration, song opening, Undo, and Redo convert
-saved trim offsets to the new frame rate. When saving a sound, the application
-reads the staged WAV and checks the resulting project before replacing the WAV
-or its pattern. A failed check keeps both files and the current song.
+When the application replaces a WAV, its entries in other categories keep their
+names and tempos. Entries that use the same decoder share the new audio
+measurements. If the sample rate changes, registration, song opening, Undo, and
+Redo convert saved trim offsets to the new frame rate. When the application
+saves a sound, it reads the staged WAV and checks the resulting project before
+it replaces the WAV or its pattern. A failed check keeps both files and the
+current song.
 
 The agent Choose path request for Open also records this edit identity. Assume
 the user edits the song, or makes a recorded take, while that dialog is in its
@@ -55,6 +56,6 @@ and the path draft. The user must cancel and start Open again. Changes that the
 user accepted before the request do not prevent the request from opening the
 selected song.
 
-While recording, or while a sample folder scan runs, the user cannot add or
-remove an optional sample provider. The rejection keeps the current libraries,
-the scan, the recorded take, the project, and the settings.
+While a recording or a sample folder scan runs, the user cannot add or remove
+an optional sample provider. The rejection keeps the current libraries, the
+scan, the recorded take, the project, and the settings.

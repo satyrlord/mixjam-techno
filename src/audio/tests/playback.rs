@@ -390,13 +390,7 @@ fn playback_does_not_depend_on_its_block_size() {
                 "{block}-frame blocks differ in live playback"
             );
         } else {
-            let n = played.len().min(exported.len());
-            let rms = |s: &[f32]| {
-                (s.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / n as f64)
-                    .sqrt()
-                    .max(1e-12)
-            };
-            let delta_db = 20.0 * (rms(&played[..n]) / rms(&exported[..n])).log10();
+            let delta_db = rms_db_delta(&played, &exported);
             assert!(
                 delta_db.abs() <= 0.5,
                 "Live vs Export RMS delta {delta_db:.2} dB"

@@ -1,8 +1,7 @@
 # Evaluation rules
 
-This file holds the evaluation rules of the [song-review skill](SKILL.md).
-
-Evaluation rules:
+This file holds the evaluation rules of the [song-review skill](SKILL.md). Obey
+these rules:
 
 - Launch each requested critic as a fresh agent (step 4). For a general
   review, use the composition critic and the mix critic.

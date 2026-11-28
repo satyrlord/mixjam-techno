@@ -3,6 +3,7 @@ import json
 import io
 from decimal import Decimal
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -108,6 +109,14 @@ class SongTests(unittest.TestCase):
                     song.ducker(track, key, **settings)
                 self.assertEqual(json.dumps(song.document()['lanes']), before)
 
+    def test_load_board_overrides_only_the_returned_trim(self):
+        board = mixjam.board(trim=-6)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'board.json'
+            path.write_text(json.dumps(board), encoding='utf-8')
+            self.assertEqual(mixjam.load_board(path, trim=0), dict(board, trim=0.0))
+            self.assertEqual(mixjam.load_board(path), board)
+
     def test_explicit_pedal_power_overrides_the_named_pedal_default(self):
         for enabled in (False, True):
             board = mixjam.board(limiter={'on': enabled, 'gain': 3.0})
@@ -140,6 +149,38 @@ class SongTests(unittest.TestCase):
         self.assertEqual(mixjam.tick(1, 2), 64)
         self.assertEqual(mixjam.tick(3, 1.5), 544)
         self.assertEqual(mixjam.tick(1.5), 128)
+
+    def test_bar_notes_recognise_bass_below_the_chroma_band(self):
+        rate = 8000
+        t = np.arange(rate) / rate
+        bass = np.sin(2 * np.pi * 49 * t)
+        lead = np.sin(2 * np.pi * 220 * t)
+        notes, root = barnotes.bar_notes(bass + lead, rate, 0)
+        self.assertEqual(root, 'G')
+        self.assertEqual(notes, 'A')
+
+    def test_bar_notes_keep_an_antiphase_stereo_tone(self):
+        rate = 8000
+        tone = np.sin(2 * np.pi * 110 * np.arange(rate) / rate)
+        for right in (tone, -tone):
+            with self.subTest(antiphase=right[1] < 0):
+                self.assertEqual(barnotes.bar_notes(np.column_stack((tone, right)), rate, 0), ('A', 'A'))
+
+    def test_bar_notes_ignore_quantization_noise_below_an_out_of_band_tone(self):
+        rate = 44100
+        t = np.arange(rate) / rate
+        high = 29000 * np.sin(2 * np.pi * 3000 * t)
+        bass = 29 * np.sin(2 * np.pi * 110 * t)
+        for signal, expected in ((high, ('', '')), (high + bass, ('A', 'A'))):
+            self.assertEqual(barnotes.bar_notes(np.rint(signal) / 32768, rate, 0), expected)
+
+    def test_root_band_uses_the_pitch_heard_in_the_song(self):
+        rate = 8000
+        t = np.arange(rate) / rate
+        for hz, expected in ((35, 'C#'), (350, '')):
+            with self.subTest(hz=hz):
+                _, root = barnotes.bar_notes(np.sin(2 * np.pi * hz * t), rate, 12)
+                self.assertEqual(root, expected)
 
     def test_bar_notes_follow_the_bars_played_at_the_song_tempo(self):
         rate = 12000
@@ -231,7 +272,7 @@ class SongTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             song.document()
 
-    def test_lane_cache_accepts_format_21_and_keys_the_repeat_lane(self):
+    def test_lane_cache_accepts_current_format_and_keys_the_repeat_lane(self):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(render, 'exe_stamp', return_value='renderer-v1'):
             root = Path(directory)
@@ -613,9 +654,12 @@ class SongTests(unittest.TestCase):
     def test_bus_keeps_the_module_unchanged(self):
         song = mixjam.Song('test')
         module = mixjam.reverb('Dark Hall')
+        before = dict(module)
         song.bus(1, module)
-        self.assertIn('_return', module)
+        song.bus(2, module)
+        self.assertEqual(module, before)
         self.assertEqual(song.fx[0]['returnLevel'], 0.92)
+        self.assertEqual(song.fx[1]['returnLevel'], 0.92)
         self.assertNotIn('_return', song.fx[0]['module'])
 
     def test_drive_presets_set_the_shape_and_return(self):
@@ -627,7 +671,17 @@ class SongTests(unittest.TestCase):
         self.assertEqual((bus['module']['shape'], bus['module']['bits']), ('bitcrush', 5))
         self.assertEqual(bus['module']['duckKey'], 1)
         self.assertEqual(mixjam.drive()['shape'], 'tube')
-        self.assertEqual(len(mixjam._DRIVES), 12)
+        source = (Path(__file__).resolve().parents[2] / 'src' / 'fx' / 'settings' / 'drive.rs').read_text(
+            encoding='utf-8')
+        block = source.split('pub const PRESETS:', 1)[1].split('];', 1)[0]
+        count = int(re.search(r';\s*(\d+)\]', block).group(1))
+        presets = re.findall(r'\("([^"]+)",\s*([0-9.]+)\)', block)
+        self.assertEqual(len(presets), count)
+        for name, percent in presets:
+            with self.subTest(preset=name):
+                song.bus(1, mixjam.drive(name))
+                self.assertEqual(song.fx[0]['module']['type'], 'emberform-drive')
+                self.assertAlmostEqual(song.fx[0]['returnLevel'], float(percent) / 100.0)
 
 
 if __name__ == '__main__':

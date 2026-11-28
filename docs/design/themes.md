@@ -58,18 +58,23 @@ and darkest points that each material paints. Radii are 1.6 times the shared
 values, up to 14 points. Knobs are colored molded caps (accent by default, or
 per-pedal cap styles), with tick marks. Faders have a 24 by 24-point molded cap.
 Inset bays are luminous navy displays. Clips are rounded bubbles, with a maximum
-radius of 8 points, so that their names clear the curve. Unlit plastic stays 12%
-lighter than unlit enamel, so that ink keeps 5:1 at the foot.
+radius of 8 points, so that their names clear the curve. Tests verify that ink
+on every lit and off pedal and FX face keeps at least 5:1 contrast across the
+plastic shading.
 
-**Vintage.** Vintage pairs stark dark rack cabinets (`#0b0d0c`) with raised
-brushed olive-sage anodized modular plates, corner slotted screws, crimson
-module status LEDs, burnt-orange silk-screen routing traces and bracket rules,
-machined silver-top slider blocks, and dark phenolic fluted skirts with spun
-aluminum or scoped anodized/chrome caps. Pedals layer bespoke hardware artwork
-under a unified 3D bevel, grain, sheen, and scratch finish pass. Dense working
-areas (the arrangement, the Sounds panel, and value wells) stay clean. Mixer
-strips keep their fine-grained ivory. The position readout and VU face use warm
-cream; indicators use modular orange-amber.
+**Vintage.** Vintage pairs dark rack cabinets (`#0b0d0c`) with these hardware
+details:
+
+- raised anodized plates in brushed olive-sage and slotted corner screws,
+- orange-amber status LEDs,
+- burnt-orange routing traces and bracket rules,
+- machined slider blocks with silver tops,
+- fluted phenolic skirts with spun aluminum or scoped anodized/chrome caps.
+
+Pedals layer custom hardware artwork under a 3D bevel, grain, sheen, and
+scratch pass. Dense working areas (the arrangement, the Sounds panel, and value
+wells) stay clean. Mixer strips keep their fine-grained ivory. The VU face uses
+warm cream. The position readout and indicators use modular orange-amber.
 
 **Category colors** for sounds and **section colors** are the same in every
 theme. States keep their cues that are not color (outlines, bars, names, and
@@ -97,9 +102,9 @@ current theme, with the brand face and Inter.
 The Channel Strip, FX rack, Mastering board modules, and Deep Edit share the
 instrument painters in `src/ui/controls/instrument.rs` and
 `instrument_scopes.rs`. The painters use `Material` to select the surface
-details. Studio has flat frames, Aero uses translucent molded plastic frames
-and a blue scope, and Vintage uses olive-sage anodized modular plates,
-slide-handle switches, and a phosphor green scope.
+details. Studio uses flat frames, and Aero uses translucent plastic frames with
+a blue scope. Vintage uses olive-sage anodized plates, slide-handle switches,
+and a phosphor green scope.
 
 **Code-only rendering.** All three themes render chassis, bays, buttons, and
 dials in bounded painter geometry without runtime texture loads for hardware

@@ -18,7 +18,7 @@ the control before you give a value:
 | Controls | Section that owns the ranges |
 | --- | --- |
 | Lane fader, pan, and sends. Master gain. The Volume, Send, Filter, Pan, Repeat, Repeat gate, Pitch, and Compression lanes | [Song](../../../docs/song-format/song-and-lanes.md#song), [Lanes](../../../docs/song-format/song-and-lanes.md#lanes), and [`automation`](../../../docs/song-format/song-and-lanes.md#automation) |
-| Lane EQ, drive, compressor, width, and ducker | [Lane processing keys](../../../docs/song-format/lane-processing.md#lane-processing-keys) |
+| Lane EQ, drive, compressor, width, Filter settings, and ducker | [Lane processing keys](../../../docs/song-format/lane-processing.md#lane-processing-keys) |
 | Clip gain, clip pitch, and clip fades | [Placements and samples](../../../docs/song-format/master-fx-and-placements.md#placements-and-samples) |
 | Master pedals and trim | [Master pedalboard](../../../docs/song-format/master-fx-and-placements.md#master-pedalboard) |
 | FX bus return level, return lane, and effect modules | [FX buses](../../../docs/song-format/master-fx-and-placements.md#fx-buses) |

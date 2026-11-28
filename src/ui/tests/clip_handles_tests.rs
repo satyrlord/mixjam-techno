@@ -707,5 +707,4 @@ fn clip_edges_remain_grabbable_at_every_lane_height_and_ctrl_trims_sixteenths() 
             "Ctrl right-edge drag trims by sixteenths at {lane_height:?}"
         );
     }
-    remove_settings(&settings);
 }

@@ -17,6 +17,16 @@ impl TestFolder {
         Self::create_in(&std::env::temp_dir(), prefix, &NEXT)
     }
 
+    /// A new folder `{prefix}-{process}-{serial}` in `root`, creating `root`
+    /// if it does not exist.
+    pub(crate) fn new_in(root: &Path, prefix: &str) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        std::fs::create_dir_all(root).unwrap_or_else(|error| {
+            panic!("Cannot create test root {}: {error}", root.display());
+        });
+        Self::create_in(root, prefix, &NEXT)
+    }
+
     /// Skip a name that is already there: it can be a folder of an earlier
     /// run with the same process number, and its files are not ours.
     fn create_in(root: &Path, prefix: &str, next: &AtomicU64) -> Self {
@@ -101,5 +111,17 @@ mod tests {
         .join();
         assert!(outcome.is_err());
         assert!(!receiver.recv().unwrap().exists());
+    }
+
+    #[test]
+    fn new_in_creates_a_missing_parent_root_and_removes_itself() {
+        let base = TestFolder::new("mixjam-test-folder-root");
+        let root = base.join("nested").join("scratch");
+        let folder = TestFolder::new_in(&root, "relative");
+        let path = folder.to_path_buf();
+        assert!(path.starts_with(&root));
+        assert!(path.is_dir());
+        drop(folder);
+        assert!(!path.exists());
     }
 }

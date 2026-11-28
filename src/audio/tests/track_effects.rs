@@ -390,8 +390,18 @@ fn the_width_folds_or_spreads_a_track_before_its_pan() {
     let samples = HashMap::from([(1, stereo(wave, |i| -wave(i)))]);
     let render = |project: &Project| render_with_samples(project, &samples).unwrap().samples;
     let before = render(&project);
-    project.tracks[0].width = 100.0;
-    assert!(render(&project) == before, "100% leaves the track as it is");
+    assert_eq!(project.tracks[0].width, 100.0);
+    let frames = samples[&1].frames() as usize;
+    assert!(
+        before.as_chunks::<2>().0[..frames]
+            .iter()
+            .enumerate()
+            .all(|(i, &[left, right])| {
+                let expected = wave(i) * project.master_gain;
+                (left - expected).abs() < 1e-6 && (right + expected).abs() < 1e-6
+            }),
+        "100% leaves the track as it is"
+    );
     let peak = |samples: &[f32]| samples.iter().fold(0.0_f32, |peak, x| peak.max(x.abs()));
     project.tracks[0].width = 0.0;
     assert!(peak(&render(&project)) < 1e-6, "0% folds the side away");

@@ -26,9 +26,10 @@ import json
 import sys
 import time
 import unicodedata
-import uuid
+import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import NamedTuple
 
 USER_AGENT = "MixJamTechnoAlbumReview/1.0 (https://github.com/satyrlord/mixjam-techno)"
@@ -148,18 +149,17 @@ def wiki_search(query):
         {"action": "query", "format": "json", "list": "search", "srsearch": query,
          "srlimit": "5", "srnamespace": "0"}
     )
-    try:
-        data = get_json(f"{WIKI_API}?{params}")
-    except NETWORK_ERRORS:
-        return []
+    data = get_json(f"{WIKI_API}?{params}")
     return [result["title"] for result in data.get("query", {}).get("search", [])]
 
 
 def wiki_summary(page):
     try:
         return get_json(WIKI_SUMMARY + urllib.parse.quote(page.replace(" ", "_"), safe=""))
-    except NETWORK_ERRORS:
-        return None
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
 
 
 def clean_url(url):

@@ -133,14 +133,6 @@ pub(super) fn notices(
     has_drum_patterns: bool,
     unusable: &[&str],
 ) -> Vec<String> {
-    let on = |key: &str| saved.entries.get(key).is_some_and(|value| value == "1");
-    let named = |switches: &[(&str, &'static str)]| -> Vec<&'static str> {
-        switches
-            .iter()
-            .filter(|(key, _)| on(key))
-            .map(|(_, name)| *name)
-            .collect()
-    };
     let mut notices = Vec::new();
     if saved.unread > 0 {
         notices.push(format!(
@@ -158,35 +150,47 @@ pub(super) fn notices(
                     unusable.join(", ")
                 ));
             }
-            let drum = named(&[
-                ("DrumEQ", "EQ"),
-                ("DrumOver", "overdrive"),
-                ("DrumEcho", "echo"),
-                ("DrumChorus", "chorus"),
-                ("DrumMidsweep", "midsweep"),
-                ("DrumHall", "reverb"),
-            ]);
-            let pads: Vec<String> = (0..16)
-                .filter(|pad| on(&format!("FX_{pad}")))
-                .map(|pad| (pad + 1).to_string())
-                .collect();
-            if has_drum_patterns && !drum.is_empty() && !pads.is_empty() {
-                notices.push(format!(
-                    "Saved drum pad effects are not applied: {} on pad {}. Drum patterns play \
-                     without them. The values remain in Saved settings.",
-                    drum.join(", "),
-                    pads.join(", ")
-                ));
+            if has_drum_patterns && let Some(notice) = drum_effect_notice(saved) {
+                notices.push(notice);
             }
         }
         Product::H1 if !saved.entries.is_empty() => notices.push(format!(
-            "House saved {} settings with this song. They remain in Saved settings; the \
+            "{} saved {} settings with this song. They remain in Saved settings; the \
              application does not read them.",
+            Product::H1.label(),
             saved.entries.len()
         )),
         _ => {}
     }
     notices
+}
+
+fn drum_effect_notice(saved: &Saved) -> Option<String> {
+    let on = |key: &str| saved.entries.get(key).is_some_and(|value| value == "1");
+    let drum: Vec<_> = [
+        ("DrumEQ", "EQ"),
+        ("DrumOver", "overdrive"),
+        ("DrumEcho", "echo"),
+        ("DrumChorus", "chorus"),
+        ("DrumMidsweep", "midsweep"),
+        ("DrumHall", "reverb"),
+    ]
+    .into_iter()
+    .filter_map(|(key, name)| on(key).then_some(name))
+    .collect();
+    let pads: Vec<String> = (0..16)
+        .filter(|pad| on(&format!("FX_{pad}")))
+        .map(|pad| (pad + 1).to_string())
+        .collect();
+    if drum.is_empty() || pads.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Saved drum pad effects are not applied: {} on pad {}. Drum patterns play \
+         without them. The values remain in Saved settings.",
+        drum.join(", "),
+        pads.join(", ")
+    ))
 }
 
 #[cfg(test)]
@@ -337,7 +341,7 @@ mod tests {
 
         let house = notices(Product::H1, &saved, true, &unusable);
         assert_eq!(house.len(), 1);
-        assert!(house[0].starts_with("House saved 10 settings"));
+        assert!(house[0].starts_with("H1 saved 10 settings"));
         assert!(notices(Product::H1, &Saved::default(), true, &[]).is_empty());
         assert!(notices(Product::D2, &saved, true, &[]).is_empty());
     }

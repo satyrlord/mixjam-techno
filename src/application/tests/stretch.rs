@@ -22,7 +22,7 @@ fn finish_stretch(session: &mut Session) -> (StretchSettings, Result<Pcm, String
 }
 #[test]
 fn stretch_worker_preserves_source_and_settings_and_requires_result_consumption() {
-    let (mut session, root) = conflict_fixture();
+    let (mut session, _root) = conflict_fixture();
     let settings = StretchSettings {
         source_id: 1_000_000,
         source_bpm: 160.0,
@@ -58,7 +58,6 @@ fn stretch_worker_preserves_source_and_settings_and_requires_result_consumption(
     wait_for_stretch(&mut session);
     assert!(session.start_stretch(settings).is_err());
     assert!(session.take_stretch_result().unwrap().1.is_ok());
-    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn stretch_worker_errors_and_disconnects_leave_a_consumable_result() {

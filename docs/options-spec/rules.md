@@ -8,8 +8,8 @@
 2. Use one draft for each open window, with Apply, Cancel, and Restore
    defaults:
    - Apply validates and saves the draft, updates the active preferences, and
-     keeps the window open. Disable Apply when the draft has no pending
-     changes.
+     keeps the window open. When the draft has no pending changes, disable
+     Apply.
    - Cancel, Escape, or the close button closes a clean draft immediately.
    - With pending changes, show Discard changes? with Apply changes, Discard
      changes, and Keep editing. Apply changes uses the same validation as Apply
@@ -54,8 +54,8 @@ process-global mutable switches. Do not read preference files on audio
 threads. Export construction must select full quality explicitly. It must not
 use the playback configuration of the last playback.
 
-With 2x selected, Drive runs zero-lookahead polyphase IIR ADAA2; Offline
-exports and renders always run 8x linear-phase FIR ADAA2 with 71-frame
+With 2x selected, Drive runs ADAA2 with zero-lookahead polyphase IIR. Offline
+exports and renders always run ADAA2 with 8x linear-phase FIR and 71 frames of
 per-track lead compensation. Off still runs ADAA2 saturation and the matching,
 mix, focus, output, and DC-removal stages at the base rate. Off is not a
 bypass, and its sound does not have to match 2x or 8x. Record the alias and
@@ -63,8 +63,8 @@ frequency-response tradeoffs. Do not make the acceptance thresholds weaker.
 
 Keep alignment in both quality modes:
 
-- Offline keeps 71-frame per-track lead compensation (`drive::LATENCY`); Live
-  modes (`2x` and `Off`) run at 0-frame dry lookahead (`latency() == 0`).
+- Offline keeps 71 frames of per-track lead compensation (`drive::LATENCY`).
+  Live modes (`2x` and `Off`) run at 0-frame dry lookahead (`latency() == 0`).
 - Track audio, parallel dry paths, sidechain keys, sends, and master inputs
   stay aligned in both modes.
 - Keep the fixed live master delay, its pedal-switch crossfades, and the

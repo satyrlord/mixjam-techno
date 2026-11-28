@@ -51,9 +51,8 @@ fn folder_tempo_comes_from_agreeing_bar_lengths_or_stays_with_the_fallback() {
     slow.push(bar(90.0, 3.0));
     slow.push(bar(90.0, 0.5));
     assert_eq!(infer_folder_tempo(&slow, 140.0), Some(90.0));
-    assert_eq!(infer_folder_tempo(&slow, 180.0), Some(180.0));
     // The fallback names the octave outright when it fits.
-    assert_eq!(infer_folder_tempo(&rave, 180.0), Some(180.0));
+    assert_eq!(infer_folder_tempo(&slow, 180.0), Some(180.0));
     // Long recordings do not agree on a tempo by accident.
     let recordings = [
         (8_401_050, 44_100),

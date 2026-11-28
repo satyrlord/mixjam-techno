@@ -30,14 +30,14 @@ Out of scope:
 - Theme editing, custom themes, and arbitrary UI scaling.
 - New song DSP parameters and changes to the song format.
 
-Do not show an internal processing block size as a device latency control.
+Do not show an internal block size for processing as a device latency control.
 Options use their own schema, separate from the song format.
 
 ## Implementation owners
 
 | Area | Behavior and owner |
 | --- | --- |
-| Track Drive | `8x` FIR ADAA2 in offline export (`src/drive.rs`, 71-frame per-track lead via `fx::oversample::FirOversampler`) and zero-lookahead `2x` polyphase IIR (`HalfBandIir2x`) or `1x` Base-rate ADAA2 in live playback. |
+| Track Drive | `8x` FIR ADAA2 in offline export (`src/drive.rs`, 71-frame per-track lead through `fx::oversample::FirOversampler`). Live playback uses zero-lookahead `2x` polyphase IIR (`HalfBandIir2x`) or `1x` base-rate ADAA2. |
 | Master saturation | Soft clip, Tube, Maximizer, and Tape use antiderivative antialiasing with 4x FIR oversampling or at the base rate in playback. Export uses 8x FIR oversampling. The other master processors have their own algorithms and timing. |
 | Master timing | `MasterProcessor` in `src/master/processor.rs` keeps a fixed live delay across pedal changes. Export compensates the active delays. |
 | Playback work | `PlaybackSource` in `src/audio/source.rs` renders 256-frame blocks. This is not the callback size of the audio device. |
@@ -68,14 +68,14 @@ ownership and persistence are in [Options rules](options-spec/rules.md).
 - A direct change to the JSON file is not a replacement for the UI.
 
 Test keyboard-only page navigation, value editing, Apply, Cancel, Restore
-defaults, and focus restoration. Inspect the accessibility tree. Test with a
-screen reader when one is available. A screenshot alone does not prove
+defaults, and focus restoration. Inspect the accessibility tree. When a screen
+reader is available, test with it. A screenshot alone does not prove
 accessibility.
 
 ## Verification and acceptance
 
-Do not enable a new quality control before its processor tests and its
-export-isolation tests pass. When a behavior changes, update the product,
+Before you enable a new quality control, its processor tests and
+export-isolation tests must pass. When a behavior changes, update the product,
 architecture, design, user-guide, agent-control, and development contracts.
 
 Run the current commands in [DEVELOPMENT.md](DEVELOPMENT.md):

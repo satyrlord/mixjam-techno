@@ -3,7 +3,6 @@
 //! its first clip.
 use super::mixer::{FaderRange, gain_keys, gain_semantics};
 use super::*;
-use mixjam_techno::application::LibraryView;
 
 /// The lane header's width.
 pub(super) const LANE_HEADER_WIDTH: f32 = 196.0;
@@ -60,7 +59,7 @@ pub(super) fn lane_name(
 
 /// A small pan knob for an arrangement lane header: drag up/right or down/left,
 /// double-click to center, or use arrow keys (Shift for fine steps), Home, and
-/// End. An `automated` knob carries an outer ring (`U8`). The mouse wheel stays
+/// End. An `automated` knob carries an outer ring. The mouse wheel stays
 /// free for vertical lane scrolling.
 pub(super) fn lane_pan_knob(
     ui: &mut egui::Ui,
@@ -165,27 +164,7 @@ fn pan_knob_semantics(ui: &egui::Ui, response: Response, name: &str, pan: f32, a
 /// A clip gain fader reports explicit edits even at its current value. The
 /// displayed value can stand for a selection with different saved gains.
 pub(super) fn clip_fader(ui: &mut egui::Ui, rect: Rect, name: &str, gain: &mut f32) -> bool {
-    let roles = roles();
-    fader_in(
-        ui,
-        rect,
-        name,
-        gain,
-        FaderRange::Clip,
-        (roles.strip_well, roles.strip_fill, roles.strip_text),
-    )
-}
-
-/// `(well, fill, active fill)` are the empty slot, the filled part at rest,
-/// and the filled part while hovered or dragged.
-fn fader_in(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    name: &str,
-    gain: &mut f32,
-    range: FaderRange,
-    (well, fill, active): (Color32, Color32, Color32),
-) -> bool {
+    let range = FaderRange::Clip;
     let before = *gain;
     let response = ui.interact(
         rect,
@@ -194,12 +173,27 @@ fn fader_in(
     );
     let rail = rect.shrink2(Vec2::new(4.0, 0.0));
     let dragged = controls::primary_dragged(ui, &response);
+    let pointer_edit = clip_fader_pointer(ui, &response, rail, dragged, gain);
+    let adjusted = gain_keys(ui, &response, gain, range);
+    paint_clip_fader(ui, rect, rail, *gain, &response, dragged);
+    gain_semantics(ui, response, name, before, *gain, range);
+    before != *gain || pointer_edit || adjusted
+}
+
+fn clip_fader_pointer(
+    ui: &egui::Ui,
+    response: &Response,
+    rail: Rect,
+    dragged: bool,
+    gain: &mut f32,
+) -> bool {
+    let range = FaderRange::Clip;
     let pointer = if dragged {
-        controls::drag_position(ui, &response)
+        controls::drag_position(ui, response)
     } else {
         response
             .interact_pointer_pos()
-            .filter(|_| controls::primary_clicked(ui, &response))
+            .filter(|_| controls::primary_clicked(ui, response))
     };
     if let Some(pos) = pointer {
         let fine = ui.input(|input| input.modifiers.shift);
@@ -210,23 +204,33 @@ fn fader_in(
         };
         *gain = range.gain(fraction);
     }
-    let adjusted = gain_keys(ui, &response, gain, range);
+    pointer.is_some()
+}
+
+fn paint_clip_fader(
+    ui: &egui::Ui,
+    rect: Rect,
+    rail: Rect,
+    gain: f32,
+    response: &Response,
+    dragged: bool,
+) {
     let painter = ui.painter();
     let slot = Rect::from_center_size(rail.center(), Vec2::new(rail.width(), 4.0));
-    painter.rect_filled(slot, 2.0, well);
-    let fraction = range.fraction(*gain);
+    painter.rect_filled(slot, 2.0, roles().strip_well);
+    let fraction = FaderRange::Clip.fraction(gain);
     let x = egui::lerp(rail.left()..=rail.right(), fraction);
     painter.rect_filled(
         Rect::from_min_max(slot.min, Pos2::new(x, slot.bottom())),
         2.0,
         if response.hovered() || dragged {
-            active
+            roles().strip_text
         } else {
-            fill
+            roles().strip_fill
         },
     );
     // Unity gain is marked on the slot.
-    let unity = egui::lerp(rail.left()..=rail.right(), range.fraction(1.0));
+    let unity = egui::lerp(rail.left()..=rail.right(), FaderRange::Clip.fraction(1.0));
     painter.line_segment(
         [
             Pos2::new(unity, slot.top() - 2.0),
@@ -253,8 +257,6 @@ fn fader_in(
             egui::StrokeKind::Inside,
         );
     }
-    gain_semantics(ui, response, name, before, *gain, range);
-    before != *gain || matches!(range, FaderRange::Clip) && (pointer.is_some() || adjusted)
 }
 
 #[cfg(test)]

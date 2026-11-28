@@ -64,15 +64,17 @@ fn on() -> Drive {
 #[test]
 fn antiderivative2_derivative_matches_first_integral_across_characters() {
     let h = 1e-6;
+    let lut = &*F2_TANH_LUT;
     for character in [0.0, 0.25, 0.5, 1.0] {
-        assert_eq!(antiderivative2(0.0, character), 0.0);
+        assert_eq!(eval_f2::<false>(0.0, character, lut), 0.0);
         for u in [
             -20.0, -5.0, -0.75, -0.5001, -0.4999, -0.1, -1e-4, 1e-4, 0.1, 0.4999, 0.5001, 0.75,
             5.0, 20.0,
         ] {
-            let numeric =
-                (antiderivative2(u + h, character) - antiderivative2(u - h, character)) / (2.0 * h);
-            let exact = integral(u, character);
+            let numeric = (eval_f2::<false>(u + h, character, lut)
+                - eval_f2::<false>(u - h, character, lut))
+                / (2.0 * h);
+            let exact = eval_f1::<false>(u, character, lut);
             let tol = 1e-8 * (1.0 + exact.abs());
             assert!(
                 (numeric - exact).abs() < tol,
@@ -81,7 +83,6 @@ fn antiderivative2_derivative_matches_first_integral_across_characters() {
         }
         // ADAA2 degenerate (< ADAA2_EPS) uses triangular tent weights [0.25, 0.5, 0.25];
         // well-separated samples use exact ADAA2 quotient weights [1/3, 1/3, 1/3].
-        let lut = &*F2_TANH_LUT;
         let mut adaa = Adaa2::default();
         let mut x1 = 0.0;
         let mut x2 = 0.0;

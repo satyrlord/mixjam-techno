@@ -46,9 +46,9 @@ board files are these:
 - `settings.rs`, `bar_strip.rs`, `grid.rs`, `notes.rs`, `lanes.rs`, and
   `toolbar.rs`: the areas of the board.
 
-The UI tests are in `src/ui/tests/step_synth_tests.rs`, which holds their
-shared fixtures, and in `src/ui/tests/step_synth_tests/`: `editing.rs`,
-`layout.rs`, `readiness.rs`, and `undo.rs`.
+The UI tests live in `src/ui/tests/step_synth_tests.rs` (shared fixtures),
+`src/ui/tests/step_synth_files_tests.rs`, and `src/ui/tests/step_synth_tests/`
+(`editing.rs`, `layout.rs`, `readiness.rs`, and `undo.rs`).
 
 An explicit WAV or PXD path has priority over the palette or clip selection,
 missing palette audio included. The board reads a new source to find its first
@@ -59,11 +59,11 @@ ends at the last complete opcode, also if the header declares a longer
 duration.
 
 When the user selects Listen or Save sound, `Session::step_synth_pcm` renders
-synchronously: in `SourceMode::Sample` it reads the chosen source and calls
-`synth::render_measured`, and in `SourceMode::Synth` it synthesizes standalone
-at 44,100 Hz through `synth::render_standalone_measured` without a WAV. The
-frontend then requests the PCM preview or the WAV save workflow. Save registers
-the result in Step synth at the draft BPM and keeps the source selection.
+synchronously. In `SourceMode::Sample`, it reads the chosen source and calls
+`synth::render_measured`. In `SourceMode::Synth`, it calls
+`synth::render_standalone_measured` at 44,100 Hz without a WAV. The frontend
+then requests the PCM preview or the WAV save workflow. Save registers the
+result in Step synth at the draft BPM and keeps the source selection.
 `Session::save_sequence` stages the WAV and the draft at
 `synth::pattern_beside` as one batch, with rollback if a replacement fails.
 Registration comes after a successful publication. The save choice, the
@@ -74,18 +74,18 @@ the board is hidden. An unrelated application notice stays visible, and an
 explicit file keeps its own feedback. For missing palette audio, the board
 offers Import details.
 
-`synth::render_measured` and `synth::render_standalone_measured` give the stereo
-render and the number of dB turned down. `effects::process_synth_voiced` runs
-the pattern effects with per-frame `FilterMod` cutoff octaves and resonance
-boost from the two-pass wrap-preroll filter and accent envelope. If the peak is
-over full scale, it scales the render to full scale. Robotize fits whole carrier
-cycles into the loop below 45% of the sample rate. Listen and Save sound name
-the dB in their message.
+`synth::render_measured` and `synth::render_standalone_measured` return the
+stereo render and the gain reduction in dB. `effects::process_synth_voiced`
+runs the pattern effects with per-frame cutoff octaves (`FilterMod`) and
+resonance boost from the two-pass filter and accent envelope with wrap preroll.
+If the peak is over full scale, it scales the render to full scale. Robotize
+fits whole carrier cycles into the loop below 45% of the sample rate. Listen
+and Save sound name the dB in their message.
 
 `MixJamApp::step_synth_adopt_source` skips adoption in `SourceMode::Synth` and
 otherwise watches the source key: the file path, or the palette sound. The board
 keeps the first source after the start or a load as it is. A later change sets
-Start to the first hit of the new source and turns Loop source off, as one undo
+Start to the first hit of the new source and disables Loop source, as one undo
 step. It also gives the source length, which limits the Start dial.
 
 Pattern save and load use `Session::save_pattern` and
@@ -110,22 +110,23 @@ so a window above the board keeps its own input. The L key runs
 `Command::StepSynthListen` while the board shows. The 25 visible pitch rows do
 not limit the serialized note range of -48 through +48.
 
-`synth::render` plays `StepSynthState::notes` in stereo (`Sample` uses 48-tap
-Kaiser-sinc resampling via `crate::audio::resample` `read` and `read_looped`
-with an integer unity shortcut; `Synth` renders `8x` PolyBLEP and PolyBLAMP
-`Saw`, `Square`, or `Triangle` plus `-1` octave `Sub` through
-`FirDecimator8x`). Each note continues through its ties, sounds for the gate
-fraction of its last step, and fades out over 3 ms unless sliding. A slide
-glides pitch and level smoothly; `amp_decay_ms` applies legato exponential amp
-decay. Eight presets in `src/synth/presets.rs` apply Voice and Effects state
-while preserving notes and rhythm, and `.pattern.json` fields migrate with
-additive defaults. Accent headroom passes through sequence effects before the
-final clamp. The public PCM boundaries still need normalized samples.
+`synth::render` plays `StepSynthState::notes` in stereo. `Sample` mode uses
+48-tap Kaiser-sinc resampling through `crate::audio::resample` (`read` and
+`read_looped`), with a unity shortcut for integer steps. `Synth` mode renders
+`8x` PolyBLEP and PolyBLAMP `Saw`, `Square`, or `Triangle` plus a `-1` octave
+`Sub` through `FirDecimator8x`. Each note continues through its ties and sounds
+for the gate fraction of its last step. Unless a note slides, it ends with a
+3 ms fade. A slide glides pitch and level smoothly. `amp_decay_ms` applies
+exponential amp decay (legato). Eight presets in `src/synth/presets.rs` apply
+Voice and Effects state and keep notes and rhythm unchanged. `.pattern.json`
+fields migrate with additive defaults. Accent headroom passes through sequence
+effects before the final clamp. The public PCM boundaries still need normalized
+samples.
 
 Swing delays each second sixteenth. The audition marker uses that timing and
 the preview revision, so another preview cannot keep an old marker. A pattern
 repeats until its length aligns with the bar. Thus a twelve-step pattern renders
-48 steps. Each note that does not slide ends with a 3 ms fade.
+48 steps.
 
 Patterns saved with Active bar switches and the 1/16 cut still load. The
 Active bars come first and set the length, and the other bars follow. Without

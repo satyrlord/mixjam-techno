@@ -51,7 +51,7 @@ Review fields, in file order:
 | `genre` | Required | A string, for example `"Electronic / Ambient"`. |
 | `genreTags` | Required | 1–9 non-empty strings. |
 | `runtime` | Required | `M:SS` or `MM:SS` under one hour, `H:MM:SS` from one hour. Within 30 seconds of the track sum. |
-| `isSoundtrack` | Optional | `true` when present. Leave it out for an album that is not a soundtrack. |
+| `isSoundtrack` | Optional | `true` when present. Omit it for an album that is not a soundtrack. |
 | `coverUrl` | Optional | The http or https address of the cover image. |
 | `coverSource` | Optional | The http or https address of the page of the image. |
 | `youtubeUrl` | Optional | https on `www.youtube.com`, `music.youtube.com`, or `youtu.be`. |

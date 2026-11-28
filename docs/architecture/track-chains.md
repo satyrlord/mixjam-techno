@@ -113,17 +113,18 @@ voice. For a chain it applies after the volume lane. The compressor and the
 width operate on the sound of the track before its level:
 
 - The compressor (`src/compressor.rs`) follows the mean power of the two
-  channels with a 6 dB soft knee (`master::dsp::reduction`), dual-stage
-  program-dependent release (fast transient stage blended with slower sustained
-  stage), and optional 12 dB/octave sidechain high-pass filtering. The fader
-  does not change how hard the compressor works. The Compression lane mixes
-  each compressed frame with the frame before the compressor in phase.
-- The width scales the side of each frame on stereo tracks; Mono below
-  high-passes only the side with a fourth-order Linkwitz-Riley filter while
-  preserving Mid. The Filter lane runs after the width in 8-frame aligned ZDF
-  steps using resonance and a 12 or 24 dB/octave slope.
+  channels with a 6 dB soft knee (`master::dsp::reduction`). It uses a
+  dual-stage release (fast for transients, slower for sustained reduction) and
+  an optional sidechain filter (high-pass at 12 dB/octave). The fader does not
+  change how hard the compressor works. The Compression lane mixes each
+  compressed frame with the frame before the compressor in phase.
+- Width scales the Side component of each stereo frame. Mono below high-passes
+  only the Side component through a fourth-order Linkwitz-Riley filter and
+  keeps Mid unchanged. The Filter lane runs after width in aligned ZDF steps of
+  8 frames, with resonance and a 12 or 24 dB/octave slope.
 - The ducker (`src/ducker.rs`) smooths its key in `f64` with a `0.4 ms`
-  pre-smooth pole, a 10 ms falling peak, and a 3 dB soft knee around threshold.
+  pre-smooth pole and a 10 ms falling peak. It applies a 3 dB soft knee around
+  the threshold.
 
 After them, each stage is linear and operates on each channel separately, up to
 the ducker. The gain of the ducker follows the separate key. Thus this signal
@@ -149,7 +150,7 @@ width, and filter histories of each chain and the next-frame cursor.
 A read that does not continue the previous read starts the histories from
 silence. This happens after a seek or a loop. Where playback continues, its
 compressors continue. A compressor that starts without reduction plays its track
-louder until the attack catches up. The difference is up to the full reduction.
+louder until the attack settles. The difference is up to the full reduction.
 A compressor continues in two cases:
 
 - The `RenderState` knows the loop region. A loop pass keeps the detector power

@@ -19,8 +19,9 @@ pub(super) fn pedal(
 ) -> PedalCardOutcome {
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y);
     let on = chain.is_on(kind);
-    let ink = master_face_ink(kind);
-    master_enclosure(ui, rect, kind, on);
+    let motif = master_motif(kind);
+    let ink = motif.face_ink();
+    paint_motif_enclosure(ui, rect, motif, on, kind as u64 + 1);
     card_header(ui, rect, kind, ink, on);
     for y in [HEADER + 1.0, FOOTER_TOP - 1.0] {
         ui.painter().line_segment(
@@ -39,11 +40,11 @@ pub(super) fn pedal(
         ink,
     );
     ui.scope(|ui| {
-        ui.visuals_mut().dark_mode = master_face_dark_mode(kind);
+        ui.visuals_mut().dark_mode = !motif.light_face;
         if kind == PedalKind::BoosterEq {
             open_deep_edit |= booster_eq_preview(ui, rect, chain, on);
         } else {
-            theme::with_knob_style(master_motif(kind).knob, || {
+            theme::with_knob_style(motif.knob, || {
                 card_hero_dials(ui, rect, chain, kind, on, has_meter);
             });
         }
@@ -271,7 +272,9 @@ fn booster_eq_preview(ui: &mut egui::Ui, rect: Rect, chain: &MasterChain, on: bo
         Align2::CENTER_CENTER,
         "10-band graphic EQ",
         FontId::proportional(10.5),
-        master_face_ink(PedalKind::BoosterEq).gamma_multiply(0.85),
+        master_motif(PedalKind::BoosterEq)
+            .face_ink()
+            .gamma_multiply(0.85),
     );
     let hit = ui.interact(box_rect, ui.id().with("booster-eq-preview"), Sense::click());
     reveal(name_control(hit, "Booster EQ curve"))

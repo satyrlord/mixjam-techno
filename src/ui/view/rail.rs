@@ -189,23 +189,12 @@ const RAIL_NAME_SIZE: f32 = 10.5;
 /// How far the engraved scroll edge stops short of each side of the view.
 const RAIL_EDGE_INSET: f32 = 6.0;
 
-pub(super) fn rail_icon_color(ui: &egui::Ui, active: bool) -> Color32 {
-    if !ui.is_enabled() {
+/// The active icon uses the accent of its control.
+pub(super) fn icon_ink(ui: &egui::Ui, active: Option<Color32>) -> Color32 {
+    if ui.is_enabled() {
+        active.unwrap_or(roles().legend)
+    } else {
         roles().muted.gamma_multiply(0.5)
-    } else if active {
-        roles().tools[0].1
-    } else {
-        roles().legend
-    }
-}
-
-/// The rail marks its active tool in the workspace accent, so it reads as
-/// part of the workspace in every theme.
-fn rail_mark_color(ui: &egui::Ui, active: bool) -> Color32 {
-    if ui.is_enabled() && active {
-        roles().accent
-    } else {
-        rail_icon_color(ui, false)
     }
 }
 
@@ -228,7 +217,7 @@ pub(in super::super) fn rail_item(
         response.scroll_to_me(None);
     }
     controls::rail_surface(ui, &response, active);
-    let color = rail_mark_color(ui, active);
+    let color = icon_ink(ui, active.then(|| roles().accent));
     let centre = if names {
         Pos2::new(rect.center().x, rect.top() + icon_centre)
     } else {

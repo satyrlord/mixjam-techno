@@ -11,6 +11,7 @@ use crate::{
 use sha2::{Digest, Sha256};
 use std::{
     borrow::Cow,
+    fmt::Write as _,
     fs,
     io::{Cursor, Read, Write},
     path::{Path, PathBuf},
@@ -120,8 +121,6 @@ pub(super) fn queue_asset<'a>(
     *total_bytes = total;
     Ok(())
 }
-
-use std::fmt::Write as _;
 
 pub(super) fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()

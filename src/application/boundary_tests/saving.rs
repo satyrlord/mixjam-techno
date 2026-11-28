@@ -1,6 +1,18 @@
 //! Saving and exporting songs, sounds, and sequences without a window.
 use super::*;
 
+fn wait_for_export(session: &mut Session) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while session.is_exporting() {
+        session.poll();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Export did not finish."
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 #[test]
 fn replacing_a_wav_refreshes_its_other_palette_category() {
     let dir = fixture_dir();
@@ -69,7 +81,6 @@ fn replacing_a_wav_refreshes_its_other_palette_category() {
     session.save(&song).unwrap();
     session.open(&song).unwrap();
     assert_eq!(session.project().clips[0].offset_frames, 1_000);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -82,7 +93,6 @@ fn an_import_error_names_the_selected_file() {
             .unwrap_err(),
         "Cannot open the imported sample absent.wav. The file or its folder does not exist."
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -95,7 +105,6 @@ fn a_malformed_pattern_reports_a_plain_message_with_its_location() {
         session.load_pattern(&path).unwrap_err(),
         "It is not a Step synth pattern (line 1, column 3). Choose a pattern that the Step synth saved."
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -125,7 +134,6 @@ fn save_names_the_song_after_its_file_and_keeps_an_imported_title() {
     .unwrap();
     imported.save(&dir.join("copy.mixjam")).unwrap();
     assert_eq!(imported.project().title, "Night drive");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -155,10 +163,7 @@ fn track_export_writes_each_track_on_another_thread_and_reports_the_counts() {
     session.start_track_export(&folder).unwrap();
     assert!(session.is_exporting());
     assert!(session.start_export(&dir.join("mix.wav")).is_err());
-    while session.is_exporting() {
-        session.poll();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_for_export(&mut session);
     assert_eq!(
         session.take_notice(),
         Some((
@@ -181,16 +186,12 @@ fn track_export_writes_each_track_on_another_thread_and_reports_the_counts() {
     }
     // A folder that is gone fails with a reason, as the mix export does.
     session.start_track_export(&dir.join("gone")).unwrap();
-    while session.is_exporting() {
-        session.poll();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_for_export(&mut session);
     let (notice, error) = session.take_notice().unwrap();
     assert!(
         error && notice.starts_with("Cannot export tracks: "),
         "{notice}"
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -225,10 +226,7 @@ fn headless_session_import_save_reopen_render_and_processing_work_without_gui() 
     let background = dir.join("background.wav");
     session.start_export(&background).unwrap();
     assert!(session.start_export(&background).is_err());
-    while session.is_exporting() {
-        session.poll();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_for_export(&mut session);
     assert_eq!(
         session.take_notice(),
         Some((format!("Exported {}.", background.display()), false))
@@ -274,7 +272,6 @@ fn headless_session_import_save_reopen_render_and_processing_work_without_gui() 
             .frames(),
         1000
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -304,7 +301,6 @@ fn saving_a_sequence_publishes_its_wav_and_pattern_before_registration() {
             .iter()
             .any(|s| s.id == id)
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -332,7 +328,6 @@ fn a_blocked_sequence_pattern_preserves_the_wav_and_session() {
     assert!(!session.has_history_step(false));
     assert!(!session.unsaved());
     assert!(session.library().samples.is_empty());
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[cfg(windows)]
@@ -369,7 +364,6 @@ fn a_locked_sequence_pattern_rolls_back_the_existing_pair_without_session_change
     assert_eq!(session.project(), &project_before);
     assert_eq!(session.project_change_token(), token);
     assert_eq!(session.catalog_revision(), revision);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -404,7 +398,6 @@ fn an_unrepresentable_trim_keeps_the_existing_wav_and_pattern() {
         assert_eq!(std::fs::read(&pattern).unwrap(), b"original pattern");
         assert_eq!(session.project(), &before);
     }
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -426,7 +419,6 @@ fn invalid_audio_save_metadata_never_replaces_the_selected_file() {
         assert!(session.library().samples.is_empty());
         assert!(!session.unsaved());
     }
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -522,5 +514,4 @@ fn saving_keeps_probed_import_rates_across_saves_and_undo() {
     );
     session.save(&song_path).unwrap();
     assert_eq!(crate::project_io::probe_count() - after_first, 0);
-    std::fs::remove_dir_all(dir).unwrap();
 }

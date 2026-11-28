@@ -81,7 +81,6 @@ class TrimTests(unittest.TestCase):
             root = Path(directory)
             source, _, _ = self.source(root)
             out = root / 'delivery.wav'
-            out.write_bytes(b'keep')
             for options in [('--tail', '-1'), ('--tail', 'nan'), ('--floor', 'inf'), ('--unknown', '1')]:
                 with self.subTest(options=options), mock.patch.object(sys, 'stderr', io.StringIO()):
                     out.write_bytes(b'keep')

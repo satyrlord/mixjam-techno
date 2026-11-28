@@ -268,8 +268,8 @@ impl Board {
             (left, right)
         }
     }
-    /// One frame through the pedals that are on, in order. As in
-    /// `FX_RenderStereo`, the Booster equaliser works on floats and the other
+    /// One frame through the pedals that are on, in order. As in the original
+    /// library, the Booster equaliser works on floats and the other
     /// Booster pedals on integers; the samples change kind only where two
     /// neighbouring pedals differ. In the original's order the Booster pedals
     /// are the library's stereo path.

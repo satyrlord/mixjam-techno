@@ -485,8 +485,9 @@ fn lowering_the_limiter_ceiling_during_play_does_not_clip() {
 
 #[test]
 fn a_glide_has_no_steps() {
-    // Moving the trim EQ's high-pass across its whole range while a
-    // tone plays changes the output smoothly.
+    // Moving the trim EQ's controls while a tone plays changes the output
+    // smoothly and reaches the new attenuation once settled.
+    let sine = |i: usize| (0.5 * (2.0 * PI * 200.0 * i as f64 / RATE).sin()) as f32;
     let mut eq = TrimEq::new();
     eq.set(&settings::TrimEq {
         on: true,
@@ -495,21 +496,41 @@ fn a_glide_has_no_steps() {
         harsh: -3.0,
     });
     eq.clear();
+    let warmup = 4465;
+    let mut previous = 0.0_f32;
+    let mut before_energy = 0.0_f64;
+    for i in 0..warmup {
+        let v = sine(i);
+        let (out, _) = eq.process(v, v);
+        if i >= warmup - 2205 {
+            before_energy += f64::from(out).powi(2);
+        }
+        previous = out;
+    }
+    assert!(previous.abs() > 0.3, "switched near zero: {previous}");
     eq.set(&settings::TrimEq {
         on: true,
         high_pass: 40.0,
         mud: -3.0,
         harsh: 0.0,
     });
-    let mut previous = 0.0_f32;
-    for i in 0..8820 {
-        let v = (0.5 * (2.0 * PI * 200.0 * i as f64 / RATE).sin()) as f32;
+    let mut after_energy = 0.0_f64;
+    for i in warmup..warmup + 8820 {
+        let v = sine(i);
         let (out, _) = eq.process(v, v);
-        if i > 0 {
-            assert!((out - previous).abs() < 0.03, "Step at frame {i}");
+        assert!(
+            (out - previous).abs() < 0.03,
+            "Step at frame {i}: {previous} -> {out}"
+        );
+        if i >= warmup + 8820 - 2205 {
+            after_energy += f64::from(out).powi(2);
         }
         previous = out;
     }
+    assert!(
+        after_energy < before_energy * 0.9,
+        "settled output should reflect the cut: before={before_energy}, after={after_energy}"
+    );
 }
 
 #[test]
@@ -849,17 +870,11 @@ fn mono_below_makes_low_stereo_audio_mono() {
     assert!(corr > 0.97, "60 Hz correlation {corr:.4}");
 }
 
-/// The CPU time of a 256-frame live block with all 13 pedals on. Run it on
-/// a release build, on a quiet machine:
-///
-/// ```text
-/// cargo test --release --lib full_13_pedal_live_block_cpu_p99 -- --ignored --nocapture
-/// ```
-///
-/// A debug build only prints the times, because it is far slower.
+/// Measure wall and thread CPU time with all 13 pedals active.
 #[test]
 #[ignore = "release benchmark; use a quiet machine"]
 fn full_13_pedal_live_block_cpu_p99() {
+    use crate::audio::realtime_bench::{cycles_per_ms, percentile, thread_cycles};
     use crate::master::{MasterChain, MasterControl, MasterProcessor, PedalKind};
     use crate::playback_quality::Oversampling;
     use std::time::Instant;
@@ -876,19 +891,37 @@ fn full_13_pedal_live_block_cpu_p99() {
         block.copy_from_slice(&seed);
         processor.process(&mut block);
     }
-    let mut times_ms = Vec::with_capacity(400);
+    let cycles_per_ms = cycles_per_ms();
+    assert!(
+        cycles_per_ms > 0.0,
+        "This benchmark needs a thread cycle counter."
+    );
+    let mut wall_ms = Vec::with_capacity(400);
+    let mut cpu_ms = Vec::with_capacity(400);
     for _ in 0..400 {
         block.copy_from_slice(&seed);
-        let t0 = Instant::now();
+        let (start, cycles) = (Instant::now(), thread_cycles());
         processor.process(&mut block);
-        times_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+        std::hint::black_box(&block);
+        cpu_ms.push((thread_cycles() - cycles) as f64 / cycles_per_ms);
+        wall_ms.push(start.elapsed().as_secs_f64() * 1000.0);
     }
-    times_ms.sort_by(f64::total_cmp);
-    let p50 = times_ms[200];
-    let p95 = times_ms[380];
-    let p99 = times_ms[396];
-    println!("Live 13-pedal 256-frame block CPU: p50={p50:.3} ms p95={p95:.3} ms p99={p99:.3} ms");
+    let cpu_p99 = percentile(&mut cpu_ms, 0.99);
+    let wall_p99 = percentile(&mut wall_ms, 0.99);
+    println!(
+        "Live 13-pedal 256-frame block at {RATE} Hz: wall p50={:.3} ms p95={:.3} ms \
+         p99={wall_p99:.3} ms, estimated thread CPU p99={cpu_p99:.3} ms",
+        percentile(&mut wall_ms, 0.50),
+        percentile(&mut wall_ms, 0.95),
+    );
     if !cfg!(debug_assertions) {
-        assert!(p99 <= 1.0, "p99 {p99:.3} ms exceeded 1.0 ms budget");
+        assert!(
+            wall_p99 <= 1.0,
+            "p99 wall time {wall_p99:.3} ms exceeded the 1.0 ms budget"
+        );
+        assert!(
+            cpu_p99 <= 1.0,
+            "p99 CPU {cpu_p99:.3} ms exceeded the 1.0 ms budget"
+        );
     }
 }

@@ -136,14 +136,14 @@ pub(super) fn strip_body(painter: &egui::Painter, rect: Rect, is_return: bool) {
     }
 }
 
-/// Paints an Inspector clip card in the strips' material: the ivory, or for a
-/// return the graphite, in Vintage, and the theme's strip colors elsewhere.
-pub(crate) fn row_surface(ui: &egui::Ui, rect: Rect, is_return: bool) {
+/// Paints an Inspector clip card in the strips' material: the ivory in
+/// Vintage, and the theme's strip colors elsewhere.
+pub(crate) fn card_surface(ui: &egui::Ui, rect: Rect) {
     let painter = ui.painter();
-    strip_body(painter, rect, is_return);
+    strip_body(painter, rect, false);
     painter.rect_stroke(
         rect,
-        3.0,
+        roles().corner(3.0),
         Stroke::new(1.0_f32, roles().strip_edge),
         egui::StrokeKind::Inside,
     );
@@ -175,18 +175,38 @@ const SHADED_ROWS: [(usize, [u8; 3]); 9] = [
 /// snapped to physical pixels, or the theme's cap, flat on Studio and
 /// molded on Aero. Both stay inside Vintage's 24 by 32 pixels.
 pub(super) fn gain_cap(painter: &egui::Painter, center: Pos2, scale: f32) {
-    if vintage() {
-        let size = Vec2::new(f32::from(CAP[0]), f32::from(CAP[1])) * scale;
-        let min = ((center - size / 2.0).to_vec2() / scale).round() * scale;
-        painter.add(fader_cap_mesh(min.to_pos2(), scale));
-    } else {
-        let height = if roles().material == theme::Material::Flat {
-            16.0
-        } else {
-            24.0
-        };
-        theme::fader_cap(painter, center, Vec2::new(24.0, height) * scale);
-    }
+    let roles = roles();
+    let (rect, inset) = match roles.material {
+        theme::Material::Metal => {
+            let size = Vec2::new(f32::from(CAP[0]), f32::from(CAP[1])) * scale;
+            let min = ((center - size / 2.0).to_vec2() / scale).round() * scale;
+            painter.add(fader_cap_mesh(min.to_pos2(), scale));
+            return;
+        }
+        theme::Material::Flat => {
+            let rect = Rect::from_center_size(center, Vec2::new(24.0, 16.0) * scale);
+            painter.rect_filled(rect.translate(Vec2::new(0.0, 1.0)), 2.0, roles.ink);
+            painter.rect_filled(rect, 2.0, roles.cap);
+            (rect, 3.0)
+        }
+        theme::Material::Plastic => {
+            let rect = Rect::from_center_size(center, Vec2::splat(24.0) * scale);
+            painter.rect_filled(
+                rect.translate(Vec2::new(0.0, 2.0)),
+                6.0,
+                Color32::from_black_alpha(90),
+            );
+            theme::plastic(painter, rect, 6.0, roles.cap);
+            (rect, 4.0)
+        }
+    };
+    painter.line_segment(
+        [
+            rect.left_center() + Vec2::new(inset, 0.0),
+            rect.right_center() - Vec2::new(inset, 0.0),
+        ],
+        Stroke::new(2.0_f32, roles.ink),
+    );
 }
 
 /// The cap as one mesh, from its top left `min`, one row of the face for

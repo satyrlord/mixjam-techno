@@ -37,52 +37,100 @@ impl WavLayout {
     }
 }
 
+/// Read and check the 12-byte RIFF WAVE header at the start of `file`.
+fn read_riff_header(file: &mut impl Read) -> Result<(), String> {
+    let mut head = [0_u8; 12];
+    file.read_exact(&mut head).map_err(|e| {
+        if e.kind() == io::ErrorKind::UnexpectedEof {
+            "This is not a RIFF WAVE file.".into()
+        } else {
+            e.to_string()
+        }
+    })?;
+    if &head[0..4] != b"RIFF" || &head[8..12] != b"WAVE" {
+        return Err("This is not a RIFF WAVE file.".into());
+    }
+    Ok(())
+}
+
 /// Read the layout of the WAV in `file`, whose length is `length` bytes.
 pub(crate) fn read_layout(file: &mut (impl Read + Seek), length: u64) -> Result<WavLayout, String> {
-    let fail = |text: &str| text.to_string();
-    let mut head = [0_u8; 12];
-    file.read_exact(&mut head)
-        .map_err(|_| fail("This is not a RIFF WAVE file."))?;
-    if &head[0..4] != b"RIFF" || &head[8..12] != b"WAVE" {
-        return Err(fail("This is not a RIFF WAVE file."));
-    }
+    read_riff_header(file)?;
     let mut position = 12_u64;
-    let mut format = None;
-    let mut data = None;
-    while position + 8 <= length && (format.is_none() || data.is_none()) {
-        file.seek(SeekFrom::Start(position))
-            .map_err(|e| e.to_string())?;
-        let mut header = [0_u8; 8];
-        file.read_exact(&mut header).map_err(|e| e.to_string())?;
-        let size = u64::from(u32::from_le_bytes([
-            header[4], header[5], header[6], header[7],
-        ]));
+    let mut chunks = AudioChunks::default();
+    while position + 8 <= length {
+        let (tag, size) = chunk_header(file, position, length)?;
         let body = position + 8;
-        if &header[0..4] != b"data" && size > length.saturating_sub(body) {
-            return Err("The WAV file is incomplete: a chunk is cut off.".into());
-        }
-        match &header[0..4] {
-            b"fmt " if format.is_none() => format = Some(read_format(file, size)?),
-            b"data" if data.is_none() => data = Some((body, size)),
-            _ => {}
+        chunks.read(file, &tag, body, size)?;
+        if let (Some((spec, sample_bytes)), Some((offset, declared))) = (chunks.format, chunks.data)
+        {
+            return audio_layout(spec, sample_bytes, offset, declared, length);
         }
         // RIFF pads a chunk of odd length to an even one.
         position = body.saturating_add(size).saturating_add(size & 1);
     }
-    let Some((spec, sample_bytes)) = format else {
-        return Err(fail("The WAV has no format chunk."));
-    };
-    let Some((data_offset, declared)) = data else {
-        return Err(fail("The WAV has no audio data."));
-    };
+    if chunks.format.is_none() {
+        Err("The WAV has no format chunk.".into())
+    } else {
+        Err("The WAV has no audio data.".into())
+    }
+}
+
+#[derive(Default)]
+struct AudioChunks {
+    format: Option<(hound::WavSpec, u16)>,
+    data: Option<(u64, u64)>,
+}
+
+impl AudioChunks {
+    fn read(
+        &mut self,
+        file: &mut impl Read,
+        tag: &[u8; 4],
+        body: u64,
+        size: u64,
+    ) -> Result<(), String> {
+        match tag {
+            b"fmt " if self.format.is_none() => self.format = Some(read_format(file, size)?),
+            b"data" if self.data.is_none() => self.data = Some((body, size)),
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+fn chunk_header(
+    file: &mut (impl Read + Seek),
+    position: u64,
+    length: u64,
+) -> Result<([u8; 4], u64), String> {
+    file.seek(SeekFrom::Start(position))
+        .map_err(|e| e.to_string())?;
+    let mut header = [0_u8; 8];
+    file.read_exact(&mut header).map_err(|e| e.to_string())?;
+    let size = u64::from(u32::from_le_bytes([
+        header[4], header[5], header[6], header[7],
+    ]));
+    let body = position + 8;
+    if &header[0..4] != b"data" && size > length.saturating_sub(body) {
+        return Err("The WAV file is incomplete: a chunk is cut off.".into());
+    }
+    Ok(([header[0], header[1], header[2], header[3]], size))
+}
+
+fn audio_layout(
+    spec: hound::WavSpec,
+    sample_bytes: u16,
+    data_offset: u64,
+    declared: u64,
+    length: u64,
+) -> Result<WavLayout, String> {
     let present = length.saturating_sub(data_offset);
     let frame = u64::from(spec.channels) * u64::from(sample_bytes);
     // A data chunk that ends in a partial frame keeps its whole frames. A file
     // that ends before its data does is incomplete, not a variant.
     if present + frame <= declared {
-        return Err(fail(
-            "The WAV file is incomplete: its audio data is cut off.",
-        ));
+        return Err("The WAV file is incomplete: its audio data is cut off.".into());
     }
     let data_bytes = declared.min(present) / frame * frame;
     Ok(WavLayout {

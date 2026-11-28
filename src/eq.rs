@@ -1,9 +1,10 @@
-//! The channel EQ: an equaliser on every track, between its clips and its
-//! automation.
+//! The channel EQ: an equaliser on every track, after its clips and Repeat
+//! lane and before its drive, compressor, width, and automation.
 //!
-//! Six bands run in order: a low cut (a 12 dB/octave Butterworth
-//! high-pass), a low shelf, two peaks, a high shelf, and a high cut (a 12
-//! dB/octave Butterworth low-pass). The second peak reaches further than
+//! Six bands run in order: a low cut (a selectable 12 or 24 dB/octave
+//! Butterworth high-pass), a low shelf, two peaks, a high shelf, and a high
+//! cut (a selectable 12 or 24 dB/octave Butterworth low-pass). The second peak
+//! reaches further than
 //! the first, from 40 Hz to 16 kHz, for a narrow cut while the first peak
 //! does another job. The low cut at 20 Hz and the high cut at
 //! 20 kHz are off, not filters at those frequencies, and a band at 0 dB is
@@ -127,7 +128,7 @@ pub enum EqParam {
     HighCut,
 }
 
-/// The cut and shelf frequencies at which a band does nothing.
+/// The cut frequencies at which the low cut and high cut do nothing.
 const LOW_CUT_OFF: f32 = 20.0;
 const HIGH_CUT_OFF: f32 = 20_000.0;
 /// The slope of both shelves: the steepest that does not overshoot.

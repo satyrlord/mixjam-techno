@@ -97,26 +97,38 @@ fn free_times_and_the_compensation_set_each_side() {
 
 #[test]
 fn ping_pong_alternates_sides_and_stereo_keeps_them() {
-    let settings = Echoform {
-        mode: super::super::TimeMode::Free,
-        time_ms_l: 100.0,
-        time_ms_r: 100.0,
-        ping_pong: true,
-        ..plain()
-    };
-    let mut core = delay(&settings, 120.0);
-    let mut energy = [[0.0; 2]; 4];
-    for i in 0..4 * 4410 + 2000 {
-        let (l, r) = core.process(if i == 0 { 1.0 } else { 0.0 }, 0.0);
-        let slot = i / 4410;
-        if (1..=4).contains(&slot) && i % 4410 < 50 {
-            energy[slot - 1][0] += l * l;
-            energy[slot - 1][1] += r * r;
+    let measure = |ping_pong: bool| {
+        let settings = Echoform {
+            mode: super::super::TimeMode::Free,
+            time_ms_l: 100.0,
+            time_ms_r: 100.0,
+            ping_pong,
+            ..plain()
+        };
+        let mut core = delay(&settings, 120.0);
+        let mut energy = [[0.0; 2]; 4];
+        for i in 0..4 * 4410 + 2000 {
+            let (l, r) = core.process(if i == 0 { 1.0 } else { 0.0 }, 0.0);
+            let slot = i / 4410;
+            if (1..=4).contains(&slot) && i % 4410 < 50 {
+                energy[slot - 1][0] += l * l;
+                energy[slot - 1][1] += r * r;
+            }
         }
+        energy
+    };
+
+    let ping_pong = measure(true);
+    assert!(ping_pong[0][0] > 100.0 * ping_pong[0][1] && ping_pong[0][0] > 0.0);
+    assert!(ping_pong[1][1] > 100.0 * ping_pong[1][0] && ping_pong[1][1] > 0.0);
+    assert!(ping_pong[2][0] > 100.0 * ping_pong[2][1] && ping_pong[2][0] > 0.0);
+    assert!(ping_pong[3][1] > 100.0 * ping_pong[3][0] && ping_pong[3][1] > 0.0);
+
+    let stereo = measure(false);
+    for (slot, [left, right]) in stereo.into_iter().enumerate() {
+        assert!(left > 1e-4, "stereo slot {slot}: left={left}");
+        assert_eq!(right, 0.0, "stereo slot {slot}: right bleed {right}");
     }
-    assert!(energy[0][0] > 100.0 * energy[0][1]);
-    assert!(energy[1][1] > 100.0 * energy[1][0]);
-    assert!(energy[2][0] > 100.0 * energy[2][1]);
 }
 
 #[test]
@@ -280,30 +292,59 @@ fn width_and_bypass_shape_only_the_output() {
 
 #[test]
 fn the_soften_corner_glides_with_a_character_change() {
+    let probe = |core: &Core| {
+        core.soften.map(|mut soften| {
+            soften.clear();
+            soften.low(1.0)
+        })
+    };
     let tape = Echoform {
         character: DelayCharacter::Tape,
         high_cut: 8000.0,
         ..plain()
     };
+    let analog = Echoform {
+        character: DelayCharacter::Analog,
+        ..tape
+    };
+    let mut tape_base = delay(&tape, 120.0);
+    tape_base.process(0.0, 0.0);
+    let mut analog_base = delay(&analog, 120.0);
+    analog_base.process(0.0, 0.0);
+    let tape_resp = probe(&tape_base);
+    let analog_resp = probe(&analog_base);
+
     let mut core = delay(&tape, 120.0);
     core.process(0.0, 0.0);
-    core.set(
-        &Echoform {
-            character: DelayCharacter::Analog,
-            ..tape
-        },
-        120.0,
-        0.0,
-    );
+    core.set(&analog, 120.0, 0.0);
     core.process(0.0, 0.0);
-    let corner = 8000.0 * (1.0 - 0.25 * core.analog.value() - 0.45 * core.tape.value());
-    let mut expected = OnePole::default();
-    expected.tune(corner);
-    for (side, soften) in core.soften.iter().enumerate() {
-        let mut soften = *soften;
-        soften.clear();
-        assert_eq!(soften.low(1.0), expected.low(1.0), "side {side}");
-        expected.clear();
+    let after_one = probe(&core);
+    for _ in 0..441 {
+        core.process(0.0, 0.0);
+    }
+    let mid_glide = probe(&core);
+    for _ in 0..10_000 {
+        core.process(0.0, 0.0);
+    }
+    let settled = probe(&core);
+
+    for side in 0..2 {
+        assert!(
+            tape_resp[side] < after_one[side]
+                && after_one[side] < mid_glide[side]
+                && mid_glide[side] < analog_resp[side],
+            "side {side}: tape={} one={} mid={} analog={}",
+            tape_resp[side],
+            after_one[side],
+            mid_glide[side],
+            analog_resp[side]
+        );
+        assert!(
+            (settled[side] - analog_resp[side]).abs() < 1e-4,
+            "side {side}: settled={} analog={}",
+            settled[side],
+            analog_resp[side]
+        );
     }
 }
 
@@ -652,7 +693,13 @@ fn delay_scope_shows_four_repeats_at_the_longest_note_length() {
 
 #[test]
 fn digital_time_change_crossfades_smoothly_in_offline_and_live() {
+    let tone = |i: usize| 0.5 * (2.0 * PI * 214.0 * i as f64 / RATE).sin();
+    let warmup = 2945;
     for quality in [RenderQuality::Live, RenderQuality::Offline] {
+        let compensation = match quality {
+            RenderQuality::Live => 220.0,
+            RenderQuality::Offline => 0.0,
+        };
         let mut settings = Echoform {
             mode: super::super::TimeMode::Free,
             time_ms_l: 10.0,
@@ -661,21 +708,24 @@ fn digital_time_change_crossfades_smoothly_in_offline_and_live() {
             character: DelayCharacter::Digital,
             ..plain()
         };
-        let mut core = delay(&settings, 120.0);
-        for _ in 0..1024 {
-            core.process_with_quality(0.3, 0.3, quality);
-        }
-        settings.time_ms_l = 45.0;
-        core.set(&settings, 120.0, 220.0);
-        let mut max_step = 0.0_f64;
+        let mut core = Core::new();
+        core.set(&settings, 120.0, compensation);
+        core.settle();
         let mut prev = 0.0_f64;
-        for i in 0..2048 {
-            let (l, _) = core.process_with_quality(0.3, 0.3, quality);
-            if i > 0 {
-                max_step = max_step.max((l - prev).abs());
-            }
+        for i in 0..warmup {
+            let x = tone(i);
+            prev = core.process_with_quality(x, x, quality).0;
+        }
+        assert!(prev.abs() > 0.2, "{quality:?} switched near zero: {prev}");
+        settings.time_ms_l = 45.0;
+        core.set(&settings, 120.0, compensation);
+        let mut max_step = 0.0_f64;
+        for i in warmup..warmup + 2048 {
+            let x = tone(i);
+            let (l, _) = core.process_with_quality(x, x, quality);
+            max_step = max_step.max((l - prev).abs());
             prev = l;
         }
-        assert!(max_step < 0.35, "{quality:?} jump step {max_step}");
+        assert!(max_step < 0.05, "{quality:?} jump step {max_step}");
     }
 }

@@ -26,8 +26,8 @@ To make a sound:
 1. Choose the source. In **Sample** mode, select **Source file…**, or select
    a sound in the Sounds panel and then **Palette sound**. A new source sets
    **Start** to its first hit and turns **Loop source** off. In **Synth**
-   mode, the board plays its own oscillator and needs no WAV file: choose
-   **Saw**, **Sq**, or **Tri**, then set **Octave** and **Sub**.
+   mode, the board plays its own oscillator and needs no WAV file. Choose
+   **Saw**, **Sq**, or **Tri**. Then set **Octave** and **Sub**.
 2. Set **Length**, under Pattern, or drag the end marker on the step ruler.
    **×2** doubles the length and **÷2** halves it. If the new steps are
    empty, **×2** repeats the loop into them. Steps after the length keep
@@ -41,8 +41,8 @@ To make a sound:
    press L. Select **Stop**, or press L again, to stop it.
 8. Select **Save sound**, then choose a WAV path.
 
-If the pattern peaks over full scale, **Listen** and **Save sound** turn all
-of it down to full scale. Accents and filter drive can cause this. The status
+If the pattern peaks over full scale, **Listen** and **Save sound** lower the
+full pattern to full scale. Accents and filter drive can cause this. The status
 line tells how many dB.
 
 **Save sound** writes the WAV file and adds it to the Step synth category.
@@ -58,8 +58,8 @@ Other Step synth controls:
 - **Gate** sets how much of its last step a note plays, in percent. With
   swing, the step is the swung one, so a note on the beat plays longer than
   a note off the beat.
-- **Preset**, under Voice, loads eight voice and effects presets while keeping
-  all notes and rhythm.
+- **Preset**, under Voice, loads one of eight voice and effects presets and
+  keeps all notes and rhythm.
 - **Swing**, **Accent**, and **Slide time** set the timing and the voice.
   **Amp decay** fades each note out. **Filter env** and **Env decay** sweep
   the filter cutoff at each note.
@@ -71,8 +71,8 @@ Other Step synth controls:
 - To apply a lane edit to many steps, drag on the step ruler to select them.
 - **Copy to 2** (or 3, or 4) copies the bar in view onto the next bar.
   **Clear bar** clears the bar in view.
-- The undo and redo keys after **Notes** and **Effects** take back and put
-  back the last edit of the board. The status line names the edit. With
+- The undo and redo keys after **Notes** and **Effects** reverse and restore
+  the last edit of the board. The status line names the edit. With
   the pointer over the board, or the keyboard focus in it, Ctrl+Z and
   Ctrl+Y do the same. Elsewhere they act on the song.
 - **Fill** copies the bar in view onto every bar. **Clear**, under Pattern,

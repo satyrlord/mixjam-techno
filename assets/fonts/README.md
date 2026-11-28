@@ -11,8 +11,8 @@ text face and every theme's fallback for symbols that a theme face lacks.
 | Vintage | Barlow Condensed SemiBold 600 | Barlow Medium 500 |
 
 Convert visible titles to uppercase Latin text. Do not change the saved project
-names. The application embeds only the current theme's faces, the brand face,
-and Inter.
+names. The executable embeds every face. At run time, the application loads
+only the current theme's faces, the brand face, and Inter.
 
 ## Syncopate Bold
 

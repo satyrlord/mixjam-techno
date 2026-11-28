@@ -121,7 +121,7 @@ impl Session {
         let target = folder.to_path_buf();
         self.start_export_job("Cannot export tracks", move |mix| {
             mix.write_stems(&target, &title, &fx)
-                .map(|stems| tracks_exported(stems, &target))
+                .map(|stems| format!("Exported {stems} to {}.", target.display()))
         })?;
         self.message(format!("Exporting tracks to {}.", folder.display()));
         Ok(())
@@ -191,9 +191,4 @@ impl Session {
         self.unsaved = false;
         Ok(())
     }
-}
-
-/// The status line of a finished track export.
-fn tracks_exported(stems: audio::Stems, folder: &Path) -> String {
-    format!("Exported {stems} to {}.", folder.display())
 }

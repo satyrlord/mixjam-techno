@@ -126,9 +126,9 @@ placement keeps its length. The pitch of the lane then changes the speed of
 that pitched sound, on top of the tempo match to the song.
 
 A placement keeps its length in the arrangement. If the lane slows a placement,
-the placement ends before its source ends. If the lane speeds it up, its sound
-ends where the source runs out, and its fade out ends there. Fades follow the
-time of the placement, not the time of the source.
+the placement ends before its source ends. If the lane makes the placement
+faster, its sound ends where the source ends, and its fade out ends there.
+Fades follow the time of the placement, not the time of the source.
 
 The lane acts where the placements read their sources. It acts before `repeat`,
 so the repeats replay the pitched sound. It also acts before the EQ and each

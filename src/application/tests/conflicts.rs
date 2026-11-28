@@ -94,7 +94,7 @@ fn rejected_missing_paths_match_by_windows_path_or_the_id_of_an_empty_reference(
 
 #[test]
 fn conflict_switch_updates_all_instances_and_preserves_musical_trims_with_history() {
-    let (mut session, root) = conflict_fixture();
+    let (mut session, _root) = conflict_fixture();
     let original = session.project().clone();
     assert_eq!(session.sample_conflicts()[0].selected, 0);
     assert!(!session.sample_conflicts()[0].confirmed);
@@ -146,14 +146,10 @@ fn conflict_switch_updates_all_instances_and_preserves_musical_trims_with_histor
     assert_eq!(session.project(), &changed);
     session.resolve_sample_conflict(0, 0).unwrap();
     assert_eq!(session.project().clips, original.clips);
-    for path in &original.sample_conflicts[0].candidates {
-        std::fs::remove_file(path).unwrap();
-    }
-    std::fs::remove_dir(root).unwrap();
 }
 #[test]
 fn t1_conflict_switch_preserves_decoder_on_return_and_missing_source_recovery() {
-    let (base, root) = conflict_fixture();
+    let (base, _root) = conflict_fixture();
     let mut project = base.project().clone();
     let candidates = project.sample_conflicts[0].candidates.clone();
     // Distinct stereo lanes and source rates exercise the T1 WAV decoder.
@@ -223,15 +219,11 @@ fn t1_conflict_switch_preserves_decoder_on_return_and_missing_source_recovery() 
             .iter()
             .all(|source| source.origin == Some(Product::T1))
     );
-    for path in &candidates {
-        std::fs::remove_file(path).unwrap();
-    }
-    std::fs::remove_dir(root).unwrap();
 }
 
 #[test]
 fn deleting_conflict_placements_prunes_choices_and_spans_with_history() {
-    let (mut session, root) = conflict_fixture();
+    let (mut session, _root) = conflict_fixture();
     let original = session.project().clone();
     session.delete(2).unwrap();
     assert_eq!(session.sample_conflicts().len(), 1);
@@ -253,28 +245,22 @@ fn deleting_conflict_placements_prunes_choices_and_spans_with_history() {
     assert_eq!(session.project(), &partial);
     assert!(session.history_step(true).unwrap());
     assert!(session.sample_conflicts().is_empty());
-    for path in &original.sample_conflicts[0].candidates {
-        std::fs::remove_file(path).unwrap();
-    }
-    std::fs::remove_dir(root).unwrap();
 }
 
 #[test]
 fn invalid_conflict_choice_is_atomic_and_accepting_defaults_is_undoable() {
-    let (mut session, root) = conflict_fixture();
+    let (mut session, _root) = conflict_fixture();
     let original = session.project().clone();
     let revision = session.revision;
     assert!(session.resolve_sample_conflict(9, 0).is_err());
     assert!(session.resolve_sample_conflict(0, 9).is_err());
     let candidate = &original.sample_conflicts[0].candidates[1];
-    let bytes = std::fs::read(candidate).unwrap();
     std::fs::remove_file(candidate).unwrap();
     assert_eq!(
         session.resolve_sample_conflict(0, 1).unwrap_err(),
         "Cannot open the selected sample second.wav. The file or its folder does not exist."
     );
-    std::fs::write(candidate, bytes).unwrap();
-    std::fs::write(&original.sample_conflicts[0].candidates[1], b"invalid WAV").unwrap();
+    std::fs::write(candidate, b"invalid WAV").unwrap();
     assert!(session.resolve_sample_conflict(0, 1).is_err());
     assert_eq!(session.project(), &original);
     assert_eq!(session.revision, revision);
@@ -288,14 +274,10 @@ fn invalid_conflict_choice_is_atomic_and_accepting_defaults_is_undoable() {
     assert_eq!(session.project(), &original);
     assert!(session.history_step(true).unwrap());
     assert!(session.sample_conflicts()[0].confirmed);
-    for path in &original.sample_conflicts[0].candidates {
-        std::fs::remove_file(path).unwrap();
-    }
-    std::fs::remove_dir(root).unwrap();
 }
 #[test]
 fn conflict_choice_restores_native_missing_source_as_import_without_copying() {
-    let (base, root) = conflict_fixture();
+    let (base, _root) = conflict_fixture();
     let mut missing = MissingSample::native(
         Product::T2,
         42,
@@ -346,10 +328,6 @@ fn conflict_choice_restores_native_missing_source_as_import_without_copying() {
     assert!(session.history_step(false).unwrap());
     assert_eq!(session.project(), &project);
     assert!(session.history_step(true).unwrap());
-    for path in &candidates {
-        std::fs::remove_file(path).unwrap();
-    }
-    std::fs::remove_dir(root).unwrap();
 }
 
 #[test]
@@ -458,12 +436,6 @@ fn manual_resolution_is_atomic_updates_all_exact_references_and_supports_history
     );
     session.history_step(true).unwrap();
     assert_eq!(session.project(), &resolved);
-    std::fs::remove_file(&resolved.imported_samples[0].path).unwrap();
-    std::fs::remove_file(wave).unwrap();
-    std::fs::remove_file(bad).unwrap();
-    std::fs::remove_dir(root.join("settings/manual-samples")).unwrap();
-    std::fs::remove_dir(root.join("settings")).unwrap();
-    std::fs::remove_dir(root).unwrap();
 }
 
 #[test]
@@ -519,11 +491,6 @@ fn manual_resolution_uses_saved_rate_and_actual_mixjam_wave_duration() {
         session.project().imported_samples[0].source_sample_rate,
         Some(44_100)
     );
-    std::fs::remove_file(&session.project().imported_samples[0].path).unwrap();
-    std::fs::remove_file(wave).unwrap();
-    std::fs::remove_dir(root.join("settings/manual-samples")).unwrap();
-    std::fs::remove_dir(root.join("settings")).unwrap();
-    std::fs::remove_dir(root).unwrap();
 }
 
 #[test]
@@ -591,12 +558,6 @@ fn manual_native_resolution_uses_imported_identity_without_factory_identity() {
     let (reopened, _) = crate::project_io::open(&song, &Library::empty()).unwrap();
     assert!(reopened.missing_samples.is_empty());
     assert_eq!(reopened.source_notices, notices);
-    std::fs::remove_file(song).unwrap();
-    std::fs::remove_file(&session.project().imported_samples[0].path).unwrap();
-    std::fs::remove_file(wave).unwrap();
-    std::fs::remove_dir(root.join("settings/manual-samples")).unwrap();
-    std::fs::remove_dir(root.join("settings")).unwrap();
-    std::fs::remove_dir(root).unwrap();
 }
 
 #[test]
@@ -662,12 +623,4 @@ fn manual_choice_survives_same_basename_palette_and_original_file_loss() {
     let rendered = audio::render_project(&reopened, &ready).unwrap();
     assert!(rendered.samples.iter().any(|sample| *sample > 0.0));
     assert!(rendered.samples.iter().all(|sample| *sample >= 0.0));
-    std::fs::remove_file(retained).unwrap();
-    std::fs::remove_file(saved).unwrap();
-    std::fs::remove_file(selected.join("lead.wav")).unwrap();
-    std::fs::remove_dir(selected).unwrap();
-    std::fs::remove_dir(outside).unwrap();
-    std::fs::remove_dir(root.join("settings/manual-samples")).unwrap();
-    std::fs::remove_dir(root.join("settings")).unwrap();
-    std::fs::remove_dir(root).unwrap();
 }

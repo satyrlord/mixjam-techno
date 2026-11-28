@@ -83,11 +83,6 @@ def exe(root=ROOT):
     return found
 
 
-def songs_folder(root=ROOT):
-    """The folder of the owner's song scripts and renders in the repository's local-data."""
-    return Path(root) / 'local-data' / 'songs'
-
-
 def reference_profile(root=ROOT):
     """The reference profile path: REFERENCE_PROFILE, else reference.json beside ARTIST_PROFILE, else None."""
     explicit = path('REFERENCE_PROFILE', required=False, root=root)

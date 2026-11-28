@@ -4,6 +4,7 @@ use super::{Filter, FilterMod, FilterMode, oversample_with_preroll, run_oversamp
 use crate::fx::DistortionShape;
 use crate::fx::adaa::{Adaa2State, curve_only};
 use crate::fx::oversample::{FirOversampler, HalfBandIir2x};
+use crate::master::dsp::flush;
 use std::f64::consts::{PI, SQRT_2};
 
 const MIN_HZ: f64 = 16.0;
@@ -21,14 +22,13 @@ impl OnePoleState {
     fn tick(&mut self, x: f64, g: f64) -> f64 {
         let v = (x - self.s) * g;
         let y = (v + self.s).clamp(-16.0, 16.0);
-        let next = y + v;
-        self.s = if next.abs() < 1e-30 { 0.0 } else { next };
+        self.s = flush(y + v);
         y
     }
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct FilterCore {
+struct FilterCore {
     ic1: f64,
     ic2: f64,
     ladder: [OnePoleState; 4],
@@ -37,7 +37,7 @@ pub(super) struct FilterCore {
 }
 
 impl FilterCore {
-    pub(super) const ZERO: Self = Self {
+    const ZERO: Self = Self {
         ic1: 0.0,
         ic2: 0.0,
         ladder: [OnePoleState::ZERO; 4],
@@ -55,10 +55,8 @@ impl FilterCore {
         let v3 = x - self.ic2;
         let v1 = a1 * self.ic1 + a2 * v3;
         let v2 = self.ic2 + a2 * self.ic1 + a3 * v3;
-        let next1 = 2.0 * v1 - self.ic1;
-        let next2 = 2.0 * v2 - self.ic2;
-        self.ic1 = if next1.abs() < 1e-30 { 0.0 } else { next1 };
-        self.ic2 = if next2.abs() < 1e-30 { 0.0 } else { next2 };
+        self.ic1 = flush(2.0 * v1 - self.ic1);
+        self.ic2 = flush(2.0 * v2 - self.ic2);
         match mode {
             FilterMode::Lp12 | FilterMode::Lp24 => v2,
             FilterMode::Bp12 => v1,
@@ -241,7 +239,7 @@ fn apply_ladder_modulated(
     m: FilterMod<'_>,
 ) {
     let n = driven.len();
-    crate::fx::prepare_tables();
+    crate::fx::oversample::prepare_tables();
     let lat = FirOversampler::LATENCY_16X;
     let half_lat = lat / 2;
     let pre = if looped { warm_frames } else { 0 };

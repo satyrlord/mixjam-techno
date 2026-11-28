@@ -161,18 +161,23 @@ fn direct_publication_never_replaces_an_existing_asset() {
     assert!(publish_asset_directly(&absent, &bytes, None).is_err());
     assert!(!absent.exists());
     assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
-    fs::remove_file(&path).unwrap();
-    fs::remove_dir(&directory).unwrap();
+}
+
+#[test]
+fn queue_asset_rejects_exceeding_pending_asset_budget_without_mutation() {
+    let mut pending = Vec::new();
+    let mut total = MAX_PENDING_ASSET_BYTES;
+    assert!(queue_asset(&mut pending, &mut total, PathBuf::from("unused"), vec![1]).is_err());
+    assert!(pending.is_empty());
+    assert_eq!(total, MAX_PENDING_ASSET_BYTES);
 }
 
 #[test]
 fn unreferenced_embedded_wave_is_not_decoded_during_import() {
     // Use distinct content so cleanup cannot race another embedded-wave fixture.
     let valid_wave = wave_fixture_frames(44_103);
-    let destination = crate::project_io::data_root()
-        .join("imported-audio")
-        .join(format!("{:x}.wav", Sha256::digest(&valid_wave)));
-    let existed = destination.exists();
+
+    let destination = expected_wave_path(&valid_wave);
     let mut bad_wave = valid_wave.clone();
     // Corrupt sample rate inside an embedded WAV that no timeline event references.
     bad_wave[24..28].copy_from_slice(&0u32.to_le_bytes());
@@ -206,9 +211,6 @@ fn unreferenced_embedded_wave_is_not_decoded_during_import() {
     .unwrap();
     assert_eq!(project.imported_samples.len(), 1);
     assert_eq!(project.imported_samples[0].path, destination);
-    if !existed {
-        fs::remove_file(destination).unwrap();
-    }
 }
 
 #[test]

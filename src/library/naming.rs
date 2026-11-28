@@ -80,7 +80,7 @@ pub(super) fn agrees_on_tempo(durations: &[(u64, u32)], tempo: f64) -> bool {
 /// 1, 2, 4, 8, or 16 bars are preferred; then the fallback itself; then the
 /// octave from 88 up to 176 BPM, which holds exactly one of a tempo, its half,
 /// and its double; then the tempo nearest the fallback by ratio.
-pub(crate) fn infer_folder_tempo(durations: &[(u64, u32)], fallback: f64) -> Option<f64> {
+pub(super) fn infer_folder_tempo(durations: &[(u64, u32)], fallback: f64) -> Option<f64> {
     if !fallback.is_finite() || fallback <= 0.0 {
         return None;
     }
@@ -93,41 +93,58 @@ pub(crate) fn infer_folder_tempo(durations: &[(u64, u32)], fallback: f64) -> Opt
         return None;
     }
     // Whole-bar files, and those among them with a power-of-two bar count.
-    let fits: Vec<(f64, usize, usize)> = (60..=200)
+    let fits: Vec<_> = (60..=200)
         .map(f64::from)
         .chain(std::iter::once(fallback))
-        .map(|tempo| {
-            let bars = seconds.iter().filter_map(|s| whole_bars(*s, tempo));
-            let (mut whole, mut even) = (0, 0);
-            for count in bars {
-                whole += 1;
-                even += usize::from(count <= 16 && count.is_power_of_two());
-            }
-            (tempo, whole, even)
-        })
+        .map(|tempo| tempo_fit(&seconds, tempo))
         .collect();
-    let near = |count: usize, best: usize| count * 20 >= best * 19;
+    preferred_tempo(&fits, seconds.len(), fallback)
+}
+
+fn tempo_fit(seconds: &[f64], tempo: f64) -> (f64, usize, usize) {
+    let mut whole = 0;
+    let mut even = 0;
+    for count in seconds.iter().filter_map(|time| whole_bars(*time, tempo)) {
+        whole += 1;
+        even += usize::from(count <= 16 && count.is_power_of_two());
+    }
+    (tempo, whole, even)
+}
+
+fn preferred_tempo(fits: &[(f64, usize, usize)], files: usize, fallback: f64) -> Option<f64> {
     let most_whole = fits.iter().map(|fit| fit.1).max()?;
-    if most_whole < 3 || most_whole * 4 < seconds.len() * 3 {
+    if most_whole < 3 || most_whole * 4 < files * 3 {
         return None;
     }
     let agreeing = fits.iter().filter(|fit| near(fit.1, most_whole));
+    best_bar_fit(agreeing, fallback)
+}
+
+fn near(count: usize, best: usize) -> bool {
+    count * 20 >= best * 19
+}
+
+fn best_bar_fit<'a>(
+    agreeing: impl Iterator<Item = &'a (f64, usize, usize)> + Clone,
+    fallback: f64,
+) -> Option<f64> {
     let most_even = agreeing.clone().map(|fit| fit.2).max()?;
-    let rank = |tempo: f64| {
-        (
-            tempo != fallback,
-            !(88.0..176.0).contains(&tempo),
-            (tempo / fallback).ln().abs(),
-        )
-    };
     agreeing
         .filter(|fit| near(fit.2, most_even))
         .map(|fit| fit.0)
         .min_by(|a, b| {
-            rank(*a)
-                .partial_cmp(&rank(*b))
+            tempo_rank(*a, fallback)
+                .partial_cmp(&tempo_rank(*b, fallback))
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
+}
+
+fn tempo_rank(tempo: f64, fallback: f64) -> (bool, bool, f64) {
+    (
+        tempo != fallback,
+        !(88.0..176.0).contains(&tempo),
+        (tempo / fallback).ln().abs(),
+    )
 }
 
 pub(super) fn canonical_group(group: &str) -> String {

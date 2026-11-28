@@ -139,7 +139,7 @@ def german_chord(name):
     low = name.lower()
     base = {'h': 'B', 'b': 'A#'}.get(low[0], low[0].upper())
     rest = low[1:]
-    if base not in NOTES and base != 'A#':
+    if base not in NOTES:
         return None
     if rest in ('is',):
         base = note_name(base, '#')
@@ -263,7 +263,7 @@ def describe(root, relative, size, mtime, packs):
     path = Path(root) / relative
     row = dict(root=str(root), path=relative, type='mid' if relative.lower().endswith(('.mid', '.midi')) else 'wav',
                bytes=size, mtime=mtime, pack=packs.signature(path.parent))
-    header = None
+    tempo = None
     if row['type'] == 'wav':
         try:
             header = wav_header(path, size)
@@ -295,8 +295,8 @@ def describe(root, relative, size, mtime, packs):
             row['key'], row['key_from'] = pack['key'], 'pack'
         if match := TRAILING_NUMBER.search(stem):
             row['chord'] = pack['chords'].get(int(match.group(1)))
-    if header and header[4] and not row['bpm']:
-        row['bpm'], row['bpm_from'] = header[4], 'header'
+    if tempo and not row['bpm']:
+        row['bpm'], row['bpm_from'] = tempo, 'header'
     if not row['bpm'] and (match := NUMBER_END.search(stem)):
         # A bare trailing number is a tempo only when the length is whole bars at it.
         guess = float(match.group(1))

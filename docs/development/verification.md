@@ -52,12 +52,25 @@ change the 10 ms modeled deadline.
 [OPTIONS-VERIFICATION.md](../OPTIONS-VERIFICATION.md) gives the checks and
 limits of the implementation.
 
+The four-bus FX and 13-pedal Mastering benchmarks each have a p99 budget of
+1 ms per 256-frame block. Run each separately in a release build. Record the
+reported times and the sample rate. Both checks measure wall time and
+estimate thread CPU time from a calibrated cycle counter.
+
+~~~powershell
+.\tools\runtime\cargo.ps1 -CargoArguments @('test','--release','--locked','--lib','live_four_bus_p99_block_budget_benchmark','--','--ignored','--nocapture')
+.\tools\runtime\cargo.ps1 -CargoArguments @('test','--release','--locked','--lib','full_13_pedal_live_block_cpu_p99','--','--ignored','--nocapture')
+~~~
+
 ## UI verification
 
 `tools/verify-ui.ps1` captures the built native executable at the three
 supported window sizes: 1440x1000, 1024x768, and 960x720. It makes synthetic WAV
-and project fixtures, and uses isolated settings. Inspect each capture
-visually. It has these parameters:
+and project fixtures, and uses isolated settings. The app waits for visible
+waveforms to load. A sound with unavailable audio keeps its placeholder.
+A fixture setup or image write error fails the capture. The verifier checks
+the BMP format, dimensions, and pixel data length. Inspect each capture visually.
+The script has these parameters:
 
 - `-Executable PATH` selects another build.
 - `-OutputDirectory PATH` selects the capture folder. The default is

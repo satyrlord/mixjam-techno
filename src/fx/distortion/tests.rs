@@ -275,7 +275,8 @@ fn level_match_toggle_and_silence_gate_behave_cleanly() {
         "Expected un-matched drive boost > 4 dB, got {boost_db:.2} dB"
     );
 
-    // Silence gate at -58 dBFS: freeze matched_gain when input drops to -70 dBFS.
+    // Silence gate at -58 dBFS: let detector decay below gate, then verify a
+    // -70 dBFS tone leaves matched_gain frozen instead of slewing to linear ratio.
     let mut core = Core::new();
     core.set(&Emberform {
         drive_db: 24.0,
@@ -287,11 +288,15 @@ fn level_match_toggle_and_silence_gate_behave_cleanly() {
         let x = 0.25 * (2.0 * PI * 110.0 * frame as f64 / RATE).sin();
         core.process_with_quality(x, x, RenderQuality::Offline);
     }
-    for _ in 0..4410 {
-        core.process_with_quality(3e-4, 3e-4, RenderQuality::Offline);
+    for _ in 0..70_000 {
+        core.process_with_quality(0.0, 0.0, RenderQuality::Offline);
     }
     let held_gain = core.matched_gain;
-    for frame in 0..4410 {
+    assert!(
+        held_gain < 0.5,
+        "expected drive level match below unity, got {held_gain}"
+    );
+    for frame in 0..8820 {
         let x = 3e-4 * (2.0 * PI * 110.0 * frame as f64 / RATE).sin();
         core.process_with_quality(x, x, RenderQuality::Offline);
     }

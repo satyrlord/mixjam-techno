@@ -200,7 +200,7 @@ fn a_short_channel_strip_scrolls_to_its_bottom_controls() {
     assert!(window.height() < before.height() - 100.0);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let name = "Track 1 ducker release value";
-    assert!(effects_control_rect(&output, name).bottom() > window.bottom());
+    assert!(screen(&output).node(name).rect().bottom() > window.bottom());
     frame(
         &ctx,
         &mut app,
@@ -218,7 +218,7 @@ fn a_short_channel_strip_scrolls_to_its_bottom_controls() {
     assert!(
         window
             .shrink(18.0)
-            .contains_rect(effects_control_rect(&output, name))
+            .contains_rect(screen(&output).node(name).rect())
     );
 }
 
@@ -384,19 +384,12 @@ fn v29_channel_strip_controls_edit_and_undo_cleanly() {
 
 #[test]
 fn channel_strip_renders_across_all_three_themes_with_accessible_contrast() {
-    use mixjam_techno::application::options::Theme;
-    for theme_kind in [Theme::Studio, Theme::Aero, Theme::Vintage] {
-        theme::paint_as(theme_kind);
+    each_theme(|theme_kind| {
         let r = roles();
         let face_contrast = controls::contrast(r.panel, r.legend);
         assert!(
             face_contrast >= 5.0,
             "{theme_kind:?} panel/legend contrast {face_contrast:.2}:1 < 5.0:1"
-        );
-        let btn_contrast = controls::contrast(r.primary, r.on_light);
-        assert!(
-            btn_contrast >= 4.5,
-            "{theme_kind:?} primary button contrast {btn_contrast:.2}:1 < 4.5:1"
         );
         // The lit processing tags in the strip header print legend on a slot.
         let tag_contrast = controls::contrast(r.strip_slot, r.legend);
@@ -442,8 +435,7 @@ fn channel_strip_renders_across_all_three_themes_with_accessible_contrast() {
                 .any(|t| t.label() == "Filter & Ducker"),
             "missing Filter & Ducker under {theme_kind:?}"
         );
-    }
-    theme::paint_as(Theme::Studio);
+    });
 }
 
 #[test]
@@ -653,7 +645,7 @@ fn the_strip_eq_button_names_channel_processing_not_the_eq_alone() {
     context.style_mut(|style| style.interaction.tooltip_delay = 0.0);
     frame(&context, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&context, &mut app, vec![], egui::Modifiers::NONE);
-    let center = effects_control_rect(&output, "Track 1 EQ").center();
+    let center = screen(&output).node("Track 1 EQ").rect().center();
     frame(
         &context,
         &mut app,

@@ -315,6 +315,18 @@ impl MixJamApp {
             !idle && !progress && !self.status.is_empty(),
             now,
         );
+        let settled = self.status_settled(ctx, progress, age);
+        let (text, error) = self.status_message(idle, settled, missing);
+        StatusLine {
+            text,
+            error,
+            age,
+            settled,
+            now,
+        }
+    }
+
+    fn status_settled(&self, ctx: &egui::Context, progress: bool, age: Option<Duration>) -> bool {
         let live = progress
             || self.session.playing_mix()
             || self.session.is_previewing()
@@ -322,32 +334,22 @@ impl MixJamApp {
         let settles = !self.status_error && !live;
         let settled =
             self.status_log.cleared || settles && age.is_some_and(|age| age >= STATUS_SETTLE);
-        if settles && let Some(age) = age.filter(|age| *age < STATUS_SETTLE) {
-            ctx.request_repaint_after(STATUS_SETTLE - age);
-        }
-        if self.status_error
-            && let Some(age) = age.filter(|age| *age < STATUS_ERROR_FADE)
-        {
-            ctx.request_repaint_after(STATUS_ERROR_FADE - age);
-        }
+        repaint_status_after(ctx, self.status_error, settles, age);
+        settled
+    }
+
+    fn status_message(&mut self, idle: bool, settled: bool, missing: usize) -> (String, bool) {
         // At rest, the Step synth board in view gives its own hint.
         // The general idle text would contradict a missing-sound notice.
         let board_hint = self.step_synth.hint.take();
-        let (text, error) = if !idle && !settled {
-            (status_text(&self.status), self.status_error)
+        if !idle && !settled {
+            (display_paths(&self.status), self.status_error)
         } else if let Some(hint) = board_hint {
             (hint.to_owned(), false)
         } else if missing > 0 {
             (String::new(), false)
         } else {
             (DEFAULT_STATUS.to_owned(), false)
-        };
-        StatusLine {
-            text,
-            error,
-            age,
-            settled,
-            now,
         }
     }
 
@@ -383,7 +385,7 @@ impl MixJamApp {
         )
         .clicked()
         {
-            self.commands = Some(commands::CommandList::new());
+            self.commands = Some(commands::CommandList::default());
         }
         ui.add_space(STATUS_ICONS_GAP);
     }
@@ -670,7 +672,7 @@ impl StatusLog {
                     "Clear message",
                     None,
                 )
-                .on_hover_text("The bar shows its usual hint until the next message.")
+                .hover_hint("The bar shows its usual hint until the next message.")
                 .clicked();
                 if clear {
                     ui.close();
@@ -699,7 +701,7 @@ impl StatusLog {
             };
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(status_text(&entry.text))
+                    egui::RichText::new(display_paths(&entry.text))
                         .size(STATUS_TEXT)
                         .color(color),
                 )
@@ -719,6 +721,21 @@ fn paint_clock(painter: &egui::Painter, centre: Pos2, color: Color32) {
     painter.line_segment([centre, centre + Vec2::new(2.5, 0.0)], stroke);
 }
 
+fn repaint_status_after(ctx: &egui::Context, error: bool, settles: bool, age: Option<Duration>) {
+    let deadline = if error {
+        Some(STATUS_ERROR_FADE)
+    } else if settles {
+        Some(STATUS_SETTLE)
+    } else {
+        None
+    };
+    if let Some((limit, age)) = deadline.zip(age)
+        && age < limit
+    {
+        ctx.request_repaint_after(limit - age);
+    }
+}
+
 /// The unread-error count in the clock's place: a Coral disc as wide as the
 /// clock face, with the count in Canvas. The log holds at most
 /// `STATUS_HISTORY` messages, so the count is one digit.
@@ -731,12 +748,6 @@ fn paint_count(ui: &egui::Ui, centre: Pos2, count: usize) {
     ui.painter().circle_filled(centre, 6.0, roles().coral);
     let at = centre - galley.mesh_bounds.center().to_vec2();
     ui.painter().galley(at, galley, roles().canvas);
-}
-
-/// A message as the bar shows it: paths without their long-path prefix.
-/// Typed file-error reasons are formatted by their producers.
-fn status_text(text: &str) -> String {
-    display_paths(text)
 }
 
 /// How long ago a message came, in its largest whole unit.
@@ -903,8 +914,7 @@ fn version_link(ui: &mut egui::Ui, version: &str) -> Response {
     // A stable name; the version itself is the value.
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_value(version));
-    name_control(response, "MixJam Techno on GitHub")
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A bare 28 by 24-point icon button at the status bar's left end, with
@@ -950,7 +960,7 @@ fn panel_switch_width(ui: &egui::Ui, label: &str) -> f32 {
 
 /// A status-bar switch that shows or folds a panel. On, its name is bright
 /// and underlined in the accent.
-pub(in super::super) fn panel_switch(ui: &mut egui::Ui, label: &str, on: bool) -> Response {
+fn panel_switch(ui: &mut egui::Ui, label: &str, on: bool) -> Response {
     let color = if on { roles().text } else { roles().muted };
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),

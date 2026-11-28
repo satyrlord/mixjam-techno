@@ -71,7 +71,7 @@ fn status_notices_stay_clear_of_panel_switches() {
         ] {
             frame_at_size(&context, &mut app, vec![], egui::Modifiers::NONE, size);
             let output = frame_at_size(&context, &mut app, vec![], egui::Modifiers::NONE, size);
-            let tools = effects_control_rect(&output, "Tools");
+            let tools = screen(&output).node("Tools").rect();
             for text in screen(&output).texts() {
                 let rect = text.bounds();
                 if rect.top() >= size.y - 30.0

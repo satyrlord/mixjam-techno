@@ -1,4 +1,4 @@
-//! The small controls of a mixer row: the send knob, the switch and text
+//! The small controls of a mixer strip: the send knob, the switch and text
 //! buttons, the pan slider, and the buttons for EQ, polarity, and bypass.
 use super::*;
 
@@ -28,15 +28,14 @@ impl Look {
 /// (Shift for fine steps), Home and End, or a double-click back to 0. An
 /// `automated` knob is ringed: an automation lane sets its amount while the
 /// song plays.
-pub(crate) fn send_knob(
+pub(super) fn send_knob(
     ui: &mut egui::Ui,
     rect: Rect,
-    look: Look,
+    scale: f32,
     name: &str,
     value: &mut f32,
     automated: bool,
 ) -> bool {
-    let scale = look.scale();
     let response = ui.interact(rect, ui.id().with(name), Sense::click_and_drag());
     let before = *value;
     let fine = ui.input(|input| input.modifiers.shift);
@@ -234,7 +233,7 @@ pub(crate) fn bus_solo(ui: &mut egui::Ui, rect: Rect, name: &str, on: &mut bool)
 
 /// "Edit {name}": shows the bus on the FX returns board. Returns whether it
 /// was pressed.
-pub(crate) fn edit_button(ui: &mut egui::Ui, rect: Rect, scale: f32, name: &str) -> bool {
+pub(super) fn edit_button(ui: &mut egui::Ui, rect: Rect, scale: f32, name: &str) -> bool {
     button(ui, rect, "Edit", &format!("Edit {name}"), scale, false)
         .hover_hint(format!(
             "Show {name} on the FX returns board, with all its controls."
@@ -245,7 +244,7 @@ pub(crate) fn edit_button(ui: &mut egui::Ui, rect: Rect, scale: f32, name: &str)
 /// "Master bypass": skips the master pedalboard. Like the M, S, L, and R
 /// switches, a lamp bar over its label shows that it latches; on bypass the
 /// whole face fills amber. Returns whether it changed.
-pub(crate) fn bypass_button(ui: &mut egui::Ui, rect: Rect, scale: f32, bypass: &mut bool) -> bool {
+pub(super) fn bypass_button(ui: &mut egui::Ui, rect: Rect, scale: f32, bypass: &mut bool) -> bool {
     let response = face(
         ui,
         rect,
@@ -273,36 +272,24 @@ pub(crate) fn bypass_button(ui: &mut egui::Ui, rect: Rect, scale: f32, bypass: &
         10.0 * scale,
         label,
     );
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::Checkbox,
-            response.enabled(),
-            *bypass,
-            "Master bypass",
-        )
-    });
-    let clicked = response
-        .hover_hint(format!(
-            "Master bypass: {}. Bypass skips the master pedalboard, trim included, for \
-             playback and export, so you can master the exported mix elsewhere. The \
-             pedals keep their settings. Mastering's Bypass all is the same switch.",
-            if *bypass { "on" } else { "off" }
-        ))
-        .clicked();
-    if clicked {
-        *bypass = !*bypass;
-    }
-    clicked
+    toggle(
+        response,
+        "Master bypass",
+        bypass,
+        "Bypass skips the master pedalboard, trim included, for playback and export, so you can \
+         master the exported mix elsewhere. The pedals keep their settings. Mastering's Bypass \
+         all is the same switch.",
+    )
 }
 
 /// "Reset {name} gain to unity". Returns whether it was pressed.
-pub(crate) fn unity_button(ui: &mut egui::Ui, rect: Rect, look: Look, name: &str) -> bool {
+pub(super) fn unity_button(ui: &mut egui::Ui, rect: Rect, scale: f32, name: &str) -> bool {
     button(
         ui,
         rect,
         "Unity",
         &format!("Reset {name} gain to unity"),
-        look.scale(),
+        scale,
         false,
     )
     .hover_hint("Set gain to 0.0 dB (unity). Polarity stays unchanged.")
@@ -310,13 +297,13 @@ pub(crate) fn unity_button(ui: &mut egui::Ui, rect: Rect, look: Look, name: &str
 }
 
 /// "Center {name} pan". Returns whether it was pressed.
-pub(crate) fn center_button(ui: &mut egui::Ui, rect: Rect, look: Look, name: &str) -> bool {
+pub(super) fn center_button(ui: &mut egui::Ui, rect: Rect, scale: f32, name: &str) -> bool {
     button(
         ui,
         rect,
         "Center",
         &format!("Center {name} pan"),
-        look.scale(),
+        scale,
         false,
     )
     .hover_hint("Reset pan to center. Output routing stays unchanged.")
@@ -325,15 +312,14 @@ pub(crate) fn center_button(ui: &mut egui::Ui, rect: Rect, look: Look, name: &st
 
 /// A track's pan in `rect`: "{name} pan". The rail is a dark slot and the idle
 /// handle keeps a cap-coloured edge on it. Returns whether it changed.
-pub(crate) fn pan_slider(
+pub(super) fn pan_slider(
     ui: &mut egui::Ui,
     rect: Rect,
-    look: Look,
+    scale: f32,
     name: &str,
     pan: &mut f32,
     automated: bool,
 ) -> bool {
-    let scale = look.scale();
     let roles = roles();
     let (slot, ring, active_ring) = (roles.strip_slot, roles.cap, roles.strip_slot);
     let mut changed = false;
@@ -365,8 +351,7 @@ pub(crate) fn pan_slider(
 
 /// "{name} EQ", lit while `on`: opens the channel EQ window. Returns whether it
 /// was pressed.
-pub(crate) fn eq_button(ui: &mut egui::Ui, rect: Rect, look: Look, name: &str, on: bool) -> bool {
-    let scale = look.scale();
+pub(super) fn eq_button(ui: &mut egui::Ui, rect: Rect, scale: f32, name: &str, on: bool) -> bool {
     let eq_name = format!("{name} EQ");
     let response = button(ui, rect, "EQ", &eq_name, scale, on);
     response.widget_info(|| {
@@ -385,31 +370,36 @@ pub(crate) fn eq_button(ui: &mut egui::Ui, rect: Rect, look: Look, name: &str, o
 
 /// "{name} polarity invert": a slashed circle on a face that lights while
 /// inverted. Returns whether it changed.
-pub(crate) fn polarity_button(
+pub(super) fn polarity_button(
     ui: &mut egui::Ui,
     rect: Rect,
-    look: Look,
+    scale: f32,
     name: &str,
     inverted: &mut bool,
 ) -> bool {
-    let scale = look.scale();
     let key = format!("{name} polarity invert");
-    let response = button(ui, rect, "", &key, scale, *inverted);
+    let response = face(
+        ui,
+        rect,
+        &key,
+        scale,
+        (*inverted).then(|| roles().strip_lit),
+    );
     let color = if *inverted {
         roles().ink
     } else {
         roles().legend
     };
-    polarity_glyph(ui, rect, scale, 1.5, color);
-    polarity_response(ui, response, name, inverted)
+    polarity_glyph(ui, rect, scale, color);
+    polarity_response(response, name, &key, inverted)
 }
 
-/// The strip's 6-point slashed circle, smaller in a short row.
-fn polarity_glyph(ui: &egui::Ui, rect: Rect, scale: f32, width: f32, color: Color32) {
+/// The strip's 6-point slashed circle.
+fn polarity_glyph(ui: &egui::Ui, rect: Rect, scale: f32, color: Color32) {
     let center = rect.center();
     let radius = (rect.height() / 2.0 - 2.0).min(6.0 * scale);
     let unit = radius / 6.0;
-    let stroke = Stroke::new(width * scale, color);
+    let stroke = Stroke::new(1.5 * scale, color);
     ui.painter().circle_stroke(center, radius, stroke);
     ui.painter().line_segment(
         [
@@ -421,13 +411,13 @@ fn polarity_glyph(ui: &egui::Ui, rect: Rect, scale: f32, width: f32, color: Colo
 }
 
 /// The polarity switch's name, state, hint, and toggle.
-fn polarity_response(ui: &egui::Ui, response: Response, name: &str, inverted: &mut bool) -> bool {
+fn polarity_response(response: Response, name: &str, key: &str, inverted: &mut bool) -> bool {
     response.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::Checkbox,
-            ui.is_enabled(),
+            response.enabled(),
             *inverted,
-            format!("{name} polarity invert"),
+            key,
         )
     });
     let clicked = response
@@ -521,16 +511,16 @@ pub(super) fn focus_ring(ui: &egui::Ui, response: &Response, rect: Rect, scale: 
 
 /// "{name} {switch}": Mute, Solo, or an output. A lamp bar over the letter
 /// lights while on. Returns whether it changed.
-pub(crate) fn switch_button(
+pub(super) fn switch_button(
     ui: &mut egui::Ui,
     rect: Rect,
-    look: Look,
+    scale: f32,
     name: &str,
     switch: TrackSwitch,
     enabled: &mut bool,
 ) -> bool {
     let label = format!("{name} {}", switch.name());
-    let response = strip_switch(ui, rect, look.scale(), &label, switch, *enabled);
+    let response = strip_switch(ui, rect, scale, &label, switch, *enabled);
     response.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::Checkbox,
@@ -557,7 +547,7 @@ fn strip_switch(
     switch: TrackSwitch,
     enabled: bool,
 ) -> Response {
-    let response = button(ui, rect, "", label, scale, false);
+    let response = face(ui, rect, label, scale, None);
     let ink = if enabled {
         roles().accent
     } else {

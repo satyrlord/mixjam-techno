@@ -189,18 +189,6 @@ fn curve(u: f64, character: f64) -> f64 {
     }
 }
 
-/// The antiderivative of `curve` that is zero at zero.
-#[cfg(test)]
-#[inline]
-fn integral(u: f64, character: f64) -> f64 {
-    let bent = log_cosh(u);
-    if u >= 0.0 {
-        bent
-    } else {
-        bent + character * (0.5 * u * u - bent)
-    }
-}
-
 const PI2_24: f64 = std::f64::consts::PI * std::f64::consts::PI / 24.0;
 const LUT_MAX: f64 = 12.0;
 const LUT_SEGMENTS: usize = 512;
@@ -312,18 +300,6 @@ fn fast_log_cosh(u: f64, lut: &[[f64; 4]; LUT_SEGMENTS]) -> f64 {
         let t = scaled - idx as f64;
         let [_, c1, c2, c3] = lut[idx];
         ((3.0 * c3 * t + 2.0 * c2) * t + c1) * LUT_INV_H
-    }
-}
-
-/// The second antiderivative of `curve` (`∫_0^u F1(t, character) dt`, zero at zero).
-#[cfg(test)]
-#[inline]
-fn antiderivative2(u: f64, character: f64) -> f64 {
-    let bent = f2_tanh(u);
-    if u >= 0.0 {
-        bent
-    } else {
-        bent + character * ((u * u * u / 6.0) - bent)
     }
 }
 

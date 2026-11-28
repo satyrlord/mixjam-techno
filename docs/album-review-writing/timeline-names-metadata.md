@@ -84,15 +84,15 @@ If you have nothing to add to the description, omit the field.
 
 ## Instrument and Sample Names
 
-Give the names of specific instruments and models when you know them. This is a
+When you know the specific instruments and models, give their names. This is a
 main feature of the analysis style.
 
 - Use exact commercial names: `ARP 2600`, `EMS Synthi AKS`, `Yamaha CS-80`,
   `Roland TR-808`, `Akai S1000`, `Fairlight CMI`.
-- For samplers or DAWs, give the name of the platform. Give the version if it is
-  relevant: `Akai MPC 3000`, `Ableton Live`.
-- For sampled material, give the source. Include the performer, the work, and
-  the year when you know them:
+- For samplers or DAWs, give the name of the platform. If the version is
+  relevant, give it: `Akai MPC 3000`, `Ableton Live`.
+- For sampled material, give the source. When you know the performer, the work,
+  and the year, include them:
   `groove closely modelled on Soul II Soul's 'Keep On Movin'' (1989)`,
   `sampled Capella Antiqua München vocal — taken from 'Procedamus in Pace'`.
 - If the instrument is the main part of the character of the track, explain
@@ -108,8 +108,8 @@ main feature of the analysis style.
 
 - `label`: the primary label of the original release.
   For a joint release, separate the labels with ` · ` (space, middle dot,
-  space) or ` / ` (space, slash, space):
-  `"Disques Motors · Polydor"` or `"Blizzard Entertainment / Sierra On-Line"`.
+  space) or ` / ` (space, slash, space). Examples:
+  `"Disques Motors · Polydor"` and `"Blizzard Entertainment / Sierra On-Line"`.
 - `producer`: use the same format for co-producers: `"Trevor Horn · Tom Newman ·
   Mike Oldfield"`.
 - Do not write an empty string `""` in `label` or `producer`. If you do not
@@ -117,8 +117,8 @@ main feature of the analysis style.
 - `genre`: the short display string. Put ` / ` between the primary subgenres:
   `"Electronic / Ambient"`.
 - `genreTags`: 1–9 selected filter tags.
-  - Include the primary values from `genre` if they are useful filters.
-  - Add wider or more specific categories if they help users find albums.
+  - If the primary values from `genre` are useful filters, include them.
+  - If wider or more specific categories help users find albums, add them.
   - Start this array from the parts of `genre`. You can then change it.
   - The Album Review window counts spelling variants of one tag (for example
     `New Age` and `New-Age`) as one tag.

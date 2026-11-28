@@ -120,8 +120,10 @@ impl Session {
             && self.failed_revision != Some(self.revision)
             && !self.project().clips.is_empty()
         {
-            // Play reports a stopped worker when it asks again.
-            let _ = self.request_render();
+            // Wait for Play to retry if a worker could not be started.
+            if self.request_render().is_err() {
+                self.failed_revision = Some(self.revision);
+            }
         }
     }
 
@@ -175,6 +177,16 @@ impl Session {
         }
     }
 
+    pub(super) fn sync_cursor_tick(&mut self) {
+        if self.playing_mix()
+            && !self.seek_pending
+            && let Some(player) = &self.player
+        {
+            self.cursor_tick =
+                (player.position_frames() as f64 / self.playback_frames_per_tick) as u32;
+        }
+    }
+
     pub(super) fn poll_render(&mut self) {
         let Some(result) = self.render_worker.poll() else {
             return;
@@ -185,11 +197,7 @@ impl Session {
         self.requested_revision = None;
         match result.mix {
             Ok(mix) => {
-                if self.playing_mix() && !self.seek_pending {
-                    self.cursor_tick = (self.player.as_ref().unwrap().position_frames() as f64
-                        / self.playback_frames_per_tick)
-                        as u32;
-                }
+                self.sync_cursor_tick();
                 self.render = Some(mix);
                 self.render_dirty = false;
                 if self.wants_playback {
@@ -233,20 +241,7 @@ impl Session {
         };
         let name = sample.name.clone();
         match self.library.read_pcm(sample_id) {
-            Ok(pcm) => match self.player.as_mut() {
-                Some(player) => match pcm
-                    .validate()
-                    .and_then(|()| player.play(Arc::new(pcm), 0, None, None))
-                {
-                    Ok(()) => {
-                        self.previewing = true;
-                        self.preview_revision = self.preview_revision.wrapping_add(1);
-                        self.message(format!("Listening: {name}"));
-                    }
-                    Err(error) => self.error(error),
-                },
-                None => self.error("Audio output is unavailable."),
-            },
+            Ok(pcm) => self.start_preview(Arc::new(pcm), &format!("Listening: {name}")),
             Err(error) => self.error(format!("Cannot open {name}: {error}")),
         }
     }
@@ -256,6 +251,10 @@ impl Session {
     }
     pub(super) fn play_shared_pcm(&mut self, pcm: Arc<Pcm>, label: &str) {
         self.cancel_playback_request();
+        self.start_preview(pcm, label);
+    }
+
+    fn start_preview(&mut self, pcm: Arc<Pcm>, label: &str) {
         let result = self
             .player
             .as_mut()

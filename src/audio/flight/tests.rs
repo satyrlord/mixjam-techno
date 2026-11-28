@@ -175,10 +175,6 @@ fn the_callback_side_does_not_allocate() {
     assert!(allocations(|| drop(Vec::<u8>::with_capacity(16))) > 0);
 }
 
-fn temp_root(name: &str) -> TestFolder {
-    TestFolder::new(&format!("mixjam-flight-{name}"))
-}
-
 #[test]
 fn a_capture_writes_both_rings_and_the_state() {
     let flight = Flight::with_seconds(2, 1000, 2, 1);
@@ -192,7 +188,7 @@ fn a_capture_writes_both_rings_and_the_state() {
             writer.finish(if frame == 99 { 1 } else { 0 });
         }
     }
-    let root = temp_root("save");
+    let root = TestFolder::new("mixjam-flight-save");
     let session = json!({"song": {"title": "Test"}});
     let saved = save(
         &flight,
@@ -384,13 +380,6 @@ fn white_noise_is_noisy_and_music_hats_and_sweeps_are_not() {
     assert!(!hats.iter().any(Reading::noisy), "{}", flattest(&hats));
     let sweep = windows(&stereo(&sweep(8.0)));
     assert!(!sweep.iter().any(Reading::noisy), "{}", flattest(&sweep));
-    println!(
-        "flatness: white {:.2}, music {:.2}, hats {:.2}, sweep {:.2}",
-        flattest(&noise),
-        flattest(&music),
-        flattest(&hats),
-        flattest(&sweep)
-    );
 }
 
 /// The watcher's look `index` after `start`.
@@ -588,4 +577,35 @@ fn the_rate_limit_allows_one_capture_in_five_minutes() {
         start + AUTO_INTERVAL - Duration::from_millis(1)
     ));
     assert!(allow_automatic(&mut last, start + AUTO_INTERVAL));
+}
+
+#[test]
+fn simultaneous_faults_are_all_logged_with_highest_priority_capture() {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let flight = Flight::with_seconds(2, 8000, 2, 1);
+    let mut writer = flight.writer();
+    let mut watcher = Watcher::new(&flight, &LAST);
+    let start = Instant::now();
+    writer.finish(137);
+    flight.record_stream_error();
+    assert_eq!(watcher.check(&flight, start, false), None);
+    let (due, reason) = watcher
+        .pending
+        .clone()
+        .expect("simultaneous faults schedule one capture");
+    assert_eq!(due, start + AUTO_DELAY);
+    assert_eq!(reason, "Automatic: The audio stream reported an error");
+    let logged = events();
+    assert!(
+        logged.iter().any(|event| {
+            event.kind == "fault" && event.text.contains("137 non-finite samples")
+        }),
+        "expected non-finite fault in log: {logged:?}"
+    );
+    assert!(
+        logged.iter().any(|event| {
+            event.kind == "fault" && event.text == "The audio stream reported an error"
+        }),
+        "expected stream error fault in log: {logged:?}"
+    );
 }

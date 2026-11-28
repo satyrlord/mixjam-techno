@@ -147,7 +147,14 @@ impl<'a> Text<'a> {
     /// The colour its glyphs are drawn in: the override, else the first
     /// section's colour, with a placeholder resolved to the fallback.
     pub(crate) fn color(self) -> Color32 {
-        drawn_text_color(self.shape)
+        self.shape.override_text_color.unwrap_or_else(|| {
+            let color = self.shape.galley.job.sections[0].format.color;
+            if color == Color32::PLACEHOLDER {
+                self.shape.fallback_color
+            } else {
+                color
+            }
+        })
     }
 
     /// The first section's format: its font, colour, and decorations.

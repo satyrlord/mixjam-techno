@@ -2,7 +2,8 @@
 //! the handle drags that reshape it, and the keys of the focused lanes.
 use super::*;
 pub(in super::super) use mixjam_techno::application::{
-    CLIP_SILENCE_DB, MAX_CLIP_GAIN, clip_gain_db, clip_gain_from_db, clip_gain_max_db,
+    CLIP_SILENCE_DB, MAX_CLIP_GAIN, TICKS_PER_BEAT, clip_gain_db, clip_gain_from_db,
+    clip_gain_max_db,
 };
 use mixjam_techno::application::{Fade, MAX_PITCH_CENTS, MAX_TICKS};
 
@@ -20,9 +21,8 @@ pub(in super::super) struct ClipMenu {
 impl MixJamApp {
     /// Exact values for one clip. Drags on the clip's edges, fade handles, and
     /// gain line change the same values. A clip's gain, trim, length, fades,
-    /// pitch, and reverse, as a grid of fields named "{prefix} gain" and so on:
-    /// "Clip" in the clip menu. The Inspector has its own clip page.
-    pub(in super::super) fn clip_properties(&mut self, ui: &mut egui::Ui, id: u64, prefix: &str) {
+    /// pitch, and reverse, as a grid of fields in the clip menu.
+    pub(super) fn clip_properties(&mut self, ui: &mut egui::Ui, id: u64) {
         let Some(clip) = self
             .session
             .project()
@@ -58,13 +58,13 @@ impl MixJamApp {
                 // The mixer shows dB, so the clip does too. An untouched value
                 // keeps its exact saved amplitude.
                 ui.label("Gain (dB)");
-                change |= controls::inline_gain_field(ui, &format!("{prefix} gain"), &mut gain);
+                change |= controls::inline_gain_field(ui, "Clip gain", &mut gain);
                 ui.end_row();
                 ui.label("Trim start (frames)");
                 change |= controls::inline_number_field(
                     ui,
                     controls::NumberField {
-                        name: &format!("{prefix} trim start (frames)"),
+                        name: "Clip trim start (frames)",
                         range: 0..=max_frames.saturating_sub(1),
                         speed: 100.0,
                         affixes: ("", ""),
@@ -81,7 +81,7 @@ impl MixJamApp {
                 if controls::inline_number_field(
                     ui,
                     controls::NumberField {
-                        name: &format!("{prefix} length (bars)"),
+                        name: "Clip length (bars)",
                         range: 1.0 / ticks_per_bar..=f64::from(longest) / ticks_per_bar,
                         speed: 1.0 / 16.0,
                         affixes: ("", ""),
@@ -98,23 +98,20 @@ impl MixJamApp {
                 // constrain their individual ranges.
                 fades = fades.fit(length);
                 let room = length.saturating_sub(fades.fade_out.ticks);
-                change |= fade_controls(ui, prefix, "in", &mut fades.fade_in, room);
+                change |= fade_controls(ui, "in", &mut fades.fade_in, room);
                 ui.end_row();
                 let room = length.saturating_sub(fades.fade_in.ticks);
-                change |= fade_controls(ui, prefix, "out", &mut fades.fade_out, room);
+                change |= fade_controls(ui, "out", &mut fades.fade_out, room);
                 ui.end_row();
-                change |= pitch_controls(ui, prefix, &mut pitch);
+                change |= pitch_controls(ui, &mut pitch);
                 ui.end_row();
                 ui.label("Reverse");
-                change |= name_control(
-                    ui.checkbox(&mut reverse, "Play backwards"),
-                    &format!("{prefix} reverse"),
-                )
-                .hover_hint(
-                    "Play the clip's sound backwards within the clip, for reversed swells \
+                change |= name_control(ui.checkbox(&mut reverse, "Play backwards"), "Clip reverse")
+                    .hover_hint(
+                        "Play the clip's sound backwards within the clip, for reversed swells \
                          and risers. Its fades, pitch, and gain stay where they are.",
-                )
-                .changed();
+                    )
+                    .changed();
                 ui.end_row();
             });
         if change {
@@ -416,19 +413,16 @@ impl MixJamApp {
     }
 }
 
-/// Ticks in one beat, the unit of the fade controls.
-pub(in super::super) use mixjam_techno::application::TICKS_PER_BEAT;
-
 /// A clip fade's length in beats, at most `room` ticks, and its curve: one
 /// row of the clip properties grid.
-fn fade_controls(ui: &mut egui::Ui, prefix: &str, edge: &str, fade: &mut Fade, room: u32) -> bool {
+fn fade_controls(ui: &mut egui::Ui, edge: &str, fade: &mut Fade, room: u32) -> bool {
     ui.label(format!("Fade {edge} (beats)"));
     ui.horizontal(|ui| {
         let mut beats = f64::from(fade.ticks) / f64::from(TICKS_PER_BEAT);
         let mut change = controls::inline_number_field(
             ui,
             controls::NumberField {
-                name: &format!("{prefix} fade {edge} (beats)"),
+                name: &format!("Clip fade {edge} (beats)"),
                 range: 0.0..=f64::from(room) / f64::from(TICKS_PER_BEAT),
                 speed: 1.0 / 16.0,
                 affixes: ("", ""),
@@ -446,7 +440,7 @@ fn fade_controls(ui: &mut egui::Ui, prefix: &str, edge: &str, fade: &mut Fade, r
             fade.ticks = ((beats * f64::from(TICKS_PER_BEAT)).round() as u32).min(room);
         }
         // A submenu, because a combo box inside the context menu would close it.
-        change |= controls::curve_menu(ui, &format!("{prefix} fade {edge} curve"), &mut fade.curve);
+        change |= controls::curve_menu(ui, &format!("Clip fade {edge} curve"), &mut fade.curve);
         change
     })
     .inner
@@ -454,7 +448,7 @@ fn fade_controls(ui: &mut egui::Ui, prefix: &str, edge: &str, fade: &mut Fade, r
 
 /// A clip's pitch as semitones and cents: one row of the clip properties
 /// grid. Its timing does not change.
-fn pitch_controls(ui: &mut egui::Ui, prefix: &str, cents: &mut i32) -> bool {
+fn pitch_controls(ui: &mut egui::Ui, cents: &mut i32) -> bool {
     let mut semitones = *cents / 100;
     let mut fine = *cents % 100;
     ui.label("Pitch");
@@ -463,7 +457,7 @@ fn pitch_controls(ui: &mut egui::Ui, prefix: &str, cents: &mut i32) -> bool {
             let semitone_change = controls::inline_number_field(
                 ui,
                 controls::NumberField {
-                    name: &format!("{prefix} pitch (semitones)"),
+                    name: "Clip pitch (semitones)",
                     range: -MAX_PITCH_CENTS / 100..=MAX_PITCH_CENTS / 100,
                     speed: 0.1,
                     affixes: ("", " st"),
@@ -475,7 +469,7 @@ fn pitch_controls(ui: &mut egui::Ui, prefix: &str, cents: &mut i32) -> bool {
             let cent_change = controls::inline_number_field(
                 ui,
                 controls::NumberField {
-                    name: &format!("{prefix} pitch (cents)"),
+                    name: "Clip pitch (cents)",
                     range: -99..=99,
                     speed: 0.5,
                     affixes: ("", " ct"),

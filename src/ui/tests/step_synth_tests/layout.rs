@@ -58,7 +58,7 @@ fn press_rail(ctx: &egui::Context, app: &mut MixJamApp, output: &egui::FullOutpu
 
 #[test]
 fn step_synth_loop_source_label_fits_its_clip_at_supported_sizes() {
-    for theme in themes_in_turn() {
+    each_theme(|theme| {
         for size in [
             Vec2::new(1440.0, 1000.0),
             Vec2::new(1024.0, 768.0),
@@ -91,12 +91,12 @@ fn step_synth_loop_source_label_fits_its_clip_at_supported_sizes() {
                 "Loop source must not overlap the Start value control: {theme:?}, {size:?}."
             );
         }
-    }
+    });
 }
 
 #[test]
 fn step_synth_compact_layout_preserves_the_draft_and_keeps_both_panes_reachable() {
-    for _ in themes_in_turn() {
+    each_theme(|_| {
         let size = Vec2::new(960.0, 720.0);
         let (ctx, mut app) = fixture();
         ctx.enable_accesskit();
@@ -110,7 +110,7 @@ fn step_synth_compact_layout_preserves_the_draft_and_keeps_both_panes_reachable(
         let viewport = Rect::from_min_size(Pos2::ZERO, size);
         let output = settle_at(&ctx, &mut app, 4, size);
         let window = step_synth_board_rect(&output);
-        assert_folded_assets(&ctx, &output, "Olive");
+        assert_procedural_chassis(&output, "Olive");
         assert!(viewport.contains_rect(window));
         // The pane switch sits in the top row, above the board.
         let notes = step_synth_control_rect(&output, "Notes pane");
@@ -285,7 +285,7 @@ fn step_synth_compact_layout_preserves_the_draft_and_keeps_both_panes_reachable(
         activate_control(&ctx, &mut app, &output, "Step synth help");
         assert!(app.help.step_synth);
         assert_eq!(app.step_synth.state, before);
-    }
+    });
 }
 
 #[test]

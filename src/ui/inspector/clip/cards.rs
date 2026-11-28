@@ -1,6 +1,7 @@
 //! The cards of the clip pages: the fade and sound cards that one clip and
 //! several clips share, and the row layout of every card.
 use super::super::super::controls::{NumberField, curve_field, gain_field, number_field};
+use super::super::super::mixer::card_surface;
 use super::super::super::view::TICKS_PER_BEAT;
 use super::*;
 use mixjam_techno::application::{Fades, MAX_PITCH_CENTS};
@@ -267,7 +268,7 @@ pub(super) fn card(ui: &mut egui::Ui, rows: usize) -> Rect {
     let width = ui.available_width();
     let (rect, _) =
         ui.allocate_exact_size(Vec2::new(width, rows as f32 * ROW + 8.0), Sense::hover());
-    row_surface(ui, rect, false);
+    card_surface(ui, rect);
     rect
 }
 

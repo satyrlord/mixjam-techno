@@ -184,7 +184,6 @@ pub(in super::super) fn configure_style(ctx: &egui::Context) {
     style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, roles.muted);
     style.visuals.widgets.active.bg_fill = roles.hover;
     style.visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, roles.accent);
-    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, roles.line);
     style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, roles.muted);
     style.spacing.item_spacing = Vec2::new(8.0, 6.0);
     style.spacing.button_padding = Vec2::new(10.0, 6.0);
@@ -216,14 +215,6 @@ pub(in super::super) fn configure_style(ctx: &egui::Context) {
         FontId::new(20.0, theme::heading_family()),
     );
     ctx.set_style(style);
-}
-
-pub(in super::super) fn outline(painter: &egui::Painter, rect: Rect, color: Color32, width: f32) {
-    let stroke = Stroke::new(width, color);
-    painter.line_segment([rect.left_top(), rect.right_top()], stroke);
-    painter.line_segment([rect.right_top(), rect.right_bottom()], stroke);
-    painter.line_segment([rect.right_bottom(), rect.left_bottom()], stroke);
-    painter.line_segment([rect.left_bottom(), rect.left_top()], stroke);
 }
 
 /// These buttons override egui's fill and stroke, so focus needs its own mark.

@@ -80,8 +80,8 @@ Evidence read: the files.
    [control range](REFERENCE-CONTROLS.md#control-ranges).
 
 ## Conflicts with standing notes
-- Note N: the mechanical fault and its measurement. Leave out the heading if
-  there is none.
+- Note N: the mechanical fault and its measurement. If there is none, omit the
+  heading.
 
 ## Judgements that need ears
 - ...

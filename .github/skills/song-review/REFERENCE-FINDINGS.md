@@ -39,7 +39,7 @@ in order of importance, most important first.
 ### N. Short title (severity: high | medium | low)
 
 **Kind**: correctness | taste | identity.
-**Where**: bars A-B, tracks T1, T2 (lane names).
+**Where**: bars A-B, tracks T1, T2 (sound names).
 **What is wrong**: one or two sentences.
 **Evidence**: the numbers, with the file or measurement that gives them.
 **Fix**: the change in the tool's terms: lane fader dB, pan, sends 0-1, clip
@@ -48,8 +48,8 @@ gain dB, fades in beats, clip pitch in cents, automation points
 remove. Each value is inside its control range.
 ```
 
-Start the output with a comparison against the approved version, when the
-brief gives one:
+When the brief gives an approved version, start the output with a comparison
+against it:
 
 1. Say what changed between the approved version and this pass. Say whether
    each change is better, worse, or the same, with its measurement.
@@ -61,8 +61,8 @@ brief gives one:
 fill the finding limit.
 
 After the findings, write a list "Keep". Give at most 5 things that work and
-must not be undone, each with its bars and tracks. Then write these lists,
-when they have items. They do not count toward the finding limit:
+must not be undone, each with its bars and tracks. When these lists have items,
+write them next. They do not count toward the finding limit:
 
 - "Measured only": the fixes under the
   [audibility bar](REFERENCE-NOTES.md#audibility-bar), each with its measured

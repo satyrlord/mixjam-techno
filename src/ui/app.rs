@@ -92,17 +92,13 @@ pub struct MixJamApp {
     pub(super) options: Option<options::OptionsWindow>,
     /// The sample libraries and their scan.
     pub(super) libraries: libraries::LibrariesState,
-    /// The Help windows.
     pub(super) help: modals::HelpWindows,
     /// The sample conflict resolver.
     pub(super) conflicts: modals::SampleConflicts,
     /// The Import sound window and the Import details window.
     pub(super) sample_import: SampleImport,
-    /// The Effect Studio window.
     pub(super) effects: EffectsWindow,
-    /// The Sample Editor window.
     pub(super) sample_edit: SampleEditWindow,
-    /// The Time Stretcher window.
     pub(super) stretch: StretchWindow,
     /// The track whose channel EQ window is open.
     pub(super) eq_track: Option<usize>,
@@ -110,7 +106,6 @@ pub struct MixJamApp {
     pub(super) fx_deep_edit: Option<usize>,
     /// The mastering pedal open in Mastering Deep Edit, if any.
     pub(super) master_deep_edit: Option<PedalKind>,
-    /// The Album Review window.
     pub(super) album_review: AlbumReviewWindow,
     /// The recording destination and the recorded take's discard.
     pub(super) recording: RecordingState,
@@ -126,11 +121,18 @@ pub struct MixJamApp {
 #[derive(Default)]
 pub(super) struct CaptureState {
     pub(super) path: Option<PathBuf>,
+    view: String,
     requested: bool,
     pass: u32,
     pub(super) last_track: bool,
     pub(super) transport_focus: bool,
     pub(super) focus_ready: bool,
+}
+
+impl CaptureState {
+    fn ready_to_request(&self, session: &Session) -> bool {
+        !self.requested && self.pass >= 3 && !session.visible_peaks_pending()
+    }
 }
 
 /// The first status line: a startup notice, or the idle text.
@@ -180,7 +182,8 @@ impl MixJamApp {
     pub fn new(cc: &eframe::CreationContext<'_>, mut session: Session) -> Self {
         theme::adopt(&cc.egui_ctx, session.options().theme);
         let (status, status_error) = startup_status(&mut session);
-        let app = Self::from_session(session, status, status_error);
+        let app = Self::with_capture(session, status, status_error, capture_env())
+            .unwrap_or_else(|error| panic!("Cannot prepare the UI capture. {error}"));
         if app.capture.path.is_some() {
             cc.egui_ctx.style_mut(|style| {
                 style.animation_time = 0.0;
@@ -208,19 +211,31 @@ impl MixJamApp {
         }
     }
 
-    pub(super) fn from_session(mut session: Session, status: String, status_error: bool) -> Self {
-        let (capture_path, capture_view) = capture_env();
-        let status = with_import_summary(status, session.project());
-        capture_setup::prepare_session(&mut session, &capture_view);
+    #[cfg(test)]
+    pub(super) fn from_session(session: Session, status: String, status_error: bool) -> Self {
+        Self::with_capture(session, status, status_error, (None, String::new())).unwrap()
+    }
+
+    pub(super) fn with_capture(
+        mut session: Session,
+        status: String,
+        status_error: bool,
+        (capture_path, capture_view): (Option<PathBuf>, String),
+    ) -> Result<Self, String> {
+        let (status, status_error) = prepare_startup(
+            &mut session,
+            capture_path.is_some(),
+            &capture_view,
+            status,
+            status_error,
+        )?;
         let import_path = capture_import_path(&session, &capture_view);
         let needs_sample_folder =
             session.library().samples.is_empty() && session.project().clips.is_empty();
         let startup_scan = session.wave_scan().is_some();
         let selected_sample = capture_selected_sample(&session, &capture_view);
-        let section_bookmarks = session.section_bookmarks_setting();
         let follow_on_startup = session.options().follow_on_startup;
-        let (starting_module, status, status_error) =
-            apply_starting_module(&mut session, &capture_view, status, status_error);
+        let starting_module = starting_board_for(session.options().starting_module);
         let options_window = options_for_capture(&session, &capture_view);
         let libraries_open = capture_view.starts_with("librar")
             || (needs_sample_folder && !capture_view.starts_with("options"));
@@ -248,14 +263,11 @@ impl MixJamApp {
             clip_menu: Default::default(),
             clip_paint: Default::default(),
             overview: Default::default(),
-            sections: SectionState {
-                bookmarks: section_bookmarks,
-                ..Default::default()
-            },
+            sections: Default::default(),
             boards,
             step_synth,
             sounds: Default::default(),
-            commands: (capture_view == "command-list").then(commands::CommandList::new),
+            commands: (capture_view == "command-list").then(commands::CommandList::default),
             rail_icons: None,
             options: options_window,
             libraries: libraries::LibrariesState {
@@ -295,20 +307,20 @@ impl MixJamApp {
                 ..Default::default()
             },
             capture: CaptureState {
-                path: capture_path,
                 last_track: capture_view == "track64",
                 transport_focus: capture_view == "transport-focus",
+                path: capture_path,
+                view: capture_view,
                 ..Default::default()
             },
             agent: None,
         };
         app.resolve_room();
-        app
+        Ok(app)
     }
 
     pub(super) fn capture_view_is(&self, view: &str) -> bool {
-        self.capture.path.is_some()
-            && std::env::var("MIXJAM_TECHNO_CAPTURE_VIEW").as_deref() == Ok(view)
+        self.capture.path.is_some() && !view.is_empty() && self.capture.view == view
     }
 
     pub(super) fn sync_notice(&mut self) -> bool {
@@ -416,26 +428,45 @@ impl MixJamApp {
             return;
         }
         self.capture.pass += 1;
-        let image = ctx.input(|i| {
-            i.events.iter().find_map(|event| match event {
-                egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                _ => None,
-            })
-        });
-        if let Some(image) = image {
-            if let Err(error) = write_bmp(&path, &image) {
-                eprintln!("Cannot save UI capture: {error}");
-            }
+        if let Some(image) = screenshot_image(ctx) {
+            write_bmp(&path, &image).unwrap_or_else(|error| {
+                panic!("Cannot save UI capture to {}: {error}", path.display())
+            });
             self.files.allow_close = true;
             self.capture.path = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        } else if !self.capture.requested && self.capture.pass >= 3 {
+        } else if self.capture.ready_to_request(&self.session) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
             self.capture.requested = true;
             ctx.request_repaint();
         } else {
             ctx.request_repaint_after(Duration::from_millis(20));
         }
+    }
+}
+
+fn screenshot_image(ctx: &egui::Context) -> Option<Arc<egui::ColorImage>> {
+    ctx.input(|i| {
+        i.events.iter().find_map(|event| match event {
+            egui::Event::Screenshot { image, .. } => Some(image.clone()),
+            _ => None,
+        })
+    })
+}
+
+fn prepare_startup(
+    session: &mut Session,
+    capturing: bool,
+    view: &str,
+    status: String,
+    status_error: bool,
+) -> Result<(String, bool), String> {
+    let status = with_import_summary(status, session.project());
+    capture_setup::prepare_session(session, view)?;
+    match apply_starting_module(session, view) {
+        Ok(()) => Ok((status, status_error)),
+        Err(error) if capturing => Err(error),
+        Err(error) => Ok((error, true)),
     }
 }
 
@@ -486,17 +517,11 @@ fn starting_board_for(module: mixjam_techno::application::options::StartingModul
     }
 }
 
-fn apply_starting_module(
-    session: &mut Session,
-    capture_view: &str,
-    status: String,
-    status_error: bool,
-) -> (BottomModule, String, bool) {
+fn apply_starting_module(session: &mut Session, capture_view: &str) -> Result<(), String> {
     use mixjam_techno::application::options::StartingModule;
     let starting = session.options().starting_module;
-    let board = starting_board_for(starting);
     if !capture_view.is_empty() {
-        return (board, status, status_error);
+        return Ok(());
     }
     let mut layout = session.layout();
     match starting {
@@ -508,11 +533,7 @@ fn apply_starting_module(
             layout.boards = true;
         }
     }
-    let (status, status_error) = match session.set_layout(layout) {
-        Ok(()) => (status, status_error),
-        Err(error) => (error, true),
-    };
-    (board, status, status_error)
+    session.set_layout(layout)
 }
 
 fn capture_selection_and_panels(

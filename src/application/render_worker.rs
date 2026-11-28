@@ -18,24 +18,26 @@ pub(super) struct RenderResult {
 pub(super) struct RenderWorker {
     pub(super) sender: mpsc::Sender<RenderRequest>,
     pub(super) receiver: mpsc::Receiver<RenderResult>,
-    pub(super) in_flight: bool,
+    pub(super) deferred_error: Option<RenderResult>,
     pub(super) current_revision: Option<u64>,
     pub(super) pending: Option<RenderRequest>,
 }
 
+type Channels = (mpsc::Sender<RenderRequest>, mpsc::Receiver<RenderResult>);
+
 impl RenderWorker {
-    pub(super) fn new() -> Self {
-        let (sender, receiver) = Self::spawn();
-        Self {
+    pub(super) fn new() -> Result<Self, String> {
+        let (sender, receiver) = Self::spawn()?;
+        Ok(Self {
             sender,
             receiver,
-            in_flight: false,
+            deferred_error: None,
             current_revision: None,
             pending: None,
-        }
+        })
     }
 
-    fn spawn() -> (mpsc::Sender<RenderRequest>, mpsc::Receiver<RenderResult>) {
+    fn spawn() -> Result<Channels, String> {
         let (sender, requests) = mpsc::channel::<RenderRequest>();
         let (results, receiver) = mpsc::channel();
         std::thread::Builder::new()
@@ -69,47 +71,55 @@ impl RenderWorker {
                     }
                 }
             })
-            .expect("Cannot create the audio render worker.");
-        (sender, receiver)
+            .map_err(|error| format!("Cannot create the audio render worker: {error}"))?;
+        Ok((sender, receiver))
+    }
+
+    fn start_render(&mut self, request: RenderRequest) -> Result<(), String> {
+        let revision = request.revision;
+        if let Err(mpsc::SendError(request)) = self.sender.send(request) {
+            (self.sender, self.receiver) = Self::spawn()?;
+            self.sender
+                .send(request)
+                .map_err(|_| "The audio render worker stopped.".to_string())?;
+        }
+        self.current_revision = Some(revision);
+        Ok(())
     }
 
     pub(super) fn request(&mut self, request: RenderRequest) -> Result<(), String> {
         if self.current_revision == Some(request.revision) {
             return Ok(());
         }
-        if self.in_flight {
+        if self.current_revision.is_some() {
             self.pending = Some(request);
-        } else {
-            self.current_revision = Some(request.revision);
-            self.sender
-                .send(request)
-                .map_err(|_| "The audio render worker stopped.".to_string())?;
-            self.in_flight = true;
+            return Ok(());
         }
-        Ok(())
+        self.start_render(request)
     }
 
     pub(super) fn poll(&mut self) -> Option<RenderResult> {
-        let result = match self.receiver.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                // The worker died during a render. Report that render as failed
-                // and replace the worker, so later requests are not stranded.
-                (self.sender, self.receiver) = Self::spawn();
-                RenderResult {
+        let result = if let Some(error) = self.deferred_error.take() {
+            error
+        } else {
+            match self.receiver.try_recv() {
+                Ok(result) => result,
+                Err(mpsc::TryRecvError::Empty) => return None,
+                Err(mpsc::TryRecvError::Disconnected) => RenderResult {
                     revision: self.current_revision?,
                     mix: Err("The audio render worker stopped.".into()),
-                }
+                },
             }
         };
-        self.in_flight = false;
         self.current_revision = None;
         if let Some(request) = self.pending.take() {
             let revision = request.revision;
-            if self.sender.send(request).is_ok() {
-                self.in_flight = true;
+            if let Err(error) = self.start_render(request) {
                 self.current_revision = Some(revision);
+                self.deferred_error = Some(RenderResult {
+                    revision,
+                    mix: Err(error),
+                });
             }
         }
         Some(result)

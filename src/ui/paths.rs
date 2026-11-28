@@ -9,10 +9,8 @@ pub(super) const SONG_EXTENSIONS: &[&str] = &["mixjam", "mix", "json"];
 /// What a chosen path is for. While an agent drives the application, the
 /// request waits in the Choose path modal instead of a native file dialog.
 pub(super) enum FileRequest {
-    OpenSong,
-    SaveSong,
-    ExportMix,
-    ExportTracks,
+    Song(SongFile),
+    Pattern(PatternFile),
     ImportSound,
     SaveSound {
         pcm: Pcm,
@@ -21,14 +19,33 @@ pub(super) enum FileRequest {
         source_bpm: f64,
         stretch: Option<StretchSettings>,
     },
-    SaveTake,
-    LibraryFolder,
-    ProviderFolder(Product),
-    SynthSource,
-    SavePattern,
-    LoadPattern,
+    LibraryFolder(Option<Product>),
     OptionsFolder,
     ResolveMissing(u32),
+}
+
+pub(super) enum SongFile {
+    Open,
+    Save,
+    ExportMix,
+    ExportTracks,
+    SaveTake,
+}
+
+pub(super) enum PatternFile {
+    Source,
+    Save,
+    Load,
+}
+
+impl PatternFile {
+    fn cancel_message(&self) -> &'static str {
+        match self {
+            Self::Source => "Source selection cancelled.",
+            Self::Save => "Pattern save cancelled.",
+            Self::Load => "Pattern load cancelled.",
+        }
+    }
 }
 
 pub(super) enum PathKind {
@@ -41,12 +58,53 @@ pub(super) enum PathKind {
 pub(super) struct PathSpec {
     pub(super) title: String,
     pub(super) kind: PathKind,
-    pub(super) filter: Option<(&'static str, &'static [&'static str])>,
+    pub(super) filter: Filter,
     pub(super) file_name: Option<String>,
     pub(super) folder: Option<PathBuf>,
 }
 
+type Filter = Option<(&'static str, &'static [&'static str])>;
+const WAV: Filter = Some(("WAV audio", &["wav"]));
+
+type SpecFields = (String, PathKind, Filter, Option<String>, Option<PathBuf>);
+
+impl From<SpecFields> for PathSpec {
+    fn from((title, kind, filter, file_name, folder): SpecFields) -> Self {
+        Self {
+            title,
+            kind,
+            filter,
+            file_name,
+            folder,
+        }
+    }
+}
+
 impl PathSpec {
+    fn show_instructions(&self, ui: &mut egui::Ui) {
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.label(match self.kind {
+            PathKind::OpenFile => "Enter the full path of the file to open.",
+            PathKind::SaveFile => {
+                "Enter the full path of the file to save. An existing file is replaced."
+            }
+            PathKind::Folder => "Enter the full path of the folder.",
+        });
+        if let Some((name, extensions)) = self.filter {
+            let extensions: Vec<_> = extensions
+                .iter()
+                .map(|extension| format!(".{extension}"))
+                .collect();
+            ui.label(
+                egui::RichText::new(format!("{name}: {}", extensions.join(", ")))
+                    .color(roles().legend),
+            );
+        }
+        if let Some(name) = &self.file_name {
+            ui.label(egui::RichText::new(format!("Suggested name: {name}")).color(roles().legend));
+        }
+    }
+
     /// The path that a typed entry names, or why it cannot be used.
     pub(super) fn checked(&self, text: &str) -> Result<PathBuf, String> {
         let mut path = PathBuf::from(text.trim().trim_matches('"'));
@@ -83,6 +141,35 @@ pub(super) struct PathPrompt {
     pub(super) focused: bool,
 }
 
+impl PathPrompt {
+    fn show_entry(&mut self, ui: &mut egui::Ui) -> (bool, bool) {
+        let path = name_control(
+            ui.add(
+                egui::TextEdit::singleline(&mut self.text)
+                    .hint_text("Path")
+                    .desired_width(f32::INFINITY),
+            ),
+            "Path",
+        );
+        if !self.focused {
+            path.request_focus();
+            self.focused = true;
+        }
+        let mut confirm = path.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if let Some(error) = &self.error {
+            ui.colored_label(roles().coral, error);
+        }
+        let cancel = ui
+            .horizontal(|ui| {
+                confirm |=
+                    controls::button(ui, "Confirm path", controls::ButtonRole::Primary).clicked();
+                controls::button(ui, "Cancel", controls::ButtonRole::Secondary).clicked()
+            })
+            .inner;
+        (confirm, cancel)
+    }
+}
+
 /// The status for a file action that failed: "Cannot <action> <file>
 /// <rest>. <reason>". A reason that already says what failed is kept as is.
 pub(super) fn failed(action: &str, path: &Path, rest: &str, reason: String) -> String {
@@ -101,40 +188,19 @@ pub(super) fn failed(action: &str, path: &Path, rest: &str, reason: String) -> S
     format!("Cannot {action} {name}{rest}. {reason}")
 }
 
+fn library_folder_title(product: Option<Product>) -> String {
+    match product {
+        Some(product) => format!("Choose {} folder", product.label()),
+        None => "Choose library folder".into(),
+    }
+}
+
 impl MixJamApp {
     pub(super) fn path_spec(&self, request: &FileRequest) -> PathSpec {
         use PathKind::{Folder, OpenFile, SaveFile};
-        type Filter = Option<(&'static str, &'static [&'static str])>;
-        const WAV: Filter = Some(("WAV audio", &["wav"]));
-        const PATTERN: Filter = Some(("Step synth pattern", &["json"]));
-        let song = &self.session.project().title;
-        let (title, kind, filter, file_name, folder): (String, _, Filter, _, _) = match request {
-            FileRequest::OpenSong => (
-                "Open song".into(),
-                OpenFile,
-                Some(("Songs", SONG_EXTENSIONS)),
-                None,
-                Some(
-                    self.session
-                        .song_folder()
-                        .unwrap_or_else(|| self.default_song_folder()),
-                ),
-            ),
-            FileRequest::SaveSong => (
-                "Save song".into(),
-                SaveFile,
-                Some(("MixJam song", &["mixjam"])),
-                Some(format!("{song}.mixjam")),
-                self.session.song_folder(),
-            ),
-            FileRequest::ExportMix => (
-                "Export mix".into(),
-                SaveFile,
-                Some(("Stereo WAV", &["wav"])),
-                Some(format!("{song}.wav")),
-                None,
-            ),
-            FileRequest::ExportTracks => ("Export tracks".into(), Folder, None, None, None),
+        let fields: SpecFields = match request {
+            FileRequest::Song(file) => return self.song_path_spec(file),
+            FileRequest::Pattern(file) => return self.pattern_path_spec(file),
             FileRequest::ImportSound => ("Import sound".into(), OpenFile, WAV, None, None),
             FileRequest::SaveSound { name, .. } => (
                 "Save sound".into(),
@@ -143,15 +209,8 @@ impl MixJamApp {
                 Some(format!("{name}.wav")),
                 None,
             ),
-            FileRequest::SaveTake => (
-                "Save recorded take".into(),
-                SaveFile,
-                WAV,
-                Some("Recording.wav".into()),
-                None,
-            ),
-            FileRequest::LibraryFolder => {
-                ("Choose library folder".into(), Folder, None, None, None)
+            FileRequest::LibraryFolder(product) => {
+                (library_folder_title(*product), Folder, None, None, None)
             }
             FileRequest::OptionsFolder => (
                 "Choose fixed song folder".into(),
@@ -162,14 +221,67 @@ impl MixJamApp {
                     .as_ref()
                     .and_then(|draft| draft.values.fixed_song_folder.clone()),
             ),
-            FileRequest::ProviderFolder(product) => (
-                format!("Choose {} folder", product.label()),
-                Folder,
+            FileRequest::ResolveMissing(id) => {
+                (self.missing_path_title(*id), OpenFile, WAV, None, None)
+            }
+        };
+        fields.into()
+    }
+
+    fn missing_path_title(&self, id: u32) -> String {
+        let name = self
+            .session
+            .missing_sample(id)
+            .map_or("", |missing| missing.name.as_str());
+        format!("Resolve missing sample: {name}")
+    }
+
+    fn song_path_spec(&self, song_file: &SongFile) -> PathSpec {
+        use PathKind::{Folder, OpenFile, SaveFile};
+        let song = &self.session.project().title;
+        let fields: SpecFields = match song_file {
+            SongFile::Open => (
+                "Open song".into(),
+                OpenFile,
+                Some(("Songs", SONG_EXTENSIONS)),
                 None,
-                None,
+                Some(
+                    self.session
+                        .song_folder()
+                        .unwrap_or_else(|| self.default_song_folder()),
+                ),
+            ),
+            SongFile::Save => (
+                "Save song".into(),
+                SaveFile,
+                Some(("MixJam song", &["mixjam"])),
+                Some(format!("{song}.mixjam")),
+                self.session.song_folder(),
+            ),
+            SongFile::ExportMix => (
+                "Export mix".into(),
+                SaveFile,
+                Some(("Stereo WAV", &["wav"])),
+                Some(format!("{song}.wav")),
                 None,
             ),
-            FileRequest::SynthSource => (
+            SongFile::ExportTracks => ("Export tracks".into(), Folder, None, None, None),
+            SongFile::SaveTake => (
+                "Save recorded take".into(),
+                SaveFile,
+                WAV,
+                Some("Recording.wav".into()),
+                None,
+            ),
+        };
+        fields.into()
+    }
+
+    fn pattern_path_spec(&self, pattern_file: &PatternFile) -> PathSpec {
+        use PathKind::{OpenFile, SaveFile};
+        const PATTERN: Filter = Some(("Step synth pattern", &["json"]));
+        let fields: SpecFields = match pattern_file {
+            PatternFile::Source => (
                 "Choose source file".into(),
                 OpenFile,
                 Some(("Generator sound / WAV", &["\x70xd", "wav"])),
@@ -185,33 +297,215 @@ impl MixJamApp {
                         .to_path_buf(),
                 ),
             ),
-            FileRequest::SavePattern => (
+            PatternFile::Save => (
                 "Save pattern".into(),
                 SaveFile,
                 PATTERN,
                 Some("Step synth pattern.json".into()),
                 None,
             ),
-            FileRequest::LoadPattern => ("Load pattern".into(), OpenFile, PATTERN, None, None),
-            FileRequest::ResolveMissing(id) => (
-                format!(
-                    "Resolve missing sample: {}",
-                    self.session
-                        .missing_sample(*id)
-                        .map_or("", |missing| missing.name.as_str())
-                ),
-                OpenFile,
-                WAV,
-                None,
-                None,
-            ),
+            PatternFile::Load => ("Load pattern".into(), OpenFile, PATTERN, None, None),
         };
-        PathSpec {
-            title,
-            kind,
-            filter,
-            file_name,
-            folder,
+        fields.into()
+    }
+
+    fn cancel_path(&mut self, request: FileRequest) {
+        match request {
+            FileRequest::Song(SongFile::SaveTake) => {
+                self.message("Unsaved take: stored in memory. Save it before closing.");
+            }
+            FileRequest::SaveSound {
+                stretch: Some(_), ..
+            } => {
+                self.stretch.feedback.message = Some("Save cancelled.".into());
+                self.stretch.feedback.saved = None;
+                self.stretch.feedback.error = false;
+            }
+            FileRequest::SaveSound {
+                group: "Effect", ..
+            } => {
+                self.effects.feedback.message = Some("Save cancelled.".into());
+                self.effects.feedback.error = false;
+            }
+            FileRequest::SaveSound {
+                group: "Step synth",
+                ..
+            } => {
+                self.step_synth_say("Sound save cancelled.", false);
+            }
+            FileRequest::Pattern(file) => {
+                self.step_synth_say(file.cancel_message(), false);
+            }
+            _ => {}
+        }
+    }
+
+    fn finish_song_file(&mut self, file: SongFile, path: PathBuf) {
+        match file {
+            SongFile::Open => {
+                self.session.remember_song_folder(&path);
+                self.open_path(&path);
+            }
+            SongFile::Save => {
+                self.session.remember_song_folder(&path);
+                self.save_to(&path);
+            }
+            SongFile::ExportMix => {
+                let result = self.session.start_export(&path);
+                self.apply(result);
+            }
+            SongFile::ExportTracks => {
+                let result = self.session.start_track_export(&path);
+                self.apply(result);
+            }
+            SongFile::SaveTake => match self.session.save_recorded_take(&path) {
+                Ok(clip) => {
+                    self.sounds.group = Some("Wave".into());
+                    self.sounds.product = None;
+                    if let Some(id) = clip {
+                        self.select_clip(id, false);
+                        self.message(format!("Saved {}.", path.display()));
+                    } else {
+                        self.sync_notice();
+                    }
+                }
+                Err(error) => self.error(failed("save the take as", &path, "", error)),
+            },
+        }
+    }
+
+    fn load_pattern_file(&mut self, path: &Path) {
+        match self.session.load_pattern_snapped(path) {
+            Ok((mut state, stored_bpm)) => {
+                let lost = state.source.take_if(|source| !source.exists());
+                self.step_synth.grid.edit("the pattern load");
+                self.step_synth.grid.recentre();
+                // The loaded Start and Loop source belong to the
+                // pattern's source: keep them.
+                self.step_synth.adopted = None;
+                let bpm = state.bpm;
+                self.step_synth.state = state;
+                let mut text = String::from("Loaded Step synth pattern.");
+                if (stored_bpm - bpm).abs() > 1e-9 {
+                    text += &format!(
+                        " Its {stored_bpm:.0} BPM is not a supported tempo, so it \
+                         plays at {bpm:.0} BPM."
+                    );
+                }
+                if let Some(lost) = lost {
+                    text += &format!(
+                        " Its source file, {}, is missing; the pattern plays the \
+                         palette sound.",
+                        lost.display()
+                    );
+                }
+                self.message(text);
+            }
+            Err(error) => self.error(failed("load the pattern", path, "", error)),
+        }
+        self.step_synth_notice();
+    }
+
+    fn finish_pattern_file(&mut self, file: PatternFile, path: PathBuf) {
+        match file {
+            PatternFile::Source => {
+                self.step_synth.grid.edit("the source change");
+                self.step_synth.state.source = Some(path);
+                self.step_synth_say("Selected a source file. Listen before saving.", false);
+            }
+            PatternFile::Save => {
+                match self.session.save_pattern(&path, &self.step_synth.state) {
+                    Ok(()) => self.message("Saved Step synth pattern."),
+                    Err(error) => self.error(failed("save the pattern", &path, "", error)),
+                }
+                self.step_synth_notice();
+            }
+            PatternFile::Load => self.load_pattern_file(&path),
+        }
+    }
+
+    fn save_tool_sound(
+        &mut self,
+        pcm: &Pcm,
+        path: &Path,
+        group: &str,
+        source_bpm: f64,
+        stretch: Option<StretchSettings>,
+    ) {
+        match if group == "Step synth" && stretch.is_none() {
+            self.session
+                .save_sequence(pcm, path, &self.step_synth.state)
+        } else {
+            self.session.save_pcm(pcm, path, group, source_bpm)
+        } {
+            Ok(id) => self.tool_sound_saved(path, group, stretch, id),
+            Err(error) => self.tool_sound_failed(path, group, stretch.is_some(), error),
+        }
+    }
+
+    fn tool_sound_saved(
+        &mut self,
+        path: &Path,
+        group: &str,
+        stretch: Option<StretchSettings>,
+        id: u32,
+    ) {
+        self.sounds.group = Some(group.into());
+        self.sounds.product = None;
+        self.message(format!("Saved {} and added it to {group}.", path.display()));
+        if let Some(settings) = stretch {
+            // The tool keeps its source and both tempos, so the
+            // next version starts from the same sound.
+            let file = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            self.stretch.feedback.saved = Some(settings);
+            self.stretch.feedback.message = Some(format!("Saved {file} to {group}."));
+            self.stretch.feedback.error = false;
+        } else {
+            // The Step synth keeps its palette source: the saved
+            // sound joins the palette without replacing it.
+            if group != "Step synth" {
+                self.selection.sample = Some(id);
+            }
+            if group == "Effect" {
+                self.effects.feedback.source = Some(id);
+                self.effects.feedback.message = Some(format!(
+                    "Saved {} to Effect.",
+                    path.file_name().unwrap_or_default().to_string_lossy()
+                ));
+                self.effects.feedback.error = false;
+            }
+            if group == "Step synth" {
+                let note = self.step_synth.save_note.take().unwrap_or_default();
+                self.step_synth_say(
+                    format!(
+                        "Saved {} to Step synth.{note}",
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    ),
+                    false,
+                );
+                self.clip_paint.clear_step_patterns();
+            }
+        }
+    }
+
+    fn tool_sound_failed(&mut self, path: &Path, group: &str, stretched: bool, error: String) {
+        if stretched {
+            self.stretch.feedback.message = Some(format!("Cannot save the sound: {error}"));
+            self.stretch.feedback.error = true;
+            self.stretch.feedback.saved = None;
+        }
+        if group == "Effect" && !stretched {
+            self.effects.feedback.message = Some(format!("Cannot save the sound: {error}"));
+            self.effects.feedback.error = true;
+        }
+        if group == "Step synth" && !stretched {
+            self.step_synth.save_note = None;
+            self.step_synth_say(failed("save the sound", path, "", error), true);
+        } else {
+            self.error(failed("save the sound", path, "", error));
         }
     }
 
@@ -239,7 +533,7 @@ impl MixJamApp {
     /// Ask for the path of `request`, then carry the request out. An agent
     /// cannot operate a native dialog, so its session types the path instead.
     pub(super) fn ask_path(&mut self, request: FileRequest) {
-        if matches!(request, FileRequest::OpenSong | FileRequest::SaveSong)
+        if matches!(request, FileRequest::Song(SongFile::Open | SongFile::Save))
             && let Some(warning) = self.session.song_folder_warning()
         {
             self.error(warning);
@@ -253,7 +547,7 @@ impl MixJamApp {
             return;
         }
         if self.agent.is_some() {
-            let open_token = matches!(request, FileRequest::OpenSong)
+            let open_token = matches!(request, FileRequest::Song(SongFile::Open))
                 .then(|| self.session.project_change_token());
             self.files.path_prompt = Some(PathPrompt {
                 request,
@@ -268,220 +562,74 @@ impl MixJamApp {
         }
     }
 
+    fn select_options_folder(&mut self, path: PathBuf) {
+        options::draft::forget_folder_check();
+        if let Some(draft) = &mut self.options {
+            draft.values.fixed_song_folder = Some(path);
+            draft.error = None;
+        }
+    }
+
+    fn select_import_path(&mut self, path: PathBuf) {
+        if self.sample_import.path.is_some() {
+            self.error("Finish or cancel Import sound before importing another sound.");
+            return;
+        }
+        self.sample_import.path = Some(path);
+        self.sample_import.bpm = SOURCE_BPM;
+    }
+
     /// Carry out a file request with its chosen path. `None` is a cancelled choice.
     pub(super) fn finish_path(&mut self, request: FileRequest, path: Option<PathBuf>) {
         let Some(path) = path else {
-            if matches!(request, FileRequest::SaveTake) {
-                self.message("Unsaved take: stored in memory. Save it before closing.");
-            }
-            if matches!(
-                request,
-                FileRequest::SaveSound {
-                    stretch: Some(_),
-                    ..
-                }
-            ) {
-                self.stretch.feedback.message = Some("Save cancelled.".into());
-                self.stretch.feedback.saved = None;
-                self.stretch.feedback.error = false;
-            }
-            if matches!(
-                request,
-                FileRequest::SaveSound {
-                    group: "Effect",
-                    stretch: None,
-                    ..
-                }
-            ) {
-                self.effects.feedback.message = Some("Save cancelled.".into());
-                self.effects.feedback.error = false;
-            }
-            let step_message = match request {
-                FileRequest::SynthSource => Some("Source selection cancelled."),
-                FileRequest::SavePattern => Some("Pattern save cancelled."),
-                FileRequest::LoadPattern => Some("Pattern load cancelled."),
-                FileRequest::SaveSound {
-                    group: "Step synth",
-                    stretch: None,
-                    ..
-                } => Some("Sound save cancelled."),
-                _ => None,
-            };
-            if let Some(message) = step_message {
-                self.step_synth_say(message, false);
-            }
+            self.cancel_path(request);
             return;
         };
         match request {
-            FileRequest::OptionsFolder => {
-                options::draft::forget_folder_check();
-                if let Some(draft) = &mut self.options {
-                    draft.values.fixed_song_folder = Some(path);
-                    draft.error = None;
-                }
-            }
-            FileRequest::OpenSong => {
-                self.session.remember_song_folder(&path);
-                self.open_path(&path);
-            }
-            FileRequest::SaveSong => {
-                self.session.remember_song_folder(&path);
-                self.save_to(&path);
-            }
-            FileRequest::ExportMix => {
-                let result = self.session.start_export(&path);
-                self.apply(result);
-            }
-            FileRequest::ExportTracks => {
-                let result = self.session.start_track_export(&path);
-                self.apply(result);
-            }
-            FileRequest::ImportSound => {
-                if self.sample_import.path.is_some() {
-                    self.error("Finish or cancel Import sound before importing another sound.");
-                    return;
-                }
-                self.sample_import.path = Some(path);
-                self.sample_import.bpm = 140.0;
-            }
+            FileRequest::Song(file) => self.finish_song_file(file, path),
+            FileRequest::Pattern(file) => self.finish_pattern_file(file, path),
+            FileRequest::OptionsFolder => self.select_options_folder(path),
+            FileRequest::ImportSound => self.select_import_path(path),
             FileRequest::SaveSound {
                 pcm,
                 group,
                 source_bpm,
                 stretch,
                 ..
-            } => match if group == "Step synth" && stretch.is_none() {
-                self.session
-                    .save_sequence(&pcm, &path, &self.step_synth.state)
-            } else {
-                self.session.save_pcm(&pcm, &path, group, source_bpm)
-            } {
-                Ok(id) => {
-                    self.sounds.group = Some(group.into());
-                    self.sounds.product = None;
-                    self.message(format!("Saved {} and added it to {group}.", path.display()));
-                    if let Some(settings) = stretch {
-                        // The tool keeps its source and both tempos, so the
-                        // next version starts from the same sound.
-                        let file = path.file_name().map_or_else(
-                            || path.display().to_string(),
-                            |name| name.to_string_lossy().into_owned(),
-                        );
-                        self.stretch.feedback.saved = Some(settings);
-                        self.stretch.feedback.message = Some(format!("Saved {file} to {group}."));
-                        self.stretch.feedback.error = false;
-                    } else {
-                        // The Step synth keeps its palette source: the saved
-                        // sound joins the palette without replacing it.
-                        if group != "Step synth" {
-                            self.selection.sample = Some(id);
-                        }
-                        if group == "Effect" {
-                            self.effects.feedback.source = Some(id);
-                            self.effects.feedback.message = Some(format!(
-                                "Saved {} to Effect.",
-                                path.file_name().unwrap_or_default().to_string_lossy()
-                            ));
-                            self.effects.feedback.error = false;
-                        }
-                        if group == "Step synth" {
-                            let note = self.step_synth.save_note.take().unwrap_or_default();
-                            self.step_synth_say(
-                                format!(
-                                    "Saved {} to Step synth.{note}",
-                                    path.file_name().unwrap_or_default().to_string_lossy()
-                                ),
-                                false,
-                            );
-                            self.clip_paint.clear_step_patterns();
-                        }
-                    }
-                }
-                Err(error) => {
-                    if stretch.is_some() {
-                        self.stretch.feedback.message =
-                            Some(format!("Cannot save the sound: {error}"));
-                        self.stretch.feedback.error = true;
-                        self.stretch.feedback.saved = None;
-                    }
-                    if group == "Effect" && stretch.is_none() {
-                        self.effects.feedback.message =
-                            Some(format!("Cannot save the sound: {error}"));
-                        self.effects.feedback.error = true;
-                    }
-                    if group == "Step synth" && stretch.is_none() {
-                        self.step_synth.save_note = None;
-                        self.step_synth_say(failed("save the sound", &path, "", error), true);
-                    } else {
-                        self.error(failed("save the sound", &path, "", error));
-                    }
-                }
-            },
-            FileRequest::SaveTake => match self.session.save_recorded_take(&path) {
-                Ok(clip) => {
-                    self.sounds.group = Some("Wave".into());
-                    self.sounds.product = None;
-                    if let Some(id) = clip {
-                        self.select_clip(id, false);
-                        self.message(format!("Saved {}.", path.display()));
-                    } else {
-                        self.sync_notice();
-                    }
-                }
-                Err(error) => self.error(failed("save the take as", &path, "", error)),
-            },
-            FileRequest::LibraryFolder => self.add_library_folder(&path),
-            FileRequest::ProviderFolder(product) => self.add_library(product, &path),
-            FileRequest::SynthSource => {
-                self.step_synth.grid.edit("the source change");
-                self.step_synth.state.source = Some(path);
-                self.step_synth_say("Selected a source file. Listen before saving.", false);
-            }
-            FileRequest::SavePattern => {
-                match self.session.save_pattern(&path, &self.step_synth.state) {
-                    Ok(()) => self.message("Saved Step synth pattern."),
-                    Err(error) => self.error(format!(
-                        "Cannot save the pattern {}. {error}",
-                        path.file_name().unwrap_or_default().to_string_lossy()
-                    )),
-                }
-                self.step_synth_notice();
-            }
-            FileRequest::LoadPattern => {
-                match self.session.load_pattern_snapped(&path) {
-                    Ok((mut state, stored_bpm)) => {
-                        let lost = state.source.take_if(|source| !source.exists());
-                        self.step_synth.grid.edit("the pattern load");
-                        self.step_synth.grid.recentre();
-                        // The loaded Start and Loop source belong to the
-                        // pattern's source: keep them.
-                        self.step_synth.adopted = None;
-                        let bpm = state.bpm;
-                        self.step_synth.state = state;
-                        let mut text = String::from("Loaded Step synth pattern.");
-                        if (stored_bpm - bpm).abs() > 1e-9 {
-                            text += &format!(
-                                " Its {stored_bpm:.0} BPM is not a supported tempo, so it \
-                                 plays at {bpm:.0} BPM."
-                            );
-                        }
-                        if let Some(lost) = lost {
-                            text += &format!(
-                                " Its source file, {}, is missing; the pattern plays the \
-                                 palette sound.",
-                                lost.display()
-                            );
-                        }
-                        self.message(text);
-                    }
-                    Err(error) => self.error(format!(
-                        "Cannot load the pattern {}. {error}",
-                        path.file_name().unwrap_or_default().to_string_lossy()
-                    )),
-                }
-                self.step_synth_notice();
-            }
+            } => self.save_tool_sound(&pcm, &path, group, source_bpm, stretch),
+            FileRequest::LibraryFolder(None) => self.add_library_folder(&path),
+            FileRequest::LibraryFolder(Some(product)) => self.add_library(product, &path),
             FileRequest::ResolveMissing(id) => self.resolve_missing_sample_with(id, &path),
+        }
+    }
+
+    fn confirm_path(&mut self, mut prompt: PathPrompt, spec: &PathSpec) {
+        if prompt.open_token.is_some_and(|token| {
+            token != self.session.project_change_token()
+                || self.session.is_recording()
+                || self.session.has_recorded_take()
+        }) {
+            prompt.error = Some(
+                "The mix changed or recording started after Open. Cancel this choice and \
+                 open the song again."
+                    .into(),
+            );
+            self.files.path_prompt = Some(prompt);
+            return;
+        }
+        match spec.checked(&prompt.text) {
+            Ok(path) => {
+                let saves = matches!(
+                    prompt.request,
+                    FileRequest::Song(SongFile::Save | SongFile::SaveTake)
+                );
+                self.finish_path(prompt.request, Some(path));
+                self.files.resume_save_changes = saves && self.files.pending_action.is_some();
+            }
+            Err(error) => {
+                prompt.error = Some(error);
+                self.files.path_prompt = Some(prompt);
+            }
         }
     }
 
@@ -495,78 +643,11 @@ impl MixJamApp {
         let mut cancel = false;
         let modal = dialog::modal(ctx, "Choose path", &spec.title, |ui| {
             ui.set_width((ctx.viewport_rect().width() - 96.0).clamp(280.0, 620.0));
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-            ui.label(match spec.kind {
-                PathKind::OpenFile => "Enter the full path of the file to open.",
-                PathKind::SaveFile => {
-                    "Enter the full path of the file to save. An existing file is replaced."
-                }
-                PathKind::Folder => "Enter the full path of the folder.",
-            });
-            if let Some((name, extensions)) = spec.filter {
-                let extensions: Vec<_> = extensions
-                    .iter()
-                    .map(|extension| format!(".{extension}"))
-                    .collect();
-                ui.label(
-                    egui::RichText::new(format!("{name}: {}", extensions.join(", ")))
-                        .color(roles().legend),
-                );
-            }
-            if let Some(name) = &spec.file_name {
-                ui.label(
-                    egui::RichText::new(format!("Suggested name: {name}")).color(roles().legend),
-                );
-            }
-            let path = name_control(
-                ui.add(
-                    egui::TextEdit::singleline(&mut prompt.text)
-                        .hint_text("Path")
-                        .desired_width(f32::INFINITY),
-                ),
-                "Path",
-            );
-            if !prompt.focused {
-                path.request_focus();
-                prompt.focused = true;
-            }
-            confirm = path.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if let Some(error) = &prompt.error {
-                ui.colored_label(roles().coral, error);
-            }
-            ui.horizontal(|ui| {
-                confirm |= dialog::primary(ui, "Confirm path").clicked();
-                cancel = controls::button(ui, "Cancel", controls::ButtonRole::Secondary).clicked();
-            });
+            spec.show_instructions(ui);
+            (confirm, cancel) = prompt.show_entry(ui);
         });
         if confirm {
-            if prompt.open_token.is_some_and(|token| {
-                token != self.session.project_change_token()
-                    || self.session.is_recording()
-                    || self.session.has_recorded_take()
-            }) {
-                prompt.error = Some(
-                    "The mix changed or recording started after Open. Cancel this choice and \
-                     open the song again."
-                        .into(),
-                );
-                self.files.path_prompt = Some(prompt);
-                return;
-            }
-            match spec.checked(&prompt.text) {
-                Ok(path) => {
-                    let saves = matches!(
-                        prompt.request,
-                        FileRequest::SaveSong | FileRequest::SaveTake
-                    );
-                    self.finish_path(prompt.request, Some(path));
-                    self.files.resume_save_changes = saves && self.files.pending_action.is_some();
-                }
-                Err(error) => {
-                    prompt.error = Some(error);
-                    self.files.path_prompt = Some(prompt);
-                }
-            }
+            self.confirm_path(prompt, &spec);
         } else if cancel || modal.should_close() {
             self.finish_path(prompt.request, None);
         } else {

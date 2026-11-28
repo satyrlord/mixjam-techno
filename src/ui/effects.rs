@@ -1,7 +1,6 @@
 //! Effect Studio tool window (`880x542 pt`, `Palette::Red`): Source sound bar,
 //! factory preset selector, tail mode selector, shared 6-bay hardware rack,
 //! transport/save actions, and live status footer.
-use super::rect_in;
 use super::*;
 use mixjam_techno::application::effects::{
     EffectsState, TailMode, effect_presets, matching_effect_preset,

@@ -80,8 +80,9 @@ Do not start a session on the settings of the owner unless the owner asks.
    Completion criterion: `state` shows the new points.
 5. Use `clip` to change one clip. A field that you omit keeps its value.
    Completion criterion: `state` shows the new clip values.
-6. Before you open Effect Studio, Step synth, Sample editor, or Time Stretcher,
-   send `select sample=`. The selected sound is the source of these tools.
+6. Before you open Effect Studio, Step synth in Sample mode, Sample editor, or
+   Time Stretcher, send `select sample=`. The selected sound is the source of
+   these tools.
    Completion criterion: `state` shows the sound in `selection.sample`.
 7. If a reply has `"modal":"Choose path"`, send
    `set target=Path value=FULL_PATH`.

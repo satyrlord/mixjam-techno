@@ -354,6 +354,8 @@ pub(in crate::master) struct Multiband {
     all_pass: Biquad,
     /// The same crossovers for the key.
     key_splits: [[Biquad; 2]; 4],
+    /// The crossovers stay at zero until the first external key.
+    key_started: bool,
     key_all_pass: Biquad,
     bands: [Band; 3],
     amounts: [Smoothed; 3],
@@ -384,6 +386,7 @@ impl Multiband {
             splits,
             all_pass,
             key_splits: splits,
+            key_started: false,
             key_all_pass: all_pass,
             bands,
             amounts: [Smoothed::new(0.0); 3],
@@ -409,6 +412,7 @@ impl Multiband {
         }
         self.all_pass.clear();
         self.key_all_pass.clear();
+        self.key_started = false;
         self.bands.iter_mut().for_each(Band::clear);
         self.amounts.iter_mut().for_each(Smoothed::settle);
         self.output.clear();
@@ -441,6 +445,22 @@ impl Multiband {
     pub(in crate::master) fn process(&mut self, left: f32, right: f32) -> (f32, f32) {
         self.process_keyed(left, right, None)
     }
+    fn key_levels(&mut self, key: Option<(f32, f32)>) -> [f64; 3] {
+        if key.is_none() && !self.key_started {
+            return [0.0; 3];
+        }
+        self.key_started = true;
+        // After an external key has played, drain its crossover tails while
+        // following the pedal's own input so that reconnecting keeps time.
+        let (left, right) = key.unwrap_or((0.0, 0.0));
+        let bands = Self::split(&mut self.key_splits, &mut self.key_all_pass, left, right);
+        if key.is_some() {
+            bands.map(|[l, r]| l.abs().max(r.abs()))
+        } else {
+            [0.0; 3]
+        }
+    }
+
     /// With a key, each band's limiter also holds the key's same band
     /// under the band's ceiling, so the band gives way while the key sounds.
     pub(in crate::master) fn process_keyed(
@@ -450,15 +470,7 @@ impl Multiband {
         key: Option<(f32, f32)>,
     ) -> (f32, f32) {
         let bands = Self::split(&mut self.splits, &mut self.all_pass, left, right);
-        // Drain the key's crossovers while following the pedal's own input.
-        // Switching back to a track must not resume an old filter tail.
-        let (kl, kr) = key.unwrap_or((0.0, 0.0));
-        let key_bands = Self::split(&mut self.key_splits, &mut self.key_all_pass, kl, kr);
-        let keys = if key.is_some() {
-            key_bands.map(|[l, r]| l.abs().max(r.abs()))
-        } else {
-            [0.0; 3]
-        };
+        let keys = self.key_levels(key);
         let mut sum = [0.0; 2];
         let mut on = false;
         for (i, ((band, amount), [l, r])) in self
@@ -651,13 +663,15 @@ impl Limiter {
         let mut peak = self.detectors[0]
             .push(left)
             .max(self.detectors[1].push(right));
-        // Keep the detector's time moving even without an external key.
-        let (key_left, key_right) = key.unwrap_or((0.0, 0.0));
-        let key_peak = self.key_detectors[0]
-            .push(key_left * gain)
-            .max(self.key_detectors[1].push(key_right * gain));
-        if key.is_some() {
+        if let Some((key_left, key_right)) = key {
+            let key_peak = self.key_detectors[0]
+                .push(key_left * gain)
+                .max(self.key_detectors[1].push(key_right * gain));
             peak = peak.max(key_peak);
+        } else {
+            for detector in &mut self.key_detectors {
+                detector.advance_silence();
+            }
         }
         let need = if peak > ceiling { ceiling / peak } else { 1.0 };
         let envelope = self.envelope.push(f64::from(need)) as f32;
@@ -682,6 +696,3 @@ impl Limiter {
         )
     }
 }
-
-#[cfg(test)]
-mod tests;
