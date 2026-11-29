@@ -357,18 +357,18 @@ impl Band {
             self.wet = WET * (10.0 * amount).min(1.0);
         }
     }
-    /// Returns `[left, right]` and the compression gain reduction in dB.
-    fn process(&mut self, left: f64, right: f64, fall: f64, key: f64) -> ([f64; 2], f32) {
+    /// Returns `[left, right]` and the applied gain (`1.0` when inactive or unreduced).
+    fn process(&mut self, left: f64, right: f64, fall: f64, key: f64) -> ([f64; 2], f64) {
         self.peak = flush(left.abs().max(right.abs()).max(self.peak * fall));
         let threshold = (self.peak * self.room / self.drive).max(1e-5);
         let ([left, right], gain) = self.limiter.process(left, right, threshold, key);
         let total = 1.0 + self.wet * (gain * self.drive - 1.0);
-        let gr_db = if self.amount > 0.0 && gain < 1.0 {
-            (-gain_to_db(gain) as f32).max(0.0)
+        let used_gain = if self.amount > 0.0 && gain < 1.0 {
+            gain
         } else {
-            0.0
+            1.0
         };
-        ([left * total, right * total], gr_db)
+        ([left * total, right * total], used_gain)
     }
 }
 
@@ -396,8 +396,8 @@ pub(in crate::master) struct Multiband {
     peak: f64,
     planned: Delay<BAND_LOOKAHEAD>,
     fall: f64,
-    /// Peak gain reduction per band since the last `take_reductions`, in dB.
-    reductions: [f32; 3],
+    /// Lowest gain per band since the last `take_reductions`.
+    min_gains: [f64; 3],
 }
 impl Multiband {
     pub(in crate::master) const LATENCY: usize = 2 * BAND_LOOKAHEAD;
@@ -425,7 +425,7 @@ impl Multiband {
             peak: 0.0,
             planned: Delay::ZERO,
             fall: pole(PEAK_FALL),
-            reductions: [0.0; 3],
+            min_gains: [1.0; 3],
         }
     }
     pub(in crate::master) fn set(&mut self, settings: &settings::Multiband) {
@@ -449,10 +449,17 @@ impl Multiband {
         self.output.clear();
         self.peak = 0.0;
         self.planned = Delay::ZERO;
-        self.reductions = [0.0; 3];
+        self.min_gains = [1.0; 3];
     }
     pub(in crate::master) fn take_reductions(&mut self) -> [f32; 3] {
-        std::mem::take(&mut self.reductions)
+        let gains = std::mem::replace(&mut self.min_gains, [1.0; 3]);
+        gains.map(|gain| {
+            if gain < 1.0 {
+                (-gain_to_db(gain) as f32).max(0.0)
+            } else {
+                0.0
+            }
+        })
     }
     /// The low, mid, and high bands of a stereo frame, each `[left, right]`.
     fn split(
@@ -513,8 +520,8 @@ impl Multiband {
         {
             band.set_amount(amount.next());
             on |= band.amount > 0.0;
-            let ([bl, br], gr_db) = band.process(l, r, self.fall, keys[i]);
-            self.reductions[i] = self.reductions[i].max(gr_db);
+            let ([bl, br], band_gain) = band.process(l, r, self.fall, keys[i]);
+            self.min_gains[i] = self.min_gains[i].min(band_gain);
             sum[0] += bl;
             sum[1] += br;
         }
@@ -562,12 +569,16 @@ struct PreShave {
     depth: Smoothed,
     /// 1 while a style shaves, 0 while it does not.
     mix: Smoothed,
+    last_depth: f64,
+    knee_ratio: f64,
 }
 impl PreShave {
     fn new(depth_db: f64) -> Self {
         Self {
             depth: Smoothed::new(depth_db),
             mix: Smoothed::new(if depth_db > 0.0 { 1.0 } else { 0.0 }),
+            last_depth: depth_db,
+            knee_ratio: db_to_gain(-depth_db),
         }
     }
     fn set(&mut self, depth_db: f64) {
@@ -581,6 +592,9 @@ impl PreShave {
     fn settle(&mut self) {
         self.depth.settle();
         self.mix.settle();
+        let depth = self.depth.value();
+        self.last_depth = depth;
+        self.knee_ratio = db_to_gain(-depth);
     }
     /// The gain that shaves a frame, at most 1.
     #[inline]
@@ -589,8 +603,12 @@ impl PreShave {
         if mix == 0.0 || depth <= 0.0 {
             return 1.0;
         }
+        if depth != self.last_depth {
+            self.last_depth = depth;
+            self.knee_ratio = db_to_gain(-depth);
+        }
         let limit = f64::from(ceiling);
-        let knee = limit * db_to_gain(-depth);
+        let knee = limit * self.knee_ratio;
         let mag = f64::from(left.abs().max(right.abs()));
         if mag <= knee || limit <= knee {
             return 1.0;
@@ -623,8 +641,8 @@ pub(in crate::master) struct Limiter {
     key_detectors: [TruePeak; 2],
     delays: [Delay<LIMITER_LATENCY>; 2],
     envelope: DualStageGain<LOOKAHEAD, WINDOW>,
-    /// The most reduction since `take_reduction`, in dB.
-    most: f32,
+    /// Lowest total gain since `take_reduction`.
+    min_gain: f32,
 }
 impl Limiter {
     pub(in crate::master) const LATENCY: usize = LIMITER_LATENCY;
@@ -643,7 +661,7 @@ impl Limiter {
             key_detectors: [TruePeak::ZERO; 2],
             delays: [Delay::ZERO; 2],
             envelope: DualStageGain::new(WINDOW, times),
-            most: 0.0,
+            min_gain: 1.0,
         }
     }
     pub(in crate::master) fn set(&mut self, settings: &settings::Limiter) {
@@ -666,7 +684,12 @@ impl Limiter {
         self.planned = Delay::filled(self.ceiling.value() as f32);
     }
     pub(in crate::master) fn take_reduction(&mut self) -> f32 {
-        std::mem::take(&mut self.most)
+        let min_gain = std::mem::replace(&mut self.min_gain, 1.0);
+        if min_gain < 1.0 {
+            (-gain_to_db(f64::from(min_gain)) as f32).max(0.0)
+        } else {
+            0.0
+        }
     }
     #[cfg(test)]
     pub(in crate::master) fn process(&mut self, left: f32, right: f32) -> (f32, f32) {
@@ -675,11 +698,23 @@ impl Limiter {
     /// With a key, the gain holds the louder of the sound and the key,
     /// both after the limiter's gain, under the ceiling: the sound gives
     /// way while the key peaks, and never passes the ceiling itself.
+    #[inline]
     pub(in crate::master) fn process_keyed(
         &mut self,
         left: f32,
         right: f32,
         key: Option<(f32, f32)>,
+    ) -> (f32, f32) {
+        self.process_keyed_with_phases(left, right, key, TruePeak::phases())
+    }
+
+    #[inline]
+    pub(in crate::master) fn process_keyed_with_phases(
+        &mut self,
+        left: f32,
+        right: f32,
+        key: Option<(f32, f32)>,
+        phases: &[[f32; 4]; 32],
     ) -> (f32, f32) {
         let gain = self.gain.next() as f32;
         let ceiling = self.ceiling.next() as f32;
@@ -692,12 +727,12 @@ impl Limiter {
             (left, right)
         };
         let mut peak = self.detectors[0]
-            .push(left)
-            .max(self.detectors[1].push(right));
+            .push_with_phases(left, phases)
+            .max(self.detectors[1].push_with_phases(right, phases));
         if let Some((key_left, key_right)) = key {
             let key_peak = self.key_detectors[0]
-                .push(key_left * gain)
-                .max(self.key_detectors[1].push(key_right * gain));
+                .push_with_phases(key_left * gain, phases)
+                .max(self.key_detectors[1].push_with_phases(key_right * gain, phases));
             peak = peak.max(key_peak);
         } else {
             for detector in &mut self.key_detectors {
@@ -708,10 +743,7 @@ impl Limiter {
         let envelope = self.envelope.push(f64::from(need)) as f32;
         // The leaving sample was shaved when it came in.
         let shaved = self.shave_gains.push(shave_gain as f32);
-        let total = envelope * shaved;
-        if total < 1.0 {
-            self.most = self.most.max(-gain_to_db(f64::from(total)) as f32);
-        }
+        self.min_gain = self.min_gain.min(envelope * shaved);
         // A leaving sample's gain was planned against the ceiling a little
         // after it came in. While the ceiling falls, that is above the
         // ceiling now, and clamping to the lower one would clip the sample;

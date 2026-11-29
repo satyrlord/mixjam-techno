@@ -59,8 +59,8 @@ fn eval_shape(shape: DistortionShape, x: f64) -> (f64, f64, f64) {
         DistortionShape::Fuzz => atan_curve_antiderivs(x, PI, 2.0 / PI),
         DistortionShape::HardClip => hard_clip_antiderivs(x),
         DistortionShape::Foldback => {
-            let s = x.sin();
-            (s, 1.0 - x.cos(), x - s)
+            let (s, c) = crate::fx::parts::sin_cos_rad(x);
+            (s, 1.0 - c, x - s)
         }
         DistortionShape::Rectifier => {
             const K: f64 = 0.25;
@@ -83,7 +83,7 @@ fn eval_shape(shape: DistortionShape, x: f64) -> (f64, f64, f64) {
 #[inline]
 fn eval_f2(shape: DistortionShape, x: f64) -> f64 {
     match shape {
-        DistortionShape::Foldback => x - x.sin(),
+        DistortionShape::Foldback => x - crate::fx::parts::sin_cos_rad(x).0,
         DistortionShape::Overdrive => alg_f2(x, 1.0),
         DistortionShape::Tube if x >= 0.0 => alg_f2(x, 1.0),
         DistortionShape::Tube => alg_f2(x, 0.65),

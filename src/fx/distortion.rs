@@ -2,7 +2,9 @@
 //! Offline 8x/16x linear-phase FIR oversampling + ADAA2, envelope-coupled
 //! dynamic bias, pre-filtered clock-jittered Bitcrush, and gated level match.
 use super::adaa::{Adaa2State, biased_input, crusher_levels, pre_gain, quantize};
-use super::oversample::{FirOversampler, HalfBandIir2x, RenderQuality};
+use super::oversample::{
+    FirOversampler, HalfBandIir2x, RenderQuality, StereoDownsampler2x, StereoUpsampler2x,
+};
 use super::parts::{Line, OnePole, widen};
 use super::{DistortionShape, Emberform};
 use crate::master::dsp::{
@@ -101,7 +103,6 @@ struct DriveFrame {
     tape: f64,
     from: Option<DistortionShape>,
     weight: f64,
-    crushing: bool,
     hold: bool,
     dither: f64,
     quality: RenderQuality,
@@ -109,6 +110,8 @@ struct DriveFrame {
 
 pub(super) struct Core {
     sides: [Side; 2],
+    live_up: StereoUpsampler2x,
+    live_down: StereoDownsampler2x,
     crush_pre: [Biquad; 4],
     crush_post: [Biquad; 2],
     shape: DistortionShape,
@@ -144,6 +147,8 @@ impl Core {
         let smooth = |value| Smoothed::with_time(value, 0.005);
         Self {
             sides: [Side::default(); 2],
+            live_up: StereoUpsampler2x::ZERO,
+            live_down: StereoDownsampler2x::ZERO,
             crush_pre: [Biquad::FLAT; 4],
             crush_post: [Biquad::FLAT; 2],
             shape: DistortionShape::Tube,
@@ -250,6 +255,8 @@ impl Core {
             side.fir_8x.clear();
             side.fir_16x.clear();
         }
+        self.live_up = StereoUpsampler2x::ZERO;
+        self.live_down = StereoDownsampler2x::ZERO;
         self.crush_pre.iter_mut().for_each(Biquad::clear);
         self.crush_post.iter_mut().for_each(Biquad::clear);
         self.pad_lines.iter_mut().for_each(Line::clear);
@@ -329,7 +336,7 @@ impl Core {
         0.5 - 0.5 * (PI * progress).cos()
     }
 
-    fn shape_crushed(&mut self, index: usize, driven: f64, frame: &DriveFrame) -> (f64, usize) {
+    fn crush_only(&mut self, index: usize, driven: f64, frame: &DriveFrame) -> f64 {
         let crush_filter = self.crush_rate_hz < 20_000.0;
         let pre = if crush_filter {
             cascade(&mut self.crush_pre, index, driven)
@@ -341,46 +348,107 @@ impl Core {
             let noise = if pre.abs() > 1e-6 { frame.dither } else { 0.0 };
             side.held = quantize(pre, self.levels, noise);
         }
-        let rec = if crush_filter && self.high_cut_hz < 19_500.0 {
+        if crush_filter && self.high_cut_hz < 19_500.0 {
             cascade(&mut self.crush_post, index, side.held)
         } else {
             side.held
-        };
+        }
+    }
+
+    fn shape_crushed_pair(&mut self, driven: [f64; 2], frame: &DriveFrame) -> [(f64, usize); 2] {
+        let rec0 = self.crush_only(0, driven[0], frame);
+        let rec1 = self.crush_only(1, driven[1], frame);
         let Some(old) = frame.from else {
-            return (rec, 0);
+            return [(rec0, 0), (rec1, 0)];
         };
         let shape = self.shape;
-        let (analog, latency) =
-            self.sides[index].analog(driven, shape, Some(old), frame.weight, frame.quality);
         let analog_weight = if shape == DistortionShape::Bitcrush {
             1.0 - frame.weight
         } else {
             frame.weight
         };
-        (rec + (analog - rec) * analog_weight, latency)
+        if frame.quality == RenderQuality::Live {
+            let analog = self.process_live_analog_pair(driven, frame);
+            return [
+                (rec0 + (analog[0] - rec0) * analog_weight, 0),
+                (rec1 + (analog[1] - rec1) * analog_weight, 0),
+            ];
+        }
+        let (a0, l0) =
+            self.sides[0].analog(driven[0], shape, Some(old), frame.weight, frame.quality);
+        let (a1, l1) =
+            self.sides[1].analog(driven[1], shape, Some(old), frame.weight, frame.quality);
+        [
+            (rec0 + (a0 - rec0) * analog_weight, l0),
+            (rec1 + (a1 - rec1) * analog_weight, l1),
+        ]
     }
 
-    fn process_side(&mut self, index: usize, input: f64, frame: &DriveFrame) -> (f64, f64) {
-        let x = {
-            let side = &mut self.sides[index];
-            let x0 = side.low_cut[0].high(input);
-            let x = side.low_cut[1].high(x0);
-            let abs_x = x.abs();
-            let env_k = if abs_x > side.bias_env {
-                self.env_attack
-            } else {
-                self.env_release
-            };
-            side.bias_env += (abs_x - side.bias_env) * env_k;
-            x
-        };
-        let driven = biased_input(x, frame.gain, frame.asymmetry, self.sides[index].bias_env);
+    #[inline]
+    fn shape_analog_sample(
+        side: &mut Side,
+        input: f64,
+        shape: DistortionShape,
+        from: Option<DistortionShape>,
+        weight: f64,
+    ) -> f64 {
+        match from {
+            Some(old) if shape == DistortionShape::Bitcrush => side.adaa_prev.process(old, input),
+            Some(old) if old != DistortionShape::Bitcrush => {
+                let prev = side.adaa_prev.process(old, input);
+                let now = side.adaa_now.process(shape, input);
+                prev + (now - prev) * weight
+            }
+            _ => side.adaa_now.process(shape, input),
+        }
+    }
+
+    #[inline]
+    fn process_live_analog_pair(&mut self, driven: [f64; 2], frame: &DriveFrame) -> [f64; 2] {
+        let [p0, p1] = self.live_up.step(driven);
+        let [s0, s1] = &mut self.sides;
         let shape = self.shape;
-        let (y_shaped, used_lat) = if frame.crushing {
-            self.shape_crushed(index, driven, frame)
+        let q0 = [
+            Self::shape_analog_sample(s0, p0[0], shape, frame.from, frame.weight),
+            Self::shape_analog_sample(s1, p0[1], shape, frame.from, frame.weight),
+        ];
+        let q1 = [
+            Self::shape_analog_sample(s0, p1[0], shape, frame.from, frame.weight),
+            Self::shape_analog_sample(s1, p1[1], shape, frame.from, frame.weight),
+        ];
+        let out = self.live_down.step([q0, q1]);
+        if driven[0].abs().max(driven[1].abs()) < 1e-20 {
+            self.live_up.flush_state();
+            self.live_down.flush_state();
+        }
+        out
+    }
+
+    #[inline]
+    fn prepare_side_input(&mut self, index: usize, input: f64, frame: &DriveFrame) -> (f64, f64) {
+        let side = &mut self.sides[index];
+        let x0 = side.low_cut[0].high(input);
+        let x = side.low_cut[1].high(x0);
+        let abs_x = x.abs();
+        let env_k = if abs_x > side.bias_env {
+            self.env_attack
         } else {
-            self.sides[index].analog(driven, shape, frame.from, frame.weight, frame.quality)
+            self.env_release
         };
+        side.bias_env += (abs_x - side.bias_env) * env_k;
+        let driven = biased_input(x, frame.gain, frame.asymmetry, side.bias_env);
+        (x, driven)
+    }
+
+    #[inline]
+    fn finish_side_output(
+        &mut self,
+        index: usize,
+        x: f64,
+        y_shaped: f64,
+        used_lat: usize,
+        frame: &DriveFrame,
+    ) -> (f64, f64) {
         let mut y = self.sides[index].dc.process(y_shaped, self.dc_pole);
         if frame.tape > 0.0 {
             let soft = self.sides[index].soften.low(y);
@@ -399,6 +467,57 @@ impl Core {
         } else {
             (x, y)
         }
+    }
+
+    #[inline]
+    pub(super) fn process_with_quality(
+        &mut self,
+        left: f64,
+        right: f64,
+        quality: RenderQuality,
+    ) -> (f64, f64) {
+        let (gain, asym, tape) = (self.gain.next(), self.asym.next(), self.tape.next());
+        let from = (self.fade > 1).then_some(self.from);
+        let crushing =
+            self.shape == DistortionShape::Bitcrush || from == Some(DistortionShape::Bitcrush);
+        let (hold, dither) = if crushing {
+            let active_input = left.abs().max(right.abs()) > 1e-6;
+            self.crush_step(active_input, asym, true)
+        } else {
+            (false, 0.0)
+        };
+        let frame = DriveFrame {
+            gain,
+            asymmetry: asym,
+            tape,
+            from,
+            weight: self.next_fade_weight(),
+            hold,
+            dither,
+            quality,
+        };
+        let (x0, d0) = self.prepare_side_input(0, left, &frame);
+        let (x1, d1) = self.prepare_side_input(1, right, &frame);
+        let [(y0, l0), (y1, l1)] = if crushing {
+            self.shape_crushed_pair([d0, d1], &frame)
+        } else if quality == RenderQuality::Live {
+            let [s0, s1] = self.process_live_analog_pair([d0, d1], &frame);
+            [(s0, 0), (s1, 0)]
+        } else {
+            let shape = self.shape;
+            [
+                self.sides[0].analog(d0, shape, frame.from, frame.weight, quality),
+                self.sides[1].analog(d1, shape, frame.from, frame.weight, quality),
+            ]
+        };
+        let (c0, w0) = self.finish_side_output(0, x0, y0, l0, &frame);
+        let (c1, w1) = self.finish_side_output(1, x1, y1, l1, &frame);
+        let matched_gain = self.update_level_match([c0, c1], [w0, w1]);
+        let matched = [w0 * matched_gain, w1 * matched_gain];
+        self.activity = matched[0].abs().max(matched[1].abs());
+        let (l, r) = widen(matched[0], matched[1], self.width.next());
+        let trim = self.output.next();
+        (l * trim, r * trim)
     }
 
     fn update_level_match(&mut self, clean: [f64; 2], wet: [f64; 2]) -> f64 {
@@ -421,39 +540,6 @@ impl Core {
         let delta = target_gain - self.matched_gain;
         self.matched_gain += delta.clamp(-MAX_GAIN_SLEW_PER_SAMPLE, MAX_GAIN_SLEW_PER_SAMPLE);
         self.matched_gain
-    }
-
-    pub(super) fn process_with_quality(
-        &mut self,
-        left: f64,
-        right: f64,
-        quality: RenderQuality,
-    ) -> (f64, f64) {
-        let (gain, asym, tape) = (self.gain.next(), self.asym.next(), self.tape.next());
-        let active_input = left.abs().max(right.abs()) > 1e-6;
-        let from = (self.fade > 1).then_some(self.from);
-        let crushing =
-            self.shape == DistortionShape::Bitcrush || from == Some(DistortionShape::Bitcrush);
-        let (hold, dither) = self.crush_step(active_input, asym, crushing);
-        let frame = DriveFrame {
-            gain,
-            asymmetry: asym,
-            tape,
-            from,
-            weight: self.next_fade_weight(),
-            crushing,
-            hold,
-            dither,
-            quality,
-        };
-        let (c0, w0) = self.process_side(0, left, &frame);
-        let (c1, w1) = self.process_side(1, right, &frame);
-        let matched_gain = self.update_level_match([c0, c1], [w0, w1]);
-        let matched = [w0 * matched_gain, w1 * matched_gain];
-        self.activity = matched[0].abs().max(matched[1].abs());
-        let (l, r) = widen(matched[0], matched[1], self.width.next());
-        let trim = self.output.next();
-        (l * trim, r * trim)
     }
 }
 

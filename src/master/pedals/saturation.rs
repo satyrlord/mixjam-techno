@@ -73,6 +73,7 @@ impl SoftClip {
         self.ceiling.settle();
     }
 
+    #[inline]
     pub(in crate::master) fn process(&mut self, left: f32, right: f32) -> (f32, f32) {
         let curve = SatCurve::SoftClip {
             knee: self.knee.next(),
@@ -145,6 +146,7 @@ impl Tube {
         self.mix.settle();
     }
 
+    #[inline]
     pub(in crate::master) fn process(&mut self, left: f32, right: f32) -> (f32, f32) {
         let drive = self.drive.next() / 10.0;
         let curve = SatCurve::Tube {
@@ -197,10 +199,10 @@ impl PeakGuard {
     }
 
     #[inline]
-    fn process(&mut self, left: f32, right: f32) -> (f32, f32) {
+    fn process(&mut self, left: f32, right: f32, phases: &[[f32; 4]; 32]) -> (f32, f32) {
         let peak = self.detector[0]
-            .push(left)
-            .max(self.detector[1].push(right));
+            .push_with_phases(left, phases)
+            .max(self.detector[1].push_with_phases(right, phases));
         let need = if peak > self.ceiling {
             self.ceiling / peak
         } else {
@@ -264,7 +266,18 @@ impl Maximizer {
         self.knee.settle();
     }
 
+    #[inline]
     pub(in crate::master) fn process(&mut self, left: f32, right: f32) -> (f32, f32) {
+        self.process_with_phases(left, right, TruePeak::phases())
+    }
+
+    #[inline]
+    pub(in crate::master) fn process_with_phases(
+        &mut self,
+        left: f32,
+        right: f32,
+        phases: &[[f32; 4]; 32],
+    ) -> (f32, f32) {
         let drive = self.drive.next() as f32;
         let curve = SatCurve::SoftClip {
             knee: self.knee.next(),
@@ -272,7 +285,7 @@ impl Maximizer {
         };
         let l = self.oversamplers[0].process_with_linear_response(left * drive, curve, true);
         let r = self.oversamplers[1].process_with_linear_response(right * drive, curve, true);
-        self.guard.process(l, r)
+        self.guard.process(l, r, phases)
     }
 }
 
@@ -364,6 +377,7 @@ impl Tape {
         self.design();
     }
 
+    #[inline]
     pub(in crate::master) fn process(&mut self, left: f32, right: f32) -> (f32, f32) {
         let gliding = !(self.drive.settled() && self.speed.settled());
         if gliding {
@@ -380,25 +394,30 @@ impl Tape {
         let curve = SatCurve::Tape {
             gain: 5.0 * drive * drive,
         };
-        let mut channel = |index: usize, sample: f32| {
-            let x = f64::from(sample);
-            let env = self.envelopes[index].follow(x);
-            let emphasized = self.filters[0].process(index, x);
-            let biased = (emphasized + TAPE_DYNAMIC_BIAS * drive * env.min(1.0)) as f32;
-            let saturated = self.oversamplers[index].process(biased, curve);
-            let clean_dc = if drive >= 1e-3 {
-                self.blockers[index].process(f64::from(saturated), self.blocker_pole)
-            } else {
-                f64::from(saturated)
-            };
-            let erased = if drive >= 1e-3 {
-                tape_self_erase(&mut self.erase_state[index], clean_dc, drive, env)
-            } else {
-                clean_dc
-            };
-            cascade(&mut self.filters[1..], index, erased) as f32
+        (
+            self.process_channel(0, left, drive, curve),
+            self.process_channel(1, right, drive, curve),
+        )
+    }
+
+    #[inline]
+    fn process_channel(&mut self, index: usize, sample: f32, drive: f64, curve: SatCurve) -> f32 {
+        let x = f64::from(sample);
+        let env = self.envelopes[index].follow(x);
+        let emphasized = self.filters[0].process(index, x);
+        let biased = (emphasized + TAPE_DYNAMIC_BIAS * drive * env.min(1.0)) as f32;
+        let saturated = self.oversamplers[index].process(biased, curve);
+        let clean_dc = if drive >= 1e-3 {
+            self.blockers[index].process(f64::from(saturated), self.blocker_pole)
+        } else {
+            f64::from(saturated)
         };
-        (channel(0, left), channel(1, right))
+        let erased = if drive >= 1e-3 {
+            tape_self_erase(&mut self.erase_state[index], clean_dc, drive, env)
+        } else {
+            clean_dc
+        };
+        cascade(&mut self.filters[1..], index, erased) as f32
     }
 }
 

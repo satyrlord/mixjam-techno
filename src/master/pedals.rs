@@ -14,7 +14,7 @@ pub(super) use dynamics::{BusCompressor, Limiter, Multiband};
 pub use filters::sample_master_eq_curve;
 pub(super) use filters::{Imaging, LiftEq, TrimEq};
 pub use sat_adaa::sample_saturation_curve;
-pub(super) use sat_adaa::{LIVE_SAT_LATENCY, OFFLINE_SAT_LATENCY};
+pub(super) use sat_adaa::{LIVE_SAT_LATENCY, OFFLINE_SAT_LATENCY, prepare_live_tables};
 pub(super) use saturation::MAXIMIZER_OFFLINE_LATENCY;
 pub(super) use saturation::{Maximizer, SoftClip, Tape, Tube};
 

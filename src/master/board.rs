@@ -58,6 +58,103 @@ impl Frame {
     }
 }
 
+/// A block of delayed keys for the four keyed pedals.
+pub(super) type KeyBlock = [Option<[(f32, f32); 256]>; 4];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BlockKind {
+    Audio,
+    Floats,
+    Integers,
+}
+
+struct BlockBuf {
+    kind: BlockKind,
+    len: usize,
+    floats: [[f32; 2]; 256],
+    ints: [[i32; 2]; 256],
+}
+
+impl BlockBuf {
+    fn new(len: usize) -> Self {
+        Self {
+            kind: BlockKind::Audio,
+            len,
+            floats: [[0.0; 2]; 256],
+            ints: [[0; 2]; 256],
+        }
+    }
+
+    fn ensure_audio(&mut self, chunk: &mut [[f32; 2]]) {
+        match self.kind {
+            BlockKind::Audio => return,
+            BlockKind::Floats => {
+                for (dst, &[l, r]) in chunk.iter_mut().zip(&self.floats[..self.len]) {
+                    *dst = [
+                        f32::from(clamp16(l as i32)) / 32768.0,
+                        f32::from(clamp16(r as i32)) / 32768.0,
+                    ];
+                }
+            }
+            BlockKind::Integers => {
+                for (dst, &[l, r]) in chunk.iter_mut().zip(&self.ints[..self.len]) {
+                    *dst = [
+                        f32::from(clamp16(l)) / 32768.0,
+                        f32::from(clamp16(r)) / 32768.0,
+                    ];
+                }
+            }
+        }
+        self.kind = BlockKind::Audio;
+    }
+
+    fn ensure_floats(&mut self, chunk: &[[f32; 2]]) {
+        match self.kind {
+            BlockKind::Floats => return,
+            BlockKind::Audio => {
+                for (dst, &[l, r]) in self.floats[..self.len].iter_mut().zip(chunk) {
+                    *dst = [
+                        f32::from(crate::audio::float_to_i16(l)),
+                        f32::from(crate::audio::float_to_i16(r)),
+                    ];
+                }
+            }
+            BlockKind::Integers => {
+                for (dst, &[l, r]) in self.floats[..self.len]
+                    .iter_mut()
+                    .zip(&self.ints[..self.len])
+                {
+                    *dst = [l as f32, r as f32];
+                }
+            }
+        }
+        self.kind = BlockKind::Floats;
+    }
+
+    fn ensure_integers(&mut self, chunk: &[[f32; 2]]) {
+        match self.kind {
+            BlockKind::Integers => return,
+            BlockKind::Audio => {
+                for (dst, &[l, r]) in self.ints[..self.len].iter_mut().zip(chunk) {
+                    *dst = [
+                        i32::from(crate::audio::float_to_i16(l)),
+                        i32::from(crate::audio::float_to_i16(r)),
+                    ];
+                }
+            }
+            BlockKind::Floats => {
+                for (dst, &[l, r]) in self.ints[..self.len]
+                    .iter_mut()
+                    .zip(&self.floats[..self.len])
+                {
+                    *dst = [l as i32, r as i32];
+                }
+            }
+        }
+        self.kind = BlockKind::Integers;
+    }
+}
+
 /// The state of every pedal and the settings it runs with.
 #[derive(Clone, Copy)]
 pub(super) struct Board {
@@ -85,6 +182,8 @@ pub(super) struct Board {
     /// pedals that run before it, so that it lines up with the sound.
     key_delays: [[dsp::Delay<LIVE_LATENCY>; 2]; 4],
     key_lags: [usize; 4],
+    /// Remaining frames until an idle key delay ring holds all zeroes.
+    key_active_frames: [usize; 4],
 }
 /// A frame of each keyed pedal's key, in `PedalKind::KEYED` order: `None`
 /// for a pedal that listens to its own input.
@@ -112,6 +211,7 @@ impl Board {
             padding: [dsp::Delay::ZERO; 2],
             key_delays: [[dsp::Delay::ZERO; 2]; 4],
             key_lags: [0; 4],
+            key_active_frames: [0; 4],
             active: false,
             equalizer: booster::Equalizer::new(),
             compressor: booster::Compressor::at_load(),
@@ -230,6 +330,7 @@ impl Board {
     /// Begin as a board that has run with its settings for a while.
     pub(super) fn settle(&mut self) {
         self.compressor.settle();
+        self.key_active_frames = [0; 4];
         for kind in PedalKind::ALL {
             self.clear(kind);
         }
@@ -246,16 +347,19 @@ impl Board {
     pub(super) fn process(&mut self, left: f32, right: f32, keys: KeyFrame) -> (f32, f32) {
         let mut delayed = [None; 4];
         for (index, key) in keys.into_iter().enumerate() {
-            // Keep time while a pedal follows its own input too. Otherwise
-            // selecting a track again replays key audio from before the switch.
-            let (key_left, key_right) = key.unwrap_or((0.0, 0.0));
             let lag = self.key_lags[index];
             let [delay_left, delay_right] = &mut self.key_delays[index];
-            let frame = (
-                delay_left.push_delayed(key_left, lag),
-                delay_right.push_delayed(key_right, lag),
-            );
-            delayed[index] = key.map(|_| frame);
+            if let Some((key_left, key_right)) = key {
+                self.key_active_frames[index] = LIVE_LATENCY;
+                delayed[index] = Some((
+                    delay_left.push_delayed(key_left, lag),
+                    delay_right.push_delayed(key_right, lag),
+                ));
+            } else if self.key_active_frames[index] > 0 {
+                self.key_active_frames[index] -= 1;
+                delay_left.push_delayed(0.0, lag);
+                delay_right.push_delayed(0.0, lag);
+            }
         }
         let (left, right) = self.run(Frame::Audio(left, right), delayed).audio();
         if self.live {
@@ -266,6 +370,212 @@ impl Board {
             )
         } else {
             (left, right)
+        }
+    }
+
+    fn prepare_key_block(
+        &mut self,
+        len: usize,
+        keys: &crate::ducker::Keys,
+        slots: [Option<Option<usize>>; 4],
+        offset: usize,
+        gains: Option<&[f32]>,
+    ) -> KeyBlock {
+        let mut delayed = [None; 4];
+        for (index, slot) in slots.into_iter().enumerate() {
+            let lag = self.key_lags[index];
+            let [delay_left, delay_right] = &mut self.key_delays[index];
+            if let Some(slot) = slot {
+                self.key_active_frames[index] = LIVE_LATENCY;
+                let mut buf = [(0.0_f32, 0.0_f32); 256];
+                for (i, dst) in buf[..len].iter_mut().enumerate() {
+                    let (kl, kr) = keys.frame(slot, offset + i);
+                    let g = gains.map_or(1.0, |g| g[i]);
+                    *dst = (
+                        delay_left.push_delayed(kl * g, lag),
+                        delay_right.push_delayed(kr * g, lag),
+                    );
+                }
+                delayed[index] = Some(buf);
+            } else if self.key_active_frames[index] > 0 {
+                let drain = self.key_active_frames[index].min(len);
+                self.key_active_frames[index] -= drain;
+                for _ in 0..drain {
+                    delay_left.push_delayed(0.0, lag);
+                    delay_right.push_delayed(0.0, lag);
+                }
+            }
+        }
+        delayed
+    }
+
+    pub(super) fn process_block(
+        &mut self,
+        chunk: &mut [[f32; 2]],
+        keys: &crate::ducker::Keys,
+        slots: [Option<Option<usize>>; 4],
+        offset: usize,
+        gains: Option<&[f32]>,
+    ) {
+        debug_assert!(chunk.len() <= 256);
+        let len = chunk.len();
+        let delayed = self.prepare_key_block(len, keys, slots, offset, gains);
+        self.run_block(chunk, &delayed);
+        if self.live {
+            let padding = LIVE_LATENCY - self.latency;
+            for [left, right] in chunk.iter_mut() {
+                *left = self.padding[0].push_delayed(*left, padding);
+                *right = self.padding[1].push_delayed(*right, padding);
+            }
+        }
+    }
+
+    fn run_block(&mut self, chunk: &mut [[f32; 2]], keys: &KeyBlock) {
+        let phases = dsp::TruePeak::phases();
+        let mut buf = BlockBuf::new(chunk.len());
+        let booster_key = keys[0].as_ref().map(|buf| &buf[..chunk.len()]);
+        for kind in self.chain.order {
+            if !self.chain.runs(kind) {
+                continue;
+            }
+            if self.run_booster_block(kind, &mut buf, chunk, booster_key) {
+                continue;
+            }
+            buf.ensure_audio(chunk);
+            if kind == PedalKind::Tape {
+                for [l, r] in chunk.iter_mut() {
+                    (*l, *r) = self.tape.process(*l, *r);
+                }
+                continue;
+            }
+            if !self.run_master_sat_block(kind, chunk, phases)
+                && !self.run_master_filter_block(kind, chunk)
+            {
+                self.run_master_dynamics_block(kind, chunk, keys);
+            }
+        }
+        buf.ensure_audio(chunk);
+    }
+
+    fn run_booster_block(
+        &mut self,
+        kind: PedalKind,
+        buf: &mut BlockBuf,
+        chunk: &[[f32; 2]],
+        booster_key: Option<&[(f32, f32)]>,
+    ) -> bool {
+        match kind {
+            PedalKind::BoosterEq => {
+                buf.ensure_floats(chunk);
+                for [l, r] in &mut buf.floats[..buf.len] {
+                    *l = self.equalizer.process(0, *l);
+                    *r = self.equalizer.process(1, *r);
+                }
+                true
+            }
+            PedalKind::BoosterCompressor => {
+                buf.ensure_integers(chunk);
+                for (i, [l, r]) in buf.ints[..buf.len].iter_mut().enumerate() {
+                    let key = booster_key.map(|k| {
+                        (
+                            i32::from(crate::audio::float_to_i16(k[i].0)),
+                            i32::from(crate::audio::float_to_i16(k[i].1)),
+                        )
+                    });
+                    (*l, *r) = self.compressor.process_keyed(*l, *r, key);
+                }
+                true
+            }
+            PedalKind::BoosterWide => {
+                buf.ensure_integers(chunk);
+                for [l, r] in &mut buf.ints[..buf.len] {
+                    (*l, *r) = self.wide.process(*l, *r);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn run_master_sat_block(
+        &mut self,
+        kind: PedalKind,
+        chunk: &mut [[f32; 2]],
+        phases: &[[f32; 4]; 32],
+    ) -> bool {
+        match kind {
+            PedalKind::SoftClip => {
+                for [l, r] in chunk {
+                    (*l, *r) = self.soft_clip.process(*l, *r);
+                }
+                true
+            }
+            PedalKind::Tube => {
+                for [l, r] in chunk {
+                    (*l, *r) = self.tube.process(*l, *r);
+                }
+                true
+            }
+            PedalKind::Maximizer => {
+                for [l, r] in chunk {
+                    (*l, *r) = self.maximizer.process_with_phases(*l, *r, phases);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn run_master_filter_block(&mut self, kind: PedalKind, chunk: &mut [[f32; 2]]) -> bool {
+        match kind {
+            PedalKind::TrimEq => {
+                for [l, r] in chunk {
+                    (*l, *r) = self.trim_eq.process(*l, *r);
+                }
+                true
+            }
+            PedalKind::LiftEq => {
+                for [l, r] in chunk {
+                    (*l, *r) = self.lift_eq.process(*l, *r);
+                }
+                true
+            }
+            PedalKind::Imaging => {
+                for [l, r] in chunk {
+                    (*l, *r) = self.imaging.process(*l, *r);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn run_master_dynamics_block(
+        &mut self,
+        kind: PedalKind,
+        chunk: &mut [[f32; 2]],
+        keys: &KeyBlock,
+    ) {
+        let phases = dsp::TruePeak::phases();
+        let key_at = |slot: usize, i: usize| keys[slot].as_ref().map(|buf| buf[i]);
+        match kind {
+            PedalKind::BusCompressor => {
+                for (i, [l, r]) in chunk.iter_mut().enumerate() {
+                    (*l, *r) = self.bus_compressor.process_keyed(*l, *r, key_at(1, i));
+                }
+            }
+            PedalKind::Multiband => {
+                for (i, [l, r]) in chunk.iter_mut().enumerate() {
+                    (*l, *r) = self.multiband.process_keyed(*l, *r, key_at(2, i));
+                }
+            }
+            _ => {
+                for (i, [l, r]) in chunk.iter_mut().enumerate() {
+                    (*l, *r) = self
+                        .limiter
+                        .process_keyed_with_phases(*l, *r, key_at(3, i), phases);
+                }
+            }
         }
     }
     /// One frame through the pedals that are on, in order. As in the original

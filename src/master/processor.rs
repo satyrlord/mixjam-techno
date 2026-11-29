@@ -100,58 +100,177 @@ impl MasterProcessor {
     pub fn process(&mut self, block: &mut [f32]) {
         self.process_keyed(block, crate::ducker::Keys::NONE);
     }
-    /// `process` with the key tracks of the block, which the keyed pedals
-    /// listen to after the same trim.
-    pub fn process_keyed(&mut self, block: &mut [f32], keys: crate::ducker::Keys) {
+    fn poll_if_steady(&mut self) {
         if self.fade == 0
             && let Some((control, seen)) = &mut self.control
             && let Some(chain) = control.poll(seen)
         {
             self.update(&chain);
         }
+    }
+
+    /// `process` with the key tracks of the block, which the keyed pedals
+    /// listen to after the same trim.
+    pub fn process_keyed(&mut self, block: &mut [f32], keys: crate::ducker::Keys) {
+        self.poll_if_steady();
         let trimmed = !(self.trim.settled() && self.trim.value() == 1.0);
         if !trimmed && !self.board.active && self.fade == 0 && self.meters.is_none() {
             crate::audio::hold_to_full_scale(block);
             return;
         }
         let slots = self.board.key_slots(&keys);
-        let previous_slots = self.previous.key_slots(&keys);
-        for (frame, [left, right]) in block.as_chunks_mut::<2>().0.iter_mut().enumerate() {
-            let (mut l, mut r) = (*left, *right);
-            let mut gain = 1.0;
-            if trimmed {
-                gain = self.trim.next() as f32;
-                (l, r) = (l * gain, r * gain);
+        if self.fade > 0 {
+            self.process_crossfade_frames(block, &keys, slots, trimmed);
+            return;
+        }
+        let frames = block.as_chunks_mut::<2>().0;
+        let mut offset = 0;
+        while offset < frames.len() {
+            let step = (frames.len() - offset)
+                .min(PUBLISH_FRAMES - self.unpublished)
+                .min(256);
+            self.process_steady_chunk(
+                &mut frames[offset..offset + step],
+                &keys,
+                slots,
+                offset,
+                trimmed,
+            );
+            offset += step;
+        }
+    }
+
+    fn process_steady_chunk(
+        &mut self,
+        chunk: &mut [[f32; 2]],
+        keys: &crate::ducker::Keys,
+        slots: [Option<Option<usize>>; 4],
+        offset: usize,
+        trimmed: bool,
+    ) {
+        let mut key_gains = [1.0_f32; 256];
+        let gains = self.prepare_chunk_inputs(chunk, trimmed, &mut key_gains);
+        if self.board.active || self.board.live {
+            self.board.process_block(chunk, keys, slots, offset, gains);
+        }
+        self.record_chunk_outputs(chunk);
+    }
+
+    fn prepare_chunk_inputs<'a>(
+        &mut self,
+        chunk: &mut [[f32; 2]],
+        trimmed: bool,
+        key_gains: &'a mut [f32; 256],
+    ) -> Option<&'a [f32]> {
+        if trimmed {
+            for (i, [left, right]) in chunk.iter_mut().enumerate() {
+                let gain = self.trim.next() as f32;
+                let (l, r) = (*left * gain, *right * gain);
+                if let Some(meters) = &mut self.meters {
+                    meters.input(l, r);
+                }
+                *left = l.clamp(-1.0, 1.0);
+                *right = r.clamp(-1.0, 1.0);
+                key_gains[i] = gain;
             }
+            Some(&key_gains[..chunk.len()])
+        } else {
+            for [left, right] in chunk.iter_mut() {
+                if let Some(meters) = &mut self.meters {
+                    meters.input(*left, *right);
+                }
+                *left = left.clamp(-1.0, 1.0);
+                *right = right.clamp(-1.0, 1.0);
+            }
+            None
+        }
+    }
+
+    fn record_chunk_outputs(&mut self, chunk: &[[f32; 2]]) {
+        let len = chunk.len();
+        if self.meter_lead >= len {
+            self.meter_lead -= len;
+        } else {
+            let skip = std::mem::take(&mut self.meter_lead);
             if let Some(meters) = &mut self.meters {
-                meters.input(l, r);
+                let phases = dsp::TruePeak::phases();
+                for &[left, right] in &chunk[skip..] {
+                    meters.output_with_phases(left, right, phases);
+                }
             }
-            let key = |slots: [Option<Option<usize>>; 4]| -> KeyFrame {
-                slots.map(|slot| {
-                    slot.map(|slot| {
-                        let (key_left, key_right) = keys.frame(slot, frame);
-                        (key_left * gain, key_right * gain)
-                    })
-                })
-            };
-            (l, r) = (l.clamp(-1.0, 1.0), r.clamp(-1.0, 1.0));
-            (l, r) = if self.fade > 0 {
-                self.crossfade(l, r, key(slots), key(previous_slots))
-            } else if self.board.active || self.board.live {
-                self.board.process(l, r, key(slots))
-            } else {
-                (l, r)
-            };
-            if self.meter_lead > 0 {
-                self.meter_lead -= 1;
-            } else if let Some(meters) = &mut self.meters {
-                meters.output(l, r);
-            }
-            (*left, *right) = (l, r);
-            self.unpublished += 1;
-            if self.unpublished == PUBLISH_FRAMES {
-                self.publish();
-            }
+        }
+        self.unpublished += len;
+        if self.unpublished == PUBLISH_FRAMES {
+            self.publish();
+        }
+    }
+
+    fn process_crossfade_frames(
+        &mut self,
+        block: &mut [f32],
+        keys: &crate::ducker::Keys,
+        slots: [Option<Option<usize>>; 4],
+        trimmed: bool,
+    ) {
+        let key_slots = CrossfadeSlots {
+            active: slots,
+            previous: self.previous.key_slots(keys),
+        };
+        for (frame, pair) in block.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            self.process_crossfade_frame(frame, pair, keys, key_slots, trimmed);
+        }
+    }
+
+    fn process_crossfade_frame(
+        &mut self,
+        frame: usize,
+        pair: &mut [f32; 2],
+        keys: &crate::ducker::Keys,
+        key_slots: CrossfadeSlots,
+        trimmed: bool,
+    ) {
+        let gain = if trimmed {
+            self.trim.next() as f32
+        } else {
+            1.0
+        };
+        let (mut l, mut r) = (pair[0] * gain, pair[1] * gain);
+        if let Some(meters) = &mut self.meters {
+            meters.input(l, r);
+        }
+        (l, r) = (l.clamp(-1.0, 1.0), r.clamp(-1.0, 1.0));
+        let next_keys = build_key_frame(keys, key_slots.active, frame, gain);
+        let prev_keys = build_key_frame(keys, key_slots.previous, frame, gain);
+        (l, r) = self.apply_frame_board(l, r, next_keys, prev_keys);
+        self.record_frame_output(l, r);
+        *pair = [l, r];
+    }
+
+    fn apply_frame_board(
+        &mut self,
+        l: f32,
+        r: f32,
+        next_keys: KeyFrame,
+        prev_keys: KeyFrame,
+    ) -> (f32, f32) {
+        if self.fade > 0 {
+            self.crossfade(l, r, next_keys, prev_keys)
+        } else if self.board.active || self.board.live {
+            self.board.process(l, r, next_keys)
+        } else {
+            (l, r)
+        }
+    }
+
+    fn record_frame_output(&mut self, l: f32, r: f32) {
+        if self.meter_lead > 0 {
+            self.meter_lead -= 1;
+        } else if let Some(meters) = &mut self.meters {
+            meters.output(l, r);
+        }
+        self.unpublished += 1;
+        if self.unpublished == PUBLISH_FRAMES {
+            self.publish();
         }
     }
     /// Publish the meters' reading of the frames since the last one.
@@ -211,4 +330,24 @@ impl MasterProcessor {
             old_r + (new_r - old_r) * weight,
         )
     }
+}
+
+#[derive(Clone, Copy)]
+struct CrossfadeSlots {
+    active: [Option<Option<usize>>; 4],
+    previous: [Option<Option<usize>>; 4],
+}
+
+fn build_key_frame(
+    keys: &crate::ducker::Keys,
+    slots: [Option<Option<usize>>; 4],
+    frame: usize,
+    gain: f32,
+) -> KeyFrame {
+    slots.map(|slot| {
+        slot.map(|slot| {
+            let (key_left, key_right) = keys.frame(slot, frame);
+            (key_left * gain, key_right * gain)
+        })
+    })
 }

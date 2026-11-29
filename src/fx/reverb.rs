@@ -137,20 +137,74 @@ fn prime_frames(seconds: f64) -> usize {
     n
 }
 
-/// A fast Walsh-Hadamard transform of the lines, unit-gain.
-pub(crate) fn hadamard(x: &mut [f64; LINES]) {
-    let mut h = 1;
-    while h < LINES {
-        for start in (0..LINES).step_by(h * 2) {
-            for j in start..start + h {
-                let (u, v) = (x[j], x[j + h]);
-                x[j] = u + v;
-                x[j + h] = u - v;
-            }
+#[inline]
+fn hadamard_pair(x: &mut [f64; LINES], a: usize, b: usize) {
+    let (u, v) = (x[a], x[b]);
+    x[a] = u + v;
+    x[b] = u - v;
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn hadamard_avx2(x: &mut [f64; LINES]) {
+    use std::arch::x86_64::*;
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    unsafe fn stage12(v: __m256d) -> __m256d {
+        let even = _mm256_permute_pd(v, 0b0000);
+        let odd = _mm256_permute_pd(v, 0b1111);
+        let s1 = _mm256_blend_pd(_mm256_add_pd(even, odd), _mm256_sub_pd(even, odd), 0b1010);
+        let lo = _mm256_permute2f128_pd(s1, s1, 0x00);
+        let hi = _mm256_permute2f128_pd(s1, s1, 0x11);
+        _mm256_permute2f128_pd(_mm256_add_pd(lo, hi), _mm256_sub_pd(lo, hi), 0x20)
+    }
+    let ptr = x.as_mut_ptr();
+    unsafe {
+        let u0 = stage12(_mm256_loadu_pd(ptr));
+        let u1 = stage12(_mm256_loadu_pd(ptr.add(4)));
+        let u2 = stage12(_mm256_loadu_pd(ptr.add(8)));
+        let u3 = stage12(_mm256_loadu_pd(ptr.add(12)));
+        let (w0, w1) = (_mm256_add_pd(u0, u1), _mm256_sub_pd(u0, u1));
+        let (w2, w3) = (_mm256_add_pd(u2, u3), _mm256_sub_pd(u2, u3));
+        let q = _mm256_set1_pd(0.25);
+        _mm256_storeu_pd(ptr, _mm256_mul_pd(_mm256_add_pd(w0, w2), q));
+        _mm256_storeu_pd(ptr.add(4), _mm256_mul_pd(_mm256_add_pd(w1, w3), q));
+        _mm256_storeu_pd(ptr.add(8), _mm256_mul_pd(_mm256_sub_pd(w0, w2), q));
+        _mm256_storeu_pd(ptr.add(12), _mm256_mul_pd(_mm256_sub_pd(w1, w3), q));
+    }
+}
+
+#[inline]
+fn hadamard_scalar(x: &mut [f64; LINES]) {
+    for a in (0..LINES).step_by(2) {
+        hadamard_pair(x, a, a + 1);
+    }
+    for start in (0..LINES).step_by(4) {
+        for j in 0..2 {
+            hadamard_pair(x, start + j, start + j + 2);
         }
-        h *= 2;
+    }
+    for start in (0..LINES).step_by(8) {
+        for j in 0..4 {
+            hadamard_pair(x, start + j, start + j + 4);
+        }
+    }
+    for j in 0..8 {
+        hadamard_pair(x, j, j + 8);
     }
     x.iter_mut().for_each(|v| *v *= 0.25);
+}
+
+/// A fast Walsh-Hadamard transform of the lines, unit-gain.
+#[inline]
+pub(crate) fn hadamard(x: &mut [f64; LINES]) {
+    #[cfg(target_arch = "x86_64")]
+    if crate::master::dsp::has_avx2_fma() {
+        // SAFETY: `x` has 16 `f64` elements and AVX2 support was verified.
+        unsafe { hadamard_avx2(x) };
+        return;
+    }
+    hadamard_scalar(x);
 }
 
 /// A set of early reflection taps for both sides: delays in frames and gains.

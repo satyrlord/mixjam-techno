@@ -14,6 +14,41 @@ pub(super) fn cubic_lagrange([a, b, c, d]: [f64; 4], f: f64) -> f64 {
     b + f * (k1 + f * (k2 + f * k3))
 }
 
+/// Pure-AVX2 (no FMA) 4-wide cubic Lagrange over 16 lanes, bit-identical to `cubic_lagrange`.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn cubic_lagrange_16_avx2(
+    a_ptr: *const f64,
+    b_ptr: *const f64,
+    c_ptr: *const f64,
+    d_ptr: *const f64,
+    f_ptr: *const f64,
+    out_ptr: *mut f64,
+) {
+    use std::arch::x86_64::*;
+    let inv6 = _mm256_set1_pd(1.0 / 6.0);
+    let half = _mm256_set1_pd(0.5);
+    for chunk in (0..16).step_by(4) {
+        unsafe {
+            let a = _mm256_loadu_pd(a_ptr.add(chunk));
+            let b = _mm256_loadu_pd(b_ptr.add(chunk));
+            let c = _mm256_loadu_pd(c_ptr.add(chunk));
+            let d = _mm256_loadu_pd(d_ptr.add(chunk));
+            let f = _mm256_loadu_pd(f_ptr.add(chunk));
+            let k3 = _mm256_add_pd(
+                _mm256_mul_pd(_mm256_sub_pd(d, a), inv6),
+                _mm256_mul_pd(_mm256_sub_pd(b, c), half),
+            );
+            let k2 = _mm256_sub_pd(_mm256_mul_pd(_mm256_add_pd(a, c), half), b);
+            let k1 = _mm256_sub_pd(_mm256_sub_pd(_mm256_sub_pd(c, b), k2), k3);
+            let p1 = _mm256_add_pd(k2, _mm256_mul_pd(f, k3));
+            let p2 = _mm256_add_pd(k1, _mm256_mul_pd(f, p1));
+            let res = _mm256_add_pd(b, _mm256_mul_pd(f, p2));
+            _mm256_storeu_pd(out_ptr.add(chunk), res);
+        }
+    }
+}
+
 /// A delay line of one channel, read at fractional positions with cubic
 /// Lagrange interpolation.
 pub(crate) struct Line {
@@ -113,24 +148,37 @@ fn read_sinc_ring(buffer: &[f32], write: usize, delay: f64) -> f64 {
     sum
 }
 
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct RingLine<const CAP: usize> {
+    data: [f32; CAP],
+    // Offset adjacent lines away from 4 KB / 32 KB cache-set aliasing.
+    _pad: [f32; 16],
+}
+
 /// `LINES` delay lines of `CAP` frames that push and read together, in one
 /// allocation with one write position.
 pub(super) struct RingBank<const LINES: usize, const CAP: usize> {
-    buffer: Box<[[f32; CAP]; LINES]>,
+    buffer: Box<[RingLine<CAP>; LINES]>,
     write: usize,
 }
 impl<const LINES: usize, const CAP: usize> RingBank<LINES, CAP> {
     pub(super) fn new() -> Self {
         const { assert!(CAP.is_power_of_two() && CAP >= 16) };
-        let buffer: Box<[[f32; CAP]; LINES]> = vec![[0.0; CAP]; LINES]
+        let line = RingLine {
+            data: [0.0; CAP],
+            _pad: [0.0; 16],
+        };
+        let buffer: Box<[RingLine<CAP>; LINES]> = vec![line; LINES]
             .into_boxed_slice()
             .try_into()
+            .ok()
             .expect("one ring for each line");
         Self { buffer, write: 0 }
     }
     pub(super) fn clear(&mut self) {
         for line in self.buffer.iter_mut() {
-            line.fill(0.0);
+            line.data.fill(0.0);
         }
     }
     /// The longest delay that a read reaches.
@@ -141,43 +189,58 @@ impl<const LINES: usize, const CAP: usize> RingBank<LINES, CAP> {
     /// The signal `delay` frames back on line `i`, by cubic interpolation.
     #[inline]
     pub(super) fn read_cubic(&self, i: usize, delay: f64) -> f64 {
-        read_cubic_ring(&self.buffer[i], self.write, delay)
+        read_cubic_ring(&self.buffer[i].data, self.write, delay)
     }
-    /// Separate the interpolation arithmetic from the four ring reads so
-    /// the compiler can process several line delays together.
+    /// Read each line's 4 adjacent taps together in one pass over the bank.
     #[inline]
     pub(super) fn read_cubic_all(&self, delays: [f64; LINES]) -> [f64; LINES] {
         const { assert!(CAP <= i32::MAX as usize) };
-        let delay = delays.map(|at| at.clamp(2.0, (CAP - 3) as f64));
-        let whole = delay.map(|v| v as i32);
-        let frac: [f64; LINES] = std::array::from_fn(|i| delay[i] - f64::from(whole[i]));
-        let points: [[f64; LINES]; 4] = std::array::from_fn(|tap| {
-            std::array::from_fn(|i| {
-                let at = self
-                    .write
-                    .wrapping_sub(whole[i] as usize)
-                    .wrapping_add(1)
-                    .wrapping_sub(tap);
-                f64::from(self.buffer[i][at & (CAP - 1)])
-            })
-        });
-        std::array::from_fn(|i| {
-            cubic_lagrange(
-                [points[0][i], points[1][i], points[2][i], points[3][i]],
-                frac[i],
-            )
-        })
+        let mask = CAP - 1;
+        let max_delay = (CAP - 3) as f64;
+        let mut frac = [0.0_f64; LINES];
+        let mut p0 = [0.0_f64; LINES];
+        let mut p1 = [0.0_f64; LINES];
+        let mut p2 = [0.0_f64; LINES];
+        let mut p3 = [0.0_f64; LINES];
+        for i in 0..LINES {
+            let delay = delays[i].clamp(2.0, max_delay);
+            let whole = delay as i32;
+            frac[i] = delay - f64::from(whole);
+            let base = self.write.wrapping_sub(whole as usize);
+            let data = &self.buffer[i].data;
+            p0[i] = f64::from(data[base.wrapping_add(1) & mask]);
+            p1[i] = f64::from(data[base & mask]);
+            p2[i] = f64::from(data[base.wrapping_sub(1) & mask]);
+            p3[i] = f64::from(data[base.wrapping_sub(2) & mask]);
+        }
+        #[cfg(target_arch = "x86_64")]
+        if LINES == 16 && crate::master::dsp::has_avx2_fma() {
+            let mut out = [0.0_f64; LINES];
+            // SAFETY: `LINES == 16`, lengths match, and AVX2 support was verified.
+            unsafe {
+                cubic_lagrange_16_avx2(
+                    p0.as_ptr(),
+                    p1.as_ptr(),
+                    p2.as_ptr(),
+                    p3.as_ptr(),
+                    frac.as_ptr(),
+                    out.as_mut_ptr(),
+                );
+            }
+            return out;
+        }
+        std::array::from_fn(|i| cubic_lagrange([p0[i], p1[i], p2[i], p3[i]], frac[i]))
     }
     /// The windowed sinc read of line `i`.
     #[inline]
     pub(super) fn read_sinc(&self, i: usize, delay: f64) -> f64 {
-        read_sinc_ring(&self.buffer[i], self.write, delay)
+        read_sinc_ring(&self.buffer[i].data, self.write, delay)
     }
     #[inline]
     pub(super) fn push(&mut self, samples: [f32; LINES]) {
         let at = self.write & (CAP - 1);
         for (line, sample) in self.buffer.iter_mut().zip(samples) {
-            line[at] = sample;
+            line.data[at] = sample;
         }
         self.write = self.write.wrapping_add(1) & (CAP - 1);
     }
@@ -223,6 +286,39 @@ fn shelf_params(hz: f64, db: f64, high: bool) -> (f64, f64) {
     (w / (1.0 + w), linear - 1.0)
 }
 
+/// Pure-AVX2 (no FMA) 4-wide shelf filter over 16 lanes, bit-identical to `ShelfBank::step`.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn shelf_step_16_avx2(
+    samples_ptr: *mut f64,
+    state_ptr: *mut f64,
+    coeff_ptr: *const f64,
+    gain_ptr: *const f64,
+    high: bool,
+) {
+    use std::arch::x86_64::*;
+    let sign_bit = _mm256_set1_pd(-0.0);
+    let denorm_eps = _mm256_set1_pd(1e-24);
+    for chunk in (0..16).step_by(4) {
+        unsafe {
+            let s = _mm256_loadu_pd(samples_ptr.add(chunk));
+            let st = _mm256_loadu_pd(state_ptr.add(chunk));
+            let c = _mm256_loadu_pd(coeff_ptr.add(chunk));
+            let g = _mm256_loadu_pd(gain_ptr.add(chunk));
+            let v = _mm256_mul_pd(_mm256_sub_pd(s, st), c);
+            let low = _mm256_add_pd(v, st);
+            let raw = _mm256_add_pd(low, v);
+            let abs = _mm256_andnot_pd(sign_bit, raw);
+            let keep = _mm256_cmp_pd(abs, denorm_eps, _CMP_NLT_UQ);
+            let flushed = _mm256_and_pd(raw, keep);
+            _mm256_storeu_pd(state_ptr.add(chunk), flushed);
+            let band = if high { _mm256_sub_pd(s, low) } else { low };
+            let out = _mm256_add_pd(s, _mm256_mul_pd(g, band));
+            _mm256_storeu_pd(samples_ptr.add(chunk), out);
+        }
+    }
+}
+
 /// `N` first-order shelves that run together, all low or all high.
 #[derive(Clone, Copy)]
 pub(super) struct ShelfBank<const N: usize> {
@@ -252,6 +348,20 @@ impl<const N: usize> ShelfBank<N> {
     }
     #[inline(always)]
     fn step(&mut self, samples: &mut [f64; N], high: bool) {
+        #[cfg(target_arch = "x86_64")]
+        if N == 16 && crate::master::dsp::has_avx2_fma() {
+            // SAFETY: `N == 16`, array pointers cover 16 `f64` elements, and AVX2 is verified.
+            unsafe {
+                shelf_step_16_avx2(
+                    samples.as_mut_ptr(),
+                    self.state.as_mut_ptr(),
+                    self.coeff.as_ptr(),
+                    self.gain.as_ptr(),
+                    high,
+                );
+            }
+            return;
+        }
         for (sample, (state, (&coeff, &gain))) in samples
             .iter_mut()
             .zip(self.state.iter_mut().zip(self.coeff.iter().zip(&self.gain)))
@@ -419,6 +529,9 @@ fn sin_cos_u64(phase: u64) -> (f64, f64) {
 /// The sine and cosine of an angle in radians, by the same polynomials.
 #[inline]
 pub(super) fn sin_cos_rad(radians: f64) -> (f64, f64) {
+    if radians == 0.0 {
+        return (0.0, 1.0);
+    }
     let turns = radians * (1.0 / TAU);
     let fraction = turns - turns.floor();
     sin_cos_u64((fraction * 18_446_744_073_709_551_616.0) as u64)
@@ -584,7 +697,7 @@ impl SafetyLimiter {
         self.offline_gain.clear();
         self.detectors = [TruePeak::ZERO; 2];
     }
-    /// Run the lookahead limiter for `quality` and return `(left, right, gr_db)`.
+    /// Run the lookahead limiter for `quality` and return `(left, right, linear_gain)`.
     #[inline]
     pub(super) fn process_quality(
         &mut self,
@@ -609,8 +722,7 @@ impl SafetyLimiter {
                     1.0
                 };
                 let gain = self.gain.push(need);
-                let gr_db = if gain < 1.0 { -gain_to_db(gain) } else { 0.0 };
-                (delayed.0 * gain, delayed.1 * gain, gr_db)
+                (delayed.0 * gain, delayed.1 * gain, gain.min(1.0))
             }
             RenderQuality::Offline => {
                 let latency = Self::OFFLINE_LATENCY;
@@ -637,8 +749,7 @@ impl SafetyLimiter {
                 } else {
                     delayed
                 };
-                let gr_db = if gain < 1.0 { -gain_to_db(gain) } else { 0.0 };
-                (out_l, out_r, gr_db)
+                (out_l, out_r, gain.min(1.0))
             }
         }
     }
@@ -653,25 +764,24 @@ impl SafetyLimiter {
 
 /// A drive return's safety ceiling, which adds no latency: stereo-linked,
 /// unchanged up to -3.5 dBFS, then bending toward -1 dBFS and never past it.
-/// Off, it passes the frame unchanged. Returns `(left, right, gr_db)`.
+/// Off, it passes the frame unchanged. Returns `(left, right, linear_gain)`.
 #[inline]
-pub(super) fn ceiling_with_gr(left: f64, right: f64, on: bool) -> (f64, f64, f64) {
+pub(super) fn ceiling_with_gain(left: f64, right: f64, on: bool) -> (f64, f64, f64) {
     const KNEE: f64 = 0.668_343_917_568_740_6; // -3.5 dBFS
     let peak = left.abs().max(right.abs());
     if !on || peak <= KNEE {
-        return (left, right, 0.0);
+        return (left, right, 1.0);
     }
     // A hair under the ceiling, so rounding cannot pass it.
     let room = SafetyLimiter::CEILING * (1.0 - 1e-9) - KNEE;
-    let gain = (KNEE + room * ((peak - KNEE) / room).tanh()) / peak;
-    let gr_db = if gain < 1.0 { -gain_to_db(gain) } else { 0.0 };
-    (left * gain, right * gain, gr_db)
+    let gain = ((KNEE + room * ((peak - KNEE) / room).tanh()) / peak).min(1.0);
+    (left * gain, right * gain, gain)
 }
 
 #[cfg(test)]
 #[inline]
 pub(super) fn ceiling(left: f64, right: f64, on: bool) -> (f64, f64) {
-    let (l, r, _) = ceiling_with_gr(left, right, on);
+    let (l, r, _) = ceiling_with_gain(left, right, on);
     (l, r)
 }
 
@@ -708,21 +818,25 @@ impl<const N: usize> FixedAllPassBank<N> {
     /// Pass each sample through its own all-pass.
     #[inline]
     pub(super) fn process_all(&mut self, samples: &mut [f64; N], gain: f64) {
-        for (i, sample) in samples.iter_mut().enumerate() {
+        let mut delayed = [0.0_f64; N];
+        for (d, &position) in delayed.iter_mut().zip(&self.at) {
+            *d = f64::from(self.buffer[position]);
+        }
+        let mut write_vals = [0.0_f32; N];
+        for ((sample, &d), dst) in samples.iter_mut().zip(&delayed).zip(&mut write_vals) {
+            let v = *sample + gain * d;
+            *dst = flush(v) as f32;
+            *sample = d - gain * v;
+        }
+        for (i, &val) in write_vals.iter().enumerate() {
             let position = self.at[i];
-            let Some(slot) = self.buffer.get_mut(position) else {
-                continue;
-            };
-            let delayed = f64::from(*slot);
-            let v = *sample + gain * delayed;
-            *slot = flush(v) as f32;
+            self.buffer[position] = val;
             let next = position + 1;
             self.at[i] = if next < self.ends[i] {
                 next
             } else {
                 self.starts[i]
             };
-            *sample = delayed - gain * v;
         }
     }
 }
@@ -747,9 +861,7 @@ impl FixedAllPass {
     }
     #[inline]
     pub(super) fn process(&mut self, input: f64, gain: f64) -> f64 {
-        let Some(slot) = self.buffer.get_mut(self.at) else {
-            return input;
-        };
+        let slot = &mut self.buffer[self.at];
         let delayed = f64::from(*slot);
         let v = input + gain * delayed;
         *slot = flush(v) as f32;

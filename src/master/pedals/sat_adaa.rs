@@ -1,7 +1,10 @@
 //! Second-order antiderivative anti-aliasing (ADAA2), dynamic envelope
 //! tracking, and oversampling bridge for the master saturation pedals.
 use super::super::MasterChain;
-use super::super::dsp::{Delay, OUTER, Oversampler, RATE, db_to_gain, flush, halfband, pole};
+use super::super::dsp::{
+    Delay, INNER, LiveSatTables, OUTER, Oversampler, RATE, db_to_gain, fast_exp2, flush, halfband,
+    has_avx2_fma, pole,
+};
 use super::super::knobs::PedalKind;
 use crate::fx::oversample::{FirOversampler, RenderQuality};
 use crate::playback_quality::Oversampling;
@@ -101,6 +104,80 @@ fn soft_clip_antiderivs(x: f64, knee: f64, ceiling: f64) -> (f64, f64, f64) {
         let f1_mag = 0.5 * k2 + knee * d;
         let f2_mag = (k3 / 6.0) + 0.5 * k2 * d + 0.5 * knee * d * d;
         (s * knee, f1_mag, s * f2_mag)
+    }
+}
+
+#[inline]
+fn alg_f2(x: f64, k: f64) -> f64 {
+    let u = k * x;
+    let u2 = u * u;
+    let inv_k = k.recip();
+    let inv_k3 = inv_k * inv_k * inv_k;
+    if u2 < 2.5e-3 {
+        let poly = (1.0 / 6.0) + u2 * (-1.0 / 40.0 + u2 * (1.0 / 112.0 - u2 * (5.0 / 1152.0)));
+        (u2 * u * poly) * inv_k3
+    } else {
+        let r = (1.0 + u2).sqrt();
+        let asinh = (u.abs() + r).ln().copysign(u);
+        0.5 * (u * r + asinh - 2.0 * u) * inv_k3
+    }
+}
+
+#[inline]
+fn atan_f2(x: f64, gain_in: f64) -> f64 {
+    let u = gain_in * x;
+    let u2 = u * u;
+    let inv_a = 1.0 / gain_in;
+    let inv_a3 = inv_a * inv_a * inv_a;
+    if u2 < 2.5e-3 {
+        let poly = (1.0 / 6.0) + u2 * (-1.0 / 60.0 + u2 * (1.0 / 210.0 - u2 * (1.0 / 504.0)));
+        inv_a3 * u2 * u * poly
+    } else {
+        let at = u.atan();
+        let l1p = (1.0 + u2).ln();
+        inv_a3 * (0.5 * (u2 - 1.0) * at - 0.5 * u * l1p + 0.5 * u)
+    }
+}
+
+#[inline]
+fn soft_clip_f2(x: f64, knee: f64, ceiling: f64) -> f64 {
+    let a = x.abs();
+    if a <= knee {
+        return (x * x * x) / 6.0;
+    }
+    let room = ceiling - knee;
+    let d = a - knee;
+    let k2 = knee * knee;
+    let k3 = k2 * knee;
+    let g2 = if room > 1e-6 {
+        alg_f2(d, 1.0 / room)
+    } else {
+        0.0
+    };
+    x.signum() * ((k3 / 6.0) + 0.5 * k2 * d + 0.5 * knee * d * d + g2)
+}
+
+#[inline]
+fn eval_f2(curve: SatCurve, x: f64) -> f64 {
+    match curve {
+        SatCurve::Identity => (x * x * x) / 6.0,
+        SatCurve::SoftClip { knee, ceiling } => soft_clip_f2(x, knee, ceiling),
+        SatCurve::Tube { gain } => {
+            if gain < 1e-4 {
+                (x * x * x) / 6.0
+            } else if x >= 0.0 {
+                alg_f2(x, 1.35 * gain)
+            } else {
+                alg_f2(x, 0.35 * gain)
+            }
+        }
+        SatCurve::Tape { gain } => {
+            if gain < 1e-4 {
+                (x * x * x) / 6.0
+            } else {
+                atan_f2(x, FRAC_PI_2 * gain)
+            }
+        }
     }
 }
 
@@ -219,8 +296,8 @@ impl Adaa2Channel {
         // Divided differences require all three ordinates on one curve.
         // A live control glide changes that curve between base-rate frames.
         if curve != self.curve {
-            self.f2_1 = eval_curve(curve, self.x1).2;
-            self.f2_2 = eval_curve(curve, self.x2).2;
+            self.f2_1 = eval_f2(curve, self.x1);
+            self.f2_2 = eval_f2(curve, self.x2);
             self.curve = curve;
         }
     }
@@ -228,7 +305,7 @@ impl Adaa2Channel {
     #[inline]
     fn process(&mut self, x0: f64) -> f64 {
         let curve = self.curve;
-        let (_, _, f2_0) = eval_curve(curve, x0);
+        let f2_0 = eval_f2(curve, x0);
         let dx2 = x0 - self.x2;
         let out = if dx2.abs() > ADAA_EPS {
             let d_hi = Self::d1(curve, x0, self.x1, f2_0, self.f2_1);
@@ -355,12 +432,38 @@ enum SaturationPath {
     Base(usize),
 }
 
+/// Force initialization of guarded live saturation tables before audio starts.
+pub(in crate::master) fn prepare_live_tables() {
+    LazyLock::force(&GUARDED_OUTER);
+}
+
+/// Hoisted live saturation FIR tables and CPU feature flag for block runs.
+#[derive(Clone, Copy)]
+struct LiveSatShared {
+    outer: &'static [f32; 64],
+    guarded_outer: &'static [f32; 28],
+    inner: &'static [f32; 12],
+    avx2_fma: bool,
+}
+
+impl LiveSatShared {
+    fn load() -> Self {
+        Self {
+            outer: &OUTER,
+            guarded_outer: &GUARDED_OUTER,
+            inner: &INNER,
+            avx2_fma: has_avx2_fma(),
+        }
+    }
+}
+
 /// Oversampling + ADAA2 processor for one master saturation channel.
 #[derive(Clone, Copy)]
 pub(super) struct MasterSaturation {
     path: SaturationPath,
     fir_8x: FirOversampler,
     fir_4x: Oversampler,
+    live_tables: LiveSatShared,
     delay_off: Delay<{ LIVE_SAT_LATENCY - 1 }>,
     adaa: Adaa2Channel,
 }
@@ -392,6 +495,7 @@ impl MasterSaturation {
             path,
             fir_8x: FirOversampler::new(false),
             fir_4x: Oversampler::ZERO,
+            live_tables: LiveSatShared::load(),
             delay_off: Delay::ZERO,
             adaa: Adaa2Channel::default(),
         }
@@ -433,15 +537,29 @@ impl MasterSaturation {
             }
         };
         let shape_f32 = |x| oversampled(f64::from(x)) as f32;
+        let tables = self.live_tables;
         match self.path {
             SaturationPath::Offline => self.fir_8x.process(f64::from(sample), oversampled) as f32,
-            SaturationPath::Live => self
-                .fir_4x
-                .process_live_saturation(sample, &OUTER, nonlinear, shape_f32),
-            SaturationPath::GuardedLive => {
-                self.fir_4x
-                    .process_live_saturation(sample, &GUARDED_OUTER, nonlinear, shape_f32)
-            }
+            SaturationPath::Live => self.fir_4x.process_live_with_tables(
+                sample,
+                LiveSatTables {
+                    outer: tables.outer,
+                    inner: tables.inner,
+                    avx2_fma: tables.avx2_fma,
+                },
+                nonlinear,
+                shape_f32,
+            ),
+            SaturationPath::GuardedLive => self.fir_4x.process_live_with_tables(
+                sample,
+                LiveSatTables {
+                    outer: tables.guarded_outer,
+                    inner: tables.inner,
+                    avx2_fma: tables.avx2_fma,
+                },
+                nonlinear,
+                shape_f32,
+            ),
             SaturationPath::Base(frames) => self
                 .delay_off
                 .push_delayed(adaa.process_base(sample, direct_limit, flat_linear), frames),
@@ -514,7 +632,7 @@ pub fn sample_saturation_curve(chain: &MasterChain, kind: PedalKind, points: &mu
 pub(super) fn tape_self_erase(state: &mut f64, sample: f64, drive_norm: f64, env: f64) -> f64 {
     let erase_hz =
         (21_000.0 - 9_500.0 * drive_norm * (0.4 + 0.6 * env.min(1.0))).clamp(6_000.0, 21_500.0);
-    let alpha = (-2.0 * PI * erase_hz / RATE).exp();
+    let alpha = fast_exp2((-2.0 * PI * erase_hz / RATE) * std::f64::consts::LOG2_E);
     *state = flush(sample * (1.0 - alpha) + *state * alpha);
     *state
 }

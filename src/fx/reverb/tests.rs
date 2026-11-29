@@ -1040,3 +1040,24 @@ fn enabling_shimmer_again_does_not_replay_its_old_audio() {
         assert_eq!(core.shimmer, [0.0; 2], "frame {i} after restart");
     }
 }
+
+#[test]
+fn hadamard_matches_scalar_reference_bit_for_bit() {
+    for seed in 0..16 {
+        let input: [f64; LINES] =
+            std::array::from_fn(|i| ((seed * 31 + i * 17) as f64 * 0.37).sin() * 1.5 - 0.13);
+        let mut actual = input;
+        hadamard(&mut actual);
+        let mut expected = input;
+        hadamard_scalar(&mut expected);
+        for i in 0..LINES {
+            assert_eq!(
+                actual[i].to_bits(),
+                expected[i].to_bits(),
+                "seed {seed}, lane {i}: {} vs {}",
+                actual[i],
+                expected[i]
+            );
+        }
+    }
+}

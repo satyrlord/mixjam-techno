@@ -405,6 +405,7 @@ pub(super) struct Meters {
     /// which reach 99% of a step in 300 ms, as a VU needle does.
     needle: [[f64; 2]; 2],
     needle_step: f64,
+    input_peak_hot: f32,
     input_peaks: [bool; 2],
     input_peak_counts: [u32; 2],
     loudness: Loudness,
@@ -426,6 +427,7 @@ impl Meters {
         Self {
             needle: [[0.0; 2]; 2],
             needle_step: 1.0 - pole(0.045_2),
+            input_peak_hot: db_to_gain(INPUT_PEAK_LAMP_DBFS) as f32,
             input_peaks: [false; 2],
             input_peak_counts: [0; 2],
             loudness: Loudness::new(),
@@ -444,7 +446,7 @@ impl Meters {
     }
     #[inline]
     pub(super) fn input(&mut self, left: f32, right: f32) {
-        let hot = db_to_gain(INPUT_PEAK_LAMP_DBFS) as f32;
+        let hot = self.input_peak_hot;
         for (channel, sample) in [left, right].into_iter().enumerate() {
             let [first, second] = &mut self.needle[channel];
             *first = flush(*first + (f64::from(sample.abs()) - *first) * self.needle_step);
@@ -452,12 +454,17 @@ impl Meters {
             self.input_peaks[channel] |= sample.abs() >= hot;
         }
     }
+    #[cfg_attr(not(test), allow(dead_code))]
     #[inline]
     pub(super) fn output(&mut self, left: f32, right: f32) {
+        self.output_with_phases(left, right, TruePeak::phases());
+    }
+    #[inline]
+    pub(super) fn output_with_phases(&mut self, left: f32, right: f32, phases: &[[f32; 4]; 32]) {
         self.loudness.push(left, right);
         let peak = self.true_peaks[0]
-            .push(left)
-            .max(self.true_peaks[1].push(right));
+            .push_with_phases(left, phases)
+            .max(self.true_peaks[1].push_with_phases(right, phases));
         self.block_peak = self.block_peak.max(peak);
         let (l, r) = (f64::from(left), f64::from(right));
         self.corr_lr = flush(self.corr_lr + (l * r - self.corr_lr) * self.corr_step);

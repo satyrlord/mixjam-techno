@@ -81,9 +81,14 @@ fn live_saturation_grouped_fir_matches_scalar_to_rounding_precision() {
         input.extend(sine(17_000.0, 0.9, 2000));
         input.extend(std::iter::repeat_n(0.0, 128));
         let shape = |x: f32| x / (1.0 + 4.0 * x * x).sqrt();
+        let tables = LiveSatTables {
+            outer: taps,
+            inner: &INNER,
+            avx2_fma: has_avx2_fma(),
+        };
         for (frame, sample) in input.into_iter().enumerate() {
-            let expected = scalar.process_live_saturation(sample, taps, false, shape);
-            let actual = grouped.process_live_saturation(sample, taps, true, shape);
+            let expected = scalar.process_live_with_tables(sample, tables, false, shape);
+            let actual = grouped.process_live_with_tables(sample, tables, true, shape);
             assert!(
                 (actual - expected).abs() <= 2e-6,
                 "frame {frame}: {actual} vs {expected}"
@@ -405,4 +410,32 @@ fn fast_audio_math_matches_std_within_tight_tolerance() {
             "tan({x}): {fast} vs {exact}"
         );
     }
+}
+
+#[test]
+fn halfband_taps_are_even_symmetric_and_dot_lanes_matches_dot() {
+    fn check<const N: usize>(taps: &[f32; N]) {
+        for i in 0..N / 2 {
+            assert_eq!(
+                taps[i].to_bits(),
+                taps[N - 1 - i].to_bits(),
+                "asymmetric tap at {i} for N={N}"
+            );
+        }
+        let hist: [f32; N] = std::array::from_fn(|i| ((i as f32) * 0.37).sin());
+        let expected = dot(taps, &hist);
+        let scalar = dot_symmetric_scalar(taps, &hist);
+        assert!(
+            (scalar - expected).abs() < 1e-6,
+            "N={N} scalar {scalar} vs {expected}"
+        );
+        let fast = dot_lanes(taps, &hist, has_avx2_fma());
+        assert!(
+            (fast - expected).abs() < 1e-6,
+            "N={N} dot_lanes {fast} vs {expected}"
+        );
+    }
+    check(&OUTER);
+    check(&INNER);
+    check(&halfband::<28>(6.0));
 }

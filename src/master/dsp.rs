@@ -15,6 +15,8 @@ pub(crate) fn prepare_tables() {
     TruePeak::prepare();
     crate::fx::oversample::prepare_tables();
     crate::drive::prepare_tables();
+    has_avx2_fma();
+    super::pedals::prepare_live_tables();
 }
 
 /// The mix rate, in frames per second.
@@ -96,6 +98,18 @@ pub(crate) fn flush32(value: f32) -> f32 {
     if value.abs() < 1e-30 { 0.0 } else { value }
 }
 
+#[inline(always)]
+fn wrap_inc(index: usize, cap: usize) -> usize {
+    let next = index + 1;
+    if next == cap { 0 } else { next }
+}
+
+#[inline(always)]
+fn wrap_add(index: usize, offset: usize, cap: usize) -> usize {
+    let sum = index + offset;
+    if sum >= cap { sum - cap } else { sum }
+}
+
 /// The smallest of the last `span` values pushed, `span` at most `N`: a
 /// queue of the values that can still become the smallest. The limiters
 /// keep the lowest gain need of their hold with it.
@@ -116,17 +130,22 @@ impl<const N: usize> MovingMin<N> {
         now: 0,
     };
 
+    #[inline]
     pub(crate) fn push(&mut self, value: f64, span: usize) -> f64 {
         // Expire before insertion: a full rising queue otherwise overwrites
         // its oldest value before its timestamp can be checked.
         while self.len > 0 && self.now.wrapping_sub(self.times[self.head]) as usize >= span {
-            self.head = (self.head + 1) % N;
+            self.head = wrap_inc(self.head, N);
             self.len -= 1;
         }
-        while self.len > 0 && self.values[(self.head + self.len - 1) % N] >= value {
+        while self.len > 0 {
+            let back = wrap_add(self.head, self.len - 1, N);
+            if self.values[back] < value {
+                break;
+            }
             self.len -= 1;
         }
-        let at = (self.head + self.len) % N;
+        let at = wrap_add(self.head, self.len, N);
         (self.values[at], self.times[at]) = (value, self.now);
         self.len += 1;
         self.now = self.now.wrapping_add(1);
@@ -295,20 +314,87 @@ fn dot<const N: usize>(a: &[f32; N], b: &[f32; N]) -> f32 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
-/// Four independent sums let the compiler vectorize the live saturation FIR.
 #[inline]
-fn dot_lanes<const N: usize>(a: &[f32; N], b: &[f32; N]) -> f32 {
-    let mut sums = [0.0; 4];
-    let (a, a_tail) = a.as_chunks::<4>();
-    let (b, b_tail) = b.as_chunks::<4>();
-    for (a, b) in a.iter().zip(b) {
-        sums[0] += a[0] * b[0];
-        sums[1] += a[1] * b[1];
-        sums[2] += a[2] * b[2];
-        sums[3] += a[3] * b[3];
+pub(crate) fn has_avx2_fma() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        static DETECTED: LazyLock<bool> = LazyLock::new(|| {
+            std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma")
+        });
+        *DETECTED
     }
-    let tail: f32 = a_tail.iter().zip(b_tail).map(|(a, b)| a * b).sum();
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        false
+    }
+}
+
+#[inline]
+fn dot_symmetric_scalar<const N: usize>(taps: &[f32; N], hist: &[f32; N]) -> f32 {
+    let half = N / 2;
+    let mut sums = [0.0_f32; 4];
+    let (t_chunks, t_tail) = taps[..half].as_chunks::<4>();
+    let mut i = 0;
+    for t in t_chunks {
+        let f = &hist[i..i + 4];
+        let r = &hist[N - 4 - i..N - i];
+        sums[0] += t[0] * (f[0] + r[3]);
+        sums[1] += t[1] * (f[1] + r[2]);
+        sums[2] += t[2] * (f[2] + r[1]);
+        sums[3] += t[3] * (f[3] + r[0]);
+        i += 4;
+    }
+    let mut tail = 0.0_f32;
+    for (k, &t) in t_tail.iter().enumerate() {
+        let j = i + k;
+        tail += t * (hist[j] + hist[N - 1 - j]);
+    }
     (sums[0] + sums[1]) + (sums[2] + sums[3]) + tail
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn dot_symmetric_avx2<const N: usize>(taps: &[f32; N], hist: &[f32; N]) -> f32 {
+    use std::arch::x86_64::*;
+    let half = N / 2;
+    let mut acc = _mm256_setzero_ps();
+    let mut i = 0;
+    while i + 8 <= half {
+        unsafe {
+            let t = _mm256_loadu_ps(taps.as_ptr().add(i));
+            let f = _mm256_loadu_ps(hist.as_ptr().add(i));
+            let r_raw = _mm256_loadu_ps(hist.as_ptr().add(N - 8 - i));
+            let r_swapped = _mm256_permute2f128_ps(r_raw, r_raw, 0x01);
+            let r = _mm256_permute_ps(r_swapped, 0x1B);
+            acc = _mm256_fmadd_ps(t, _mm256_add_ps(f, r), acc);
+        }
+        i += 8;
+    }
+    let hi = _mm256_extractf128_ps(acc, 1);
+    let lo = _mm256_castps256_ps128(acc);
+    let sum4 = _mm_add_ps(lo, hi);
+    let sum2 = _mm_add_ps(sum4, _mm_movehl_ps(sum4, sum4));
+    let sum1 = _mm_add_ss(sum2, _mm_shuffle_ps(sum2, sum2, 1));
+    let mut total = _mm_cvtss_f32(sum1);
+    while i < half {
+        total += taps[i] * (hist[i] + hist[N - 1 - i]);
+        i += 1;
+    }
+    total
+}
+
+/// Exploits even symmetry of halfband FIR taps (`taps[j] == taps[N - 1 - j]`)
+/// and dispatches to AVX2+FMA when available.
+#[inline]
+fn dot_lanes<const N: usize>(a: &[f32; N], b: &[f32; N], avx2_fma: bool) -> f32 {
+    const { assert!(N.is_multiple_of(2)) };
+    #[cfg(target_arch = "x86_64")]
+    if avx2_fma {
+        // SAFETY: `avx2_fma` was verified by `has_avx2_fma()`.
+        return unsafe { dot_symmetric_avx2(a, b) };
+    }
+    let _ = avx2_fma;
+    dot_symmetric_scalar(a, b)
 }
 
 /// The last `N` samples of a filter's input, newest first. Each sample is
@@ -821,7 +907,7 @@ impl<const TAPS: usize> Halfband<TAPS> {
     /// Two output samples for one input sample.
     #[inline]
     pub(crate) fn up(&mut self, taps: &[f32; TAPS], sample: f32) -> [f32; 2] {
-        self.up_filtered::<false, TAPS>(taps, sample)
+        self.up_filtered::<false, TAPS>(taps, sample, false)
     }
 
     #[inline]
@@ -829,23 +915,24 @@ impl<const TAPS: usize> Halfband<TAPS> {
         &mut self,
         taps: &[f32; USED],
         sample: f32,
+        avx2_fma: bool,
     ) -> [f32; 2] {
-        let dot = if GROUPED {
-            dot_lanes::<USED>
-        } else {
-            dot::<USED>
-        };
         let input = self
             .input
             .push(sample)
             .first_chunk()
             .expect("FIR taps fit the history");
-        [2.0 * dot(taps, input), input[USED / 2 - 1]]
+        let even = if GROUPED {
+            dot_lanes::<USED>(taps, input, avx2_fma)
+        } else {
+            dot::<USED>(taps, input)
+        };
+        [2.0 * even, input[USED / 2 - 1]]
     }
     /// One output sample for two input samples.
     #[inline]
     pub(crate) fn down(&mut self, taps: &[f32; TAPS], [even, odd]: [f32; 2]) -> f32 {
-        self.down_filtered::<false, TAPS>(taps, [even, odd])
+        self.down_filtered::<false, TAPS>(taps, [even, odd], false)
     }
 
     #[inline]
@@ -853,20 +940,29 @@ impl<const TAPS: usize> Halfband<TAPS> {
         &mut self,
         taps: &[f32; USED],
         [even, odd]: [f32; 2],
+        avx2_fma: bool,
     ) -> f32 {
-        let dot = if GROUPED {
-            dot_lanes::<USED>
-        } else {
-            dot::<USED>
-        };
         let even = self
             .even
             .push(even)
             .first_chunk()
             .expect("FIR taps fit the history");
         let odd = self.odd.push(odd);
-        dot(taps, even) + 0.5 * odd[USED / 2]
+        let sum = if GROUPED {
+            dot_lanes::<USED>(taps, even, avx2_fma)
+        } else {
+            dot::<USED>(taps, even)
+        };
+        sum + 0.5 * odd[USED / 2]
     }
+}
+
+/// Hoisted live saturation tables and CPU feature flag for block processing.
+#[derive(Clone, Copy)]
+pub(crate) struct LiveSatTables<'a, const TAPS: usize> {
+    pub(crate) outer: &'a [f32; TAPS],
+    pub(crate) inner: &'a [f32; 12],
+    pub(crate) avx2_fma: bool,
 }
 
 /// Runs a curve at four times the mix rate for one channel: two halfband
@@ -893,21 +989,27 @@ impl Oversampler {
     #[cfg(test)]
     #[inline]
     pub(crate) fn process(&mut self, sample: f32, curve: impl FnMut(f32) -> f32) -> f32 {
-        self.process_with_outer::<false, 64>(sample, &OUTER, curve)
+        self.process_with_outer::<false, 64>(sample, &OUTER, &INNER, false, curve)
     }
 
     #[inline]
-    pub(crate) fn process_live_saturation<const TAPS: usize>(
+    pub(crate) fn process_live_with_tables<const TAPS: usize>(
         &mut self,
         sample: f32,
-        outer: &[f32; TAPS],
+        tables: LiveSatTables<'_, TAPS>,
         nonlinear: bool,
         curve: impl FnMut(f32) -> f32,
     ) -> f32 {
         if nonlinear {
-            self.process_with_outer::<true, TAPS>(sample, outer, curve)
+            self.process_with_outer::<true, TAPS>(
+                sample,
+                tables.outer,
+                tables.inner,
+                tables.avx2_fma,
+                curve,
+            )
         } else {
-            self.process_with_outer::<false, TAPS>(sample, outer, curve)
+            self.process_with_outer::<false, TAPS>(sample, tables.outer, tables.inner, false, curve)
         }
     }
 
@@ -916,21 +1018,25 @@ impl Oversampler {
         &mut self,
         sample: f32,
         outer: &[f32; TAPS],
+        inner: &[f32; 12],
+        avx2_fma: bool,
         mut curve: impl FnMut(f32) -> f32,
     ) -> f32 {
-        let inner = &*INNER;
-        let [a, b] = self.outer.up_filtered::<GROUPED, TAPS>(outer, sample);
-        let [p0, p1] = self.inner.up_filtered::<GROUPED, 12>(inner, a);
-        let [p2, p3] = self.inner.up_filtered::<GROUPED, 12>(inner, b);
+        let [a, b] = self
+            .outer
+            .up_filtered::<GROUPED, TAPS>(outer, sample, avx2_fma);
+        let [p0, p1] = self.inner.up_filtered::<GROUPED, 12>(inner, a, avx2_fma);
+        let [p2, p3] = self.inner.up_filtered::<GROUPED, 12>(inner, b, avx2_fma);
         let c = self
             .inner
-            .down_filtered::<GROUPED, 12>(inner, [curve(p0), curve(p1)]);
+            .down_filtered::<GROUPED, 12>(inner, [curve(p0), curve(p1)], avx2_fma);
         let d = self
             .inner
-            .down_filtered::<GROUPED, 12>(inner, [curve(p2), curve(p3)]);
+            .down_filtered::<GROUPED, 12>(inner, [curve(p2), curve(p3)], avx2_fma);
         let pair = [self.held, c];
         self.held = d;
-        self.outer.down_filtered::<GROUPED, TAPS>(outer, pair)
+        self.outer
+            .down_filtered::<GROUPED, TAPS>(outer, pair, avx2_fma)
     }
 }
 
@@ -958,7 +1064,10 @@ impl<const N: usize> Delay<N> {
 
     #[inline]
     pub(crate) fn push(&mut self, sample: f32) -> f32 {
-        self.push_delayed(sample, N)
+        let out = self.buffer[self.position];
+        self.buffer[self.position] = sample;
+        self.position = wrap_inc(self.position, N);
+        out
     }
 
     /// Delay by up to the buffer's capacity, including zero frames.
@@ -968,14 +1077,15 @@ impl<const N: usize> Delay<N> {
         let out = if frames == 0 {
             sample
         } else {
-            self.buffer[(self.position + N - frames) % N]
+            let read = if self.position >= frames {
+                self.position - frames
+            } else {
+                self.position + N - frames
+            };
+            self.buffer[read]
         };
         self.buffer[self.position] = sample;
-        self.position = if self.position + 1 == N {
-            0
-        } else {
-            self.position + 1
-        };
+        self.position = wrap_inc(self.position, N);
         out
     }
 }
@@ -1011,6 +1121,10 @@ impl TruePeak {
         LazyLock::force(&PHASES);
     }
 
+    pub(crate) fn phases() -> &'static [[f32; 4]; 32] {
+        &PHASES
+    }
+
     /// The interval that `push` measures starts this many frames before
     /// the sample it takes.
     pub(crate) const DELAY: usize = 16;
@@ -1027,9 +1141,14 @@ impl TruePeak {
     /// sample `DELAY` frames ago to the next one, both samples included.
     #[inline]
     pub(crate) fn push(&mut self, sample: f32) -> f32 {
+        self.push_with_phases(sample, &PHASES)
+    }
+
+    #[inline]
+    pub(crate) fn push_with_phases(&mut self, sample: f32, phase_taps: &[[f32; 4]; 32]) -> f32 {
         let history = self.history.push(sample);
         let mut phases = [0.0_f32; 4];
-        for (&sample, taps) in history.iter().zip(PHASES.iter()) {
+        for (&sample, taps) in history.iter().zip(phase_taps.iter()) {
             for (phase, tap) in phases.iter_mut().zip(taps) {
                 *phase += sample * tap;
             }

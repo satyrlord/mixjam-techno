@@ -5,9 +5,9 @@
 //! Offline renders keep exact integer dry-path latency compensation (`latency_samples()`)
 //! across all active buses and pass all returns through 4x true-peak safety limiting,
 //! followed by the post-limiter ducker aligned to the return output time.
-use super::parts::{Ducker, Line, SafetyLimiter, ceiling_with_gr};
+use super::parts::{Ducker, Line, SafetyLimiter, ceiling_with_gain};
 use super::{BUSES, FxBus, FxBuses, Module, RenderQuality, delay, distortion, reverb};
-use crate::master::dsp::Smoothed;
+use crate::master::dsp::{Smoothed, gain_to_db};
 use crate::master::{FxBusMeterReading, MasterControl};
 use std::sync::Arc;
 
@@ -290,9 +290,9 @@ impl Bus {
             }
             None => self.level.next(),
         };
-        let (lim_l, lim_r, lim_gr) = match (self.kind, self.quality) {
+        let (lim_l, lim_r, lim_gain) = match (self.kind, self.quality) {
             (Kind::Drive, RenderQuality::Live) => {
-                ceiling_with_gr(wet_l * level, wet_r * level, self.settings.limiter)
+                ceiling_with_gain(wet_l * level, wet_r * level, self.settings.limiter)
             }
             _ => self.limiter.process_quality(
                 wet_l * level,
@@ -303,7 +303,7 @@ impl Bus {
         };
         let aligned_l = delay_sample(&mut self.pad[0], lim_l, self.pad_frames);
         let aligned_r = delay_sample(&mut self.pad[1], lim_r, self.pad_frames);
-        (aligned_l, aligned_r, lim_gr)
+        (aligned_l, aligned_r, lim_gain)
     }
 
     #[inline]
@@ -351,7 +351,69 @@ impl Bus {
         }
     }
 
-    /// Returns `(left, right, ducker_gr_db, limiter_gr_db)`.
+    #[inline]
+    fn is_live_steady(&self) -> bool {
+        self.awake && self.cut == 0 && self.pad_frames == 0
+    }
+
+    #[inline]
+    fn gate_input(&mut self, left: f64, right: f64) -> (f64, f64, bool) {
+        let gate = self.input.next();
+        let (left, right) = (left * gate, right * gate);
+        (left, right, left != 0.0 || right != 0.0)
+    }
+
+    #[inline]
+    fn duck_wet(&mut self, key_l: f64, key_r: f64) -> (f64, f64) {
+        let (duck_gain, raw_duck_gr) = self.ducker.gain_at(
+            key_l,
+            key_r,
+            self.duck_amount.next(),
+            self.duck_threshold_db.next(),
+        );
+        let duck_gr = if self.bypass { 0.0 } else { raw_duck_gr };
+        (duck_gain, duck_gr)
+    }
+
+    /// Returns `(left, right, ducker_gr_db, limiter_gain)`.
+    #[inline]
+    fn step_live_frame<const KIND: u8>(
+        &mut self,
+        left: f64,
+        right: f64,
+        key: Option<(f64, f64)>,
+        bpm: f64,
+    ) -> (f64, f64, f64, f64) {
+        let (left, right, fed) = self.gate_input(left, right);
+        let (wet_l, wet_r) = match KIND {
+            1 => self
+                .delay
+                .process_with_quality(left, right, RenderQuality::Live),
+            2 => self
+                .reverb
+                .process_with_quality(left, right, RenderQuality::Live),
+            _ => self
+                .drive
+                .process_with_quality(left, right, RenderQuality::Live),
+        };
+        let level = self.level.next();
+        let (lim_l, lim_r, lim_gain) = if KIND == 3 {
+            ceiling_with_gain(wet_l * level, wet_r * level, self.settings.limiter)
+        } else {
+            self.limiter.process_quality(
+                wet_l * level,
+                wet_r * level,
+                self.settings.limiter,
+                RenderQuality::Live,
+            )
+        };
+        let (key_l, key_r) = key.unwrap_or((left, right));
+        let (duck_gain, duck_gr) = self.duck_wet(key_l, key_r);
+        self.update_sleep(fed, bpm);
+        (lim_l * duck_gain, lim_r * duck_gain, duck_gr, lim_gain)
+    }
+
+    /// Returns `(left, right, ducker_gr_db, limiter_gain)`.
     #[inline]
     fn process(
         &mut self,
@@ -361,9 +423,7 @@ impl Bus {
         lane: Option<f64>,
         bpm: f64,
     ) -> (f64, f64, f64, f64) {
-        let gate = self.input.next();
-        let (left, right) = (left * gate, right * gate);
-        let fed = left != 0.0 || right != 0.0;
+        let (left, right, fed) = self.gate_input(left, right);
         // The live effect taps already compensate for limiter lookahead.
         // Offline, the wet padding and dry delay put both on the same clock.
         let key_latency = match self.quality {
@@ -375,23 +435,17 @@ impl Bus {
         let key_r = delay_sample(&mut self.key_delay[1], raw_key_r, key_latency);
 
         if !self.ensure_awake(fed) {
-            return (0.0, 0.0, 0.0, 0.0);
+            return (0.0, 0.0, 0.0, 1.0);
         }
         let (wet_l, wet_r) = self.process_effect(left, right);
-        let (aligned_l, aligned_r, lim_gr) = self.limit_and_align(wet_l, wet_r, lane);
-        let (duck_gain, raw_duck_gr) = self.ducker.gain_at(
-            key_l,
-            key_r,
-            self.duck_amount.next(),
-            self.duck_threshold_db.next(),
-        );
-        let duck_gr = if self.bypass { 0.0 } else { raw_duck_gr };
+        let (aligned_l, aligned_r, lim_gain) = self.limit_and_align(wet_l, wet_r, lane);
+        let (duck_gain, duck_gr) = self.duck_wet(key_l, key_r);
         let mut out = (aligned_l * duck_gain, aligned_r * duck_gain);
         if !self.apply_cut(&mut out, bpm) {
-            return (0.0, 0.0, 0.0, 0.0);
+            return (0.0, 0.0, 0.0, 1.0);
         }
         self.update_sleep(fed, bpm);
-        (out.0, out.1, duck_gr, lim_gr)
+        (out.0, out.1, duck_gr, lim_gain)
     }
 }
 
@@ -442,36 +496,52 @@ fn lane_at(lanes: Lanes<'_>, bus: usize, frame: usize, offset: isize) -> Option<
     })
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Clone, Copy)]
 struct BusMeterAcc {
     peak_l: f64,
     peak_r: f64,
     sum_sq_l: f64,
     sum_sq_r: f64,
     duck_gr_db: f64,
-    lim_gr_db: f64,
+    min_lim_gain: f64,
 }
 
 impl BusMeterAcc {
+    const fn new() -> Self {
+        Self {
+            peak_l: 0.0,
+            peak_r: 0.0,
+            sum_sq_l: 0.0,
+            sum_sq_r: 0.0,
+            duck_gr_db: 0.0,
+            min_lim_gain: 1.0,
+        }
+    }
+
     #[inline]
-    fn record(&mut self, l: f64, r: f64, duck_gr: f64, lim_gr: f64) {
+    fn record(&mut self, l: f64, r: f64, duck_gr: f64, lim_gain: f64) {
         self.peak_l = self.peak_l.max(l.abs());
         self.peak_r = self.peak_r.max(r.abs());
         self.sum_sq_l += l * l;
         self.sum_sq_r += r * r;
         self.duck_gr_db = self.duck_gr_db.max(duck_gr);
-        self.lim_gr_db = self.lim_gr_db.max(lim_gr);
+        self.min_lim_gain = self.min_lim_gain.min(lim_gain);
     }
 
     fn finish(self, frames: usize, tail_active: bool) -> FxBusMeterReading {
         let n = frames.max(1) as f64;
+        let limiter_gr_db = if self.min_lim_gain < 1.0 {
+            (-gain_to_db(self.min_lim_gain) as f32).max(0.0)
+        } else {
+            0.0
+        };
         FxBusMeterReading {
             peak_l: self.peak_l as f32,
             peak_r: self.peak_r as f32,
             rms_l: (self.sum_sq_l / n).sqrt() as f32,
             rms_r: (self.sum_sq_r / n).sqrt() as f32,
             ducker_gr_db: self.duck_gr_db as f32,
-            limiter_gr_db: self.lim_gr_db as f32,
+            limiter_gr_db,
             tail_active,
         }
     }
@@ -608,7 +678,7 @@ impl ReturnsProcessor {
         self.poll();
         let solo_mask = self.control.as_ref().map_or(0, |(c, ..)| c.fx_solo_mask());
         let frames = block.len() / 2;
-        let mut meters = [BusMeterAcc::default(); BUSES];
+        let mut meters = [BusMeterAcc::new(); BUSES];
         if sends.is_some() || self.ringing() {
             let inputs = ReturnInputs {
                 sends,
@@ -660,9 +730,21 @@ impl ReturnsProcessor {
         sum: &mut [[f64; 2]],
     ) {
         for index in 0..BUSES {
+            if self.buses[index].kind == Kind::Empty && !self.buses[index].awake {
+                self.buses[index].slept += sum.len() as u64;
+                continue;
+            }
             let audible = inputs.solo_mask == 0 || (inputs.solo_mask & (1 << index)) != 0;
-            for (at, sum) in sum.iter_mut().enumerate() {
-                let (l, r, duck_gr, lim_gr) = self.bus_frame(
+            let ctx = LiveChunkCtx {
+                index,
+                first,
+                inputs,
+                audible,
+                bpm: self.bpm,
+            };
+            let done = self.try_live_chunk(&mut slots[index], &mut meters[index], sum, ctx);
+            for (at, sum) in sum.iter_mut().enumerate().skip(done) {
+                let (l, r, duck_gr, lim_gain) = self.bus_frame(
                     index,
                     first + at,
                     inputs.sends,
@@ -670,12 +752,34 @@ impl ReturnsProcessor {
                     &mut slots[index],
                     inputs.lanes,
                 );
-                meters[index].record(l, r, duck_gr, lim_gr);
+                meters[index].record(l, r, duck_gr, lim_gain);
                 if audible {
                     sum[0] += l;
                     sum[1] += r;
                 }
             }
+        }
+    }
+
+    fn try_live_chunk(
+        &mut self,
+        slot: &mut KeySlot,
+        meter: &mut BusMeterAcc,
+        sum: &mut [[f64; 2]],
+        ctx: LiveChunkCtx<'_>,
+    ) -> usize {
+        let bus = &mut self.buses[ctx.index];
+        if self.quality != RenderQuality::Live
+            || ctx.inputs.lanes.is_some()
+            || !bus.is_live_steady()
+        {
+            return 0;
+        }
+        match bus.kind {
+            Kind::Delay => process_live_chunk::<1>(bus, slot, meter, sum, ctx),
+            Kind::Reverb => process_live_chunk::<2>(bus, slot, meter, sum, ctx),
+            Kind::Drive => process_live_chunk::<3>(bus, slot, meter, sum, ctx),
+            Kind::Empty => 0,
         }
     }
 
@@ -753,7 +857,7 @@ impl ReturnsProcessor {
         self.poll();
         returns.fill(0.0);
         let frames = returns.len() / (2 * BUSES);
-        let mut meters = [BusMeterAcc::default(); BUSES];
+        let mut meters = [BusMeterAcc::new(); BUSES];
         if sends.is_none() && !self.ringing() {
             self.sleep_through(frames);
             self.publish_meters(&meters, frames);
@@ -780,6 +884,50 @@ impl ReturnsProcessor {
         }
         self.publish_meters(&meters, frames);
     }
+}
+
+struct LiveChunkCtx<'a> {
+    index: usize,
+    first: usize,
+    inputs: &'a ReturnInputs<'a>,
+    audible: bool,
+    bpm: f64,
+}
+
+#[inline]
+fn send_pair(sends: Option<&[f32]>, frame: usize, index: usize) -> (f64, f64) {
+    match sends {
+        Some(sends) => {
+            let at = frame * 2 * BUSES + index * 2;
+            (f64::from(sends[at]), f64::from(sends[at + 1]))
+        }
+        None => (0.0, 0.0),
+    }
+}
+
+fn process_live_chunk<const KIND: u8>(
+    bus: &mut Bus,
+    slot: &mut KeySlot,
+    meter: &mut BusMeterAcc,
+    sum: &mut [[f64; 2]],
+    ctx: LiveChunkCtx<'_>,
+) -> usize {
+    let duck_key = bus.duck_key();
+    for (at, out) in sum.iter_mut().enumerate() {
+        let frame = ctx.first + at;
+        let (left, right) = send_pair(ctx.inputs.sends, frame, ctx.index);
+        let key = slot.frame(&ctx.inputs.keys, duck_key, frame);
+        let (l, r, duck_gr, lim_gain) = bus.step_live_frame::<KIND>(left, right, key, ctx.bpm);
+        meter.record(l, r, duck_gr, lim_gain);
+        if ctx.audible {
+            out[0] += l;
+            out[1] += r;
+        }
+        if !bus.awake || bus.cut != 0 {
+            return at + 1;
+        }
+    }
+    sum.len()
 }
 
 struct KeySlot {
