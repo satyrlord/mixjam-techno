@@ -3,9 +3,10 @@
 MixJam Techno is a native Rust loop sequencer for Windows. With it, you can do
 these tasks:
 
-- Arrange WAV samples on up to 64 tracks at 120, 125, 130, 135, 140, 160, or
-  180 BPM.
-- Mix them with a channel EQ and four FX buses.
+- Arrange WAV samples on up to 64 tracks at these BPM values: 120, 125, 130,
+  135, 140, 160, or 180.
+- Mix tracks with a channel strip (EQ, drive, compressor, stereo width,
+  filter, and ducker) and four FX buses.
 - Master them on a pedalboard, and export a stereo WAV.
 
 The editor also opens MixJam v7 `.mixjam` projects and some legacy `.mix` song

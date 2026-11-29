@@ -19,7 +19,7 @@ A staged link or copy must pass the WAV and digest checks before it replaces an
 output. The tool renders missing or damaged entries again. A failed lane render
 keeps that lane's previous WAV. Use `--no-cache` to render every lane.
 
-Caching needs these conditions:
+The lane cache needs these conditions:
 
 - The song is format 18 to 29.
 - The song has directly linked, absolute, imported WAV paths with a source

@@ -69,12 +69,22 @@ file is different. The major number of the package version must be equal to
 python tools/check-rust-format.py
 python -m unittest discover -s tools/tests -v
 npm run lint:md
+python tools/check-markdown-links.py
 ~~~
 
 `npm run lint:md` runs markdownlint-cli2 on each Markdown file that Git tracks
 or does not ignore. `.markdownlint-cli2.jsonc` holds the rules. Prose lines
 have a maximum of 80 columns. Tables, code blocks, and headings have no limit.
 `npm run lint:md:fix` corrects the issues that have an automatic fix.
+
+`tools/check-markdown-links.py` checks the relative links in the same files. A
+link fails if its target does not exist, Git ignores it, or it is outside the
+repository. A link to a local drive path also fails. A `#fragment` must be the
+GitHub anchor of a heading in the target. A chat file (`SKILL.md`, `AGENTS.md`,
+`CLAUDE.md`, `copilot-instructions.md`, or an agent, prompt, or instruction
+file) must not link to a `#fragment`. The VS Code check of those files reads
+the fragment as part of the file name. Link the file, and name the section in
+the text.
 
 The format check passes some code that rustfmt does not format:
 
@@ -89,29 +99,20 @@ The format check passes some code that rustfmt does not format:
 follows its `#[path]` test modules. `tools/check-rust-format.py` formats each
 tracked or new Rust file separately, and reports each region that rustfmt
 skips. Thus it also checks a file that only `include!` reaches. Split a long
-literal with `\` line continuations, so that each line fits in 100 columns.
+literal with `\` line continuations, so each line fits in 100 columns.
 
 The Python tests check these items:
 
-- The Rust literal handling of the format checker.
+- The Rust literal check of the format checker.
 - The raster asset check.
+- The Markdown link check.
 - The song tools in `tools/song/`.
 - The Album Review lookup tool in `tools/album-review/`, offline.
 - The byte preservation of the pinned font assets through the Git line-ending
   conversion.
-- The `.mixjam` projection that artifact verification uses.
+- The `.mixjam` projection (formats 8 through 29 to schema-4 JSON) in
+  `tools/runtime/mixjam_song.py`.
 - The change measurements of `tools/measure-change.py`.
-
-The projection reads formats 8 through 29. When a verification script writes a
-schema-4 JSON project for a render, the projection keeps these items:
-
-- The sections, the master pedalboard and its bypass.
-- The FX buses and their return lanes, the sends, and the automation.
-- The channel EQs, and the clip fades, pitch, and reverse.
-- The lane duckers, drives, compressors, widths, and Filter settings.
-- The master keys and the FX keys.
-
-It gives the Booster pedals their format-16 keys.
 
 ### Change measurements
 

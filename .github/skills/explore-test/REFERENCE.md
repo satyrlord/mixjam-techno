@@ -1,6 +1,6 @@
 # Explore-test reference
 
-Read this file when [SKILL.md](SKILL.md) points to a section.
+When [SKILL.md](SKILL.md) points to a section, read that section.
 
 ## Contents
 
@@ -76,4 +76,4 @@ Give each issue these fields:
 - Result: what happened, and what you expected.
 - Evidence: the path of the screenshot, the `state` reply, or the script output.
 
-Do not write a fix in the report unless the owner asked for a fix.
+Unless the owner asked for a fix, do not write a fix in the report.

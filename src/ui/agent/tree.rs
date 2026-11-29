@@ -177,7 +177,7 @@ pub(super) fn find(
     match index {
         Some(index) => found.get(index).copied().cloned().ok_or_else(|| {
             format!(
-                "Only {} controls are named \"{target}\"; index counts from 0.",
+                "Only {} controls are named \"{target}\". Index counts from 0.",
                 found.len()
             )
         }),

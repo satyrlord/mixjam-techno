@@ -25,15 +25,15 @@ pub use views::{busy, position_tick, sample_view, song_view, transport, unloaded
 pub const DEFAULT_PORT: u16 = 47800;
 
 pub const HELP: &str = "\
-MixJam Techno agent control. Start the app with `gui --agent` or
+MixJam Techno agent control. Start the application with `gui --agent` or
 `gui --agent-port PORT`. Send one request per call:
-`mixjam-techno agent COMMAND [name=value ...]`. A value is
-JSON when it parses as JSON, otherwise text. `agent -` reads requests from
-standard input, one per line, and stops at the first failure. A line can also
-be a JSON object: {\"command\":\"place\",\"sample\":12,\"track\":1,\"bar\":1}.
-Quote a value that has spaces: target=\"Track 5 gain\", clips=\"[1, 2]\".
-Each reply is one JSON object with \"ok\". Tracks and bars count from 1.
-One bar has 256 ticks. Screen positions are in points from the top left.
+`mixjam-techno agent [--port PORT] COMMAND [name=value ...]`. A value is JSON
+when it parses as JSON, otherwise text. `agent -` reads requests from standard
+input, one per line, and stops at the first failure. A line can also be a JSON
+object: {\"command\":\"place\",\"sample\":12,\"track\":1,\"bar\":1}. Quote a value
+that has spaces: target=\"Track 5 gain\", clips=\"[1, 2]\". Each reply is one
+JSON object with \"ok\". Tracks and bars count from 1. One bar has 256 ticks.
+Screen positions are in points from the top left.
 
 Read
   state                  Song, transport, selection, open windows, modal,
@@ -41,7 +41,7 @@ Read
   samples [search= group= library= offset= limit=]   Sounds in the library.
   ui [all=true window= contains=]   Controls on screen. all=true adds text and
                          disabled controls. window= takes a window or modal title.
-                         The reply names the control that has the keyboard focus.
+                         The reply names the control that has keyboard focus.
   screenshot path=FILE.png   The reply has pixels_per_point for positions.
   wait [ms=N | idle=true timeout_ms=N]   idle waits for a scan or export.
 
@@ -62,63 +62,62 @@ Arrangement (the lanes have no separate controls)
   delete_clips clips=[ID,...]
   select [clips=[ID,...]] [sample=ID|NAME]   The selected sound feeds the tools.
   seek bar=N|tick=N
-  set_loop first_bar=N last_bar=N   Omit both to turn the loop off.
+  set_loop first_bar=N last_bar=N   Omit both to disable the loop.
   set_sections sections=[{\"bar\":N,\"name\":\"Intro\"},...]
-                         Replace the song's sections; [] removes them. Each
-                         section starts at its bar (or \"tick\") and lasts until
-                         the next one. Names are 1 to 48 characters.
+                         Replace the song's sections. Pass [] to remove them.
+                         Each section starts at its bar (or \"tick\") and
+                         lasts until the next one. Names are 1 to 48 characters.
   automate track=N lane=volume|send1..send4|filter|pan|repeat|repeatgate|pitch|compression
                          points=[[BAR,VALUE],...]
-                         Replace one automation lane of a track; [] clears it.
-                         Volume is dB over the fader, -60 (silence) to 6;
-                         a send is 0 to 1 and replaces its knob; the filter
-                         is -1 (low-pass) to 1 (high-pass), open at 0; the
-                         pan is -1 (left) to 1 (right), center at 0, and
-                         replaces the pan knob. Repeat is 0 (off), or 4, 8,
-                         16, 32, or 64 to repeat 1/4 to 1/64 notes of the
-                         track's sound from where it turns on; it holds each
-                         value until the next point and is off before the
-                         first. Repeat gate is 5 to 100, the percent of each
-                         repeat that sounds before it falls silent; it holds
-                         each value like Repeat and is 100 before the first.
-                         Pitch is cents, -4800 to 2400, added to each clip's
-                         pitch as a speed change, like a tape: -1200 plays
-                         an octave down at half speed, so a fall to -4800
-                         is a tape-stop. It is 0 before the first point.
-                         Compression is 0 to 100 percent of the track
-                         compressor. It applies while the compressor is on.
+                         Replace one automation lane of a track. Pass [] to
+                         clear it. Volume is dB over the fader, -60 (silence)
+                         to 6. A send is 0 to 1 and replaces its knob. The
+                         filter is -1 (low-pass) to 1 (high-pass), open at 0.
+                         The pan is -1 (left) to 1 (right), center at 0, and
+                         replaces the pan knob. Repeat is 0 (off), or 4, 8, 16,
+                         32, or 64 to repeat 1/4 to 1/64 notes of the track's
+                         sound from where it starts. It holds each value until
+                         the next point and stays off before the first. Repeat
+                         gate is 5 to 100, the percent of each repeat that
+                         sounds before stopping. It holds each value like Repeat
+                         and stays 100 before the first. Pitch is cents, -4800
+                         to 2400, added to each clip's pitch as a varispeed
+                         change: -1200 plays an octave down at half speed, so a
+                         fall to -4800 is a tape-stop. It stays 0 before the
+                         first point. Compression is 0 to 100 percent of the
+                         track compressor and applies while it is active.
   automate bus=N lane=return points=[[BAR,VALUE],...]
-                         Replace FX bus N's return lane (1 to 4); [] clears
-                         it. The return is 0 to 2 (1 is 100%, 2 about +6 dB)
-                         and replaces the bus's Return knob.
+                         Replace FX bus N's return lane (1 to 4). Pass [] to
+                         clear it. The return is 0 to 2 (1 is 100%, 2 about
+                         +6 dB) and replaces the bus's Return knob.
   clip clip=ID [gain_db= offset_frames= length_ticks= fade_in_ticks=
                          fade_in_curve= fade_out_ticks= fade_out_curve=
                          pitch_cents= reverse=true|false]
-                         Change one clip; a field left out keeps its value.
-                         gain_db is -60 (silence) to 6; state reports gain as
-                         amplitude. offset_frames skips that many source frames.
-                         Curves are linear, equal-power, or exponential. The
-                         fade out ends where the clip's sound ends. Pitch is
-                         -2400 to 2400 cents and keeps the timing. reverse
-                         plays the clip's slice backwards within the clip.
-                         Use move_clips to move a clip.
+                         Change one clip. Omitted fields keep their values.
+                         gain_db is -60 (silence) to 6, and state reports gain
+                         as amplitude. offset_frames skips source frames. Curves
+                         are linear, equal-power, or exponential. The fade out
+                         ends where the clip's sound ends. Pitch is -2400 to
+                         2400 cents and keeps the timing. reverse plays the
+                         clip's slice backwards within the clip. Use move_clips
+                         to move a clip.
 
 Libraries
   libraries              The library folders in order, and why any did not load.
   set_libraries folders=[\"PATH\",...] [fallback_bpm=N]   Replace the list with
                          1 to 9 folders and scan them, as the Sample libraries
-                         window does. The sounds change when the scan ends;
-                         `wait idle=true` waits for it.
+                         window does. The sounds update when the scan ends. Use
+                         `wait idle=true` to wait for completion.
 
-Album Review (reviews of albums and of your own songs; no window needed)
+Album Review (reviews of albums and of your own songs, without opening the Album Review window)
   reviews [search= artist= tag= energy= kind= sort= offset= limit=]
-                         The reviews, each with its genre tags and track
-                         count. search= looks in titles, artists, and genre
-                         tags; artist= is part of a name; tag= is a genre or
-                         track tag; energy= is low, mid, high, or peak; kind=
-                         is reference or own. A track filter keeps a review
-                         with one such track. sort= is year, year_desc,
-                         artist, title, or tracks.
+                         The reviews, each with its genre tags and track count.
+                         search= looks in titles, artists, and genre tags.
+                         artist= is part of a name. tag= is a genre or track
+                         tag. energy= is low, mid, high, or peak. kind= is
+                         reference or own. A track filter keeps a review with
+                         one such track. sort= is year, year_desc, artist,
+                         title, or tracks.
   review id=             One review in full: metadata, overview, links, and
                          each track with its energy, tags, role, and events.
   review_tracks [id= artist= tag= energy= kind= offset= limit=]
@@ -134,7 +133,7 @@ Other
   capture [reason=]      Save the last 30 seconds that playback sent to the
                          audio device, as F12 does: device.wav, source.wav,
                          and state.json in a new diagnostics/<local time>
-                         folder of the data folder. The reply has the folder
+                         folder of the data folder. The reply gives the folder
                          and the state.
   quit                   Close the window. Unsaved work opens the save modal.
 

@@ -22,7 +22,7 @@ pedal keys are:
 | `softClip` | `amount` from 0 to 6 dB and `ceiling` from -6 to 0 dBFS |
 | `tube` | `drive` from 0 to 10 and `mix` from 0 to 100 percent |
 | `trimEq` | `highPass` from 10 to 40 Hz, and `mud` and `harsh` from -3 to 0 dB |
-| `busCompressor` | `threshold` from -30 to 0 dBFS, `ratio` from 1.5 to 10, `attack` from 0.1 to 100 ms, `release` from 50 to 1200 ms, and `key` |
+| `busCompressor` | `threshold` (-30 to 0 dBFS), `ratio` (1.5 to 10), `attack` (0.1 to 100 ms), `release` (50 to 1200 ms), `key` |
 | `maximizer` | `boost` from 0 to 25 percent |
 | `liftEq` | `low` and `air` from 0 to 2 dB |
 | `tape` | `drive` from 0 to 10 and `speed`, 15 or 30 inches per second |
@@ -43,7 +43,7 @@ Version 28 adds these saved values:
 | `busCompressor` | `makeupDb` | 0 to 12 dB | 0 dB |
 | `limiter` | `style` | `transparent`, `punchy`, `modern` | `transparent` |
 
-Earlier songs reject these keys, including explicit defaults. The reader uses
+Earlier songs reject these keys, also when set to defaults. The reader uses
 the defaults for missing keys. The writer omits values at their defaults.
 Playback and export use these values. At their defaults, the Bus compressor
 has no sidechain filter, no dry blend, and no makeup gain.
@@ -83,9 +83,9 @@ A `module` is one of these:
 
 - `{"type": "empty"}`.
 - `echoform-delay`, with every setting under the version-7 names (`mode`,
-  `divisionL`, `timeMsL`, `feedback`, and so on).
+  `divisionL`, `timeMsL`, `feedback`, and the remaining delay keys).
 - `aetherform-reverb`, with every setting under the version-7 names
-  (`spaceModel`, `preDelayMs`, `decaySeconds`, and so on).
+  (`spaceModel`, `preDelayMs`, `decaySeconds`, and the remaining reverb keys).
 - From version 25, `emberform-drive`. Versions 24 and earlier reject it.
 
 `emberform-drive` holds these settings:
@@ -146,9 +146,9 @@ of the slice. If the source is shorter than the slice, silence fills the start
 of the placement. A placement that plays forward omits `reverse`. Versions 22
 and earlier reject it.
 
-Fades, pitch, and gain apply in the time of the placement. The fade in starts at
-the start of the placement, and the fade out ends at its end. Placements load in
-`id` order.
+Fades, pitch, and gain apply in the time of the placement. The fade-in starts at
+the start of the placement, and the fade-out ends at its end. Placements load
+in `id` order.
 
 A placement names audio by ID. Product catalog IDs resolve through
 `libraries`. Other IDs resolve through `samples`. `samples` links each used

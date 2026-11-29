@@ -129,7 +129,7 @@ class Verifier:
             if self.root.exists():
                 raise ValueError(f'Artifact folder already exists: {self.root}')
             if args.clean and self.root in self.report_path.parents:
-                raise ValueError('--clean would delete a report inside the artifact folder.')
+                raise ValueError('--clean deletes a report inside the artifact folder.')
             self.root.mkdir(parents=True)
         self.env = os.environ.copy()
         # Host reference media and capture settings must not reach the copied executable.

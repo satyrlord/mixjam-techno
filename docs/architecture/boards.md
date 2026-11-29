@@ -25,9 +25,10 @@ row of Mute and Solo, above polarity. The Bypass of the Master strip is under
 its meter, which `master::strip_meter` draws from the same `Metering` sample
 and OVER latch as Mastering. The two buttons show the project state.
 
-`src/ui/eq.rs` owns the Channel Strip window. The frontend keeps the track that
-the window shows. The window edits copies of the EQ, Drive, compressor, stereo
-width, automated filter, and ducker settings. It sends the changes through
+`src/ui/eq.rs`, with `src/ui/eq/bays.rs` and `src/ui/eq/scopes.rs`, owns the
+Channel Strip window. The frontend keeps the track that the window shows. The
+window edits copies of the EQ, Drive, compressor, stereo width, automated
+filter, and ducker settings. It sends the changes through
 `EditCommand::SetTrack`. The scope row plots three views:
 
 - The channel EQ response, which the Inspector also shows.
@@ -39,7 +40,7 @@ The toolbar of the Mixer holds Export tracks, which asks for a folder through
 
 ## Mixer controls and materials
 
-Each strip change goes through `apply_mixer_changes` in `src/ui/view/boards.rs`.
+Each strip change uses `apply_mixer_changes` in `src/ui/view/boards.rs`.
 It edits only the `TrackMix` of that track (level, polarity, pan, switches, and
 sends), so views never clone a whole `Track` each frame:
 
@@ -50,8 +51,10 @@ sends), so views never clone a whole `Track` each frame:
 - The buses go as `SetEffects`, and the board goes as `SetMaster`.
 
 Backend rules such as `TrackMix::silence` (Muted, No output, or Solo elsewhere)
-and `Track::processing_on` own mute, solo, and EQ status. The render, lane
-headers, overview, and strips all read those rules.
+and `Track::processing_on` own mute, solo, and channel-processing state (EQ,
+drive, compressor, width, `mono_below_hz`, `filter_resonance`, `filter_slope`,
+and ducker). The render, lane headers, overview, and strips all read those
+rules.
 
 Native controls paint live labels, dB values, rail marks, pan, routing,
 polarity, focus, and hover. Gain uses a piecewise dB taper, with 72% of the
@@ -71,12 +74,14 @@ keeps Master available.
 ## FX returns board
 
 `src/ui/fx.rs` owns the FX returns board. `src/ui/fx/` draws four cards with
-effect and preset choices, macro dials, a return level, and switches. The Edit
-button on a card opens FX deep edit, which holds the full settings, the scope
-for Delay, Drive, or Reverb, and Clear tail. Populated cards also offer Clear
-tail. The board and the editor send settings through the session as edits.
-Clear tail calls the session separately. The Edit button on a Mixer return
-strip shows the FX returns board and brings that bus into view.
+effect and preset choices, macro dials, a return level, and switches including
+monitoring `Solo` (`bus_solo`, `CardAction::ToggleSolo`, and
+`Session::toggle_fx_solo`). The Edit button on a card opens FX deep edit, which
+holds the full settings, the scope for Delay, Drive, or Reverb, `Solo`, and
+Clear tail. Populated cards also offer Clear tail. The board and the editor
+send settings through the session as edits. Clear tail calls the session
+separately. The Edit button on a Mixer return strip shows the FX returns board
+and scrolls to that bus.
 
 ## The lower panel
 
@@ -91,6 +96,7 @@ board:
 
 - Mastering: its preset, Bypass all, status, and help.
 - Mixer: Export tracks….
+- FX returns: Clear all FX tails.
 - Step synth: Notes and Effects, its undo and redo keys, Import details, and
   help. Its messages show in the status bar.
 

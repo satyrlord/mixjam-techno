@@ -121,7 +121,7 @@ Keyboard focus changes their one-point border to Mixer Amber. It also adds a
 two-point Mixer Ink ring, because amber alone is not legible on ivory. The
 gain rail, pan rail, and value field show the same ink ring or a cream edge.
 Each 28 by 24-point Mixer M/S/L/R button pairs its letter with a 12 by
-2-point indicator bar, using Accent when on and Muted when off. Arrangement
+2-point indicator bar. It uses Accent when on and Muted when off. Arrangement
 lane headers keep small square M and S switches that fill Coral and Accent
 when on, plus a small pan knob. Both expose the same checked state and an
 on/off tooltip for the track. Lane controls show keyboard focus. A lane edit
@@ -143,10 +143,14 @@ floating Mastering deep edit window uses the shared shell and gives each pedal
 access to its full set of controls. Both Deep Edit windows take the size of
 their controls, with no resize handles or scroll bars. On a small screen, they
 extend past its edge. Its dial grid uses compact dials, and the Tape speed dial
-there has the same compact face as its neighbors. Two curves show the current
-settings: the saturation transfer curve and the 20 Hz to 20 kHz EQ magnitude
-curve. Live scopes show the playback: GR history, 3-band GR, and a rotated M/S
-stereo vectorscope with phase correlation.
+there has the same compact face as its neighbors. To open Mastering deep edit,
+click `Edit` on a card, click the `Booster EQ` 10-band mini-curve, or
+double-click a signal-order chip. Press `Alt+Left` or `Alt+Right` to step
+between pedals. Each bay offers `Reset`, and a fixed `Master telemetry` column
+shows live meters. Help (`?`) opens beside the window. Curves show the current
+settings: saturation transfer curves and 20 Hz to 20 kHz EQ magnitude response
+curves (`Booster EQ`, `Trim EQ`, and `Lift EQ`). Live scopes show playback: GR
+history, 3-band GR, and a rotated M/S stereo vectorscope with phase correlation.
 
 Each pedal paints its own procedural hardware motif and scoped knob caps.
 [Colors](colors.md#mastering-board-and-fx-rack) lists all 13 pedal motifs and
@@ -190,13 +194,19 @@ procedural motif and scoped knob caps (see
 - Emberform Drive: a stepped drive rail on crimson and amber.
 - Empty slot: a beveled, recessed empty bay that holds one key for each
   effect, each with the lamp color of its pedal. An empty bus shows no
-  dials or meter, and its Input, Limiter, and Edit are off.
+  dials or meter, and its Input, Solo (`S`), Limiter, and Edit are off.
 
 An inactive or empty unit dims its enclosure. A choice of four options or fewer
 uses a strip of keys, with the chosen key lit in the pedal's accent. A longer
 list uses a menu.
 
-FX deep edit groups the controls of the selected effect and shows its scope:
+The `816x544` / `816x624` FX deep edit window uses the fixed shared shell with
+color-coded `FX 1`–`FX 4` tabs (`Alt+1`–`Alt+4`), a tail pill (`Tail: Active`,
+`Tail: Idle`, or `No tail`), a single `Active` switch, `Solo`, `Limiter`,
+`Reset`, `Clear tail`, a timed `"Ctrl+Z to undo"` cue, and `?` help. A
+collapsible `Post-Limiter Ducker` bay opens by default when viewport height is
+at least 760 points. Inactive or bypassed bays show `BYPASSED` or `INACTIVE`
+tags. Each effect shows its scope:
 
 - Emberform Drive: transfer curve,
 - Echoform Delay: stereo repeat preview,

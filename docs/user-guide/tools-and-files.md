@@ -25,7 +25,7 @@ To make a sound:
 
 1. Choose the source. In **Sample** mode, select **Source file…**, or select
    a sound in the Sounds panel and then **Palette sound**. A new source sets
-   **Start** to its first hit and turns **Loop source** off. In **Synth**
+   **Start** to its first hit and disables **Loop source**. In **Synth**
    mode, the board plays its own oscillator and needs no WAV file. Choose
    **Saw**, **Sq**, or **Tri**. Then set **Octave** and **Sub**.
 2. Set **Length**, under Pattern, or drag the end marker on the step ruler.
@@ -61,8 +61,8 @@ Other Step synth controls:
 - **Preset**, under Voice, loads one of eight voice and effects presets and
   keeps all notes and rhythm.
 - **Swing**, **Accent**, and **Slide time** set the timing and the voice.
-  **Amp decay** fades each note out. **Filter env** and **Env decay** sweep
-  the filter cutoff at each note.
+  **Amp decay** reduces each note to silence. **Filter env** and **Env decay**
+  sweep the filter cutoff at each note.
 - **Scale** and its root, in the top row of the grid, shade the pitch rows.
   All notes stay playable. **Randomise**, beside them, writes a new line in
   the scale for the length of the pattern.
@@ -166,6 +166,6 @@ a different library folder. If you move a library folder, add its new location
 before you open the song.
 
 To open a song without **Open**, drag its file from Explorer onto the window.
-The song opens as if you chose it with **Open**. If there is unsaved work, the
-application asks to save it first. If you drop two or more files, the first
-song among them opens.
+The song opens as if you chose it with **Open**. If the song has unsaved
+changes, the application asks to save it first. If you drop two or more files,
+the first song among them opens.

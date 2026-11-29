@@ -13,7 +13,7 @@ requirements.
   compatible with `PROJECT_SCHEMA_VERSION`.
 - Keep the `.mixjam` reader compatible with each version that
   [SONG-FORMAT.md](../../../docs/SONG-FORMAT.md) says the reader opens.
-- Check native sample identity with audio digests when they are available.
+- When audio digests are available, check native sample identity with them.
   Reject a digest mismatch. A name and duration match is only an inference,
   for use when no digest comparison is available.
 - Cancel or discard stale background results before they change the active

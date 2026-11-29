@@ -1,17 +1,27 @@
 # Album analysis: reference
 
 This file is the reference for the `album-analysis` skill.
-`docs/ALBUM-REVIEW-WRITING.md` has the rules for the prose, the tags, the
-energy levels, and the timeline events.
+`docs/ALBUM-REVIEW-WRITING.md` has the rules for the prose, the tags, and the
+energy levels. `docs/album-review-writing/timeline-names-metadata.md` has the
+rules for timeline events and metadata fields.
 
 ## Contents
 
+- [Several albums](#several-albums)
 - [Storage](#storage)
 - [Id format](#id-format)
 - [Fields](#fields)
 - [Requests](#requests)
 - [Cover art](#cover-art)
 - [Lookup tool](#lookup-tool)
+
+## Several albums
+
+If sub-agents are available, give each sub-agent the `album-analysis` skill and
+one album. Ask it for a draft and its evidence only. A sub-agent must not send
+`add_review` or `update_review`. Compare and correct the drafts, then save and
+check each review yourself. If sub-agents are not available, prepare the drafts
+one after the other.
 
 ## Storage
 
@@ -138,11 +148,11 @@ with `python -I`.
 
 | Command | Output |
 | --- | --- |
-| `release "ARTIST" "TITLE" [--year YEAR]` | MusicBrainz release candidates, official releases first. |
-| `tracks MBID` | The track list with `M:SS` durations, the runtime, and the release date. |
-| `cover "ARTIST" "TITLE" [--page "ARTICLE"]` | `coverUrl` and `coverSource` from the album's Wikipedia article. |
+| `python -I tools/album-review/lookup.py release "ARTIST" "TITLE" [--year YEAR]` | MusicBrainz release candidates, official releases first. |
+| `python -I tools/album-review/lookup.py tracks MBID` | The track list with `M:SS` durations, the runtime, and the release date. |
+| `python -I tools/album-review/lookup.py cover "ARTIST" "TITLE" [--page "ARTICLE"]` | `coverUrl` and `coverSource` from the album's Wikipedia article. |
 
 MusicBrainz permits one request each second. The tool waits between requests.
 If a track duration is not available, that duration and the album runtime show
-`?:??`. Find the missing duration in a different source before you use the
-metadata in a review.
+`?:??`. Before you use the metadata in a review, find the missing duration in a
+different source.

@@ -12,6 +12,7 @@ To send one request, use the `agent` command of the same executable:
 $app = '.\target\release\mixjam-techno.exe'
 & $app agent ui                                  # controls on screen
 & $app agent click target="Effects"
+& $app agent click target="Filter" window="Effect Studio"
 & $app agent set target="Cutoff" value=900 window="Effect Studio"
 & $app agent set target="Project BPM" value=160
 & $app agent place sample="Analog kick" track=1 bar=1
@@ -70,6 +71,7 @@ bays expose these mode keys:
 
 - `Filter mode LP12`, `LP24`, `BP12`, and `HP12`.
 - `Modulation mode Chorus` and `Phaser`.
+- `Echo ping-pong` (toggle).
 - `Robotize mode Ring` and `Shift`.
 - `Reverb space Room`, `Hall`, and `Plate`.
 - `Distortion shape Warm`, `Acid`, `Fuzz`, and `Crush`.
@@ -117,7 +119,7 @@ To manage folders and providers, click `Open sample libraries` on the Files
 page. It opens `window="Sample libraries"`:
 
 - Its actions apply at once. It has no Apply, Cancel, or Done.
-- `Close Sample libraries` closes it, and a running scan continues.
+- `Close Sample libraries` closes it, and an active scan continues.
 - Add library folder and Scan again use `Tempo for files without one`.
 - `Cancel library scan` cancels a scan.
 - The provider picker is `Choose provider folder`. Its path choice stays a
@@ -160,14 +162,14 @@ and gives the reason.
 
 ## File choices
 
-In agent mode, a file choice opens a **Choose path** modal in the window, in
-place of the native dialog. Set its **Path** field and select
-**Confirm path**. A person can also type the path. If the path is not valid,
-the modal stays open. It shows an error under the field, such as "That file
-does not exist." `state.path_prompt.error` has that text. It is `null` when
-there is no error. If the song changes while an Open path choice shows
-collapsed, cancel that choice and start Open again. The old choice keeps its path
-draft and cannot replace the later edits.
+In agent mode, a file choice opens a **Choose path** modal in the window, instead
+of the native dialog. Set its **Path** field and select **Confirm path**. A
+person can also type the path. If the path is not valid, the modal stays open.
+It shows an error under the field, such as "That file does not exist."
+`state.path_prompt.error` has that text. It is `null` when there is no error.
+If the song changes while an Open path choice shows collapsed, cancel that
+choice and start Open again. The old choice keeps its path draft and cannot
+replace the later edits.
 
 ## Security
 

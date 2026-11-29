@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-/// How long a request may wait for the window to take it.
+/// Maximum time a request waits for the window to take it.
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REQUEST_BYTES: u64 = 1 << 20;
 
@@ -21,7 +21,7 @@ pub struct Responder(mpsc::Sender<String>);
 
 impl Responder {
     pub fn send(self, reply: Result<Body, String>) {
-        // The client may have disconnected. Its reply then has no reader.
+        // The client can disconnect. Its reply then has no reader.
         let _ = self.0.send(encode(&reply));
     }
 }
@@ -72,8 +72,8 @@ impl Drop for Server {
         let _ = std::fs::remove_file(&self.key_file);
         self.stopping.store(true, Ordering::SeqCst);
         // Wake accept so the listener releases the port before Drop returns.
-        // Without that connection accept may never return, and waiting for
-        // it would keep the window from closing.
+        // Without that connection, accept can block forever and prevent the
+        // window from closing.
         if TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).is_ok()
             && let Some(listener) = self.listener.take()
         {

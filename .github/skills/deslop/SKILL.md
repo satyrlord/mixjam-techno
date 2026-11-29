@@ -15,13 +15,13 @@ repository contracts. Judge the artifact. Do not guess who wrote it.
 If the user does not set a smaller scope, use first-party source,
 documentation, data, configuration, and tests.
 
-1. List every tracked and untracked file in the scope that is not generated.
+1. List every tracked and untracked non-generated file in the scope.
    Completion criterion: Each file has a family and a representative sibling.
 2. List generated, vendored, binary, and excluded paths
    separately.
    Completion criterion: Every excluded path has a reason.
 3. Read each scoped file and its sibling completely.
-   Completion criterion: You know the local style, behavior, and owner.
+   Completion criterion: Each file's local style, behavior, and owner are noted.
 
 ## 2. Read the reference for each family
 
@@ -53,7 +53,8 @@ Do not use syntax, file size, test count, coverage, or tone alone as proof.
 1. Edit only enough to remove the proven problem.
    Completion criterion: True behavior, information, constraints, and required
    voice remain.
-2. After each related group of edits, run the narrowest repository check that applies.
+2. After each related group of edits, run the narrowest repository check that
+   applies.
    Completion criterion: The check passes, or you record the exact pre-existing
    failure.
 

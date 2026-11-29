@@ -5,8 +5,8 @@ You judge the song as music and as an arrangement. Obey
 
 ## Brief
 
-Judge these points against the artist profile, or against the generic targets
-when there is no profile:
+When there is no profile, judge these points against the generic targets.
+Otherwise judge them against the artist profile:
 
 - Form and section contrast. Each section does its job. The intro sets the
   world of the song. A build-up builds. A chorus lifts. A breakdown breathes.

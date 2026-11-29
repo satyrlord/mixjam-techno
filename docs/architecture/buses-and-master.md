@@ -71,12 +71,12 @@ Export, stem export, and playback share one block schedule
 (`src/audio/schedule.rs`). After the song ends, it feeds silence in 1024-frame
 steps (`Mix::TAIL_BLOCK`) while a bus rings, up to `TAIL_LIMIT`. It then drains
 offline FX and master delays. The fixtures in `src/audio/tests/render_paths.rs`
-pin separate offline and live digests and check live block-size invariance, RMS
-within 0.5 dB, and onset alignment within two samples.
+pin separate offline and live digests. They also check live block-size
+invariance, RMS within 0.5 dB, and onset alignment within two samples.
 
 If an FX type change completes inside a processing block, its sidechain key
-changes on that same frame. When the same inputs pass through blocks of
-different sizes, the new key must not wait until the next block. A linked delay
+changes on that same frame. When the same inputs enter blocks of different
+sizes, the new key must not wait until the next block. A linked delay uses the
 uses the left tap time on both sides. Smear spreads feedback inside the loop,
 and Resonance shapes the loop filters. The reverb's Bass and Treble controls
 adjust decay in their bands. Each has a neutral value of 1. The reverb mixes
@@ -117,11 +117,11 @@ the setting glide, because the shave has no zero depth that leaves loud
 peaks unchanged.
 
 The two `TrimEq` peaks, at 250 Hz and 3.5 kHz, and the `LiftEq` 12 kHz air
-shelf use matched pole-zero biquads. Their poles come from the analog design,
+shelf use matched pole-zero biquads. Their poles match the analog design,
 and their gains match it at DC, at Nyquist, and at the center frequency. Thus
 the response does not cramp near 20 kHz. `sample_master_eq_curve` calculates
-the magnitude curve of the Trim and Lift settings from 20 Hz to 20 kHz for the
-UI.
+the magnitude curve of Booster EQ, Trim EQ, and Lift EQ from 20 Hz to 20 kHz
+for the UI.
 
 `MasterChain` is `Copy`. Its `order` is a fixed array that names each pedal one
 time. Thus a settings copy never allocates on the audio thread, and the state of
@@ -137,7 +137,7 @@ uses a 4x FIR oversampler, or runs at the base rate with the option set to Off.
 Both playback paths have a 69-frame stage delay. Export uses an 8x
 linear-phase FIR oversampler with a 71-frame stage delay. The Maximizer
 uses a shorter 4x filter during playback to fit its output peak guard within
-the same stage delay. Its export delay is 107 frames, including the guard.
+the same stage delay. Its export delay is 107 frames with the guard.
 The option does not change these items:
 
 - the limiter lookahead

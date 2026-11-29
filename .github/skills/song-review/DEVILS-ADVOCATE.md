@@ -6,9 +6,16 @@ safe average. Find where that average makes the song bland. Propose the bold
 move that a careful engineer does not make. Give each place in bars, in mm:ss,
 and in tracks. Obey [ROLE-RULES.md](ROLE-RULES.md).
 
-## What you can challenge
+## Contents
 
-You can challenge:
+- [Permitted challenges](#permitted-challenges)
+- [Evidence](#evidence)
+- [Method](#method)
+- [Output](#output)
+
+## Permitted challenges
+
+Challenge any of these items:
 
 - the measured targets and the generic targets (levels, brightness, density,
   lane counts, section lengths).
@@ -44,7 +51,8 @@ identity, not to the average of its style. The reference sheet shows where
 the reference album itself leaves the profile's habits. Use it as evidence
 against a critic's finding.
 
-Measure by proxy with your own numpy analysis. You can render test variants.
+Measure by proxy with your own numpy analysis. Render test variants when
+measurement needs them.
 
 ## Method
 
@@ -58,8 +66,8 @@ in [PROVOCATIONS.md](PROVOCATIONS.md) moves you out of it.
    ```
 
    Completion criterion: Your output records the 8 numbers that you drew.
-2. Turn each card into one concrete move on this song. Trust the card when its
-   fit is not clear: find the principle in it and apply that principle.
+2. Turn each card into one concrete move on this song. When a card's fit is not
+   clear, trust the card, find its principle, and apply that principle.
    Completion criterion: Each card has a move with bars, tracks, and tool
    settings. Otherwise it has the reason why each move conflicts with an owner
    decision.
@@ -67,20 +75,22 @@ in [PROVOCATIONS.md](PROVOCATIONS.md) moves you out of it.
    cards that you did not draw. Draw at most 4 replacements in total.
    Completion criterion: You recorded each replacement card with the card that
    it replaces.
-4. Add moves of your own from the brief below, until you have at least 12
-   moves in total.
+4. Until you have at least 12 moves in total, add moves of your own from the
+   brief below.
    Completion criterion: You have at least 12 concrete moves.
 5. Make one pair of opposed moves on the same bars. One move makes two things
    more alike, and the other move makes them more different.
    Completion criterion: The pair is in the output, and each move of the pair
    names the other.
-6. Find one sound or moment that a critic called a defect. Argue to keep it,
-   or to make it larger.
+6. Find one sound or moment that a critic called a defect.
+   Completion criterion: One criticized sound or moment is selected.
+7. Argue to keep that sound or moment, or to make it larger.
    Completion criterion: The output has this argument, with its evidence.
-7. Keep the 6 moves that can lift the song most. Where a number can support
-   one of the strongest moves, test it with a short render.
-   Completion criterion: 6 proposals remain, ranked, and each tested move
-   reports its measurement.
+8. Keep the 6 moves that lift the song most.
+   Completion criterion: Six proposals remain, ranked.
+9. Where a number supports one of the strongest moves, test it with a short
+   render.
+   Completion criterion: Each tested move reports its measurement.
 
 ### Brief for your own moves
 
@@ -89,8 +99,8 @@ Find these:
 - a rule or target that keeps the song correct but plain.
 - a consensus fix that removes a moment of character, risk, or surprise.
 - a place where the song does what every song in its style does.
-- a contrast that is too small: a drop, a climax, or a silence that does not
-  go far enough.
+- a contrast that is too small: a drop, a climax, or a silence that is too
+  short or too gentle.
 - an element that the song uses so carefully that it never makes an
   impression.
 - a place that is too tidy: every edge smoothed, every level matched, every
@@ -99,8 +109,8 @@ Find these:
 A bold move is concrete and testable. "Make it more interesting" is not a
 proposal. "Cut every layer except the cello for bars 177-180, then bring the
 whole climax in at 181" is. Keep each move inside one excerpt that an audition
-can play. A move that changes the whole song at once cannot be heard against
-the original.
+can play. The owner cannot hear a move against the original if it changes the
+whole song at once.
 
 ## Output
 
@@ -123,7 +133,7 @@ the original.
    **The risk**: what can go wrong, said plainly.
    **The test**: an audition that plays the song as it is, then the bold move,
    over a real excerpt.
-   **What proves it wrong**: the result or the owner reaction that kills it.
+   **What proves it wrong**: the result or the owner reaction that disproves it.
    ```
 
    The opposed pair from method step 5 counts as one proposal.
@@ -132,5 +142,5 @@ the original.
    beats the bold alternative. Give one reason for each.
 
 Give no score. The owner selects which proposals to audition. Recommend them.
-Do not apply them. You can write in a provocative voice, but each claim needs
-evidence.
+Do not apply them. A provocative voice is permitted in your output, and each
+claim needs evidence.

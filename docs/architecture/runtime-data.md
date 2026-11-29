@@ -84,13 +84,13 @@ GUI build, `album_review/covers.rs` also owns the download:
 - A user agent that starts with `MixJamTechno/<version>`.
 
 `CoverLoader` runs reads, downloads, and decodes on a background thread, and the
-window polls it. A downloaded image must decode before it goes into the cache.
+window polls it. A downloaded image must decode before it enters the cache.
 An explicit download can replace a corrupt cached image. A cache clear waits
 until the window has taken all pending cover results. The cover download is the
 only network access of the application.
 
 `src/ui/album_review.rs` is the window, with its state, grid, album page, and
 chart in `src/ui/album_review/`. It keeps the filter, the sort, the
-page, and the cover textures. It gets to the reviews only through
+page, and the cover textures. It reaches the reviews only through
 `application::album_review`. `agent::album_reply` answers the review requests
 from a `Shelf`. Thus they work headless and without the window.

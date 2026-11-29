@@ -61,12 +61,12 @@ manually** in the clip menu to choose its audio file.
 Reverse plays a clip backwards: for example, for reversed cymbals, swells,
 and risers. The clip plays the same part of its sound: from the trim start, for
 the length of the clip. The part plays from its end to its start. The fades,
-the gain, and the pitch do not move. Thus the fade in still opens the clip, and
-the fade out still closes it. If the sound is shorter than a reversed clip, the
+the gain, and the pitch do not move. So the fade-in still opens the clip, and
+the fade-out still closes it. If the sound is shorter than a reversed clip, the
 clip starts with silence and ends with the clip. A reversed clip shows "rev" in
 its corner.
 
-The trim and the length always refer to the forward part of the sound. Thus,
+The trim and the length always refer to the forward part of the sound. So,
 on a reversed clip, a drag of the left edge trims the sound at the end of the
 clip.
 
@@ -108,7 +108,7 @@ To add a section:
 To rename a section, double-click its name. To rename or delete it,
 right-click its name.
 
-To hide the bookmarks in the score and in the song overview, turn off
+To hide the bookmarks in the score and in the song overview, disable
 **Sections** beside Follow. The application keeps that choice. If you hide the
 bookmarks during a name edit, the application cancels the edit.
 
@@ -116,8 +116,8 @@ bookmarks during a name edit, the application cancels the edit.
 
 - To zoom the timeline in or out, drag **Zoom**, or turn the mouse wheel over
   it.
-- To keep the playhead in view, turn on **Follow** beside Zoom. To move
-  through the timeline freely during playback, turn it off.
+- To keep the playhead in view, enable **Follow** beside Zoom. To move
+  through the timeline freely during playback, disable it.
 - To give the lower panel more or less space, drag the divider above it.
 - To show Mixer, Mastering, FX returns, or Step synth, select its button in
   the tool rail. If that board already shows, the button folds the lower

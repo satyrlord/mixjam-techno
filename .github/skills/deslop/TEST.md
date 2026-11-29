@@ -28,12 +28,14 @@ If evidence proves one of these findings, classify a test as slop:
 - **Wrong contract:** The test checks an unowned internal detail.
 - **Unreliable signal:** The test depends on leaked state, order, random input,
   or arbitrary delay.
-- **Duplicate signal:** Another test catches the same defect under the same conditions.
+- **Duplicate signal:** Another test catches the same defect under the same
+  conditions.
 - **Disproportionate cost:** The test adds maintenance or runtime without
   distinct evidence.
 
 Coverage, test count, file size, mock count, and assertion count are not proof.
-Coverage shows execution. It does not prove that a test checked a meaningful result.
+Coverage shows execution. It does not prove that a test checked a meaningful
+result.
 
 ## High-confidence candidates
 
@@ -85,10 +87,11 @@ If context proves one of these values, keep the test:
 
 1. Read Cargo manifests, feature settings, production code, contract, test, and
    one sibling.
-   Completion criterion: You know the runner, environment, fixtures, and claimed
-   behavior.
+   Completion criterion: The runner, environment, fixtures, and claimed behavior
+   are recorded.
 2. Run the candidate unchanged with the narrowest configured command.
-   Completion criterion: You record the pre-edit result and pre-existing failures.
+   Completion criterion: You record the pre-edit result and pre-existing
+   failures.
 3. State the unique behavior and defect for each candidate.
    Completion criterion: Each proposed edit has evidence beyond a smell name.
 4. If static evidence cannot prove signal, put a controlled fault in an isolated
@@ -104,10 +107,9 @@ If context proves one of these values, keep the test:
    Completion criterion: You account for every candidate and runtime area.
 
 For a native UI test, build the release executable. Then run the capture
-procedure in the
-[UI verification](../../../docs/development/verification.md#ui-verification)
-section of `docs/development/verification.md`, and inspect the images. That
-section states what the captures do not verify.
+procedure in the UI verification section of
+[docs/development/verification.md](../../../docs/development/verification.md),
+and inspect the images. That section states what the captures do not verify.
 
 ## Dispositions
 
@@ -115,4 +117,5 @@ section states what the captures do not verify.
 - **Refactor:** A public result can replace an internal or unstable assertion.
 - **Merge:** Distinct cases remain visible after the merge.
 - **Delete:** The test is empty, irrecoverable, or proven duplicate.
-- **Replace:** A meaningful contract test must preserve the only intended protection.
+- **Replace:** A meaningful contract test must preserve the only intended
+  protection.

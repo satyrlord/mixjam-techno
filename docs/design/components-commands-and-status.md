@@ -113,7 +113,7 @@ muted uppercase with 0.6-point tracking. The switches are:
   same rail button folds the panel when its board already shows.
 - Sounds opens or folds the Sounds panel.
 - Overview opens or folds the song overview. The overview belongs to the
-  score, so it keeps its state when the score is maximised.
+  score, so it keeps its state when you maximize the score.
 - Inspector opens or folds the Inspector.
 
 Boards, Sounds, and Inspector show what is on screen. If the window has no room

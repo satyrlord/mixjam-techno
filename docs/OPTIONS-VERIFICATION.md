@@ -38,8 +38,8 @@ Options captures of `tools/verify-ui.ps1` (the `options-audio`,
 `options-discard` views) at the three window sizes. Inspect each capture.
 Confirm these items:
 
-- A full-quality artifact comparison with different preference files matches
-  the earlier release byte for byte.
+- A full-quality artifact comparison with different preference files produces
+  identical output bytes.
 - The four quality combinations make identical stem sets.
 - A file of settings that is not valid, or a future one, does not change
   headless rendering. The files stay as they are.
@@ -53,7 +53,7 @@ The native requests through the agent channel must cover these operations:
 - Both quality choices and all buffer targets.
 - The Workspace and Files controls, and the preview settings.
 - The lower Audio controls, reached through scrolling.
-- A second library, added through the path chooser of the page. Cancel and
+- A second library, added through the Sample libraries window. Cancel and
   Restore all defaults keep the adopted folders. The Options window
   does not own the library change.
 - A forced failure of the settings-file write after stream preparation. The
@@ -94,19 +94,14 @@ playback performance are in
 
 ## Manual checks
 
-| Procedure | Status |
-| --- | --- |
-| Physical listening to bass, bright tones, drums, and dense mixes | Not available |
-| Physical playback at 44.1 kHz | Not available. A test covers the modeled conversion. |
-| Microphone and recorded-input operation | Not available. Fixtures test the recording guards. |
-| Native Windows file pickers | Not available. A test covers the agent path chooser. |
-| Screen reader | Not available. A test covers the accessibility tree. |
-| Clean minimum-spec machine | Not available. The owner has not selected one. |
+Run physical listening, recording, native-picker, screen-reader, and
+minimum-machine checks separately:
 
-The largest open check is audible playback of a heavy song on the minimum
-supported hardware. Check both quality modes with bass, bright tones, drums,
-and dense mixes at 44.1 and 48 kHz. Listen during starts, seeks, and short
-loops. Test a screen reader and the native pickers separately. Before you
-claim screen-reader accessibility, check the compact labels and the track
-controls with a screen reader. These checks do not prove a hardware capacity,
-audio parity, or release readiness.
+- Check both quality modes with bass, bright tones, drums, and dense mixes at
+  44.1 and 48 kHz during starts, seeks, and short loops.
+- Test microphone and recorded-input operation, native Windows file pickers,
+  and screen-reader accessibility of compact labels and track controls.
+- Test heavy-song playback on the owner-selected minimum supported hardware.
+
+These checks do not prove a hardware capacity, audio parity, or release
+readiness.

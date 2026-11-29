@@ -12,8 +12,8 @@ control. Obey these rules in each fix, proposal, and brief:
   low cut, a low shelf, two peaks, a high shelf, and a high cut. Do not propose
   more bands or a second unit.
 
-The song format documents own the range of each control. Read the section for
-the control before you give a value:
+The song format documents own the range of each control. Before you give a
+value, read the section for the control:
 
 | Controls | Section that owns the ranges |
 | --- | --- |

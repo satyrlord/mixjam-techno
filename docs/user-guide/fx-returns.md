@@ -36,8 +36,8 @@ The bus controls:
   low and high frequencies ring relative to the main decay time. **Decay &
   Space** shows the pre-delay and the three decay curves. It plots the left
   channel's early reflections in milliseconds after the pre-delay. **Early**
-  turns the early reflections on or off. **Shimmer** feeds the tail back higher
-  by the chosen interval, and its amount acts while Shimmer is on.
+  enables or disables the early reflections. **Shimmer** feeds the tail back
+  higher by the chosen interval, and its amount acts while Shimmer is on.
 
 ## Emberform Drive
 

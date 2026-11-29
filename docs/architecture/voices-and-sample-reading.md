@@ -12,20 +12,20 @@ the mirror frame in the clip (`start + end - 1 - frame`). Thus it plays the
 forward slice backwards, as a pure function of the frame and never of what
 played. Its fades, its gain, and its pitched copy apply in the time of the
 clip, and its sound ends with the clip. The reversal is in the voice, so it
-comes before each track stage, the Repeat lane included.
+runs before each track stage, the Repeat lane included.
 
 The Pitch lane is also in the voice. `automation::Varispeed` turns the lane of
 the track into a clock. The clock is the integral of the speed
 `2^(cents / 1200)` over the output frames. Each straight segment in cents has
 a closed form. A voice of that track reads its source at the distance of the
 clock from the start of the clip, multiplied by the tempo step. A reversed
-voice reads back from the last frame of the clip. Thus the read moves at the
-speed of the lane without a jump. It is still a pure function of the frame.
+voice reads backwards from the last frame of the clip. Thus the read moves at
+the speed of the lane without a jump. It is still a pure function of the frame.
 
 Preparation finds where the clock passes the end of the source. It ends the
-sound and the fade out of the clip there. The lane scales the read rate of the
+sound and the fade-out of the clip there. The lane scales the read rate of the
 pitched copy of the clip, so the pitch of the clip and the lane add in cents.
-The lane comes before the Repeat lane, which replays the slowed sound.
+The lane runs before the Repeat lane, which replays the slowed sound.
 
 ## Band-limited sample reading
 
@@ -61,7 +61,7 @@ starts at frame N sounds at N. The read uses only the slice of the source that
 the clip plays, from its offset. Before the slice, it holds the first frame of
 the slice. After the source, it holds the last frame of the source, as the
 straight-line read does. The start, trim, end, and fades of the clip keep their
-frames, and no read goes past the source.
+frames, and no read exceeds the source.
 
 Under a Pitch lane, the cutoff follows the mean speed of the lane over the 32
 frames on each side of the frame. That mean is a function of the frame only.

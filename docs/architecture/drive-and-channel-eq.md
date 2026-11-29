@@ -2,7 +2,7 @@
 
 ## Drive
 
-The drive comes after the EQ and before the compressor. Thus the EQ chooses
+The drive runs after the EQ and before the compressor. Thus the EQ chooses
 what the curve bends. A low cut keeps rumble out of the curve. A boost drives
 one band harder. The compressor after the drive makes the driven sound more
 even. It hears the harmonics that the drive added, so its detector follows the
@@ -30,7 +30,7 @@ The render quality selects the oversampling path:
 - Export, stems, and song-tool renders (`RenderQuality::Offline`) run the
   curve and the reference at 8 times the mix rate, through linear-phase
   halfband FIR filters (`FirOversampler`). These filters delay the copy by
-  `drive::LATENCY` (71 frames). The track passes through a plain delay of the
+  `drive::LATENCY` (71 frames). The track uses a plain delay of the
   same length. Thus the chain reads its voices, Repeat lane, and EQ 71 frames
   ahead, and the output of the drive aligns with the song.
 - Playback (`RenderQuality::Live`) at the default `2x` runs the curve and the
@@ -54,7 +54,7 @@ Each step processes all frames before the next step starts. Thus the processor
 can work on many frames in parallel. Each filter state gets the same values in
 the same order as one frame at a time. The output does not change by a bit.
 
-A Mix of 0% at 0 dB output gives back the track bit for bit in each mode.
+A Mix of 0% at 0 dB output returns the exact input samples in each mode.
 
 In playback, the copy and the reference lag the track by the ADAA2 delay of one
 sample at the processing rate. At `2x`, the phase of the IIR filters adds
@@ -68,7 +68,7 @@ against denormal values at the end of each block. A test checks that the size
 of a block does not change a bit of the output, also over a long silent tail.
 
 If a read does not continue the last read, `drive::State::reset` clears the
-history in place. In export, the drive then runs over the 71 frames from the
+history in place. In export, the drive then processes the 71 frames from the
 first frame of the read. Thus a seek leaves no gap.
 
 The `RenderState` holds the history of each drive, a key chain's history

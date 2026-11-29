@@ -24,16 +24,17 @@ description: >
 ## 2. Make the system map
 
 1. Read the design or feature documents that apply. Also read the product and
-   compatibility authorities that
-   [Toolchain and folders](../../../docs/DEVELOPMENT.md#toolchain-and-folders)
-   names.
-   Completion criterion: You know the approved architecture and product boundary.
-2. Read [ARCHITECTURE.md](../../../docs/ARCHITECTURE.md), the architecture pages
-   that apply, and the Cargo manifests that apply.
-   Completion criterion: You know the `Session` API, the native UI, the
-   composition root, and the crate boundaries.
+   compatibility authorities that the Toolchain and folders section of
+   [docs/DEVELOPMENT.md](../../../docs/DEVELOPMENT.md) names.
+   Completion criterion: Approved architecture and product boundaries are
+   listed.
+2. Read [ARCHITECTURE.md](../../../docs/ARCHITECTURE.md), the architecture
+   pages that apply, and the Cargo manifests that apply.
+   Completion criterion: The `Session` API, native UI, composition root, and
+   crate boundaries are mapped.
 3. Inspect the source tree, the dependency graph, and the tests that apply.
-   Completion criterion: Each suspected seam has direct file and dependency evidence.
+   Completion criterion: Each suspected seam has direct file and dependency
+   evidence.
 
 ## 3. Find friction at seams
 
@@ -42,7 +43,7 @@ description: >
    - a wrapper hides no policy or complexity
    - product-format branches bypass their owning import adapter
    - edit, undo, validation, or migration policy has more than one owner
-   - audio device state or temporary visual state goes into project persistence
+   - project persistence stores audio device state or temporary visual state
    - render frame count, latency, or allocation assumptions stay implicit
    - egui views own engine objects or leave background work active
    - native schema, catalog, asset, or presentation rules span unrelated modules
@@ -102,9 +103,11 @@ one owner.
 4. Before you change a critical seam, add a focused regression test.
    Completion criterion: The test can fail for the behavior at risk.
 5. Change the structure only as much as the refactor requires.
-   Completion criterion: The code compiles, and the preserved behavior stays testable.
+   Completion criterion: The code compiles, and the preserved behavior stays
+   testable.
 6. Run the narrowest affected checks.
-   Completion criterion: The step passes, or you record the exact pre-existing failure.
+   Completion criterion: The step passes, or you record the exact pre-existing
+   failure.
 7. If the next step serves the same refactor, do steps 5 and 6 again.
    Completion criterion: No planned step adds product behavior.
 8. Compare the complexity measure with its baseline.

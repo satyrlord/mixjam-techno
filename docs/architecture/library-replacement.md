@@ -1,5 +1,7 @@
 # Library replacement and song opening
 
+## Provider adoption and saved bindings
+
 `Session::catalog_revision` advances when the application replaces the library.
 Until then, the frontend keeps its filtered palette. Folder adoption takes the
 providers that are already loaded from the current library. It reads a provider
@@ -28,6 +30,8 @@ binding cannot hold a song that uses a packed original provider and supplemental
 WAVs for the same product. Save rejects this combination before it replaces the
 song.
 
+## Deferred opens and WAV replacement
+
 A song that waits for a folder scan records the render revision and the editor
 generation. A project edit in that time cancels the deferred open. This includes
 a master-only edit followed by Save. Master-only edits still keep the prepared
@@ -36,10 +40,10 @@ includes changes to the length and channel count at the same path. History
 changes can still use the current metadata again, without a new read of each
 source.
 
-A WAV can appear in several palette categories. Importing it into the same
-category keeps its ID. Category matching ignores ASCII letter case. An import
-with a saved product origin keeps a separate ID from an ordinary WAV import.
-The Techno 1 decoder reads the source as mono audio at 44.1 kHz.
+A WAV can appear in several palette categories. An import into the same category
+keeps its ID. Category matching ignores ASCII letter case. An import with a
+saved product origin keeps a separate ID from an ordinary WAV import. The Techno
+1 decoder reads the source as mono audio at 44.1 kHz.
 
 When the application replaces a WAV, its entries in other categories keep their
 names and tempos. Entries that use the same decoder share the new audio
@@ -48,6 +52,8 @@ Redo convert saved trim offsets to the new frame rate. When the application
 saves a sound, it reads the staged WAV and checks the resulting project before
 it replaces the WAV or its pattern. A failed check keeps both files and the
 current song.
+
+## Collapsed dialogs and active scans
 
 The agent Choose path request for Open also records this edit identity. Assume
 the user edits the song, or makes a recorded take, while that dialog is in its

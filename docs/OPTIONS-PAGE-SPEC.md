@@ -1,10 +1,9 @@
 # Options page specification
 
-Status: implemented. The owner accepted the recommended baseline in
-[Open decisions](#open-decisions). The options do not change the song format.
+This document owns the Options contract. Options do not change the song format.
 [OPTIONS-VERIFICATION.md](OPTIONS-VERIFICATION.md) gives the verification
-procedure and the manual checks that are open. This status does not establish
-release readiness or a supported hardware limit.
+procedures. This specification does not establish release readiness or a
+supported hardware limit.
 
 ## Purpose and boundaries
 
@@ -74,9 +73,9 @@ accessibility.
 
 ## Verification and acceptance
 
-Before you enable a new quality control, its processor tests and
-export-isolation tests must pass. When a behavior changes, update the product,
-architecture, design, user-guide, agent-control, and development contracts.
+When a behavior changes, update the product, architecture, design, user-guide,
+agent-control, and development contracts. Any new quality control requires
+passing processor and export-isolation tests.
 
 Run the current commands in [DEVELOPMENT.md](DEVELOPMENT.md):
 
@@ -129,9 +128,9 @@ Check clicks, delay alignment, seeks, loop boundaries, and physical playback at
 44.1 and 48 kHz. Record the microphone, native-picker, screen-reader, and
 clean-machine checks separately as passed, failed, or not available.
 
-## Open decisions
+## Baseline and scope boundaries
 
-The accepted baseline:
+Accepted baseline:
 
 - Separate Drive (`2x` / `Off`) and master (`4x` / `Off`) playback switches.
 - Exports always at full quality: `8x` track Drive and `8x` master saturation.
@@ -141,11 +140,10 @@ The accepted baseline:
   period.
 - No device picker.
 
-These items are product decisions outside the baseline:
+Outside the baseline (requires an explicit owner decision before expansion):
 
 - Draft exports.
 - Live quality switching.
 - The minimum supported performance machine.
 
-Before you expand the baseline, get a decision from the owner on each item.
 Do not infer approval from this specification.

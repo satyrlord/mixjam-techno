@@ -12,14 +12,15 @@ An application that starts with `--agent` or `--agent-port PORT` accepts
 requests. The `agent` command of the same executable sends them. `agent help`
 is the authoritative list of requests and fields.
 
-Read `docs/AGENT-CONTROL.md` when your task needs one of these:
+When your task needs one of these items, read `docs/AGENT-CONTROL.md`:
 
 - the panels
 - the Options window
 - the Choose path modal
 - the session key
 
-Read `docs/agent-control/song-editing.md` when your task needs one of these:
+When your task needs one of these items, read
+`docs/agent-control/song-editing.md`:
 
 - the Step synth board
 - an arrangement edit or an automation lane
@@ -29,20 +30,24 @@ Read `docs/agent-control/song-editing.md` when your task needs one of these:
 
 1. Build the executable that has the behavior under test.
    Completion criterion: The executable is newer than the source change.
-2. Tell the owner that a visible window opens, when, if it plays sound, and for
-   how long.
+2. Tell the owner that a visible window opens, when, if it plays sound, and
+   for how long.
    Completion criterion: The owner has the warning before the window opens.
 3. Set `MIXJAM_TECHNO_DATA_DIR` to an empty folder in `tmp/`.
    Completion criterion: The session cannot change the settings or the scan
    cache of the owner.
-4. Start `mixjam-techno gui --agent-port PORT --samples FOLDER` as a background
-   process. Use a port that no other session uses.
+4. Select a port that no other session uses.
+   Completion criterion: One unused TCP port is chosen.
+5. Start `mixjam-techno gui --agent-port PORT --samples FOLDER` as a
+   background process.
    Completion criterion: Standard output shows `Agent control: 127.0.0.1:PORT`.
-5. Send `agent --port PORT wait idle=true` with the same
-   `MIXJAM_TECHNO_DATA_DIR`. The command reads the session key from that folder.
-   Completion criterion: The reply has `"ok":true`, and the folder scan is complete.
+6. Send `agent --port PORT wait idle=true` with the same
+   `MIXJAM_TECHNO_DATA_DIR`. The command reads the session key from that
+   folder.
+   Completion criterion: The reply has `"ok":true`, and the folder scan is
+   complete.
 
-Do not start a session on the settings of the owner unless the owner asks.
+Unless the owner asks, do not start a session on the settings of the owner.
 
 ## 2. Read before you act
 
@@ -50,15 +55,19 @@ Do not start a session on the settings of the owner unless the owner asks.
    the status.
    Completion criterion: You know which modal, if any, takes the input.
 2. Send `ui` for the controls that you can operate now. To list one window or
-   modal, add `window=TITLE`. To read text and disabled controls, add `all=true`.
-   Completion criterion: You have the exact name of each control that you will use.
-3. If a control is in a folded panel, open the panel as the section "Controls
-   and input" of `docs/AGENT-CONTROL.md` states. Then send `ui` again.
+   modal, add `window=TITLE`. To read text and disabled controls, add
+   `all=true`.
+   Completion criterion: You have the exact name of each control that you will
+   use.
+3. If a control is in a folded panel, open the panel as the Controls and input
+   section of `docs/AGENT-CONTROL.md` states.
+   Completion criterion: The target panel is expanded.
+4. After you open a folded panel, send `ui` again.
    Completion criterion: `ui` lists the control.
-4. If `ui` does not list a control that is on screen, report it as a defect.
+5. If `ui` does not list a control that is on screen, report it as a defect.
    Each control needs an accessible name.
    Completion criterion: Your report names each missing control.
-5. Send `samples search=TEXT` to find a sound and its id.
+6. Send `samples search=TEXT` to find a sound and its id.
    Completion criterion: Each sound that you will place has one id.
 
 ## 3. Act
@@ -91,27 +100,30 @@ Do not start a session on the settings of the owner unless the owner asks.
    Completion criterion: The reply has no modal, and the status line names the file.
 9. After an export or a folder choice, send `wait idle=true`.
    Completion criterion: `state` shows no scan and no export.
-10. Use `pointer`, `key`, `type`, and `scroll` only if the gesture has no
-    named control. A drag and a context menu are examples. Take the positions
-    from `state`.
+10. If the gesture has no named control, use `pointer`, `key`, `type`, and
+    `scroll`. A drag and a context menu are examples. Take the positions from
+    `state`.
     Completion criterion: `state` shows the result of the gesture.
 
 To send many requests, write one request on each line and pipe the lines to
 `agent -`. It stops at the first failure.
 
-Do not start playback or recording on the owner's computer unless the task
-needs sound. Playback uses the audio device.
+Unless the task needs sound, do not start playback or recording on the owner's
+computer. Playback uses the audio device.
 
 ## 4. Check the result
 
 1. Read `status` in each reply. `"error":true` means that the application
    refused the action, although the request itself succeeded.
    Completion criterion: No action has an unexplained error status.
-2. Send `state` and compare the song with the intended result.
+2. Send `state`.
+   Completion criterion: The `state` reply is recorded.
+3. Compare the `state` reply with the intended song values.
    Completion criterion: The tempo, the tracks, the clips, and the mixer
    values agree.
-3. If the appearance matters, send `screenshot path=FULL_PATH.png` and examine
-   the image.
+4. If the appearance matters, send `screenshot path=FULL_PATH.png`.
+   Completion criterion: The screenshot file exists on disk.
+5. Examine the screenshot image.
    Completion criterion: The image shows the expected window state.
 
 ## 5. End the session

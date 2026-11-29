@@ -1,6 +1,6 @@
 """Write .mixjam songs from Python.
 
-Bars and beats count from 1, as in the app. One bar is 256 ticks, one beat 64.
+Bars and beats count from 1, as in the application. One bar is 256 ticks, one beat 64.
 A sound is a WAV path. The writer links it as an imported sample by path.
 
 Placement rules:
@@ -385,7 +385,7 @@ class Song:
         one-sided at 100 (even), and `mix` percent of its change above `focus` Hz is added to the
         clean lane. The lane keeps its power; `output` trims it in dB. For a held bass, set `focus`
         to about twice the lowest note, so the fundamental stays clean and only harmonics are
-        added. on=False at the default settings removes the drive, as the app saves it."""
+        added. on=False at the default settings removes the drive, as the application saves it."""
         track = _whole_track(track)
         settings = dict(amount=amount, character=character, mix=mix, focus=focus, output=output)
         settings = {name: float(value) for name, value in settings.items()}
@@ -666,7 +666,7 @@ class Song:
         self.returns[index - 1] = entries
 
     def _held(self, index):
-        """Track `index`'s automation as the engine should play it (see the module rules)."""
+        """Track `index`'s automation for engine playback (see the module rules)."""
         lane = self.lanes[index]
         neutral = {'pan': lane['pan'], 'compression': COMPRESSION_RANGE[1]}
         held = {}
@@ -675,7 +675,7 @@ class Song:
             out = []
             for i, entries in enumerate(lists):
                 if key == 'repeatGate':
-                    # The gate acts only while repeat is on, so it may end anywhere.
+                    # The gate acts only while repeat is on, so it can end anywhere.
                     out.append([dict(entry) for entry in entries])
                     continue
                 rest = lane['sends'][i] if key == 'sends' else neutral.get(key, 0.0)
@@ -787,7 +787,7 @@ def set_fade(placement, edge, ticks, curve):
 
 
 def hold(entries, neutral, placements, label, steps=False):
-    """One automation lane as the engine should play it.
+    """One automation lane for engine playback.
 
     The engine holds a lane's first value back to bar 1 and its last value to the end. The lane
     rests at `neutral` until its first point, and a lane that ends away from neutral while a
@@ -827,7 +827,7 @@ COMPRESSOR_RANGES = dict(threshold=(-60.0, 0.0), ratio=(1.0, 20.0), attack=(0.1,
                          release=(10.0, 1000.0), makeup=(0.0, 24.0), scHpfHz=(20.0, 250.0))
 WIDTH_RANGE = (0.0, 200.0)
 MONO_BELOW_RANGE = (20.0, 300.0)
-# The most tracks that the duckers, pedals and FX may listen to together (`MAX_KEYS`).
+# Maximum tracks that duckers, pedals, and FX can monitor together (`MAX_KEYS`).
 MAX_KEYS = 8
 
 # The song-file keys of the three booster pedals. Each key is written here only, so that a
@@ -837,7 +837,7 @@ BOOSTER_EQ = 'boosterEq'
 BOOSTER_COMPRESSOR = 'boosterCompressor'
 BOOSTER_WIDE = 'boosterWide'
 
-# The pedals that may listen to a track instead of their own input (`key`).
+# Pedals that can monitor a track instead of their own input (`key`).
 KEYED_PEDALS = {BOOSTER_COMPRESSOR, 'busCompressor', 'multiband', 'limiter'}
 
 # The master board of a new song: every pedal off at its default settings, the limiter last.
@@ -859,8 +859,8 @@ def board(trim=0.0, **pedals):
     """A master board. Each keyword names a pedal and gives the settings to change; naming a
     pedal switches it on unless the settings say on=False. Example:
     board(trim=-3, imaging=dict(width=100, monoBelow=120), limiter=dict(gain=4.5)).
-    A dynamics pedal (KEYED_PEDALS) may take `key`, a track from 1 to 64 that it listens to
-    instead of its own input; see `pedal_key`."""
+    A dynamics pedal (KEYED_PEDALS) accepts `key`, a track from 1 to 64 that it monitors
+    instead of its own input (see `pedal_key`)."""
     unknown = set(pedals) - set(PEDAL_DEFAULTS)
     if unknown:
         raise ValueError(f'These pedals are not recognized: {sorted(unknown)}.')
@@ -877,9 +877,9 @@ def board(trim=0.0, **pedals):
 
 
 def pedal_key(master, pedal, key):
-    """Let a dynamics pedal of a board listen to track `key` (1 to 64) as it sounds after its
-    fader, instead of its own input; 0 returns it to its own input. Only the app's render of
-    the song hears the key: master.py masters the premaster file on track 1 (see its help)."""
+    """Set a dynamics pedal on a board to monitor track `key` (1 to 64) after its fader,
+    instead of its own input. Pass 0 to return it to its own input. Only the application's
+    render of the song hears the key: master.py masters the premaster file on track 1."""
     if pedal not in KEYED_PEDALS:
         raise ValueError(f'{pedal} has no key. The keyed pedals are {sorted(KEYED_PEDALS)}.')
     key = _key(key, f'{pedal} key')
@@ -914,12 +914,25 @@ _DELAY = dict(type='echoform-delay', mode='sync', divisionL='1/4', divisionR='1/
               outputDb=-1.5, bypass=False)
 _DELAYS = {
     'Wide Tape Echo': ({}, 0.82),
+    'Clean Slap': (dict(mode='free', divisionL='1/16', divisionR='1/16', timeMsL=96.0, timeMsR=124.0,
+                        feedback=18.0, pingPong=False, width=118.0, lowCut=90.0, highCut=17200.0,
+                        modRate=0.12, modDepth=0.6, character='digital', duckAmount=12.0,
+                        duckRelease=180.0, outputDb=-2.2), 0.72),
     'Dotted Motion': (dict(divisionL='1/8.', divisionR='1/4T', timeMsL=430.0, timeMsR=350.0, feedback=54.0,
                            width=168.0, lowCut=240.0, highCut=9600.0, modRate=0.74, modDepth=2.8,
-                           character='analog', duckAmount=46.0, duckRelease=480.0, outputDb=-1.8), 0.78),
+                           character='analog', smearPercent=12.0, filterResonance=10.0, duckAmount=46.0,
+                           duckRelease=480.0, outputDb=-1.8), 0.78),
     'Dub Feedback': (dict(divisionL='1/4.', divisionR='1/2T', timeMsL=680.0, timeMsR=870.0, feedback=90.0,
                           width=136.0, lowCut=180.0, highCut=6000.0, modRate=0.24, modDepth=7.6,
-                          character='tape', drive=32.0, duckAmount=4.0, duckRelease=980.0, outputDb=0.0), 1.0),
+                          character='tape', drive=32.0, smearPercent=24.0, filterResonance=38.0,
+                          duckAmount=4.0, duckRelease=980.0, outputDb=0.0), 1.0),
+    'Ducked Eighths': (dict(divisionL='1/8', divisionR='1/8.', timeMsL=234.0, timeMsR=351.0, feedback=47.0,
+                            width=152.0, lowCut=190.0, highCut=11200.0, modRate=0.18, modDepth=1.2,
+                            character='digital', duckAmount=72.0, duckRelease=340.0, outputDb=-1.0), 0.86),
+    'Endless Wash': (dict(mode='free', divisionL='1/2', divisionR='1/2.', timeMsL=980.0, timeMsR=1330.0,
+                          feedback=110.0, width=188.0, lowCut=420.0, highCut=5200.0, modRate=0.11,
+                          modDepth=9.8, character='tape', smearPercent=45.0, filterResonance=18.0,
+                          duckAmount=6.0, duckRelease=1900.0, outputDb=-7.5), 0.96),
 }
 _REVERB = dict(type='aetherform-reverb', spaceModel='chamber', preDelayMs=24.0, decaySeconds=2.8,
                sizePercent=68.0, character='vintage', drivePercent=0.0, widthPercent=148.0,
@@ -930,16 +943,40 @@ _REVERB = dict(type='aetherform-reverb', spaceModel='chamber', preDelayMs=24.0, 
                bassMult=1.0, trebleMult=1.0, outputDb=-1.5, bypass=False)
 _REVERBS = {
     'Warm Chamber': ({}, 0.88),
+    'Vocal Plate': (dict(spaceModel='plate', character='natural', preDelayMs=56.0, decaySeconds=1.9,
+                         sizePercent=52.0, widthPercent=132.0, lateBalancePercent=62.0, lowCutHz=220.0,
+                         highCutHz=12500.0, diffusionPercent=86.0, densityPercent=90.0, modRateHz=0.18,
+                         modDepthPercent=9.0, shimmerAmountPercent=14.0, bassMult=0.65, trebleMult=1.05,
+                         duckAmountPercent=46.0, duckReleaseMs=420.0, outputDb=-2.0), 0.82),
     'Dark Hall': (dict(spaceModel='hall', character='vintage', preDelayMs=38.0, decaySeconds=5.6, sizePercent=88.0,
                        widthPercent=164.0, lateBalancePercent=82.0, lowCutHz=260.0, highCutHz=4800.0,
                        diffusionPercent=70.0, densityPercent=76.0, modRateHz=0.21, modDepthPercent=24.0,
-                       shimmerAmountPercent=18.0, shimmerIntervalSemitones=7, duckAmountPercent=18.0,
-                       duckReleaseMs=1100.0, outputDb=-3.5), 0.92),
+                       shimmerAmountPercent=18.0, bassMult=1.25, trebleMult=0.7, shimmerIntervalSemitones=7,
+                       duckAmountPercent=18.0, duckReleaseMs=1100.0, outputDb=-3.5), 0.92),
+    'Small Room': (dict(spaceModel='room', character='natural', preDelayMs=8.0, decaySeconds=0.7,
+                        sizePercent=28.0, widthPercent=110.0, lateBalancePercent=48.0, lowCutHz=120.0,
+                        highCutHz=14800.0, diffusionPercent=58.0, densityPercent=64.0, modRateHz=0.12,
+                        modDepthPercent=4.0, shimmerAmountPercent=0.0, bassMult=0.75, trebleMult=0.85,
+                        duckAmountPercent=12.0, duckReleaseMs=220.0, outputDb=-1.0), 0.74),
     'Ambient Bloom': (dict(spaceModel='hall', character='bloom', preDelayMs=72.0, decaySeconds=9.5,
                            sizePercent=96.0, widthPercent=188.0, lateBalancePercent=91.0, lowCutHz=340.0,
                            highCutHz=7200.0, diffusionPercent=94.0, densityPercent=98.0, modRateHz=0.14,
                            modDepthPercent=42.0, shimmerEnabled=True, shimmerAmountPercent=38.0,
-                           duckAmountPercent=8.0, duckReleaseMs=1800.0, outputDb=-5.2), 0.96),
+                           bassMult=1.15, trebleMult=0.8, duckAmountPercent=8.0, duckReleaseMs=1800.0,
+                           outputDb=-5.2), 0.96),
+    'Shimmer Cloud': (dict(spaceModel='hall', character='bloom', preDelayMs=84.0, decaySeconds=12.4,
+                           sizePercent=100.0, widthPercent=196.0, lateBalancePercent=94.0, lowCutHz=460.0,
+                           highCutHz=9800.0, diffusionPercent=98.0, densityPercent=100.0,
+                           earlyReflectionsEnabled=False, modRateHz=0.1, modDepthPercent=36.0,
+                           shimmerEnabled=True, shimmerAmountPercent=72.0, bassMult=0.6, trebleMult=1.1,
+                           duckAmountPercent=4.0, duckReleaseMs=2200.0, outputDb=-6.0), 0.98),
+    'Endless Cathedral': (dict(spaceModel='hall', character='bloom', preDelayMs=110.0, decaySeconds=30.0,
+                               sizePercent=100.0, widthPercent=200.0, lateBalancePercent=96.0, lowCutHz=420.0,
+                               highCutHz=5600.0, diffusionPercent=100.0, densityPercent=100.0,
+                               earlyReflectionsEnabled=False, modRateHz=0.08, modDepthPercent=55.0,
+                               shimmerEnabled=True, shimmerAmountPercent=84.0, shimmerIntervalSemitones=19,
+                               bassMult=1.35, trebleMult=0.65, duckAmountPercent=0.0, duckReleaseMs=2500.0,
+                               outputDb=-7.0), 1.0),
 }
 
 
@@ -973,18 +1010,18 @@ _DRIVES = {
 
 
 def delay(preset='Wide Tape Echo', **changes):
-    """An Echoform delay module from one of the app's presets, with changed keys."""
+    """An Echoform delay module from one of the application's presets, with changed keys."""
     settings, level = _DELAYS[preset]
     return dict(_DELAY, **{**settings, **changes}, _return=level)
 
 
 def reverb(preset='Warm Chamber', **changes):
-    """An Aetherform reverb module from one of the app's presets, with changed keys."""
+    """An Aetherform reverb module from one of the application's presets, with changed keys."""
     settings, level = _REVERBS[preset]
     return dict(_REVERB, **{**settings, **changes}, _return=level)
 
 
 def drive(preset='Warm Tube', **changes):
-    """An Emberform drive module from one of the app's presets, with changed keys."""
+    """An Emberform drive module from one of the application's presets, with changed keys."""
     settings, level = _DRIVES[preset]
     return dict(_DRIVE, **{**settings, **changes}, _return=level)

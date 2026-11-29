@@ -141,9 +141,9 @@ All in-app tools, utility windows, and blocking dialogs use one shared shell.
 Its initial dimensions follow the content, not fixed raster dimensions.
 Mastering deep edit and FX deep edit use the shell in fixed content-sized mode
 without resize handles or scroll bars. In all other windows, drag any edge or
-corner to resize. Reflow or scroll the body without scaling its controls. When
-a body overflows, it shows a solid scroll bar with a cream handle, so hidden
-content stays visible. Source
+corner to resize. Reflow or scroll the body, and do not scale its controls.
+When a body overflows, it shows a solid scroll bar with a cream handle, so
+hidden content stays visible. Source names, action labels, and long feedback
 names, action labels, and long feedback must stay reachable at the minimum
 supported viewport. Keep a common title bar, margins, gaps, and action
 hierarchy. Specialized bodies such as the note grid keep their domain layout.

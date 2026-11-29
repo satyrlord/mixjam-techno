@@ -15,7 +15,7 @@ saves the song before the master render. Without track keys, the lane files,
 premaster and stems scale to the new gain. With track keys, the tool renders the lanes again
 after each gain change, up to five times. It reports any remaining difference
 from the target.
-An unkeyed fit rejects a lane or role stem that would exceed full scale before
+An unkeyed fit rejects a lane or role stem that exceeds full scale before
 changing the song or rescaling the audio. Lower the target or adjust the lane gains.
 
 Lane names and roles come from the `.meta.json` beside the song, which mixjam.py
@@ -280,7 +280,7 @@ def exe_stamp():
 
 
 def cacheable_sections(document):
-    """Only valid sections may be left out of the audio cache key.
+    """Omit only valid sections from the audio cache key.
 
     Match the native song reader and engine.sections_error. Invalid sections
     must reach the native renderer's validation, even with --no-master.
@@ -638,7 +638,7 @@ def fit_gain(song, peak, target_db, part_peaks=()):
     scale = fitted / gain
     for name, part_peak in part_peaks:
         if part_peak * scale > 1.0:
-            raise SystemExit(f'The fitted {name} would exceed full scale. '
+            raise SystemExit(f'The fitted {name} exceeds full scale. '
                              'Lower the gain target or adjust the lane gains.')
     document['song']['masterGain'] = fitted
     atomic_write_text(song, json.dumps(document, indent=1))

@@ -82,7 +82,7 @@ At each `Session::poll`, the pending sounds that views asked for since the last
 poll replace the queue of one worker thread. They keep the order of the
 requests. The worker thread starts on the first request, and reads the sounds
 through `Library::read_pcm`. If a pending sound leaves the screen before the
-worker gets to it, the worker forgets it. If the sound returns, the view asks
+worker reaches it, the worker forgets it. If the sound returns, the view asks
 for it again. A decoder panic marks that sound as unavailable. If the worker
 stops, a new worker replaces it with its list.
 
@@ -102,8 +102,8 @@ filters, sort, and sound actions of the library. `src/ui/waveform.rs` turns a
 ready table into one column pair for each point of an arrangement clip. It
 follows the trim, Reverse, the fades, and the end of the sound, and paints the
 visible columns as one mesh. `src/ui/view/score_lanes.rs` builds these shapes
-for each clip, and `MixJamApp` keeps them. The app builds a shape again only if
-its key changes. The key holds these items:
+for each clip, and `MixJamApp` keeps them. The application builds a shape
+again only if its key changes. The key holds these items:
 
 - The sound, the trim, the length, Reverse, and the fades.
 - The points for each tick (zoom) and the frames for each tick (tempo).
@@ -153,7 +153,7 @@ The page and control identities include the selection and the frontend
 generation. Thus pending value entries and held controls cannot edit another
 selection or a replacement project.
 
-`src/ui/overview.rs` draws the song overview above the score. Its layout comes
+`src/ui/overview.rs` draws the song overview above the score. Its layout runs
 before the score toolbar, so a click moves the scroll offset of this frame. It
 paints after the lanes, from the offset that they used. Its clip lines are one
 mesh. The mesh stays until one of these items changes:
@@ -179,8 +179,8 @@ With an empty library at startup, the window opens by itself. It closes after
 the initial scan fills the library, unless the scan failed. If the user opens
 the window manually, the automatic close stops.
 
-A new fixed song folder must be an absolute folder that exists when the user
-applies it. If a configured folder later becomes unavailable, it stays
+When the user applies it, a new fixed song folder must be an absolute folder
+that exists. If a configured folder later becomes unavailable, it stays
 configured.
 The song dialogs report it and use the last-used or default location. While
 that folder is unavailable, unrelated preferences and an Apply that changes

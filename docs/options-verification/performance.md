@@ -27,7 +27,7 @@ The test `every_quality_keeps_the_playback_alias_threshold` in
 `src/drive/tests.rs` uses a 5 kHz tone, 24 dB Drive, 100% Mix, and 20 Hz Focus.
 It prints the 19.1 kHz alias level of each mode. The export and `2x` aliases
 must be below -65 dBc, and the Off alias must be at least 10 dB higher than
-`2x`. Do not weaken these thresholds. On 2026-11-24 the measured levels were
+`2x`. Do not weaken these thresholds. Reference baseline (2026-11-24):
 -99.5 dBc for export, -116.6 dBc for `2x`, and -27.4 dBc for Off.
 
 The test `playback_quality_and_offline_8x_aliasing_targets` uses a 4048 Hz tone
@@ -57,9 +57,9 @@ during the measurement, and control the other activity of the operating
 system.
 
 The harness uses 480-frame callbacks at 48 kHz and 441-frame callbacks at
-44.1 kHz, with a fixed deadline of 10 ms. The callbacks are modeled. They are
-not physical playback. The CPU values use the thread-cycle calibration of the
-harness.
+44.1 kHz, with a fixed deadline of 10 ms. The bench models the callbacks; they
+are not physical playback. The CPU values use the thread-cycle calibration of
+the harness.
 
 Make two passes. Each pass covers these cases:
 

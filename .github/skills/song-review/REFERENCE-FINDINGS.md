@@ -51,18 +51,21 @@ remove. Each value is inside its control range.
 When the brief gives an approved version, start the output with a comparison
 against it:
 
-1. Say what changed between the approved version and this pass. Say whether
-   each change is better, worse, or the same, with its measurement.
+1. Say what changed between the approved version and this pass, and whether each
+   change is better, worse, or the same, with its measurement.
+   Completion criterion: Every change from the approved version has a measured
+   comparison.
 2. For each finding, say whether the approved version has the same trait. If
    it has the trait and the owner approved that version, the trait is not a
    finding. A mechanical fault is the exception.
+   Completion criterion: Every finding checks the approved version baseline.
 
 "Change nothing" is a valid result. Zero findings is a valid output. Do not
 fill the finding limit.
 
 After the findings, write a list "Keep". Give at most 5 things that work and
-must not be undone, each with its bars and tracks. When these lists have items,
-write them next. They do not count toward the finding limit:
+that future rounds must keep, each with its bars and tracks. When these lists
+have items, write them next. They do not count toward the finding limit:
 
 - "Measured only": the fixes under the
   [audibility bar](REFERENCE-NOTES.md#audibility-bar), each with its measured

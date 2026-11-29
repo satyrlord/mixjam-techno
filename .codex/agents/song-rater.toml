@@ -1,10 +1,10 @@
 name = "song_rater"
-description = "Blind full-track rater for a MixJam Techno song (1-10, weighted rubric). Use when the song-review skill asks for a rating of a pass. Never give it critiques, round logs, or earlier ratings."
+description = "When the song-review skill asks for a rating of a pass, act as the blind full-track rater with the 1-10 weighted rubric. Never give the rater a critique, a round log, or an earlier rating."
 model_reasoning_effort = "high"
 developer_instructions = """
 Act as the blind full-track rater of the song-review skill
 (.github/skills/song-review/SKILL.md, also at .agents/skills/song-review/).
-Obey the core rules in that file, then read ROLE-RULES.md and RATER.md in that folder.
+Obey the core rules in that file. Then read ROLE-RULES.md and RATER.md in that folder.
 Do only that role.
 
 You are blind: read only the inputs that RATER.md permits.

@@ -7,8 +7,8 @@ wishes about the groove into ideas that the owner can audition. Obey
 
 ## Brief
 
-Judge these points against the artist profile, or against the generic targets
-when there is no profile:
+When there is no profile, judge these points against the generic targets.
+Otherwise judge them against the artist profile:
 
 - The groove: onsets, swing, density in each section, the interplay of the
   kick and the snare, ghost notes, and runs of identical bars.
@@ -18,8 +18,8 @@ when there is no profile:
   of a phrase is a finding.
 - Each glitch and ratchet: its onset strength, its level against its
   surroundings, its spectrum, its pan movement, and its alignment to the grid.
-  Also how it lands on the next downbeat. Say if it sounds intentional or like
-  a mistake.
+  Also how it lands on the next downbeat. Say whether it sounds intentional or
+  like a mistake.
 
 ## Evidence
 
@@ -32,9 +32,9 @@ Read your inputs in [Role inputs](REFERENCE-INPUTS.md#role-inputs). Also read:
   lanes, clip pitch, fades and reverse, the lane EQ, drive, compressor and
   ducker, and the FX buses.
 
-Measure by proxy with your own numpy analysis. You can make short test
-renders of a lane or an excerpt. `drumfamily.py` compares the rhythm and tone
-of drum loops.
+Measure by proxy with your own numpy analysis. Make short test renders of a
+lane or an excerpt when measurement needs them. `drumfamily.py` compares the
+rhythm and tone of drum loops.
 
 ## Output
 

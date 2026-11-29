@@ -366,8 +366,8 @@ Floating windows use the shared collapsible shell and collapse in place to
 their 44pt header bar. Resizable windows open to content-fit sizes (`300x160`
 minimum) and show solid scrollbars when content overflows. The Mastering and FX
 Deep Edit windows are fixed to their content size with no resize handles or
-scrollbars. Scrollable panes draw persistent 4pt floating scrollbars over
-content without taking width.
+scrollbars. Scrollable panes draw 4pt floating scrollbars over content, and do
+not take layout width.
 
 ## Elevation & Depth
 
@@ -414,7 +414,7 @@ only for keyboard focus.
 Every Mastering pedal and FX return unit keeps a clear nameplate band above its
 deck rule. Motif frames, sunbursts, bezels, stripes, and phase waves stay
 inside `HEADER + 4.0 .. FOOTER_TOP - 4.0` (Mastering) and `y = +72 .. -48`
-(FX). This bound ensures strokes never strike header titles or corner screws.
+(FX). This bound keeps strokes clear of header titles and corner screws.
 
 ## Components
 
@@ -458,7 +458,7 @@ on the Marine bay over `y = +72 .. -48` motif decks. Each card exposes `In`,
 `S`, `Lim`, `Edit`, effect and preset pickers, up to 4 macro dials, return
 meters, and `Clear tail`. Macro dials use `56x20` wells when wide and compact
 faces at minimum width. The `816x544` / `816x624` `FX deep edit` window adds
-color-coded `FX 1`–`FX 4` tabs, one `Active` switch, and pinned
+`FX 1`–`FX 4` color-coded tabs, one `Active` switch, and pinned
 `Output`/`Return` dials. It also includes a collapsible `Post-Limiter Ducker`,
 module-scoped knob caps and scopes, `Reset`, and contextual `?` help.
 
@@ -470,8 +470,9 @@ stay fixed to their content size. Tool bodies include:
 - Time Stretcher (`Marine`): `Original BPM` and `Target BPM` bays with a live
   ratio readout.
 - Sample Editor (`Granite`): `Trim Range` visual bar and `Pitch & Speed` bay.
-- Effect Studio (`Red`): six accented bays with `bat_toggle` switches and
-  shared rotary knobs.
+- Effect Studio (`Red`): six accented bays (`bat_toggle` switches on five bays,
+  two on `Echo`, and a `key_strip` on `Distortion / output`) with shared rotary
+  knobs.
 - `Track N EQ`: `736x500` shared instrument scope and dial window.
 
 ### Inputs / Fields

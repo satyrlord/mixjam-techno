@@ -6,19 +6,21 @@
 
 ## Time Stretcher
 
-`src/ui/stretch.rs` supplies the body inside the common shell. The source
-selector has search, bounded long names, full-name tooltips, and a
-virtualized list. Each opening starts with an empty search that has focus.
-Original BPM accepts 30-300, and Original uses the shared rotary interaction.
-Target is the labeled tempo slider over 120, 125, 130, 135, 140, 160, and
-180. A double-click on Original restores the tempo of the selected source. A
-double-click on Target resets it to 140. Hover alone never changes a value.
+`src/ui/stretch.rs` supplies the `640x356` two-bay body (`Original BPM` and
+`Target BPM`) inside the common shell, with a live `Ratio X.XXx | ±N% length`
+readout well and a green `Saved` badge pill. The source selector has search,
+bounded long names, full-name tooltips, and a virtualized list. Each opening
+starts with an empty search that has focus. Original BPM accepts 30-300, and
+Original uses the shared rotary interaction. Target is the labeled tempo slider
+over 120, 125, 130, 135, 140, 160, and 180. A double-click on Original restores
+the tempo of the selected source. A double-click on Target resets it to 140.
+Hover alone never changes a value.
 
 Listen and Save need available audio. Processing uses the application worker
 and disables duplicate requests. Listen becomes Stop listening while the
 preview of this tool plays. Processing and preview indication must not look
-like a save indication. If a save is canceled or fails, the tool never reports
-success. After a save, the tool keeps the selected source and both tempo
+like a save indication. If you cancel a save or the save fails, the tool never
+reports success. After a save, the tool keeps the selected source and both tempo
 drafts. It names the saved file and category in the window, and the
 application status keeps the full path.
 
@@ -39,8 +41,10 @@ does not process audio or write files.
 
 ## Effect Studio
 
-Effect Studio and Step synth share six sections in `src/ui/effects_rack.rs`.
-Effect Studio also shows a preset selector, tail controls, and response curves.
+Effect Studio and Step synth share the six-bay hardware rack and `Filter Curve`
+/ `Drive Curve` response scopes in `src/ui/effects_rack.rs`. Effect Studio also
+shows a preset selector (`Effect preset`) and tail controls (`Trim`, `Wrap`,
+`Ring`).
 
 | Section | Controls |
 | --- | --- |
@@ -70,7 +74,9 @@ presentation makes no claim of DSP equivalence.
 
 ## Sample Editor
 
-`src/ui/sample_editor.rs` supplies trim, pitch, source, actions, and feedback
+`src/ui/sample_editor.rs` supplies a `640x368` two-bay layout (`Trim Range`
+with visual trim bar and `Pitch & Speed` with live `{speed:.2}x` readout
+well), source strip metadata (`duration · sample rate`), actions, and feedback
 inside the common shell. Use the shared value fields, slider, buttons, and
 header. The source name truncates, with a full tooltip and accessible value.
 

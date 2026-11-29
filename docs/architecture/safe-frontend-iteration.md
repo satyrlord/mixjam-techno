@@ -2,16 +2,18 @@
 
 Put each frontend change in the module that owns it:
 
-- Workspace layout: `src/ui/view/`.
+- Workspace layout: `src/ui/view/` and `src/ui/inspector/`.
 - Mixer presentation: `src/ui/mixer/`.
 - The type sizes: `theme::type_size`.
 - The geometry and lifecycle of the tool shell: `src/ui/dialog.rs`.
-- Shared control rendering and interaction: `src/ui/controls/`.
-- Tool window bodies: `src/ui/stretch.rs`, `src/ui/effects.rs`, and
-  `src/ui/sample_editor.rs`.
-- Board bodies: `src/ui/mixer.rs`, `src/ui/master.rs`, `src/ui/fx.rs`, and
-  `src/ui/step_synth/`. The Step synth pattern edits are in
-  `src/synth/edit.rs`, apart from the board.
+- Shared control rendering, surfaces, and grain: `src/ui/controls/` and
+  `src/ui/grain.rs`.
+- Tool window bodies: `src/ui/stretch.rs`, `src/ui/effects.rs`,
+  `src/ui/sample_editor.rs`, `src/ui/eq.rs` with `src/ui/eq/`,
+  `src/ui/effects_rack.rs`, `src/ui/options/`, and `src/ui/album_review/`.
+- Board bodies: `src/ui/mixer.rs`, `src/ui/master.rs` with `src/ui/master/`,
+  `src/ui/fx.rs` with `src/ui/fx/`, and `src/ui/step_synth/`. The Step synth
+  pattern edits are in `src/synth/edit.rs`, apart from the board.
 - Tool action adapters: `src/ui/tools.rs`.
 - Board action adapters: `src/ui/view/boards.rs`.
 - File-dialog adapters: `src/ui/paths.rs`.

@@ -100,7 +100,7 @@ same 132-frame raised-cosine ramp that crossfades the retriggers. It stays
 silent until the next retrigger.
 
 The gate also weighs the outgoing tail of a repeat in the next crossfade and
-when the `repeat` value goes to 0. At 100, the repeats are exactly as without a
+when the `repeat` value is 0. At 100, the repeats are exactly as without a
 gate. While `repeat` is off, the gate does nothing. Versions 22 and earlier
 reject `repeatGate`, even as an empty list.
 
@@ -123,11 +123,11 @@ speed move together, so a fall to -4800 slows the sound to a tape-stop.
 
 The lane adds to the `pitchCents` of each placement. The pitch of the
 placement keeps its length. The pitch of the lane then changes the speed of
-that pitched sound, on top of the tempo match to the song.
+that pitched sound, in addition to the tempo match to the song.
 
 A placement keeps its length in the arrangement. If the lane slows a placement,
 the placement ends before its source ends. If the lane makes the placement
-faster, its sound ends where the source ends, and its fade out ends there.
+faster, its sound ends where the source ends, and its fade-out ends there.
 Fades follow the time of the placement, not the time of the source.
 
 The lane acts where the placements read their sources. It acts before `repeat`,

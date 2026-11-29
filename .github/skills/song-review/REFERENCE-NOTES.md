@@ -12,8 +12,8 @@
 The standing notes of a song are the owner's judgements. They hold until the
 owner changes them. A note can be a verdict on a sound, an intended character,
 a level intent, an approved exception or device, or a rejected proposal. They
-stop the roles from repeating a settled point in every round. The main agent
-keeps them in `standing-notes.md` in the song's folder:
+prevent repeated role findings on a settled point in every round. The main
+agent keeps them in `standing-notes.md` in the song's folder:
 
 ```markdown
 # Standing notes: SONG TITLE
@@ -64,7 +64,7 @@ earlier move and says why the result is now different.
 
 The artist profile can name a reference sheet. It is a short extract of the
 reference album. It sets each habit of the profile against what the album's own
-tracks do. Read it before you judge the song.
+tracks do. Before you judge the song, read it.
 
 A finding, a deduction, or a proposal can rest on a number, a median, a range,
 or a habit. Before you write one, ask: "Does the same sentence fault a track
@@ -88,13 +88,22 @@ or fade:
 
 1. Render the pass with the fix: `render.py SONG_WITH_FIX OUT --no-master
    --cache DIR`.
+   Completion criterion: The premaster render of the fix exists.
 2. In the bars of the fix, subtract the premaster of the pass from the
    premaster with the fix.
+   Completion criterion: The difference signal is computed.
 3. Measure the difference signal against the premaster of the pass in
-   1/3-octave bands. Write the band with the largest value and that value in
-   dB in the "Evidence" line.
-4. If the difference is 20 dB or more under the premaster in every band, the
-   fix is under the bar. Move it to the list "Measured only" with its value.
+   1/3-octave bands.
+   Completion criterion: Each 1/3-octave band difference value in dB is
+   recorded.
+4. Write the band with the largest value and that value in dB in the
+   "Evidence" line.
+   Completion criterion: The finding's Evidence line holds the peak band and dB
+   value.
+5. If the difference is 20 dB or more under the premaster in every band, move
+   the fix to the list "Measured only" with its value.
+   Completion criterion: No fix under the audibility bar stays in the main
+   finding list.
 
 A finding under the bar does not count toward the finding limit. It is not a
 row on an A/B page. The owner can still request it. A mechanical fault is

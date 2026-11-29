@@ -97,7 +97,7 @@ The capture cases include these views:
 - `rail-icons` shows the tool rail without names.
 - `boards-folded` folds the lower panel.
 - `maximised` hides the tool rail, the Sounds panel, the Inspector, and the
-  lower panel, so that the score fills the window.
+  lower panel, so the score fills the window.
 - `sounds-panel` opens the Sounds panel with the lower panel on Mixer.
 - `overview-folded` folds the song overview to its bar.
 - `inspector-song`, `inspector-track`, `inspector-clip`, and `inspector-clips`
@@ -119,16 +119,16 @@ The Mixer cases cover these states:
 - The EQ window of a track.
 
 The Mastering cases include a bypassed board and the Deep Edit window for
-Soft clip, Tape, Booster EQ, Bus compressor, Multiband, and Limiter. The last
-three show sample meter readings. The capture set also covers Help,
-Sample libraries, Import sound, Import details, Save your changes?, and Sample
-conflicts. The Album Review cases are the grid, a filtered grid, an album page,
-and a missing reviews folder. The set covers the three tool windows and the
-Step synth board. It also covers expanded effects, provider settings, and the
-processing states of a missing source. It has no case for the Help windows of
-the tools or for Choose path. UI tests check that a tool's Help opens beside
-the tool. Recorded-take captures check the window layout with a synthetic
-presentation state. They do not record audio.
+Soft clip, Tape, Booster EQ, Trim EQ, Lift EQ, Stereo imaging, Bus compressor,
+Multiband, and Limiter. The last three show sample meter readings. The capture
+set also covers Help, Sample libraries, Import sound, Import details, Save your
+changes?, and Sample conflicts. The Album Review cases are the grid, a filtered
+grid, an album page, and a missing reviews folder. The set covers the three
+tool windows and the Step synth board. It also covers expanded effects,
+provider settings, and the processing states of a missing source. It has no
+case for the Help windows of the tools or for Choose path. UI tests check that
+a tool's Help opens beside the tool. Recorded-take captures check the window
+layout with a synthetic presentation state. They do not record audio.
 
 Use the agent channel of the built application to verify these items:
 

@@ -1,19 +1,17 @@
 ---
 name: song-review
 description: >
-  Review, rate, or master a song made with MixJam Techno. Use to run the song
-  critique loop, to brief a composition critic, mix critic, rhythm critic,
-  Devil's advocate, blind rater, or mastering engineer, or to act as one of
-  these roles.
+  Review, rate, or master a song made with MixJam Techno. Run the critique
+  loop, brief a critic, Devil's advocate, rater, or mastering engineer, or act
+  as one role.
 ---
 
 # Review a song
 
 The loop improves a song in rounds. Each round has a mechanical gate,
 independent critiques, an integration by the main agent, and a blind rating.
-A mastering engineer recommends a master board when the mix stops changing. The
-tools measure, but no agent can hear the song. The owner's ear outranks every
-score.
+A mastering engineer recommends a master board after mix edits end. The tools
+measure, but no agent can hear the song. The owner's ear outranks every score.
 
 ## Core rules
 
@@ -23,16 +21,15 @@ These rules apply to every branch, and to every role.
   profile. They outrank a critic finding and the generic targets. The current
   instructions of the user outrank the profile. Do not copy private profile
   details into a public file.
-- Before you open a visible application window or play sound on the owner's
-  computer, tell the owner. Say what opens, when, whether it plays sound, and
-  for how long. Use headless renders for all measurement.
+- Obey the window and playback notice rules in the [operate-app skill](../operate-app/SKILL.md).
+  Use headless renders for all measurement.
 - In the Improvement loop and the Recommendation branch, give no pass that
   fails the mechanical gate to a role. In the Evaluation branch, tell each
   role and the report about each failed or unavailable check.
 
 ## Reference files
 
-Read a file below only when its condition is true.
+Only when its condition is true, read a file below:
 
 | File | Read it when |
 | --- | --- |
@@ -60,8 +57,10 @@ Read a file below only when its condition is true.
 2. If the branch is Mastering and the user also asks for feedback, also apply
    the evaluation rules.
    Completion criterion: Each requested role is in your plan.
-3. If you are a role, read [ROLE-RULES.md](ROLE-RULES.md) and then your role
-   file only. Stop after that file: the other steps are not yours.
+3. If you are a role, read [ROLE-RULES.md](ROLE-RULES.md) and your role file.
+   Completion criterion: Your role file and the role rules are in your context.
+4. If you are a role, stop after your role file.
+   Completion criterion: You run no coordinator steps outside your role.
 
    | Role | Role file |
    | --- | --- |
@@ -94,62 +93,70 @@ role file and the control-range rules.
 
 ## 5. Record the rating and merge the findings
 
-1. If a rater ran, record its score and three reasons in the round log.
-   Name the reviewed pass. Do not launch a second rater for that pass.
+1. If a rater ran, record its score and three reasons in the round log, and
+   name the reviewed pass.
    Completion criterion: Each score names its pass and has no later song changes
    attributed to it.
-2. Merge the outputs of all roles of the milestone into one list,
-   `roundN-merged.md`, as [Merged list](REFERENCE-ROUNDS.md#merged-list) says.
+2. Do not launch a second rater for a rated pass.
+   Completion criterion: Each pass has at most one rater run.
+3. Merge all milestone role outputs into `roundN-merged.md`, per the Merged
+   list section of [REFERENCE-ROUNDS.md](REFERENCE-ROUNDS.md).
    Completion criterion: Each finding of each role is in one item of the list
    or under "Conflicts".
-3. Give the owner the merged list. In Evaluation, do not apply any item. In
+4. Give the owner the merged list. In Evaluation, do not apply any item. In
    the Improvement loop, continue at step 6.
    Completion criterion: The list states each item's status and the pass that
    its score describes.
 
 ## 6. Apply the stop rules
 
-Do this in the Improvement loop before you change the reviewed pass. The
-rater's score is information for the owner. It does not start or stop a round.
+Before you change the reviewed pass in the Improvement loop, do these steps.
+The rater's score is information for the owner. It does not start or stop a
+round.
 
 1. Check if one of these stop rules applies:
    - The merged list has no correctness item over the audibility bar, and the
      owner selects no taste item or audition.
-   - The round count reached the maximum. The maximum is the limit of the artist
-     profile, or the one in [Generic targets](REFERENCE-ROUNDS.md#generic-targets).
+   - The round count reached the maximum. The maximum is the limit of the
+     artist profile, or the one in the Generic targets section of
+     [REFERENCE-ROUNDS.md](REFERENCE-ROUNDS.md).
    - The owner's notes call the song done, or change its direction.
 
    Completion criterion: The round log names the reviewed pass and each stop
    rule that applies.
-2. If a stop rule applies, keep the reviewed pass and skip step 7. If the user
-   asked for a master, continue at step 8. Otherwise, continue at step 9. If no
-   stop rule applies, continue at step 7.
-   Completion criterion: The round log names the next step.
+2. If no stop rule applies, continue at step 7.
+   Completion criterion: The round log records the next step.
+3. If a stop rule applies, keep the reviewed pass and skip step 7.
+   Completion criterion: The reviewed pass stays unchanged.
+4. After a stop rule, if the user asked for a master, continue at step 8;
+   otherwise continue at step 9.
+   Completion criterion: The round log names step 8 or step 9.
 
 ## 7. Integrate the findings
 
-1. Apply each correctness item. Do not ask the owner. Verify each one with
-   the tool that measured it. Keep it only if the measurement improved and the
-   gate passes.
+1. Apply each correctness item without asking the owner.
+   Completion criterion: Each correctness item is applied in the working copy.
+2. Verify each applied correctness item with the tool that measured it. If the
+   measurement improved and the gate passes, keep it.
    Completion criterion: Each correctness item has one line in the merged
    list: built and verified, or reverted with its reason.
-2. Update the merged list: the correctness items as done, then the
-   taste items, the auditions, and the conflicts. Do not apply a taste item or
-   an audition until the owner selects it. The owner can select "all". Then the
-   owner keeps or rejects each change by ear on the A/B page (step 9.2).
+3. Update the merged list: the correctness items as done, then the taste items,
+   the auditions, and the conflicts. Until the owner selects a taste item or an
+   audition, do not apply it. The owner can select "all". Then the owner keeps
+   or rejects each change by ear on the A/B page (step 9.3).
    Completion criterion: Each applied taste item and audition has the owner's
    choice in the round log.
-3. Record each decided item of the merged list in the round log, with a
+4. Record each decided item of the merged list in the round log, with a
    reason. Use the accepted table or the rejected table. Keep undecided owner
    choices pending.
    Completion criterion: Each rejection of a conflict names the note, the rule,
    or the earlier round.
-4. Build the next pass with the accepted items.
+5. Build the next pass with the accepted items.
    Completion criterion: The accepted table states each change as built, with
    bars and tracks.
-5. Pass the mechanical gate (step 3) on the new pass.
+6. Pass the mechanical gate (step 3) on the new pass.
    Completion criterion: The gate passes.
-6. Start the next round at step 4 at the next milestone.
+7. Start the next round at step 4 at the next milestone.
    Do not apply a previous pass's score to the new pass.
    Completion criterion: The next round reviews the new pass, or the report
    names the pending milestone.
@@ -164,24 +171,30 @@ For Mastering, you saved and measured any fitted master.
 
 1. Copy the completed pass and its final render to `SONG_FOLDER`. The final
    render is the application render of step 8, or else the last `master.wav`
-   that passed the gate. If metadata exists, copy it beside the song with the
-   matching `.meta.json` name.
-   Completion criterion: `SONG_FOLDER` has the song, the WAV, the available
-   metadata, and each other output that the artist profile requires.
-2. If the profile names an A/B listening tool, make a page that compares this
-   pass with the last delivered pass. Give it one row for each change. Give the
-   owner its path. Do not open or play the page yourself.
+   that passed the gate.
+   Completion criterion: `SONG_FOLDER` holds the completed song and final WAV.
+2. If metadata exists, copy it beside the song with the matching `.meta.json`
+   name.
+   Completion criterion: `SONG_FOLDER` holds the available metadata and every
+   other output that the artist profile requires.
+3. If the profile names an A/B listening tool, build a page that compares this
+   pass with the last delivered pass, with one row for each change.
+   Completion criterion: The A/B comparison page exists on disk.
+4. Give the owner the A/B page's path. Do not open or play the page yourself.
    Completion criterion: The owner has the page's path, or the profile names
    no tool.
-3. Search the sample and library paths of the delivered song for paths in the
+5. Search the sample and library paths of the delivered song for paths in the
    review folder.
    Completion criterion: No path points into the review folder, or you keep
    those files and your report names the dependency.
-4. If the owner gives notes, record them in the round log before the next
-   round. Put each judgement that outlasts the next version in the standing
-   notes. Apply the owner's keep and reject choices from the A/B page.
+6. If the owner gives notes, record them in the round log before the next
+   round, and put each judgement that outlasts the next version in the
+   standing notes.
    Completion criterion: Each note is in the round log, the standing notes, or
-   the artist profile. Otherwise your report says that listening is pending.
+   the artist profile.
+7. Apply the owner's keep and reject choices from the A/B page.
+   Completion criterion: Every A/B choice is reflected in the working copy, or
+   your report says that listening is pending.
 
 ## 10. Report
 

@@ -20,8 +20,11 @@ screen readers, and agents.
 
 Each card shows its main controls. Its Edit button opens the selected pedal in
 the floating Mastering deep edit window. That window groups the full set of
-controls, the signal order, and the master meters. Saturation pedals also show
-their static transfer curves.
+controls, the signal order, and the master meters. Deep Edit also renders
+analytical EQ curves (`BoosterEq`, `TrimEq`, `LiftEq`), static transfer curves
+(`SoftClip`, `Tube`, `Maximizer`, `Tape`), live stereo vectorscope and phase
+correlation (`Imaging`), rolling gain-reduction history (`BusCompressor`,
+`Limiter`), and live 3-band gain reduction (`Multiband`).
 
 A project or library replacement advances a frontend generation for the
 control identities of the board and Deep Edit. Thus a held pedal or knob

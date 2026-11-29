@@ -25,8 +25,8 @@ its control's range. A rejected batch leaves the earlier points unchanged.
   `song.automate(3, 'repeat', [(5, 8), (5.25, 16), (5.375, 32), (5.5, 0)])`
   rolls the slice from bar 5.
 - A `repeatgate` lane is `[(bar, percent), ...]`. It shortens each Repeat
-  retrigger to 5 to 100 percent of its slice. After that, the retrigger fades
-  out over 3 ms. The lane steps like `repeat` and is at 100 before its first
+  retrigger to 5 to 100 percent of its slice. After that, the retrigger fades to
+  silence over 3 ms. The lane steps like `repeat` and is at 100 before its first
   point. It acts only while `repeat` is on, so it can end at any value.
 - A `pitch` lane is `[(bar, cents), ...]`, from -4800 to 2400 cents. It bends
   the playback speed of the lane. It works like varispeed on a tape. Pitch and
@@ -61,7 +61,7 @@ enables the drive of a lane. The drive runs after the EQ of the lane and
 before its compressor. It adds harmonics above `focus` Hz and keeps the power
 of the lane. Small speakers can therefore play a held bass. Set `focus` to about
 twice the lowest note of the lane to keep the fundamental clean. `on=False` at the
-default settings removes the drive, as the app saves it.
+default settings removes the drive, as the application saves it.
 
 The ranges of the drive are:
 
@@ -69,6 +69,17 @@ The ranges of the drive are:
 - `character` and `mix`: 0 to 100 percent
 - `focus`: 20 to 2000 Hz
 - `output`: -12 to 12 dB
+
+Additional format-29 channel-strip methods and arguments:
+
+- `song.eq(track, ..., cutSlope='12db')`: sets the EQ bands and `cutSlope`
+  (`'12db'` or `'24db'`).
+- `song.compressor(track, ..., sc_hpf_hz=20.0)`: sets the compressor and its
+  sidechain high-pass cutoff (`20` to `250` Hz; `20` disables it).
+- `song.width(track, percent, mono_below=None)`: sets stereo width (`0` to `200`)
+  and optional `mono_below` crossover (`20` to `300` Hz; `20` disables it).
+- `song.filter_settings(track, resonance=0.0, slope='12db')`: sets Filter lane
+  resonance (`0` to `100` percent) and slope (`'12db'` or `'24db'`).
 
 The library and the application reject a lane setting outside the range of its
 control. The

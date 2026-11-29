@@ -6,7 +6,8 @@ The application has three themes:
 
 - **Studio**, the default: plain, flat, and dark.
 - **Aero**: colorful cobalt and aqua plastic.
-- **Vintage**: worn painted metal with ivory mixer strips.
+- **Vintage**: dark rack cabinets, brushed olive-sage plates, slotted corner
+  screws, and ivory mixer strips.
 
 To change the theme, use **Theme** on the **Workspace** page of
 [Options](options.md#options). All themes have the same layout,

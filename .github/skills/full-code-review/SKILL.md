@@ -7,28 +7,34 @@ description: >
 
 # Review MixJam Techno code
 
-Start with a read-only review. Repair findings only when the user asks for fixes.
+Start with a read-only review. Only when the user asks for fixes, repair
+findings.
 
 ## 1. Set the scope
 
-1. Inspect the worktree status, the complete diff, untracked files, and recent history.
-   Completion criterion: Every changed path has a review or an exclusion reason.
-2. Identify the user changes that exist before you edit.
+1. Inspect the worktree status and the complete diff.
+   Completion criterion: Every modified path is listed.
+2. Inspect untracked files and recent history.
+   Completion criterion: Every new or excluded path has a disposition.
+3. Before you edit, identify the user changes that exist.
    Completion criterion: The repair scope does not include unrelated work.
-3. Read each scoped file and its callers and tests.
-   Completion criterion: You can describe the changed behavior and its consumers.
-4. Read the documents that own the changed behavior:
+4. Read each scoped file.
+   Completion criterion: The changed behavior in each file is understood.
+5. Read the callers and tests of each scoped file.
+   Completion criterion: You can describe the changed behavior and its
+   consumers.
+6. Read the documents that own the changed behavior:
    - the owner's current decisions and the product and compatibility
-     authorities that
-     [Toolchain and folders](../../../docs/DEVELOPMENT.md#toolchain-and-folders)
-     names, for product scope
+     authorities that the Toolchain and folders section of
+     [docs/DEVELOPMENT.md](../../../docs/DEVELOPMENT.md) names, for product
+     scope
    - `docs/ARCHITECTURE.md` and the architecture pages that apply, for
      application ownership
    - `docs/DESIGN.md` for native UI work
 
    Completion criterion: Each changed behavior has a current contract or a
    stated gap.
-5. Map the affected behavior to current tests and artifact evidence.
+7. Map the affected behavior to current tests and artifact evidence.
    Completion criterion: Each check that applies has the status pass, fail,
    blocked, or not run.
 
@@ -53,7 +59,8 @@ If skills are in scope, read them once in `.github/skills`. The folders
 
    Completion criterion: Each item that applies has a result from current source
    and evidence.
-2. If a confirmed defect needs a common repair pattern, read [REFERENCE.md](REFERENCE.md).
+2. If a confirmed defect needs a common repair pattern, read
+   [REFERENCE.md](REFERENCE.md).
    Completion criterion: The remedy agrees with the owning contract.
 
 A unit test that passes does not prove native interaction, physical audio, or
@@ -71,23 +78,24 @@ cohesion, and edit cost.
    Completion criterion: The report keeps findings separate from areas that
    you did not verify.
 
-Treat existing review comments as hypotheses until current evidence confirms
-them. If you confirm no defect, say so and state the limits of the review.
+Until current evidence confirms them, treat existing review comments as
+hypotheses. If you confirm no defect, say so and state the limits of the review.
 
 ## 4. Repair when the user asks
 
 1. Fix each confirmed defect within the permitted scope.
    Completion criterion: The repair removes the stated cause.
 2. Add a focused regression check for each behavior repair.
-   Completion criterion: The check fails for the defect and passes for the repair.
+   Completion criterion: The check fails for the defect and passes for the
+   repair.
 3. Run the checks that apply, with the `run-quality-gate` skill.
    Completion criterion: Each affected check has a current result.
 4. Review the final diff and the workspace state.
    Completion criterion: Each accepted finding has a fix or a stated blocker.
 
-For a broad or high-risk repair, get an independent review from a clean context
-if one is available. Do not stage, commit, or publish as part of a review,
-unless the user asks for that action.
+If a clean context is available for a broad or high-risk repair, get an
+independent review. Unless the user asks, do not stage, commit, or publish as
+part of a review.
 
 ## Completion criterion
 

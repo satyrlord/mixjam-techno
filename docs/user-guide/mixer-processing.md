@@ -29,7 +29,7 @@ laptops and phones, which cannot play its fundamental.
 
 To use the drive:
 
-1. Turn on the drive.
+1. Enable the drive.
 2. Set **Amount**: how hard the drive pushes a copy of the track.
 3. Set **Character**. At 0%, the drive bends the two halves of the wave
    equally, for odd harmonics, like tape. At 100%, it bends one half, for even
@@ -41,7 +41,7 @@ To use the drive:
 6. Set **Output** to change the level by hand.
 
 The drive keeps the power of the track. Thus the track does not become louder
-when you turn on the drive. The drive works after the EQ and before the
+when you enable the drive. The drive works after the EQ and before the
 compressor, so the fader does not change how hard it drives. When Mix is 0%
 and Output is 0 dB, the drive does not change the track. **Drive Curve** shows
 the static shape with Mix and Output applied. Focus and level matching work
@@ -51,7 +51,7 @@ on the audio during playback and export.
 
 Between the drive and the ducker, the window holds the compressor of the
 track. The compressor makes the level of the track more even after its EQ and
-drive: for example, the hits of a drum loop. Turn it on, then set
+drive: for example, the hits of a drum loop. Enable it, then set
 **Thresh** (the level above which it compresses), **Ratio**, **Attack**,
 **Release**, and **Makeup**. Raise **SC HPF** to reduce how strongly bass
 frequencies trigger compression. At 20 Hz it is off. **Comp GR** shows how
@@ -87,7 +87,7 @@ makes room for the kick.
 
 To use the ducker:
 
-1. Turn on the ducker.
+1. Enable the ducker.
 2. Select the key track.
 3. Set **Thresh**: the level of the key above which the track ducks. The
    ducker measures the key after its fader and before the master gain. Thus

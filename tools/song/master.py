@@ -10,7 +10,7 @@ mixjam.py and with trim included. The tool puts the premaster in one clip on
 track 1. A dynamics pedal with key 1 receives the whole premaster. A pedal with
 any other key receives silence. A keyed compressor then does not compress. A
 keyed multiband or limiter follows its own input alone. Measure a keyed board
-from the app's own render of the song. The tool writes OUT_DIR/board.mixjam,
+from the application's own render of the song. The tool writes OUT_DIR/board.mixjam,
 renders it to OUT_DIR/master.wav, prints the measurements, and saves them to
 OUT_DIR/measure.json.
 

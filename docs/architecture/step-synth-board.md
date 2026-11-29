@@ -32,7 +32,7 @@ The pattern does not save the grid view. `src/ui/view/boards.rs` adapts the
 actions of the panel to current `Session` operations.
 
 The board only draws and reads input. Pattern synthesis, presets, edits, and
-board undo history live in `src/synth.rs`, `src/synth/osc.rs`,
+board undo history are in `src/synth.rs`, `src/synth/osc.rs`,
 `src/synth/render.rs`, `src/synth/presets.rs`, `src/synth/edit.rs`, and
 `src/synth/history.rs`. The board calls them through `application::pattern`.
 Thus a change of look stays in the board files, and `src/synth/edit_tests.rs`
@@ -46,17 +46,17 @@ board files are these:
 - `settings.rs`, `bar_strip.rs`, `grid.rs`, `notes.rs`, `lanes.rs`, and
   `toolbar.rs`: the areas of the board.
 
-The UI tests live in `src/ui/tests/step_synth_tests.rs` (shared fixtures),
+The UI tests are in `src/ui/tests/step_synth_tests.rs` (shared fixtures),
 `src/ui/tests/step_synth_files_tests.rs`, and `src/ui/tests/step_synth_tests/`
 (`editing.rs`, `layout.rs`, `readiness.rs`, and `undo.rs`).
 
-An explicit WAV or PXD path has priority over the palette or clip selection,
-missing palette audio included. The board reads a new source to find its first
-hit and duration. The board reads an explicit path that is not a WAV as a
-stand-alone packed sample file. It decodes this file as the library decodes its
-stand-alone packed files. The predictor starts from the header word. The audio
-ends at the last complete opcode, also if the header declares a longer
-duration.
+In `SourceMode::Sample`, an explicit WAV or PXD path has priority over the
+palette or clip selection, missing palette audio included. The board reads a
+new source to find its first hit and duration. The board reads an explicit path
+that is not a WAV as a stand-alone packed sample file. It decodes this file as
+the library decodes its stand-alone packed files. The predictor starts from the
+header word. The audio ends at the last complete opcode, also if the header
+declares a longer duration.
 
 When the user selects Listen or Save sound, `Session::step_synth_pcm` renders
 synchronously. In `SourceMode::Sample`, it reads the chosen source and calls
@@ -66,7 +66,7 @@ then requests the PCM preview or the WAV save workflow. Save registers the
 result in Step synth at the draft BPM and keeps the source selection.
 `Session::save_sequence` stages the WAV and the draft at
 `synth::pattern_beside` as one batch, with rollback if a replacement fails.
-Registration comes after a successful publication. The save choice, the
+Registration runs after a successful publication. The save choice, the
 cancellation, a failure, and a success update the main status line.
 `MixJamApp::step_synth_say` also stores the message and its palette source in
 `StepSynthFeedback`. A change of palette source clears that message, also if
@@ -118,10 +118,10 @@ not limit the serialized note range of -48 through +48.
 for the gate fraction of its last step. Unless a note slides, it ends with a
 3 ms fade. A slide glides pitch and level smoothly. `amp_decay_ms` applies
 exponential amp decay (legato). Eight presets in `src/synth/presets.rs` apply
-Voice and Effects state and keep notes and rhythm unchanged. `.pattern.json`
-fields migrate with additive defaults. Accent headroom passes through sequence
-effects before the final clamp. The public PCM boundaries still need normalized
-samples.
+Source mode, oscillator, Voice, and Effects state while keeping notes and
+rhythm unchanged. `.pattern.json` fields migrate with additive defaults.
+Accent headroom enters sequence effects before the final clamp. The public
+PCM boundaries still need normalized samples.
 
 Swing delays each second sixteenth. The audition marker uses that timing and
 the preview revision, so another preview cannot keep an old marker. A pattern

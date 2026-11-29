@@ -30,9 +30,10 @@ guidance.
 ## Time Stretcher
 
 `src/ui/stretch.rs` owns the content and action responses of Time Stretcher
-inside the shared shell. The source, tempo, processing, preview, and save
-feedback use shared controls. Its Help action is available in the open and the
-collapsed states.
+inside the shared shell. It holds a searchable `Source sound` combo box, limits
+UI tempo edits to `30..=300 BPM`, and uses shared controls for tempo,
+processing, preview, and save feedback. Its Help action is available in the
+open and the collapsed states.
 
 `src/ui/tools.rs` adapts its source selections and its Listen, Save, and Import
 details requests to application operations. The panel does not render audio or
@@ -47,7 +48,7 @@ Time Stretcher:
 - It keeps one result, which the frontend can take one time.
 - A library or song replacement makes that result invalid.
 
-The frontend keeps the requested action. It rejects a result that comes after
+The frontend keeps the requested action. It rejects a result that arrives after
 the tool closes, or after its source, tempos, or catalog change. It opens the
 save workflow or requests a PCM preview only for a current result. A preview
 state and a revision tell whether the audition of that tool still plays. Thus a
@@ -65,12 +66,13 @@ acceptance.
 
 `src/ui/tools.rs` adapts Listen, Save sound, Reset, Help, and Import details.
 Listen and Save sound call `Session::processed_pcm` synchronously. Listen then
-uses the PCM preview. Save uses the file request and `Session::save_pcm`,
-registers the WAV in Effect at the source BPM, and selects the saved sound. A
+uses the PCM preview. Save uses the file request and `Session::save_pcm`.
+It registers the WAV in Effect at the source BPM, and selects the saved sound. A
 source change clears the local feedback. The save choice, the cancellation, a
 failure, and a success update it. Reset restores `EffectsState::default`.
 
-Effect Studio and Step synth use the same six bays in `src/ui/effects_rack.rs`.
+Effect Studio and Step synth use the same six bays in `src/ui/effects_rack.rs`
+with `Filter Curve` and `Drive Curve` response scopes (`show_scopes = true`).
 Bypass preserves the settings of each optional bay. Effect Studio also offers
 eight presets and three tail modes. Trim keeps the source length. Wrap warms
 the effects with the repeating source. Ring extends echo and reverb for up to

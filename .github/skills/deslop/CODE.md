@@ -13,8 +13,8 @@ Inspect these candidates:
 - debug logs in production paths
 - commented implementations and expired migration notes
 
-Keep comments that preserve a non-obvious format, lifecycle, native UI, audio, or
-architecture constraint.
+Keep comments that preserve a non-obvious format, lifecycle, native UI, audio,
+or architecture constraint.
 
 ## Types and control flow
 

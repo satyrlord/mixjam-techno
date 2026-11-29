@@ -69,7 +69,7 @@ application cannot use, with the reason:
 - Truncated audio.
 - A different encoding, for example ADPCM.
 
-### Folders that cannot be read
+### Unreadable folders
 
 If the application cannot read a library folder, the other folders still load.
 This also applies when the folder has no WAV file that it can read. The status

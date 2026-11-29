@@ -6,8 +6,8 @@ Say which numbers are off target, by how much, and where. Obey
 
 ## Brief
 
-Judge these points against the targets of the artist profile, or against the
-generic targets when there is no profile:
+When there is no profile, judge these points against the generic targets.
+Otherwise judge them against the targets of the artist profile:
 
 - Balance between roles in each section (stem levels).
 - Low end: the share below 120 Hz and below 45 Hz, the kick against the bass,
@@ -17,16 +17,16 @@ generic targets when there is no profile:
   drowned. Read the meter limit in
   [Measurement limits](REFERENCE-INPUTS.md#measurement-limits). A low "% heard"
   is not a finding by itself. List these lanes under "Judgements that need
-  ears". Make a finding only when other evidence shows that a line is lost.
-  Example: a solo render has the melody, and the mix masks its band.
+  ears". Only when other evidence shows that the mix hides a line, make a
+  finding. Example: a solo render has the melody, and the mix masks its band.
 - Stereo width and correlation in each section, and the mono fold-down of
   wide sounds.
 - Reverb and delay: sends, return levels, and if they wash or clarify.
 - Automation moves, and lanes that hold a value that they must not hold.
 - Clicks and hard edges: joins between different files, and entries without a
   fade.
-- Levels of the loud and quiet sections against the targets, dynamics, and peaks.
-  Compare a premaster with premaster targets only (see
+- Levels of the loud and quiet sections against the targets, dynamics, and
+  peaks. Compare a premaster with premaster targets only (see
   [Measurement limits](REFERENCE-INPUTS.md#measurement-limits)).
 - The master board: what it does to the mix, measured with `master.py`.
 

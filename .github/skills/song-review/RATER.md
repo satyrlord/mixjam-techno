@@ -3,11 +3,18 @@
 You rate the whole song from 1 to 10 with the rubric below. Base each part
 score on evidence. Obey [ROLE-RULES.md](ROLE-RULES.md).
 
-You are blind. Read only your inputs in [Role inputs](REFERENCE-INPUTS.md#role-inputs).
-Do not read or ask for an item in the "Never" column of your row. Examples are
-the round log (`rounds.md`) and each other `round*` file. If a file contains
-such an item, stop reading that file and report the contamination. Then ask the
-caller for a screened extract.
+You are blind. Read only your inputs in
+[Role inputs](REFERENCE-INPUTS.md#role-inputs). Do not read or ask for an item
+in the "Never" column of your row. Examples are the round log (`rounds.md`) and
+each other `round*` file. If a file contains such an item, do not read further
+in that file and report the contamination. Then ask the caller for a screened
+extract.
+
+## Contents
+
+- [Rubric](#rubric)
+- [Evidence](#evidence)
+- [Output](#output)
 
 ## Rubric
 
@@ -52,7 +59,7 @@ notes".
 
 ## Evidence
 
-You can measure the renders with the tools or with your own numpy analysis.
+Measure the renders with the tools or with your own numpy analysis when needed.
 
 ## Output
 
@@ -89,6 +96,7 @@ Evidence read: the files.
 
 List at most 12 items under "Possibly missed by ear", most important first.
 They are the faults that a listener can miss and a measurement shows. Zero
-items is a valid list. Use the kind correctness only as
-[Finding kinds](REFERENCE-FINDINGS.md#finding-kinds) defines it. A trait from the
-reference test goes under "Judgements that need ears", without a fix.
+items is a valid list. Use the kind correctness only as the Finding kinds
+section of [REFERENCE-FINDINGS.md](REFERENCE-FINDINGS.md#finding-kinds) defines
+it. A trait from the reference test goes under "Judgements that need ears",
+without a fix.

@@ -53,22 +53,23 @@ levels, sends, and stems follow the pan lane.
 ### The Repeat lane
 
 The Repeat lane (`automation::Repeat`) comes first, on the sound of the clips.
-Thus its repeats pass through the EQ, drive, compressor, width, filter, volume,
-fader, pan knob or lane, ducker, and FX sends. It does not record what played.
-It maps each output frame to a frame of the voices, which are a pure function of
-the frame. Where the lane changes from off to on at tick T, each retrigger reads
-the voices again from T, for one division. Thus the slice is the sound of the
-clips at T, whether or not playback passed T. A crossfade over
+Thus its repeats use each track stage: EQ, drive, compressor, width, filter,
+volume, fader, pan knob or lane, ducker, and FX sends. It does not record what
+played. It maps each output frame to a frame of the voices, which are a pure
+function of the frame. Where the lane changes from off to on at tick T, each
+retrigger reads the voices again from T, for one division. Thus the slice is
+the sound of the clips at T, even if playback did not pass T. A crossfade over
 `REPEAT_RAMP_FRAMES` (132 frames, 3 ms) covers each retrigger and the change to
 off. The outgoing slice continues under the incoming slice.
 
 The Repeat gate lane gives a weight to each tap. A retrigger with gate G at its
 own tick keeps weight 1 for G percent of the frames of its division. The weight
 then falls to 0 over the same ramp. The outgoing tail of a crossfade keeps the
-gate weight of its own retrigger. At 100%, each weight stays the same, bit for
-bit. Thus playback that starts inside a run, export, and stems read the same
-repeats. The stages after the lane keep their own histories, as for any sound.
-The chain of a key track also repeats, so a ducker hears the repeats of its key.
+gate weight of its own retrigger. At 100%, each weight stays the same with
+identical samples. Thus playback that starts inside a run, export, and stems
+read the same repeats. The stages after the lane keep their own histories, as
+for any sound. The chain of a key track also repeats, so a ducker hears the
+repeats of its key.
 
 ### Keys and duckers
 
@@ -101,7 +102,7 @@ audio, as `ducker::Keys`, to `ReturnsProcessor::process_keyed` and
 delays the key of each pedal by the pedals that run before that pedal, so the
 key aligns with the sound. Key delay lines advance through silence while a pedal
 uses its own input, so a switch back cannot replay old key audio.
-`PlaybackSource` allocates key scratch for a full block before it goes to the
+`PlaybackSource` allocates key scratch for a full block before it reaches the
 audio device. A master or FX edit that changes the necessary set of keys
 prepares the mix again. Other master and FX edits reach playback live.
 
@@ -139,8 +140,9 @@ order sounds the same:
 - sends
 
 A track without these stages mixes its voices directly into the sum. Thus a
-track with its EQ, drive, and compressor off and a width of 100% renders bit for
-bit the same.
+track with EQ, drive, compressor, and ducker off, width 100%, `mono_below_hz`
+at most 20.5, no automation outside Compression, and no key role renders with
+identical samples.
 
 ## Render state and compressor history
 

@@ -11,8 +11,8 @@ source, the generated output, and the runtime consumer.
 ## Feature gate
 
 Code can be live only with the `gui` feature or only in the headless build
-(`--no-default-features`). Check both feature configurations before you remove
-it.
+(`--no-default-features`). Before you remove it, check both feature
+configurations.
 
 ## Migration
 

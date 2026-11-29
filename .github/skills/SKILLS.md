@@ -1,11 +1,11 @@
 # MixJam Techno agent skills
 
 These repository skills follow the current owner decisions. If they exist,
-`AGENTS.md` and the private notes that
-[Toolchain and folders](../../docs/DEVELOPMENT.md#toolchain-and-folders) names
-record those decisions. The skills also work without them.
-[ARCHITECTURE.md](../../docs/ARCHITECTURE.md) describes the native application
-boundary. Use the current repository files to verify commands and behavior.
+`AGENTS.md` and the private notes that the Toolchain and folders section of
+[docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md) names record those decisions.
+The skills also work without them. [ARCHITECTURE.md](../../docs/ARCHITECTURE.md)
+describes the native application boundary. Use the current repository files to
+verify commands and behavior.
 
 Each skill's `description` owns its trigger. The action column copies the
 first sentence of that description. If you change a description, change its row.
@@ -24,8 +24,8 @@ first sentence of that description. If you change a description, change its row.
 | [run-quality-gate](run-quality-gate/SKILL.md) | Run or repair MixJam Techno's documented Rust and native-artifact checks. |
 | [song-review](song-review/SKILL.md) | Review, rate, or master a song made with MixJam Techno. |
 
-The writing policy for all skills is in
-[deslop/PROSE.md](deslop/PROSE.md#writing-policy-asd-ste100).
+The writing policy for all skills is in the Writing policy: ASD-STE100 section
+of [deslop/PROSE.md](deslop/PROSE.md).
 
 Each song-review role also has an agent definition for each harness:
 `.claude/agents/` for Claude Code and `.codex/agents/` for Codex. Each

@@ -7,6 +7,22 @@ Read this file only in the Devil's advocate role. Draw cards as
 [DEVILS-ADVOCATE.md](DEVILS-ADVOCATE.md) describes. A card is a provocation, not
 a proposal. Turn each card that you draw into a concrete move on this song.
 
+The numbered provocation cards below use a creative prompt voice. STE rules
+apply only to the framing instructions above.
+
+## Contents
+
+- [Remove](#remove)
+- [Reverse](#reverse)
+- [Exaggerate](#exaggerate)
+- [Repeat](#repeat)
+- [Error](#error)
+- [Space and distance](#space-and-distance)
+- [Time](#time)
+- [Harmony and line](#harmony-and-line)
+- [Perspective](#perspective)
+- [Process](#process)
+
 ## Remove
 
 1. Take out the part that everyone agrees is essential, for one whole section.

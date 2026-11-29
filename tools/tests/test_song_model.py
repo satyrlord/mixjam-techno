@@ -683,6 +683,28 @@ class SongTests(unittest.TestCase):
                 self.assertEqual(song.fx[0]['module']['type'], 'emberform-drive')
                 self.assertAlmostEqual(song.fx[0]['returnLevel'], float(percent) / 100.0)
 
+    def test_delay_and_reverb_presets_match_rust_and_v27_keys(self):
+        song = mixjam.Song('test')
+        settings_dir = Path(__file__).resolve().parents[2] / 'src' / 'fx' / 'settings'
+        specs = [
+            ('delay.rs', 'echoform-delay', mixjam.delay, ('smearPercent', 'filterResonance')),
+            ('reverb.rs', 'aetherform-reverb', mixjam.reverb, ('bassMult', 'trebleMult')),
+        ]
+        for filename, module_type, builder, required_keys in specs:
+            source = (settings_dir / filename).read_text(encoding='utf-8')
+            block = source.split('pub const PRESETS:', 1)[1].split('];', 1)[0]
+            count = int(re.search(r';\s*(\d+)\]', block).group(1))
+            presets = re.findall(r'\("([^"]+)",\s*([0-9.]+)\)', block)
+            self.assertEqual(len(presets), count)
+            for name, percent in presets:
+                with self.subTest(module=module_type, preset=name):
+                    module = builder(name)
+                    for key in required_keys:
+                        self.assertIn(key, module)
+                    song.bus(1, module)
+                    self.assertEqual(song.fx[0]['module']['type'], module_type)
+                    self.assertAlmostEqual(song.fx[0]['returnLevel'], float(percent) / 100.0)
+
 
 if __name__ == '__main__':
     unittest.main()

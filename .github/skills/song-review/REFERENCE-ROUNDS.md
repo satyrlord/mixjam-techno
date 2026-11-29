@@ -92,18 +92,25 @@ Pass N+1 is unrated until its own review.
 - the owner's verdict and decisions, dated.
 ```
 
-Name the role outputs `roundN-composition.md`, `roundN-mix.md`,
-`roundN-rhythm.md`, `roundN-devils-advocate.md`, `roundN-rating.md`, and
-`roundN-master.md`. Name the merged list `roundN-merged.md` and the boards
-`board-roundN.json`.
+Name the role outputs:
+
+- `roundN-composition.md`
+- `roundN-mix.md`
+- `roundN-rhythm.md`
+- `roundN-devils-advocate.md`
+- `roundN-rating.md`
+- `roundN-master.md`
+
+Name the merged list `roundN-merged.md` and the boards `board-roundN.json`.
 
 ## Generic targets
 
 When there is no artist profile, use these targets. Where a configured
 reference profile gives a target, use that target.
 
-- Gate: 0 mechanical problems, and the premaster peaks under -0.3 dBFS. A drowned
-  lane in `audible.txt` is a question for the owner's ear, not a gate failure.
+- Gate: 0 mechanical problems, and the premaster peaks under -0.3 dBFS. A
+  drowned lane in `audible.txt` is a question for the owner's ear, not a gate
+  failure.
 - Master: peak -1 dBFS. Loud sections near -12 to -9 dB RMS (mono sum). Crest
   in loud blocks 8-12 dB. Breakdowns at least 6 dB under the loud sections.
 - Low end: mono below 120 Hz. The kick and the bass do not mask each other.

@@ -24,8 +24,8 @@ export them.
 ## Library folder scans
 
 A scan lists up to 9 library folders, probes their WAVs with one progress
-total, and merges them into one `Library`. A folder that cannot be listed, or
-that has no readable WAV, goes to `Library::unloaded_roots`, and the other
+total, and merges them into one `Library`. A folder that the scan cannot list,
+or that has no readable WAV, moves to `Library::unloaded_roots`, and the other
 folders load. The scan fails only when no folder loads. Below a folder, the
 scan skips an unreadable subfolder or entry, reports it in the skipped-WAV
 list, and loads the remainder of the folder. An unreadable selected root still
@@ -54,8 +54,8 @@ size, the byte rate, and the necessary chunk bounds. It discards a partial
 final audio frame, but it rejects a file that does not have a whole frame.
 
 A scan writes the cache only when new probes change it. Cached probes carry a
-decoder version. The scan decodes older probes again, so that their audio
-identities agree with playback.
+decoder version. The scan decodes older probes again, so their audio identities
+agree with playback.
 
 `source_tempo.rs` resolves the folder tempo from matching original audio before
 it uses the fallback from the duration. The `BPM.INF` file of a pack and the
@@ -120,8 +120,12 @@ audio that no WAV can hold. A recording keeps its take in chunks, so a long
 take never copies itself. A recording ends at `MAX_WAV_SAMPLES`.
 
 The other limits protect against a damaged or foreign file. Each is a named
-constant with its reason: `MAX_PACKED_BYTES`, `MAX_DECODED_SAMPLES`,
-`MIX_BYTE_LIMIT`, `MAX_PROJECT_BYTES`, `MAX_SONG_BYTES`, `MAX_INDEX_RECORDS`,
-`MAX_CATALOG_TEXT_BYTES`, `MAX_EMBEDDED_WAVES`, `MAX_FOLDER_DEPTH`,
-`MAX_BAR_FRAMES`, and `TAIL_LIMIT`. Put a new limit in one of these two groups,
-with its reason. If it does not fit in a group, do not add it.
+constant with its reason:
+
+- `MAX_PACKED_BYTES` and `MAX_DECODED_SAMPLES`
+- `MIX_BYTE_LIMIT`, `MAX_PROJECT_BYTES`, and `MAX_SONG_BYTES`
+- `MAX_INDEX_RECORDS`, `MAX_CATALOG_TEXT_BYTES`, and `MAX_EMBEDDED_WAVES`
+- `MAX_FOLDER_DEPTH`, `MAX_BAR_FRAMES`, and `TAIL_LIMIT`
+
+Put a new limit in one of these two groups, with its reason. If it does not fit
+in a group, do not add it.

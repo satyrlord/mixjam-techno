@@ -163,5 +163,5 @@ under the layout of the owner.
 Control icons use prepared 20-pixel PNGs, and the title mask uses a 40-pixel
 PNG, at 100% Windows scaling, the only scale in scope. These are the only
 prepared sizes. Each image texel maps to exactly one physical screen pixel,
-with pixel-aligned bounds and no resize at runtime. The Windows ICO for the
-shell icon is generated from the canonical PNG.
+with pixel-aligned bounds and no resize at runtime. The build generates the
+Windows ICO for the shell icon from the canonical PNG.

@@ -130,13 +130,15 @@ All pedals start off. To move a pedal, drag it by its name, or use its arrows.
 The Limiter always stays last. To scroll to a pedal, click it in the strip
 below the board.
 
-Select **Edit** on a pedal, or double-click its name in the strip, to open
-**Mastering deep edit**. Select a pedal in the window's signal-order strip
-to get its full set of controls. The window shows the master meters and a
-scope for some pedals:
+Select **Edit** on a pedal, or click the **Booster EQ** curve, or double-click
+its name in the strip, to open **Mastering deep edit**. Press **Alt+Left** or
+**Alt+Right** to step between pedals, or select a pedal in the signal-order
+strip. Select **Reset** on a bay to restore that pedal's defaults. The window
+shows the master meters and a scope for some pedals:
 
 - Soft clip, Tube, Maximizer, and Tape show a preview of the transfer curve.
-- Trim EQ and Lift EQ show a 20 Hz to 20 kHz magnitude response curve.
+- Booster EQ, Trim EQ, and Lift EQ show a 20 Hz to 20 kHz magnitude response
+  curve.
 - Bus compressor and Limiter show the gain reduction of the last seconds of
   playback.
 - Multiband shows the gain reduction of its low, mid, and high bands.

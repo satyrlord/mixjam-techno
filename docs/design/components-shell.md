@@ -143,9 +143,10 @@ Nominal bars and audio duration stay separate facts.
 
 The waveform shows the lowest and highest sample of the sound per point, in
 its category color. Its scale follows the peak of the sound. It sits over a
-center line in the category color at 45% opacity. If the waveform has no
-data yet, or the file cannot be read, the row shows only the center line. The
-list draws only the rows on screen, and only those rows request waveforms.
+center line in the category color at 45% opacity. If the waveform has no data
+yet, or the application cannot read the file, the row shows only the center
+line. The list draws only the rows on screen, and only those rows request
+waveforms.
 
 The list is one Tab stop. While it has focus, an Accent outline marks the
 current sound. If the list shows no current sound, the outline marks the list

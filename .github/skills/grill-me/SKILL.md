@@ -1,8 +1,9 @@
 ---
 name: grill-me
 description: >
-  Challenge a MixJam Techno plan or design before implementation. Use to resolve open
-  product, architecture, persistence, audio, UI, verification, or delivery decisions.
+  Challenge a MixJam Techno plan or design before implementation. Use to resolve
+  open product, architecture, persistence, audio, UI, verification, or delivery
+  decisions.
 ---
 
 # Challenge a MixJam Techno decision
@@ -13,10 +14,9 @@ If the user does not permit workspace edits, stay read-only.
 
 1. Read `docs/ARCHITECTURE.md`, the architecture pages that apply, and the
    design or feature document that applies. Also read the product and
-   compatibility authorities that
-   [Toolchain and folders](../../../docs/DEVELOPMENT.md#toolchain-and-folders)
-   names.
-   Completion criterion: You know the approved contract and the open questions.
+   compatibility authorities that the Toolchain and folders section of
+   [docs/DEVELOPMENT.md](../../../docs/DEVELOPMENT.md) names.
+   Completion criterion: Approved contracts and open questions are listed.
 2. Inspect the implementation that the plan claims already exists.
    Completion criterion: Each implementation claim has direct evidence.
 3. Answer the factual questions that current repository files or primary sources
@@ -41,9 +41,15 @@ Do not ask a question that available evidence can answer.
 5. If the answer shows a material dependency, add a branch.
    Completion criterion: The tree contains no speculative branch.
 
-Examine the product and delivery risks that affect the decision: ownership,
-persistence, audio, accessibility, native layout, original-product parity, and
-verification.
+Examine these product and delivery risks that affect the decision:
+
+- ownership
+- persistence
+- audio
+- accessibility
+- native layout
+- original-product parity
+- verification
 
 If you need a concrete question sequence, read [EXAMPLES.md](EXAMPLES.md).
 
@@ -53,7 +59,8 @@ If you need a concrete question sequence, read [EXAMPLES.md](EXAMPLES.md).
    Completion criterion: Every durable fact has one owner.
 2. If the user permits edits, update only that document.
    Completion criterion: No parallel decision document exists.
-3. If the user does not permit edits, report the exact document change for later.
+3. If the user does not permit edits, report the exact document change for
+   later.
    Completion criterion: Another agent can apply it without a new discussion of
    the decision.
 

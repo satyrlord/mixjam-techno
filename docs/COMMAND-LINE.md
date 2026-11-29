@@ -48,7 +48,7 @@ file on standard error.
 `render` needs `--mix` and one of `--output` or `--stems`. It writes a stereo
 WAV.
 
-With `--stems FOLDER` in place of `--output`, `render` writes the same files as
+With `--stems FOLDER` instead of `--output`, `render` writes the same files as
 Export tracks. It writes each track that plays and each FX return that gets
 signal to its own WAV in that folder. It skips the master pedalboard. If the
 folder does not exist, `render` makes it. If a track or return goes above the
@@ -85,7 +85,7 @@ These launcher parameters also exist:
 ## Agent control
 
 `--agent` lets a local agent operate the window through port 47800 and
-`--agent-port PORT` selects another port. To send a request to the running
+`--agent-port PORT` selects another port. To send a request to the open
 window, use `mixjam-techno agent [--port PORT] COMMAND [name=value ...]`.
 `mixjam-techno --help` lists all options. [AGENT-CONTROL.md](AGENT-CONTROL.md)
 describes the `agent` command.

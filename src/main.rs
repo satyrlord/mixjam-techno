@@ -137,10 +137,9 @@ fn run() -> Result<(), RunError> {
                     args.next().ok_or("--samples needs a WAV folder path.")?,
                 ));
                 if samples.len() > MAX_LIBRARY_FOLDERS {
-                    return Err(format!(
-                        "--samples can be given up to {MAX_LIBRARY_FOLDERS} times."
-                    )
-                    .into());
+                    return Err(
+                        format!("Pass --samples at most {MAX_LIBRARY_FOLDERS} times.").into(),
+                    );
                 }
             }
             "--source-bpm" => {
@@ -170,7 +169,7 @@ fn run() -> Result<(), RunError> {
             }
             "--help" | "-h" => {
                 println!(
-                    "MixJam Techno\n\nUsage: mixjam-techno [gui|inspect|verify-fixtures|render|convert] [--app PATH] [--library PRODUCT=PATH] [--samples PATH ...] [--source-bpm BPM] [--mix PATH] [--output PATH] [--stems FOLDER] [--agent] [--agent-port PORT]\n       mixjam-techno agent [--port PORT] COMMAND [name=value ...]\n\nProducts: d1, d2, d3, d4, h1, t1, t2, t3.\nThe editor supports up to 64 tracks and 120, 125, 130, 135, 140, 160, or 180 BPM.\nSelect a WAV folder with --samples PATH, or up to 9 library folders with one --samples for each; the app merges them into one sound browser. The Sample libraries window does the same. No original installation is required. --source-bpm sets the fallback tempo (default 140) for unrecognized WAVs in folders whose loop lengths do not agree on one.\nrender requires --mix and either --output or --stems; convert requires --mix and --output and saves a .mixjam song. render --stems FOLDER writes each track and each FX return to its own WAV in FOLDER, without the master pedalboard, and exits with code 3 when no track sounds.\nverify-fixtures reads T2 demos.\ngui --agent lets a local agent operate the window through port 47800; --agent-port selects another port. `agent help` lists the requests."
+                    "MixJam Techno\n\nUsage: mixjam-techno [gui|inspect|verify-fixtures|render|convert] [--app PATH] [--library PRODUCT=PATH] [--samples PATH ...] [--source-bpm BPM] [--mix PATH] [--output PATH] [--stems FOLDER] [--agent] [--agent-port PORT]\n       mixjam-techno agent [--port PORT] COMMAND [name=value ...]\n\nProducts: d1, d2, d3, d4, h1, t1, t2, t3.\nThe editor supports up to 64 tracks and 120, 125, 130, 135, 140, 160, or 180 BPM.\nSelect a WAV folder with --samples PATH, or pass up to 9 library folders with one --samples each. The application merges them into one sound browser. The Sample libraries window does the same. The application requires no original installation. --source-bpm sets the fallback tempo (default 140) for unrecognized WAVs whose loop lengths disagree.\nrender requires --mix and either --output or --stems. convert requires --mix and --output and saves a .mixjam song. render --stems FOLDER writes each track and FX return as its own WAV in FOLDER without the master pedalboard. It exits with code 3 when no track sounds.\nverify-fixtures reads T2 demos.\ngui --agent lets a local agent operate the window on port 47800. --agent-port selects another port. `agent help` lists the requests."
                 );
                 return Ok(());
             }
@@ -185,7 +184,7 @@ fn run() -> Result<(), RunError> {
     let mut library = Library::empty();
     let mut startup_messages = Vec::new();
     for (file, error) in mixjam_techno::catalog::catalogs().problems() {
-        let warning = format!("Sample catalog {file} was not loaded: {error}");
+        let warning = format!("The application did not load sample catalog {file}: {error}");
         if command == "gui" {
             startup_messages.push(warning);
         } else {
@@ -219,7 +218,10 @@ fn run() -> Result<(), RunError> {
             Ok(loaded) => {
                 // The other library folders load without the one that cannot.
                 for (root, error) in loaded.unloaded_roots() {
-                    let warning = format!("Library {} was not loaded: {error}", root.display());
+                    let warning = format!(
+                        "The application did not load library {}: {error}",
+                        root.display()
+                    );
                     if command == "gui" {
                         startup_messages.push(warning);
                     } else {
@@ -333,7 +335,7 @@ fn run() -> Result<(), RunError> {
                 total += 1;
             }
             if total == 0 {
-                return Err("No demo mixes were found.".into());
+                return Err("Found no demo mixes.".into());
             }
             println!("Parsed and validated {total} original demo mixes.");
             Ok(())

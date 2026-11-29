@@ -20,7 +20,8 @@ This file holds the body of step 8 of the [song-review skill](SKILL.md).
 5. Set `MIXJAM_TECHNO_DATA_DIR` to a private folder for this render.
    Completion criterion: The variable names a private folder.
 6. Render the working song to an existing `FINAL_DIR`:
-   `.\target\release\mixjam-techno.exe render --mix SONG --output FINAL_DIR/master.wav`.
+   `.\target\release\mixjam-techno.exe render --mix SONG --output`
+   `FINAL_DIR/master.wav`.
    Completion criterion: The fitted song made the final WAV.
 7. Measure that render:
    `python -I tools/song/master.py PREMASTER OUT_DIR/board.json FINAL_DIR --song

@@ -19,11 +19,13 @@ launch a critic for one small change.
    rhythm critic.
    Completion criterion: The plan lists each role of the round, or the report
    says that no role applies.
-2. Write a brief for each selected role. Give it its role and the review folder.
-   Give it the evidence package and the extra items of its row in
-   [Role inputs](REFERENCE-INPUTS.md#role-inputs). Give it the output path from
-   [Round log](REFERENCE-ROUNDS.md#round-log). Say that "change nothing" is a
-   valid result.
+2. Write a brief for each selected role with these required fields:
+   - the role and the review folder
+   - the evidence package and extra items from its row in
+     [Role inputs](REFERENCE-INPUTS.md#role-inputs)
+   - the output path from [Round log](REFERENCE-ROUNDS.md#round-log)
+   - the rule that "change nothing" is a valid result
+
    Completion criterion: Each brief names the paths that its row of the role
    inputs needs. It also names the source of each target.
 3. Launch the selected roles as fresh agents on the same pass. Run independent
@@ -41,8 +43,10 @@ launch a critic for one small change.
    is inside its [control range](REFERENCE-CONTROLS.md#control-ranges), or the
    merged list names the limit.
 5. If the user or profile asks for a Devil's advocate review, wait for all
-   other critiques of the round. Then write its brief as in substep 2. Launch
-   `song-devils-advocate` as a fresh agent.
+   other critiques of the round, then write its brief as in substep 2.
+   Completion criterion: The Devil's advocate brief includes all round critiques
+   and owner decisions.
+6. Launch `song-devils-advocate` as a fresh agent.
    Completion criterion: Its output follows `DEVILS-ADVOCATE.md`, and no
    proposal conflicts with an owner decision or a standing note.
 

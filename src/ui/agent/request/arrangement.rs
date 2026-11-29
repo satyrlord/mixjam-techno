@@ -138,7 +138,7 @@ fn loop_region(first_bar: Option<u32>, last_bar: Option<u32>) -> Result<Option<[
             (first - 1).saturating_mul(TICKS_PER_BAR),
             last.saturating_mul(TICKS_PER_BAR),
         ])),
-        _ => Err("Give first_bar and last_bar from 1, or neither to turn the loop off.".into()),
+        _ => Err("Give first_bar and last_bar from 1, or neither to disable the loop.".into()),
     }
 }
 

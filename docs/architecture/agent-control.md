@@ -21,7 +21,7 @@ uses the default permissions of the file system. The application sets no
 restrictive access control list. Thus any user or program that can read the key
 can send requests. The server closes a connection that does not start with the
 key, or that sends a malformed line. An HTTP form post without the key does not
-get to the queue. If the window does not take a request within 30 seconds, the
+reach the queue. If the window does not take a request within 30 seconds, the
 request fails and cannot run later.
 
 When the application drops the server, the server does these tasks:
@@ -49,19 +49,19 @@ does. Thus the driver runs `Step::Defocus` before it. `Step::Defocus` takes the
 focus from the focused control, unless that control is the target. Without it,
 the keys that follow a `click` go to the control that had focus earlier. For
 example, the routing of Ctrl+Z between the Step synth board and the song
-follows the focus. `state.focus` and `ui.focus` name the focused control, so
-that an agent can check the focus without a screenshot.
+follows the focus. `state.focus` and `ui.focus` name the focused control, so an
+agent can check the focus without a screenshot.
 
 A request replies after the frames that show its result. Arrangement requests
 call the same `Session` operations as the lane gestures. The lanes are one
 painted surface and have no separate controls. The driver holds no project
-state. It gets to the backend only through `application.rs`, and the source
+state. It reaches the backend only through `application.rs`, and the source
 guard covers it.
 
 ## Modals and file choices
 
 egui does not mark the controls behind a modal as disabled, and an
-accessibility action gets to them. Thus each modal names itself with
+accessibility action reaches them. Thus each modal names itself with
 `name_dialog`, and the driver refuses a control outside the open modal. Typed
 arrangement commands obey the same boundary. When the dialog collapses, it
 releases those commands. To set a radio button to true selects it. To clear the
@@ -94,4 +94,4 @@ A long drop-down list scrolls, and its scroll parts are Tab stops also. They
 get the names `Menu drag to scroll` and `Menu vertical scroll bar`.
 
 egui limits a new menu to a height of 400 points. Show a combo box with a
-taller list in `tall_menu`, so that only the window limits the menu.
+taller list in `tall_menu`, so only the window limits the menu.

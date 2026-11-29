@@ -64,7 +64,7 @@ The Repeat gate lane sets how much of each repeat you hear. The range is from
 100% before its first point. Like Repeat, it keeps each value until the next
 point. Each repeat uses the value at its start.
 
-At 25%, a repeat plays its first quarter and then fades out over 3 ms. Thus a
+At 25%, a repeat plays its first quarter and then fades out over 3 ms. So a
 roll becomes short, strong plucks without volume points. At 100%, the repeats
 play fully. The gate has no effect while Repeat is off.
 

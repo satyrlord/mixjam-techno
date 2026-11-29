@@ -51,5 +51,5 @@ panel, and 14 points on Aero molded plastic. Native windows and popups use a
 each its shape in the theme.
 
 All panels, bevels, and rotary dials render in bounded native geometry without
-chassis bitmap tiles, keeping edges smooth at any window size. Live text and
+chassis bitmap tiles. Edges stay smooth at any window size. Live text and
 header symbols scale cleanly inside their bounds.

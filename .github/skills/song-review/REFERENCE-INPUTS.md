@@ -47,15 +47,21 @@ raise a rejected finding again without new evidence.
 
 Give critics and the Devil's advocate round-log extracts without ratings or
 scores. The standing notes hold the owner's intent. Give them to every role.
-Screen them for prohibited material before you give them to the blind rater.
+Before you give standing notes to the blind rater, screen them for prohibited
+material.
 
-Screen each text item before you give it to the rater:
+Before you give any text item to the rater, screen it:
 
 1. Make extracts that keep the style rules of the artist and the objective
    measurements.
+   Completion criterion: Style rules and measurements stay intact.
 2. Remove critiques, earlier ratings, and rating targets.
+   Completion criterion: No rating, score, target, or critique stays in the
+   extract.
 3. Omit a composer script that quotes a critique or a score.
+   Completion criterion: No unscreened composer script reaches the rater.
 4. If you cannot screen an item, omit it and report the limit.
+   Completion criterion: Every omitted item is noted in the brief or report.
 
 Do not use earlier song ratings to calibrate the rater.
 
@@ -86,7 +92,7 @@ State each limit that applies in the brief or in the report.
   a lane sum, or a pass without a board only with a premaster target. If a
   profile gives a target measured on masters, apply it to a master only.
 - Without a song file, a bar grid from the tempo alone can sit a fraction of
-  a bar off the real bar lines. Find the real bar lines before you place an
-  event inside a bar. Do the same before you call an event early or late
+  a bar off the real bar lines. Before you place an event inside a bar, find
+  the real bar lines. Do the same before you call an event early or late
   against a section change. Use the step times of clear entries, such as a
   beat or a hat layer that starts.

@@ -1,10 +1,11 @@
 # Step synth
 
-Step synth is an Olive board in the lower panel. Its tool rail button chooses
-the board. If the board already shows, the button folds the lower panel.
-`src/ui/step_synth.rs` supplies the board and the top row of the panel. The
-board has no status line of its own. Its messages and its idle hint show in
-the status bar.
+Step synth is an Olive board in the lower panel. In Vintage, the outer frame
+uses a dark rack cabinet around the anodized Olive settings plate. Its tool
+rail button chooses the board. If the board already shows, the button folds the
+lower panel. `src/ui/step_synth.rs` supplies the board and the top row of the
+panel. The board has no status line of its own. Its messages and its idle hint
+show in the status bar.
 
 ## Board layout
 
@@ -55,8 +56,9 @@ Listen is the board's play key, first in the bar strip. It shows a play
 triangle and the word Listen, and becomes a stop square with Stop while the
 pattern plays. Its accessible name is Listen or Stop listening. If the strip
 is narrower than 620 points, the key shows only its icon. The L key does the
-same while the board shows. In the effects pane, Listen sits above the form. A
-strip of one cell per step beside it lights the step that plays.
+same while the board shows. In the effects pane, Listen sits above the shared
+effects rack. A strip of one cell per step beside it lights the step that
+plays.
 
 Source names truncate, with full tooltips and accessible values. The choice keys
 Palette sound and Source file… pick the source. Their names are their visible
@@ -185,9 +187,11 @@ note sounds in Sample mode. Keep the tooltips that explain retriggers,
 duration, repetition of the whole file, and slides.
 
 The choice keys Notes and Effects, at the left of the top row, switch between
-the grid and the common effects form. Their accessible names are Notes pane and
-Effects pane. The selected key has an accent tint and edge. It reports its
-toggled state.
+the grid and the shared six-bay hardware effects rack (`Filter`, `Modulation`,
+`Echo`, `Robotize`, `Reverb`, and `Distortion / output`) with `Filter Curve`
+and `Drive Curve` scopes. Their accessible names are Notes pane and Effects
+pane. The selected key has an accent tint and edge. It reports its toggled
+state.
 
 ## Actions and feedback
 

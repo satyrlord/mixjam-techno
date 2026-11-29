@@ -108,7 +108,7 @@ capture records the callback output, not the downstream driver or speaker audio.
 
 The device controls the WASAPI shared-mode callback cadence. A 40 ms request
 does not promise 40 ms callbacks. The device mixer reads `PlaybackSource` one
-frame at a time inside the device callback. The callback that gets to the end of
+frame at a time inside the device callback. The callback that reaches the end of
 a block renders the next block in its own period. Thus playback renders short
 blocks (`PlaybackSource::BLOCK_FRAMES`, 256 frames, 5.8 ms). A callback renders
 one or more blocks for each device request. Export uses its own 65,536-frame
@@ -140,7 +140,7 @@ The callback never locks, waits, allocates, or frees:
   new playback), loop regions, and preview gain need no message and no lock.
   The callback reads the volume and the pause once for each buffer.
 - When a new playback replaces a playback, the window first sets the stop switch
-  of the old handle. Then the new voice goes to the callback. The old voice
+  of the old handle. Then the new voice enters the callback. The old voice
   plays the rest of its block beside the new voice, for up to 5.8 ms. It renders
   no other block. A paused voice ends immediately when it stops.
 - Ended voices return through a second ring to the retired-playback thread. That
