@@ -24,6 +24,16 @@ use crate::{engine::Project, library::Library, products::Product};
 use layout::{read_header, read_timeline};
 use std::path::Path;
 
+/// Counted imports save drive-shaped strings. If one fails the importer's
+/// path checks, a later open may retry it only through the selected library.
+pub(crate) fn requires_library_match(reference: &str, origin: Option<Product>) -> bool {
+    matches!(
+        origin,
+        Some(Product::D2 | Product::D3 | Product::D4 | Product::H1 | Product::T2 | Product::T3)
+    ) && reference.as_bytes().get(1) == Some(&b':')
+        && super::import_support::saved_drive_path(reference).is_none()
+}
+
 pub fn load(path: &Path, product: Product, library: &Library) -> Result<Project, String> {
     let bytes = read_song_file(path)?;
     let header = read_header(&bytes, product)?;

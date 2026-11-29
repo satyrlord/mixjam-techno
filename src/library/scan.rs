@@ -57,12 +57,18 @@ pub fn check_library_folders(roots: &[PathBuf]) -> Result<(), String> {
 /// The form of a folder identity that two folders are compared in. A Windows
 /// path ignores case, so an offline folder, which cannot be canonicalized and
 /// keeps its typed spelling, still matches another spelling of itself.
-fn comparison_key(path: &Path) -> PathBuf {
+pub(crate) fn comparison_key(path: &Path) -> PathBuf {
     if cfg!(windows) {
         PathBuf::from(path.to_string_lossy().to_lowercase())
     } else {
         path.to_path_buf()
     }
+}
+
+/// True when `path` is `folder` or inside it, under the same comparison as
+/// `comparison_key`.
+pub(crate) fn is_within(path: &Path, folder: &Path) -> bool {
+    comparison_key(path).starts_with(comparison_key(folder))
 }
 
 fn library_folder_identity(root: &Path) -> Result<PathBuf, String> {

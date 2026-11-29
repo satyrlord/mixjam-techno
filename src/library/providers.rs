@@ -76,52 +76,87 @@ impl Library {
     ) -> Result<(), String> {
         let root = fs::canonicalize(root)
             .map_err(|e| format!("Cannot open {} library: {e}", product.label()))?;
-        if let Some(existing) = self.source_root(product) {
-            if existing == root {
-                return Ok(());
-            }
-            return Err(format!(
+        let existing = self.check_provider_folder(product, &root)?;
+        let native = crate::catalog::has_native_catalog(product, &root);
+        if existing {
+            return self.upgrade_wav_provider(product, &root, samples_root, native);
+        }
+        let other = if native {
+            Self::from_original_provider(product, &root, samples_root)
+        } else {
+            Self::from_wav_provider(product, &root)
+        }?;
+        self.add_provider(other)
+    }
+
+    /// Return whether this product already has the requested folder.
+    fn check_provider_folder(&self, product: Product, root: &Path) -> Result<bool, String> {
+        match self.source_root(product) {
+            Some(existing) if existing != root => Err(format!(
                 "{} already has a different library folder. Remove it before you select another folder.",
+                product.label()
+            )),
+            Some(_) => Ok(true),
+            None => Ok(false),
+        }
+    }
+
+    fn upgrade_wav_provider(
+        &mut self,
+        product: Product,
+        root: &Path,
+        samples_root: &Path,
+        native_catalog: bool,
+    ) -> Result<(), String> {
+        if !native_catalog || self.has_original_provider(product) {
+            return Ok(());
+        }
+        // A scanned folder may also hold an original provider. Keep its WAV
+        // identities that the original provider does not have.
+        let original = Self::from_original_provider(product, root, samples_root)?;
+        let mut candidate = self.clone();
+        candidate.remove_product(product);
+        candidate.add_provider(original)?;
+        candidate.supplement_loaded(product, self);
+        *self = candidate;
+        Ok(())
+    }
+
+    fn from_wav_provider(product: Product, root: &Path) -> Result<Self, String> {
+        let mut wav = Self::empty();
+        let catalogs = crate::catalog::catalogs();
+        wav.import_wav_folder_using(
+            root,
+            140.0,
+            None,
+            None,
+            crate::source_tempo::SourceTempos::for_catalogs(catalogs),
+        )?;
+        if wav.identify_wav_product(product, root, catalogs.identities(product), false, |id| {
+            catalogs.aliases(product, id)
+        })? == 0
+        {
+            return Err(format!(
+                "The WAV folder has no identified {} samples.",
                 product.label()
             ));
         }
-        let other = if !crate::catalog::has_native_catalog(product, &root) {
-            let mut wav = Self::empty();
-            let catalogs = crate::catalog::catalogs();
-            wav.import_wav_folder_using(
-                &root,
-                140.0,
-                None,
-                None,
-                crate::source_tempo::SourceTempos::for_catalogs(catalogs),
-            )?;
-            if wav.identify_wav_product(
-                product,
-                &root,
-                catalogs.identities(product),
-                false,
-                |id| catalogs.aliases(product, id),
-            )? == 0
-            {
-                return Err(format!(
-                    "The WAV folder has no identified {} samples.",
-                    product.label()
-                ));
-            }
-            wav.samples.retain(|sample| sample.id < IMPORTED_ID_START);
-            wav.sources.retain(|id, _| *id < IMPORTED_ID_START);
-            wav.reindex();
-            wav
-        } else {
-            match product {
-                Product::T2 => {
-                    Self::open_archive(product, &root, samples_root, "\x72ave20", 140.0)?
-                }
-                Product::T1 => Self::open_t1(&root)?,
-                _ => Self::from_catalog(product, &root)?,
-            }
-        };
-        self.add_provider(other)
+        wav.samples.retain(|sample| sample.id < IMPORTED_ID_START);
+        wav.sources.retain(|id, _| *id < IMPORTED_ID_START);
+        wav.reindex();
+        Ok(wav)
+    }
+
+    fn from_original_provider(
+        product: Product,
+        root: &Path,
+        samples_root: &Path,
+    ) -> Result<Self, String> {
+        match product {
+            Product::T2 => Self::open_archive(product, root, samples_root, "\x72ave20", 140.0),
+            Product::T1 => Self::open_t1(root),
+            _ => Self::from_catalog(product, root),
+        }
     }
 
     /// Add one provider's samples. Conflicting identities leave this library unchanged.
@@ -149,11 +184,13 @@ impl Library {
 
     /// Take a product's provider from a library that already loaded it, in
     /// place of reading its catalog or decoding its WAV folder again.
+    /// Only take packed sources when a new scan supplies this provider's WAVs.
     /// Returns false when `loaded` has no usable provider for the product.
     pub(crate) fn register_loaded(
         &mut self,
         product: Product,
         loaded: &Self,
+        only_original: bool,
     ) -> Result<bool, String> {
         let Some(binding) = loaded
             .bindings
@@ -168,38 +205,51 @@ impl Library {
                 product.label()
             ));
         }
-        let owned = |id: u32| Product::sample_key(id).is_some_and(|(owner, _)| owner == product);
+        self.add_provider(loaded.copy_provider(binding, only_original))?;
+        Ok(true)
+    }
+
+    fn copy_provider(&self, binding: &LibraryBinding, only_original: bool) -> Self {
+        let owned = |id| self.provider_owns(id, binding.product, only_original);
         let mut provider = Self::empty();
-        provider.samples = loaded
+        provider.samples = self
             .samples
             .iter()
             .filter(|sample| owned(sample.id))
             .cloned()
             .collect();
-        provider.sources = loaded
+        provider.sources = self
             .sources
             .iter()
             .filter(|(id, _)| owned(**id))
             .map(|(id, source)| (*id, source.clone()))
             .collect();
         provider.bindings = vec![binding.clone()];
-        provider.verified = loaded
+        provider.verified = self
             .verified
             .iter()
             .copied()
             .filter(|id| owned(*id))
             .collect();
-        provider.unverified = loaded
+        provider.unverified = self
             .unverified
             .iter()
             .filter(|(id, _)| owned(**id))
             .map(|(id, path)| (*id, path.clone()))
             .collect();
-        if loaded.archive_path.starts_with(&binding.root) {
-            provider.archive_path = loaded.archive_path.clone();
+        if self.archive_path.starts_with(&binding.root) {
+            provider.archive_path = self.archive_path.clone();
         }
-        self.add_provider(provider)?;
-        Ok(true)
+        provider
+    }
+
+    fn provider_owns(&self, id: u32, product: Product, only_original: bool) -> bool {
+        Product::sample_key(id).is_some_and(|(owner, _)| owner == product)
+            && (!only_original
+                || matches!(
+                    self.sources.get(&id),
+                    Some(AudioSource::Archive { .. } | AudioSource::Packed { .. })
+                ))
     }
 
     /// Keep any loaded identities that a replacement provider does not have.

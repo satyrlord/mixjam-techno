@@ -185,88 +185,152 @@ pub(super) fn read_timeline(
     lower_bound: usize,
     product: Product,
 ) -> Result<Timeline, String> {
-    let last_marker = bytes
-        .windows(4)
-        .rposition(|value| value == SENTINEL)
-        .filter(|offset| *offset >= lower_bound)
-        .ok_or("The native song has no timeline end marker.")?;
-    let mut result = None;
-    let mut last_error = None;
-    let mut embedded_waves = if product == Product::D2 {
-        Vec::new()
-    } else {
-        embedded_wave_records(bytes)?
+    let mut candidates = TimelineCandidates::new(bytes, lower_bound)?;
+    let embedded_waves = scan_embedded_waves(bytes, product)?;
+    candidates.skip_payloads(&embedded_waves);
+    let Some(mut result) = candidates.find(product)? else {
+        return Err(candidates
+            .last_error
+            .unwrap_or_else(|| "The native counted timeline profile is not supported.".into()));
     };
-    let mut payload_ranges: Vec<_> = embedded_waves
-        .iter()
-        .map(|source| source.range.clone())
-        .collect();
-    let mut payload_index = 0;
-    // Audio payloads can contain the marker bytes. Match a complete counted
-    // timeline to its own length and marker, not the last marker in the file.
-    // Each rejected candidate can cost a full timeline parse, so a file made
-    // of candidates must not be searched without limit.
-    const MAX_REJECTED_CANDIDATES: usize = 4096;
-    let mut rejected = 0;
-    let mut cursor = lower_bound;
-    while cursor < last_marker.saturating_sub(4) {
-        while payload_index < payload_ranges.len() && payload_ranges[payload_index].end <= cursor {
-            payload_index += 1;
-        }
-        if let Some(range) = payload_ranges.get(payload_index)
-            && range.contains(&cursor)
-        {
-            cursor = range.end;
-            continue;
-        }
-        let offset = cursor;
-        cursor += 1;
-        let length = u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
-        let Some(marker) = offset.checked_add(length).filter(|end| *end <= last_marker) else {
-            continue;
-        };
-        if length < 9
-            || bytes.get(marker..marker + 4) != Some(&SENTINEL)
-            || bytes.get(offset + 4) != Some(&1)
-        {
-            continue;
-        }
-        match read_chunk(&bytes[offset + 4..marker], product) {
-            Ok(events) => {
-                if product == Product::D2 {
-                    match d2_embedded_sources(bytes, offset) {
-                        Ok(sources) => {
-                            payload_ranges
-                                .extend(sources.iter().map(|source| source.range.clone()));
-                            embedded_waves = sources;
-                        }
-                        Err(error) => {
-                            last_error = Some(error);
-                            continue;
-                        }
+    if product == Product::D2 {
+        // The D2 footer yields payloads in file order.
+        candidates.skip_payloads(&result.embedded_waves);
+    } else {
+        result.embedded_waves = embedded_waves;
+    }
+    if candidates.find(product)?.is_some() {
+        return Err("The native song has ambiguous timeline data.".into());
+    }
+    Ok(result)
+}
+
+fn scan_embedded_waves(bytes: &[u8], product: Product) -> Result<Vec<EmbeddedRecord>, String> {
+    if product == Product::D2 {
+        // D2 stores its audio in the timeline footer.
+        Ok(Vec::new())
+    } else {
+        embedded_wave_records(bytes)
+    }
+}
+
+struct TimelineCandidates<'a> {
+    bytes: &'a [u8],
+    last_marker: usize,
+    cursor: usize,
+    payload_ranges: Vec<std::ops::Range<usize>>,
+    payload_index: usize,
+    rejected: usize,
+    last_error: Option<String>,
+}
+
+impl<'a> TimelineCandidates<'a> {
+    fn new(bytes: &'a [u8], lower_bound: usize) -> Result<Self, String> {
+        let last_marker = bytes
+            .windows(4)
+            .rposition(|value| value == SENTINEL)
+            .filter(|offset| *offset >= lower_bound)
+            .ok_or("The native song has no timeline end marker.")?;
+        Ok(Self {
+            bytes,
+            last_marker,
+            cursor: lower_bound,
+            payload_ranges: Vec::new(),
+            payload_index: 0,
+            rejected: 0,
+            last_error: None,
+        })
+    }
+
+    fn skip_payloads(&mut self, waves: &[EmbeddedRecord]) {
+        self.payload_ranges = waves.iter().map(|source| source.range.clone()).collect();
+        self.payload_index = 0;
+    }
+
+    fn find(&mut self, product: Product) -> Result<Option<Timeline>, String> {
+        // Audio payloads can contain the marker bytes. Match a complete counted
+        // timeline to its own length and marker, not the last marker in the file.
+        // Each rejected candidate can cost a full timeline parse, so a file made
+        // of candidates must not be searched without limit.
+        const MAX_REJECTED_CANDIDATES: usize = 4096;
+        while let Some((offset, marker)) = next_timeline_candidate(
+            self.bytes,
+            self.last_marker,
+            &mut self.cursor,
+            &self.payload_ranges,
+            &mut self.payload_index,
+        ) {
+            match read_timeline_candidate(self.bytes, offset, marker, product) {
+                Ok(candidate) => return Ok(Some(candidate)),
+                Err(error) => {
+                    self.last_error = Some(error);
+                    self.rejected += 1;
+                    if self.rejected > MAX_REJECTED_CANDIDATES {
+                        return Err("The native song has too many invalid timeline records.".into());
                     }
                 }
-                if result.is_some() {
-                    return Err("The native song has ambiguous timeline data.".into());
-                }
-                result = Some(Timeline {
-                    start: offset,
-                    events,
-                    embedded_waves: std::mem::take(&mut embedded_waves),
-                });
-            }
-            Err(error) => {
-                last_error = Some(error);
-                rejected += 1;
-                if rejected > MAX_REJECTED_CANDIDATES {
-                    return Err("The native song has too many invalid timeline records.".into());
-                }
             }
         }
+        Ok(None)
     }
-    result.ok_or_else(|| {
-        last_error.unwrap_or_else(|| "The native counted timeline profile is not supported.".into())
+}
+
+fn read_timeline_candidate(
+    bytes: &[u8],
+    offset: usize,
+    marker: usize,
+    product: Product,
+) -> Result<Timeline, String> {
+    let events = read_chunk(&bytes[offset + 4..marker], product)?;
+    let embedded_waves = (product == Product::D2)
+        .then(|| d2_embedded_sources(bytes, offset))
+        .transpose()?
+        .unwrap_or_default();
+    Ok(Timeline {
+        start: offset,
+        events,
+        embedded_waves,
     })
+}
+
+fn next_timeline_candidate(
+    bytes: &[u8],
+    last_marker: usize,
+    cursor: &mut usize,
+    payload_ranges: &[std::ops::Range<usize>],
+    payload_index: &mut usize,
+) -> Option<(usize, usize)> {
+    while *cursor < last_marker.saturating_sub(4) {
+        while payload_ranges
+            .get(*payload_index)
+            .is_some_and(|range| range.end <= *cursor)
+        {
+            *payload_index += 1;
+        }
+        if let Some(range) = payload_ranges.get(*payload_index)
+            && range.contains(cursor)
+        {
+            *cursor = range.end;
+            continue;
+        }
+        let offset = *cursor;
+        *cursor += 1;
+        if let Some(marker) = timeline_marker(bytes, offset, last_marker) {
+            return Some((offset, marker));
+        }
+    }
+    None
+}
+
+fn timeline_marker(bytes: &[u8], offset: usize, last_marker: usize) -> Option<usize> {
+    let length = u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+    let marker = offset
+        .checked_add(length)
+        .filter(|end| *end <= last_marker)?;
+    (length >= 9
+        && bytes.get(marker..marker + 4) == Some(&SENTINEL)
+        && bytes.get(offset + 4) == Some(&1))
+    .then_some(marker)
 }
 
 pub(super) fn read_chunk(bytes: &[u8], product: Product) -> Result<Vec<Event>, String> {

@@ -853,6 +853,7 @@ impl MixJamApp {
 
     pub(super) fn close_stretch_request(&mut self) {
         if self.stretch.feedback.pending.take().is_some() {
+            self.session.abandon_stretch();
             self.stretch.feedback.message = Some("Processing request cancelled.".into());
             self.stretch.feedback.error = false;
         }

@@ -45,6 +45,8 @@ Time Stretcher:
 
 - Each request records its source catalog and tempo values.
 - The application rejects duplicate work.
+- Closing the tool discards its request. A new request can wait for the
+  previous worker to finish. Only one stretch runs at a time.
 - It keeps one result, which the frontend can take one time.
 - A library or song replacement makes that result invalid.
 

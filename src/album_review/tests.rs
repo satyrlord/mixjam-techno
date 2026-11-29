@@ -593,3 +593,26 @@ fn every_shipped_review_obeys_the_rules() {
         );
     }
 }
+
+#[test]
+fn windows_device_names_are_not_review_ids() {
+    for id in ["con", "prn", "aux", "nul", "com1", "lpt9"] {
+        assert!(!valid_id(id), "{id} must not name a cover file");
+        let rejected = review(id, "Artist", "Album", 1999, &["Electronic"]);
+        assert_eq!(
+            rejected.issues(),
+            [format!("id \"{id}\" is a reserved Windows device name")]
+        );
+    }
+    for id in [
+        "con-air",
+        "nulla",
+        "com0",
+        "com10",
+        "lpt0",
+        "lpt",
+        "abba-1976",
+    ] {
+        assert!(valid_id(id), "{id} is a plain ID");
+    }
+}

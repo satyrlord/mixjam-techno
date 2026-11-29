@@ -20,8 +20,9 @@ Each session has a new key in `agent-PORT.key` in the data folder. The key file
 uses the default permissions of the file system. The application sets no
 restrictive access control list. Thus any user or program that can read the key
 can send requests. The server closes a connection that does not start with the
-key, or that sends a malformed line. An HTTP form post without the key does not
-reach the queue. If the window does not take a request within 30 seconds, the
+key, or that sends a malformed line. The complete key line must arrive within
+10 seconds. An HTTP form post without the key does not reach the queue. If the
+window does not take a request within 30 seconds, the
 request fails and cannot run later.
 
 When the application drops the server, the server does these tasks:

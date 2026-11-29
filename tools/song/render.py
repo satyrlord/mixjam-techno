@@ -71,6 +71,7 @@ from mixjam import (FORMAT_VERSION, IMPORTED_ID_START, MAX_BARS, TICKS_PER_BAR,
 # Lane renders kept for later rounds; the lanes of a 7-minute song take about 1.6 GB.
 CACHE_LIMIT = 4 * 2 ** 30
 CACHE_VERSION = 'lanes-v2'
+KEYED_STEMS_SCHEMA = 1
 CACHE_KEY = re.compile(r'[0-9a-f]{32}')
 CACHE_TEMPORARY_PREFIX = 'mixjam-lane-'
 CACHE_TEMPORARY = re.compile(rf'{CACHE_TEMPORARY_PREFIX}([0-9]+)-[0-9a-z_]+\.tmp')
@@ -153,7 +154,7 @@ def native(command, environment):
     """Run the release build below normal priority, tied to this process."""
     contain()
     options = {'creationflags': BELOW_NORMAL_PRIORITY_CLASS} if sys.platform == 'win32' else {}
-    return subprocess.run(command, capture_output=True, text=True, env=environment, **options)
+    return subprocess.run(command, capture_output=True, encoding='utf-8', env=environment, **options)
 
 
 def run(song_path, wav_path, data=None):
@@ -166,17 +167,21 @@ def run(song_path, wav_path, data=None):
 
 
 NO_TRACK_SOUNDS_EXIT = 3
+STEM_COUNTS = re.compile(r'^Wrote ([0-9]+) tracks? and ([0-9]+) FX returns? as stereo audio ', re.MULTILINE)
 
 
 def run_stems(song_path, folder, data):
-    """Render track and FX parts with complete key context; False when no track sounds."""
+    """Render track and FX parts. Return the native file counts, or None for a silent song."""
     environment = dict(os.environ, MIXJAM_TECHNO_DATA_DIR=str(data))
     result = native([str(env.exe()), 'render', '--mix', str(song_path), '--stems', str(folder)], environment)
     if result.returncode != 0:
         if result.returncode == NO_TRACK_SOUNDS_EXIT:
-            return False
+            return None
         raise SystemExit(f'Cannot render stems for {song_path}: {result.stdout}{result.stderr}')
-    return True
+    counts = STEM_COUNTS.search(result.stdout)
+    if counts is None:
+        raise SystemExit(f'The stem render of {song_path} did not report its file counts.')
+    return int(counts.group(1)), int(counts.group(2))
 
 
 def board_off(document):
@@ -243,28 +248,42 @@ def keyed_document(document, tracks):
     return part
 
 
+def stem_files(folder, part, tracks, counts, path):
+    """Check the native file counts and select the dry tracks and FX to sum."""
+    expected_tracks = {f'lane - Track {index:02d}.wav' for index, lane in enumerate(part['lanes'], 1)
+                       if lane['placements']}
+    expected_fx = {f'lane - FX {index} return.wav' for index in range(1, 5)}
+    files = sorted(folder.glob('*.wav'))
+    dry = [file for file in files if file.name in expected_tracks]
+    wet = [file for file in files if file.name in expected_fx]
+    if not files or (len(dry), len(wet)) != counts or len(dry) + len(wet) != len(files):
+        names = ', '.join(file.name for file in files) or 'none'
+        raise SystemExit(f'The stem render of {path.stem} reported {counts[0]} tracks and '
+                         f'{counts[1]} FX returns but wrote: {names}.')
+    selected = {f'lane - Track {track:02d}.wav' for track in tracks} | expected_fx
+    return files[0], [file for file in files if file.name in selected]
+
+
 def keyed_parts(document, tracks, path, wav, data):
     """Extract the selected dry tracks and their FX; key audio stays in separate files."""
     try:
-        atomic_write_text(path, json.dumps(keyed_document(document, tracks)))
+        part = keyed_document(document, tracks)
+        atomic_write_text(path, json.dumps(part))
         with TemporaryDirectory(prefix=path.stem + '-parts-', dir=wav.parent) as directory:
             folder = Path(directory)
-            if not run_stems(path, folder, data):
+            counts = run_stems(path, folder, data)
+            if counts is None:
                 # Native stem export has no parts for a silent song. Its whole mix is silence too.
                 run(path, wav, data)
                 return
-            files = sorted(folder.glob('*.wav'))
-            if not files:
-                raise SystemExit(f'The stem render produced no audio for {path}.')
-            rate, first = read_wav(files[0])
+            first_path, selected = stem_files(folder, part, tracks, counts, path)
+            rate, first = read_wav(first_path)
             total = np.zeros_like(first)
-            selected = {f'lane - Track {track:02d}.wav' for track in tracks}
-            for file in files:
-                if file.name in selected or file.name.startswith('lane - FX '):
-                    part_rate, samples = read_wav(file)
-                    if part_rate != rate:
-                        raise SystemExit(f'The stem sample rates differ for {path}.')
-                    total = add(total, samples)
+            for file in selected:
+                part_rate, samples = (rate, first) if file == first_path else read_wav(file)
+                if part_rate != rate:
+                    raise SystemExit(f'The stem sample rates differ for {path}.')
+                total = add(total, samples)
             write_wav(wav, rate, total)
     finally:
         path.unlink(missing_ok=True)
@@ -383,10 +402,13 @@ def lane_key(part, tracks, keyed, fingerprints=None):
     song = {k: v for k, v in part['song'].items() if k not in ('title', 'sections')}
     context = {k: v for k, v in part.items() if k not in
                ('song', 'master', 'fxBuses', 'lanes', 'samples', 'createdAt', 'modifiedAt')}
-    blob = json.dumps(dict(formatVersion=part['formatVersion'], keyed=keyed, tracks=sorted(tracks),
-                           anySolo=any(lane['solo'] for lane in part['lanes']), song=song, master=part['master'],
-                           fxBuses=part['fxBuses'], context=context, lanes=lanes,
-                           renderer=renderer), sort_keys=True)
+    inputs = dict(formatVersion=part['formatVersion'], keyed=keyed, tracks=sorted(tracks),
+                  anySolo=any(lane['solo'] for lane in part['lanes']), song=song, master=part['master'],
+                  fxBuses=part['fxBuses'], context=context, lanes=lanes, renderer=renderer)
+    if keyed:
+        # Earlier keyed renders could cache a lane from an incomplete stem set.
+        inputs['stemSchema'] = KEYED_STEMS_SCHEMA
+    blob = json.dumps(inputs, sort_keys=True)
     return hashlib.sha256(blob.encode('utf-8')).hexdigest()[:32]
 
 
@@ -645,13 +667,24 @@ def fit_gain(song, peak, target_db, part_peaks=()):
     return scale
 
 
+def positive_int(text):
+    """An argparse type for a whole number of at least 1."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'{text!r} is not a whole number') from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f'{text!r} is not at least 1')
+    return value
+
+
 def parse_arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('song', type=Path)
     parser.add_argument('out', type=Path)
     parser.add_argument('--fit-gain', type=float, metavar='DBFS')
-    parser.add_argument('--jobs', type=int, metavar='N')
+    parser.add_argument('--jobs', type=positive_int, metavar='N')
     parser.add_argument('--no-master', action='store_true')
     caching = parser.add_mutually_exclusive_group()
     caching.add_argument('--cache', type=Path, metavar='DIR')

@@ -145,6 +145,8 @@ pub struct Session {
     wave_folder_adopted: bool,
     export: Option<Export>,
     stretch_job: Option<StretchJob>,
+    /// A request accepted while a discarded worker finishes.
+    stretch_waiting: Option<(StretchSettings, Arc<Library>)>,
     stretch_result: Option<(StretchSettings, Result<Pcm, String>)>,
     /// Products whose provider replaces the same product found in a WAV folder.
     preferred_providers: Vec<Product>,
@@ -222,6 +224,7 @@ impl Session {
             wave_folder_adopted: false,
             export: None,
             stretch_job: None,
+            stretch_waiting: None,
             stretch_result: None,
             preferred_providers: Vec::new(),
             settings_root: crate::project_io::data_root(),
@@ -408,8 +411,9 @@ impl Session {
         self.sync_transport_after_poll();
         self.poll_recording();
         self.report_priority_failure();
-        let busy =
-            self.render_worker.current_revision.is_some() || self.is_stretching() || peaks_pending;
+        let busy = self.render_worker.current_revision.is_some()
+            || self.stretch_job.is_some()
+            || peaks_pending;
         let playing = self.playing_mix() || self.is_previewing();
         poll_delay_ms(
             busy,

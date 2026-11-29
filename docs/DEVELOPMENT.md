@@ -77,10 +77,11 @@ or does not ignore. `.markdownlint-cli2.jsonc` holds the rules. Prose lines
 have a maximum of 80 columns. Tables, code blocks, and headings have no limit.
 `npm run lint:md:fix` corrects the issues that have an automatic fix.
 
-`tools/check-markdown-links.py` checks the relative links in the same files. A
-link fails if its target does not exist, Git ignores it, or it is outside the
-repository. A link to a local drive path also fails. A `#fragment` must be the
-GitHub anchor of a heading in the target. A chat file (`SKILL.md`, `AGENTS.md`,
+`tools/check-markdown-links.py` checks the relative links in the same files.
+Run `npm ci` first to install the pinned Markdown parser. A link fails if its
+target does not exist, Git ignores it, or it is outside the repository. A link
+to a local drive path also fails. A `#fragment` must match a GitHub heading
+anchor or a custom HTML anchor in the target. A chat file (`SKILL.md`, `AGENTS.md`,
 `CLAUDE.md`, `copilot-instructions.md`, or an agent, prompt, or instruction
 file) must not link to a `#fragment`. The VS Code check of those files reads
 the fragment as part of the file name. Link the file, and name the section in

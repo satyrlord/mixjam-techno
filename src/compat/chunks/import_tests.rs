@@ -139,6 +139,52 @@ fn counted_external_wave_conflicts_keep_distinct_references_and_repeated_ids() {
     assert!(project.sample_conflicts.is_empty());
 }
 
+#[cfg(windows)]
+#[test]
+fn counted_import_reopens_a_drive_relative_wave_only_from_the_selected_library() {
+    let root = TestFolder::new_in(Path::new("tmp"), "mixjam-drive-relative");
+    let local_wave = root.join("relative.wav");
+    fs::write(&local_wave, wave(0.25)).unwrap();
+    let cwd = std::env::current_dir().unwrap();
+    let drive = cwd.to_str().unwrap().chars().next().unwrap();
+    let saved_path = format!("{drive}:{}", local_wave.display());
+    assert!(Path::new(&saved_path).is_file());
+
+    let (bytes, _) = song(&[source_event(&saved_path, -1, 1, 0)], None);
+    let path = root.join("relative.mix");
+    fs::write(&path, bytes).unwrap();
+    let library = Library::empty();
+    let (mut project, _) = crate::project_io::open(&path, &library).unwrap();
+    let song_path = root.join("relative.mixjam");
+    // Older projects keep the original path as an External reference. The
+    // fallback must work without relying on optional importer metadata.
+    assert_eq!(project.missing_samples.len(), 1);
+    project.missing_samples[0].metadata.clear();
+    crate::project_io::save(&project, &song_path).unwrap();
+    let (reopened, _) = crate::project_io::open(&song_path, &library).unwrap();
+    for project in [project, reopened] {
+        assert!(project.imported_samples.is_empty());
+        assert_eq!(project.missing_samples.len(), 1);
+        assert_eq!(
+            project.missing_samples[0].reference,
+            MissingReference::External {
+                path: saved_path.clone().into(),
+                origin: Some(Product::D2),
+            }
+        );
+    }
+
+    let selected = TestFolder::new("mixjam-selected-library");
+    fs::write(selected.join("relative.wav"), wave(0.5)).unwrap();
+    let library = Library::open_wav_folder(&selected, 140.0).unwrap();
+    let (resolved, ready) = crate::project_io::open(&song_path, &library).unwrap();
+    assert!(resolved.missing_samples.is_empty());
+    assert_eq!(
+        ready.read_pcm(resolved.clips[0].sample_id).unwrap().samples[0],
+        0.5
+    );
+}
+
 #[test]
 fn d2_embedded_packed_and_wave_import_reopen_and_render_without_original_paths() {
     let root = TestFolder::new("mixjam-d2-import");
@@ -332,6 +378,34 @@ fn d2_external_packed_file_decodes_with_its_saved_identity() {
 }
 
 #[test]
+fn d2_checks_the_packed_limit_before_reading_an_external_file() {
+    let root = TestFolder::new("mixjam-d2-pxd-size");
+    let path = root.join("oversized.pxd");
+    fs::File::create(&path)
+        .unwrap()
+        .set_len(legacy_format::packed::MAX_PACKED_BYTES + 1)
+        .unwrap();
+    let error = d2_source_wave(&path.to_string_lossy(), &[], &[], &Library::empty())
+        .err()
+        .unwrap();
+    assert_eq!(error, "The external PXD file is larger than 64 MiB.");
+}
+
+#[test]
+fn d2_timelines_with_bad_footers_count_toward_the_search_limit() {
+    let (mut bytes, start) = song(&[], None);
+    let timeline = bytes[start..].to_vec();
+    for _ in 0..4097 {
+        bytes.extend_from_slice(&timeline);
+    }
+    let error = read_timeline(&bytes, start, Product::D2).err().unwrap();
+    assert!(
+        error.contains("too many invalid timeline records"),
+        "{error}"
+    );
+}
+
+#[test]
 fn d2_external_pxd_catalog_resolution_uses_d1_full_code_identity() {
     let root = TestFolder::new("mixjam-d2-import");
     let path = root.join("verified-source.wav");
@@ -357,6 +431,21 @@ fn d2_external_pxd_catalog_resolution_uses_d1_full_code_identity() {
     assert_eq!(source.frames, 4);
     assert_eq!(source.bytes.as_ref(), fs::read(path).unwrap());
     assert!(d2_source_wave("Z:\\missing\\wrong\\SNDA.PXD", &[], &[], &library).is_err());
+
+    let (bytes, _) = song(&[source_event("Z:missing\\BO\\SNDA.PXD", -1, 1, 0)], None);
+    let mix = root.join("missing-pxd.mix");
+    fs::write(&mix, bytes).unwrap();
+    let (project, _) = crate::project_io::open(&mix, &Library::empty()).unwrap();
+    assert_eq!(project.missing_samples.len(), 1);
+    let saved = root.join("missing-pxd.mixjam");
+    crate::project_io::save(&project, &saved).unwrap();
+    let (reopened, ready) = crate::project_io::open(&saved, &library).unwrap();
+    assert!(reopened.missing_samples.is_empty());
+    assert_eq!(
+        ready.read_pcm(reopened.clips[0].sample_id).unwrap().samples[0],
+        0.3125
+    );
+
     let wrong_product = Library::fixture(vec![crate::library::Sample {
         id: Product::D2.global_sample_id(788).unwrap(),
         ..sample

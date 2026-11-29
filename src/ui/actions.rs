@@ -119,7 +119,7 @@ impl MixJamApp {
         }
         match self.session.open(path) {
             Ok(()) => {
-                self.clear_selection();
+                self.forget_song_views();
                 self.message(with_import_summary(
                     format!("Opened {}.", path.display()),
                     self.session.project(),
@@ -146,7 +146,7 @@ impl MixJamApp {
     pub(super) fn new_mix(&mut self) {
         match self.session.new_mix() {
             Ok(()) => {
-                self.clear_selection();
+                self.forget_song_views();
                 self.files.pending_action = None;
                 self.message("New mix.");
             }

@@ -5,7 +5,11 @@
 `Session::catalog_revision` advances when the application replaces the library.
 Until then, the frontend keeps its filtered palette. Folder adoption takes the
 providers that are already loaded from the current library. It reads a provider
-from disk only when the folder of that provider is not there.
+from disk only when the folder of that provider is not there. When the user
+chooses a packed provider in a scanned WAV folder, its packed sources take
+precedence for the matching native IDs. After a scan of that same provider
+folder, the new WAVs fill the available IDs that the packed provider lacks.
+Removing that folder from the WAV scan removes its supplemental WAV identities.
 
 When a saved provider replaces a partial product during song opening, it keeps
 the loaded sample identities that the saved provider does not have. If an
@@ -39,6 +43,9 @@ dry mix. When a project opens, it adopts freshly measured WAV metadata. This
 includes changes to the length and channel count at the same path. History
 changes can still use the current metadata again, without a new read of each
 source.
+
+Folder adoption can relink WAV paths without creating an edit. When the new
+sources change a clip's frame offset or other song data, Save is required.
 
 A WAV can appear in several palette categories. An import into the same category
 keeps its ID. Category matching ignores ASCII letter case. An import with a

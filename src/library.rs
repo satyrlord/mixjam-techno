@@ -11,6 +11,7 @@ pub(crate) use naming::compact_name;
 #[cfg(test)]
 pub(crate) use naming::packed_folder;
 pub use pcm::read_packed_file;
+pub(crate) use scan::is_within;
 pub(crate) use scan::record_wav_conflict;
 pub use scan::{ScanCache, ScanProgress, WavProbe, check_library_folders};
 
@@ -228,6 +229,14 @@ impl Library {
     /// the folders in [`Self::unloaded_roots`].
     pub fn wav_roots(&self) -> &[PathBuf] {
         &self.wav_roots
+    }
+
+    /// True when `root` matches a WAV folder, ignoring letter case on Windows.
+    pub(crate) fn is_wav_root(&self, root: &Path) -> bool {
+        let key = scan::comparison_key(root);
+        self.wav_roots
+            .iter()
+            .any(|wav_root| scan::comparison_key(wav_root) == key)
     }
 
     /// Library folders that the last folder scan could not load, with the reason.

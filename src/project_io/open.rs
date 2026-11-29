@@ -107,6 +107,14 @@ struct Restoration<'a> {
     canonical_data_root: Option<PathBuf>,
 }
 
+impl Restoration<'_> {
+    /// Check both spellings of a folder that holds retained audio.
+    fn retains(&self, path: &Path, folder: &Path) -> bool {
+        let within = |root: &Path| crate::library::is_within(path, &root.join(folder));
+        within(&self.data_root) || self.canonical_data_root.as_deref().is_some_and(within)
+    }
+}
+
 /// Drop imported and missing samples that no clip uses, and return the used IDs.
 fn prune_unused_samples(project: &mut Project) -> HashSet<u32> {
     let used: HashSet<_> = project.clips.iter().map(|clip| clip.sample_id).collect();
@@ -546,18 +554,7 @@ fn rebase_asset(
     restoration: &mut Restoration<'_>,
     selected: Option<&Path>,
 ) -> Result<Vec<PathBuf>, String> {
-    let (library, mixjam_references) = (restoration.candidate, &mut restoration.references);
-    let (data_root, canonical_data_root) =
-        (&restoration.data_root, &restoration.canonical_data_root);
-    let is_retained = imported.path.starts_with(data_root)
-        || canonical_data_root
-            .as_ref()
-            .is_some_and(|root| imported.path.starts_with(root));
-    let is_manual = imported.path.starts_with(data_root.join("manual-samples"))
-        || canonical_data_root
-            .as_ref()
-            .is_some_and(|root| imported.path.starts_with(root.join("manual-samples")));
-    if is_manual {
+    if restoration.retains(&imported.path, Path::new("manual-samples")) {
         // A missing retained manual choice stays missing. A similarly named palette
         // entry is not evidence that the user chose that sound.
         return Ok(Vec::new());
@@ -568,23 +565,43 @@ fn rebase_asset(
     }
     let reference = imported.path.to_string_lossy().into_owned();
     if imported.group_name == "MixJam" {
-        let paths = mixjam_references.resolve_candidates(&reference)?;
+        let paths = restoration.references.resolve_candidates(&reference)?;
         imported.path = paths[0].clone();
         return Ok(paths);
     }
+    let is_retained = restoration.retains(&imported.path, Path::new(""));
+    rebase_wav(imported, restoration.candidate, &reference, is_retained)
+}
+
+fn rebase_wav(
+    imported: &mut ImportedSample,
+    library: &Library,
+    reference: &str,
+    is_retained: bool,
+) -> Result<Vec<PathBuf>, String> {
     if !library.wav_roots().is_empty() && !is_retained {
-        let paths = library.find_wav_candidates(&reference)?;
+        let paths = library.find_wav_candidates(reference)?;
         if let Some(path) = paths.first() {
             imported.path = path.clone();
             return Ok(paths);
         }
     }
-    if !imported.path.is_file() && !library.samples.is_empty() {
-        let paths = library.find_wav_candidates(&reference)?;
-        imported.path = paths.first().cloned().ok_or_else(|| {
-            format!("WAV sample {reference} is missing from the selected folder.")
-        })?;
-        return Ok(paths);
+    rebase_missing_wav(imported, library, reference)
+}
+
+fn rebase_missing_wav(
+    imported: &mut ImportedSample,
+    library: &Library,
+    reference: &str,
+) -> Result<Vec<PathBuf>, String> {
+    let must_relink = crate::compat::chunks::requires_library_match(reference, imported.origin);
+    if !must_relink && (imported.path.is_file() || library.samples.is_empty()) {
+        return Ok(Vec::new());
     }
-    Ok(Vec::new())
+    let paths = library.find_wav_candidates(reference)?;
+    imported.path = paths
+        .first()
+        .cloned()
+        .ok_or_else(|| format!("WAV sample {reference} is missing from the selected folder."))?;
+    Ok(paths)
 }

@@ -71,26 +71,37 @@ class Clone:
     tokens: int
 
 
+def source_lines(text):
+    r"""The lines of `text` as Git numbers them: split on \n only, and a trailing \r dropped.
+
+    str.splitlines also splits on \v, \f, \x1c-\x1e, \x85, and U+2028/2029, which
+    Git does not, so its line numbers would drift from the diff.
+    """
+    lines = text.split('\n')
+    if lines and lines[-1] == '':
+        lines.pop()
+    return [line[:-1] if line.endswith('\r') else line for line in lines]
+
+
 def changed_lines(diff):
     """The added lines on the new side of a unified diff, by repository path."""
-    changed, path, line = {}, None, 0
-    for text in diff.splitlines():
-        if text.startswith('+++ '):
+    changed, path, line = {}, None, None
+    for text in source_lines(diff):
+        if text.startswith('diff --git '):
+            path, line = None, None
+        elif line is None and text.startswith('+++ '):
             target = text[4:].rstrip('\t\r\n')
             if target.startswith('"') and target.endswith('"'):
                 target = codecs.escape_decode(target[1:-1].encode('utf-8'))[0].decode('utf-8')
             path = target[2:] if target.startswith('b/') else None
-            continue
-        if text.startswith('--- ') or path is None:
-            continue
-        match = HUNK.match(text)
-        if match:
+        elif path is not None and (match := HUNK.match(text)):
             line = int(match.group(1))
-        elif text.startswith('+'):
-            changed.setdefault(path, set()).add(line)
-            line += 1
-        elif text.startswith(' '):
-            line += 1
+        elif line is not None:
+            if text.startswith('+'):
+                changed.setdefault(path, set()).add(line)
+                line += 1
+            elif text.startswith(' '):
+                line += 1
     return changed
 
 
@@ -105,7 +116,7 @@ def repository_path(path, root):
 def parse_lcov(text, root):
     """Execution counts by line, by repository path."""
     coverage, current = {}, None
-    for line in text.splitlines():
+    for line in source_lines(text):
         if line.startswith('SF:'):
             current = coverage.setdefault(repository_path(line[3:], root), {})
         elif line.startswith('DA:') and current is not None:
@@ -163,7 +174,7 @@ def item_end(lines, item, indent):
 def test_ranges(source):
     """The 1-based line ranges of the inline #[cfg(test)] items. An external
     module declaration (`mod x;`) has no range: its file is test code."""
-    lines = source.splitlines()
+    lines = source_lines(source)
     ranges = []
     for attribute, item, indent, text, _ in cfg_test_items(lines):
         module = MODULE.match(text)
@@ -186,7 +197,7 @@ def test_module_files(sources):
     that the given sources declare, by repository path."""
     files = set()
     for path, source in sources.items():
-        for _, _, _, text, attributes in cfg_test_items(source.splitlines()):
+        for _, _, _, text, attributes in cfg_test_items(source_lines(source)):
             module = MODULE.match(text)
             if not module or module.group(2) != ';':
                 continue
@@ -260,11 +271,12 @@ def clones_touching(report, scan_root, changed, source_of, test_files=frozenset(
 
 def git(root, *arguments, expected_status=(0,)):
     result = subprocess.run(['git', '-C', str(root), '-c', 'core.quotePath=false', *arguments],
-                            capture_output=True, text=True, encoding='utf-8', check=False)
+                            capture_output=True, check=False)
     if result.returncode not in expected_status:
         command = ' '.join(arguments)
-        raise ValueError(f'Git {command} failed. {result.stderr.strip()}')
-    return result.stdout
+        raise ValueError(f'Git {command} failed. {result.stderr.decode("utf-8").strip()}')
+    # Text mode would convert a bare CR in a source line into another line.
+    return result.stdout.decode('utf-8')
 
 
 def change_diff(base, root=None):
@@ -297,8 +309,12 @@ def complexity_units(paths):
         raise SystemExit('rust-code-analysis-cli is missing: run tools/runtime/install-quality-tools.ps1.')
     units = {}
     for path in paths:
-        result = subprocess.run([analyser, '-m', '-O', 'json', '-p', str(ROOT / path)],
-                                capture_output=True, text=True, encoding='utf-8', check=True)
+        try:
+            result = subprocess.run([analyser, '-m', '-O', 'json', '-p', str(ROOT / path)],
+                                    capture_output=True, text=True, encoding='utf-8', check=True)
+        except subprocess.CalledProcessError as error:
+            detail = ' '.join((error.stderr or '').split())[:200] or f'exit status {error.returncode}'
+            raise SystemExit(f'rust-code-analysis-cli failed on {path}: {detail}') from None
         units[path] = json.loads(result.stdout)
     return units
 
@@ -347,7 +363,7 @@ def main(arguments=None):
     except ValueError as error:
         print(error)
         return 1
-    everything = {path.relative_to(ROOT).as_posix(): path.read_text(encoding='utf-8')
+    everything = {path.relative_to(ROOT).as_posix(): path.read_bytes().decode('utf-8')
                   for path in (ROOT / 'src').rglob('*.rs')}
     test_files = test_module_files(everything)
     changed = {path: lines for path, lines in changed_lines(diff).items()
@@ -366,7 +382,7 @@ def main(arguments=None):
         if stale:
             print(f'WARNING: {len(stale)} changed files are newer than the coverage file, so the coverage '
                   f'and the line numbers can be wrong. Run the coverage command again. {", ".join(stale)}')
-        coverage = parse_lcov(lcov.read_text(encoding='utf-8'), ROOT)
+        coverage = parse_lcov(lcov.read_bytes().decode('utf-8'), ROOT)
     rows = [row for path, unit in complexity_units(changed).items()
             for row in crap_rows(path, unit, everything[path], coverage, changed[path])]
     findings = report_scores(rows, coverage is not None)

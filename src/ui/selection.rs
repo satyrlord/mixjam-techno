@@ -49,6 +49,18 @@ impl MixJamApp {
         self.conflicts.error = None;
     }
 
+    /// Selection and the views that name a track or a missing sound of the
+    /// song by number. A replaced song gives those numbers to other parts.
+    pub(super) fn forget_song_views(&mut self) {
+        self.clear_selection();
+        self.eq_track = None;
+        if self.files.path_prompt.as_ref().is_some_and(|prompt| {
+            matches!(prompt.request, super::paths::FileRequest::ResolveMissing(_))
+        }) {
+            self.files.path_prompt = None;
+        }
+    }
+
     pub(super) fn cancel_section_edit(&mut self) {
         self.sections.rename = None;
         self.sections.menu = (None, 0);

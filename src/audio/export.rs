@@ -8,7 +8,10 @@ use crate::{
     fx::{BUSES, FxBuses, ReturnsProcessor},
     master::{MasterChain, MasterProcessor},
 };
-use std::path::{Path, PathBuf};
+use std::{
+    io::{Seek, Write},
+    path::{Path, PathBuf},
+};
 
 /// The number of files that `Mix::write_stems` wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,8 +101,28 @@ impl Mix {
         })
     }
 
+    /// True when the export needs to render through the FX buses.
+    fn renders_returns(&self, fx: &FxBuses) -> bool {
+        self.sends && fx.is_active()
+    }
+
+    fn has_return(&self, fx: &FxBuses, bus: usize) -> bool {
+        self.fed[bus] && fx.buses[bus].powered && fx.buses[bus].is_active()
+    }
+
+    /// The most frames that an export can add after the song's end.
+    fn tail_limit(&self, fx: &FxBuses) -> u64 {
+        if (0..BUSES).any(|bus| self.has_return(fx, bus)) {
+            crate::fx::TAIL_LIMIT
+        } else {
+            0
+        }
+    }
+
     fn build_returns(&self, fx: &FxBuses) -> (Option<ReturnsProcessor>, usize) {
-        let returns = (self.sends && fx.is_active()).then(|| ReturnsProcessor::new(fx, self.bpm));
+        let returns = self
+            .renders_returns(fx)
+            .then(|| ReturnsProcessor::new(fx, self.bpm));
         let latency = returns
             .as_ref()
             .map_or(0, ReturnsProcessor::latency_samples);
@@ -226,22 +249,12 @@ impl Mix {
     /// mixing one block at a time.
     pub fn write_wav(&self, path: &Path, master: &MasterChain, fx: &FxBuses) -> Result<(), String> {
         self.check_export_quality()?;
-        self.check_wav_length(if self.sends && fx.is_active() {
-            crate::fx::TAIL_LIMIT
-        } else {
-            0
-        })?;
+        self.check_wav_length(self.tail_limit(fx))?;
         crate::atomic_file::write_with(path, |file| {
             let mut writer =
                 hound::WavWriter::new(std::io::BufWriter::new(file), Self::EXPORT_SPEC)
                     .map_err(|e| e.to_string())?;
-            self.render(master, fx, |block| {
-                block.iter().try_for_each(|&sample| {
-                    writer
-                        .write_sample(float_to_i16(sample))
-                        .map_err(|e| e.to_string())
-                })
-            })?;
+            self.render(master, fx, |block| write_pcm16(&mut writer, block))?;
             writer.finalize().map_err(|e| e.to_string())
         })
     }
@@ -263,9 +276,7 @@ impl Mix {
     /// The FX buses with a return in this mix: those with an effect and
     /// their input on that a track sends to.
     pub(super) fn returning_buses(&self, fx: &FxBuses) -> Vec<usize> {
-        (0..BUSES)
-            .filter(|&bus| self.fed[bus] && fx.buses[bus].powered && fx.buses[bus].is_active())
-            .collect()
+        (0..BUSES).filter(|&bus| self.has_return(fx, bus)).collect()
     }
 
     /// Write the premaster in parts to stereo PCM16 files in `folder`: each
@@ -283,67 +294,38 @@ impl Mix {
             return Err(NO_TRACK_SOUNDS.into());
         }
         let buses = self.returning_buses(fx);
-        self.check_wav_length(if buses.is_empty() {
-            0
-        } else {
-            crate::fx::TAIL_LIMIT
-        })?;
-        let song = file_name_part(song);
-        let paths: Vec<PathBuf> = tracks
-            .iter()
-            .map(|track| format!("{song} - Track {:02}.wav", track + 1))
-            .chain(
-                buses
-                    .iter()
-                    .map(|bus| format!("{song} - FX {} return.wav", bus + 1)),
-            )
-            .map(|name| folder.join(name))
-            .collect();
+        // The stems render through the same buses as the mix, so their
+        // tails have the same limit.
+        self.check_wav_length(self.tail_limit(fx))?;
+        let paths = stem_paths(folder, song, &tracks, &buses);
         crate::atomic_file::write_many(&paths, |files| {
-            let mut writers = files
-                .iter_mut()
-                .map(|file| hound::WavWriter::new(std::io::BufWriter::new(file), Self::EXPORT_SPEC))
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| e.to_string())?;
-            self.render_stems(fx, &tracks, &buses, |index, block| {
-                if let Some(sample) = block
-                    .iter()
-                    .find(|sample| !sample.is_finite() || sample.abs() > 1.0)
-                {
-                    let (part, level) = if index < tracks.len() {
-                        (format!("Track {}", tracks[index] + 1), "track gain")
-                    } else {
-                        (
-                            format!("FX {} return", buses[index - tracks.len()] + 1),
-                            "FX return level",
-                        )
-                    };
-                    return Err(if sample.is_finite() {
-                        format!(
-                            "{part} exceeds the 16-bit WAV range. Lower the {level} \
-                             or master gain, then export again."
-                        )
-                    } else {
-                        format!(
-                            "{part} contains invalid audio. Check its source and effects, \
-                             then export again."
-                        )
-                    });
-                }
-                block.iter().try_for_each(|&sample| {
-                    writers[index]
-                        .write_sample(float_to_i16(sample))
-                        .map_err(|e| e.to_string())
-                })
-            })?;
-            writers
-                .into_iter()
-                .try_for_each(|writer| writer.finalize().map_err(|e| e.to_string()))
+            self.render_stem_files(fx, &tracks, &buses, files)
         })?;
         Ok(Stems {
             tracks: tracks.len(),
             returns: buses.len(),
         })
+    }
+
+    fn render_stem_files(
+        &self,
+        fx: &FxBuses,
+        tracks: &[usize],
+        buses: &[usize],
+        files: &mut [std::fs::File],
+    ) -> Result<(), String> {
+        let mut writers = files
+            .iter_mut()
+            .map(|file| hound::WavWriter::new(std::io::BufWriter::new(file), Self::EXPORT_SPEC))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        self.render_stems(fx, tracks, buses, |index, block| {
+            check_stem_range(index, tracks, buses, block)?;
+            write_pcm16(&mut writers[index], block)
+        })?;
+        writers
+            .into_iter()
+            .try_for_each(|writer| writer.finalize().map_err(|e| e.to_string()))
     }
 
     /// Render the parts of `write_stems` block by block, in the blocks of
@@ -473,6 +455,60 @@ impl Mix {
         }
         Ok(())
     }
+}
+
+fn stem_paths(folder: &Path, song: &str, tracks: &[usize], buses: &[usize]) -> Vec<PathBuf> {
+    let song = file_name_part(song);
+    tracks
+        .iter()
+        .map(|track| format!("{song} - Track {:02}.wav", track + 1))
+        .chain(
+            buses
+                .iter()
+                .map(|bus| format!("{song} - FX {} return.wav", bus + 1)),
+        )
+        .map(|name| folder.join(name))
+        .collect()
+}
+
+fn write_pcm16<W: Write + Seek>(
+    writer: &mut hound::WavWriter<W>,
+    block: &[f32],
+) -> Result<(), String> {
+    block.iter().try_for_each(|&sample| {
+        writer
+            .write_sample(float_to_i16(sample))
+            .map_err(|e| e.to_string())
+    })
+}
+
+fn check_stem_range(
+    index: usize,
+    tracks: &[usize],
+    buses: &[usize],
+    block: &[f32],
+) -> Result<(), String> {
+    let Some(sample) = block
+        .iter()
+        .find(|sample| !sample.is_finite() || sample.abs() > 1.0)
+    else {
+        return Ok(());
+    };
+    let (part, level) = if index < tracks.len() {
+        (format!("Track {}", tracks[index] + 1), "track gain")
+    } else {
+        (
+            format!("FX {} return", buses[index - tracks.len()] + 1),
+            "FX return level",
+        )
+    };
+    Err(if sample.is_finite() {
+        format!(
+            "{part} exceeds the 16-bit WAV range. Lower the {level} or master gain, then export again."
+        )
+    } else {
+        format!("{part} contains invalid audio. Check its source and effects, then export again.")
+    })
 }
 
 /// Hand the return of each bus in `buses` to `write` as parts `first`,

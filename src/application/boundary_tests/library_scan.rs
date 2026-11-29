@@ -95,6 +95,151 @@ fn folder_adoption_keeps_optional_providers_and_respects_explicit_priority() {
         );
         assert!(!session.unsaved());
     }
+
+    // Choosing the same folder loads its packed provider over scanned WAVs.
+    std::fs::copy(folder.join("sound.wav"), provider_root.join("loose.wav")).unwrap();
+    let mut scanned = Library::open_wav_folder(&provider_root, 140.0).unwrap();
+    scanned.remove_product(Product::H1);
+    scanned
+        .register_wav_product(Product::H1, &provider_root, &[identity(1), identity(2)])
+        .unwrap();
+    assert!(scanned.sample_by_id(house_id).unwrap().wav_path.is_some());
+    let settings = dir.join("shared-root-settings");
+    let mut session = Session::headless(Arc::new(scanned), Project::default())
+        .unwrap()
+        .with_settings_root(settings.clone());
+    session.add_library(Product::H1, &provider_root).unwrap();
+    let supplemental_id = Product::H1.global_sample_id(2).unwrap();
+    assert!(
+        session
+            .library()
+            .sample_by_id(house_id)
+            .unwrap()
+            .wav_path
+            .is_none()
+    );
+    assert!(
+        session
+            .library()
+            .sample_by_id(supplemental_id)
+            .unwrap()
+            .wav_path
+            .is_some()
+    );
+    assert_eq!(
+        crate::project_io::load_library_config(&settings).unwrap(),
+        provider.bindings()
+    );
+    // Rescan takes the original provider and the latest WAV identities.
+    let mut scanned = Library::open_wav_folder(&provider_root, 140.0).unwrap();
+    scanned.remove_product(Product::H1);
+    scanned
+        .register_wav_product(Product::H1, &provider_root, &[identity(1), identity(3)])
+        .unwrap();
+    session
+        .adopt_wave_folder(scanned, std::slice::from_ref(&provider_root), 140.0)
+        .unwrap();
+    assert!(
+        session
+            .library()
+            .sample_by_id(house_id)
+            .unwrap()
+            .wav_path
+            .is_none()
+    );
+    assert!(session.library().sample_by_id(supplemental_id).is_none());
+    assert!(
+        session
+            .library()
+            .sample_by_id(Product::H1.global_sample_id(3).unwrap())
+            .is_some()
+    );
+    let mut removed_root = Session::headless(session.library.clone(), Project::default())
+        .unwrap()
+        .with_settings_root(dir.join("removed-root-settings"));
+    let scanned = Library::open_wav_folder(&folder, 140.0).unwrap();
+    removed_root
+        .adopt_wave_folder(scanned, std::slice::from_ref(&folder), 140.0)
+        .unwrap();
+    assert!(removed_root.library().sample_by_id(house_id).is_some());
+    let latest_loose = Product::H1.global_sample_id(3).unwrap();
+    assert!(removed_root.library().sample_by_id(latest_loose).is_none());
+
+    let mut scanned = Library::open_wav_folder(&provider_root, 140.0).unwrap();
+    scanned.remove_product(Product::H1);
+    session
+        .adopt_wave_folder(scanned, std::slice::from_ref(&provider_root), 140.0)
+        .unwrap();
+    assert!(
+        session
+            .library()
+            .sample_by_id(Product::H1.global_sample_id(3).unwrap())
+            .is_none()
+    );
+    let scanned = Library::open_wav_folder(&folder, 140.0).unwrap();
+    session
+        .adopt_wave_folder(scanned, &[folder], 140.0)
+        .unwrap();
+    assert!(
+        session
+            .library()
+            .sample_by_id(house_id)
+            .unwrap()
+            .wav_path
+            .is_none()
+    );
+}
+
+#[test]
+fn folder_adoption_marks_rescaled_trims_dirty_and_keeps_path_only_rebinding_clean() {
+    let dir = fixture_dir();
+    let mut session = Session::headless(Arc::new(Library::empty()), Project::default())
+        .unwrap()
+        .with_settings_root(dir.join("settings"));
+    let sample_rate = 44_100;
+    let make_folder = |name, rate| {
+        let folder = dir.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        Pcm {
+            sample_rate: rate,
+            channels: 1,
+            samples: vec![0.25; rate as usize],
+        }
+        .write_wav(&folder.join("beat.wav"))
+        .unwrap();
+        folder
+    };
+    let original = make_folder("original", sample_rate);
+    let sample = session
+        .register_file(&original.join("beat.wav"), "Wave", 140.0)
+        .unwrap();
+    session.place(sample, 0, 0).unwrap();
+    session
+        .editor
+        .transact(|project| project.clips[0].offset_frames = 1000)
+        .unwrap();
+    session.save(&dir.join("song.mixjam")).unwrap();
+    for (name, rate, offset, dirty) in [
+        ("relocated", sample_rate, 1000, false),
+        ("resampled", 22_050, 500, true),
+    ] {
+        let folder = make_folder(name, rate);
+        let scanned = Library::open_wav_folder(&folder, 140.0).unwrap();
+        session
+            .adopt_wave_folder(scanned, std::slice::from_ref(&folder), 140.0)
+            .unwrap();
+        assert_eq!(session.project().clips[0].offset_frames, offset);
+        assert_eq!(
+            session
+                .library()
+                .sample_by_id(sample)
+                .unwrap()
+                .wav_path
+                .as_deref(),
+            Some(folder.join("beat.wav").canonicalize().unwrap().as_path()),
+        );
+        assert_eq!(session.unsaved(), dirty);
+    }
 }
 
 #[test]

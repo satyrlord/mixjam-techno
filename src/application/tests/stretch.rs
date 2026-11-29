@@ -72,7 +72,10 @@ fn stretch_worker_errors_and_disconnects_leave_a_consumable_result() {
     assert_eq!(captured, settings);
     assert!(result.unwrap_err().contains("not in the library"));
     let (sender, receiver) = mpsc::channel();
-    session.stretch_job = Some(StretchJob { settings, receiver });
+    session.stretch_job = Some(StretchJob {
+        settings: Some(settings),
+        receiver,
+    });
     drop(sender);
     let (captured, result) = finish_stretch(&mut session);
     assert_eq!(captured, settings);
@@ -89,13 +92,18 @@ fn stretch_results_are_cancelled_when_the_library_or_song_changes() {
         target_bpm: 120.0,
     };
     let (sender, receiver) = mpsc::channel();
-    session.stretch_job = Some(StretchJob { settings, receiver });
+    session.stretch_job = Some(StretchJob {
+        settings: Some(settings),
+        receiver,
+    });
     session.set_library(Library::empty());
     assert!(!session.is_stretching());
     let (captured, result) = session.take_stretch_result().unwrap();
     assert_eq!(captured, settings);
     assert!(result.is_err());
-    assert!(sender.send(Err("late worker result".into())).is_err());
+    sender.send(Err("late worker result".into())).unwrap();
+    session.poll();
+    assert!(session.take_stretch_result().is_none());
     session.stretch_result = Some((
         settings,
         Ok(Pcm {
@@ -107,6 +115,42 @@ fn stretch_results_are_cancelled_when_the_library_or_song_changes() {
     session.new_mix().unwrap();
     assert!(session.take_stretch_result().unwrap().1.is_err());
     assert!(!session.is_previewing());
+}
+
+#[test]
+fn restarting_a_discarded_stretch_waits_for_the_worker_and_keeps_only_the_latest_request() {
+    let (mut session, _root) = conflict_fixture();
+    let settings = StretchSettings {
+        source_id: 1_000_000,
+        source_bpm: 160.0,
+        target_bpm: 120.0,
+    };
+    let (sender, receiver) = mpsc::channel();
+    session.stretch_job = Some(StretchJob {
+        settings: Some(settings),
+        receiver,
+    });
+    for target_bpm in [100.0, 110.0, 160.0] {
+        session.abandon_stretch();
+        assert!(!session.is_stretching());
+        assert_eq!(session.poll(), Some(20));
+        session
+            .start_stretch(StretchSettings {
+                target_bpm,
+                ..settings
+            })
+            .unwrap();
+        assert!(session.is_stretching());
+        assert!(session.start_stretch(settings).is_err());
+        session.poll();
+        assert!(session.stretch_job.as_ref().unwrap().settings.is_none());
+        assert!(session.take_stretch_result().is_none());
+    }
+    sender.send(Err("late worker result".into())).unwrap();
+    let (captured, result) = finish_stretch(&mut session);
+    assert_eq!(captured.target_bpm, 160.0);
+    assert_eq!(result.unwrap().frames(), 22_050);
+    assert!(session.take_stretch_result().is_none());
 }
 #[test]
 fn stretch_preview_status_uses_the_actual_player_and_transport_revision() {

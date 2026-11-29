@@ -11,6 +11,28 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(windows)]
+#[test]
+fn missing_retained_manual_wave_keeps_its_identity_across_path_case() {
+    let root = TestFolder::new("mixjam-manual-case");
+    let palette_path = root.join("take.wav");
+    write_wave(&palette_path);
+    let library = Library::open_wav_folder(&root, 140.0).unwrap();
+    let mut imported = library.imported_samples().remove(0);
+    imported.path = data_root().join("MANUAL-SAMPLES/take.wav");
+    let mut editor = crate::engine::Editor::new(Project {
+        imported_samples: vec![imported.clone()].into(),
+        ..Project::default()
+    });
+    editor.place(imported.id, 0, 0, 256).unwrap();
+    let (reopened, _) = resolve(editor.project().clone(), &library).unwrap();
+    let missing = reopened.missing_sample(imported.id).unwrap();
+    assert!(matches!(
+        &missing.reference,
+        crate::engine::MissingReference::External { path, .. } if *path == imported.path
+    ));
+}
+
 #[test]
 fn a_song_relinks_a_file_moved_into_another_library_folder() {
     let root = TestFolder::new("mixjam-moved-library");

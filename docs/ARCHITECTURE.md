@@ -21,7 +21,9 @@ audio engine, the frontend, and the checks that keep them apart.
   the drive, the channel EQ, and live track levels
 - [FX buses, master pedalboard, and
   export](architecture/buses-and-master.md#fx-buses-master-pedalboard-and-export):
-  the FX buses, the master pedalboard, stems, and export
+  the FX buses, stems, and export
+- [Master pedalboard](architecture/master-pedalboard.md#master-pedalboard):
+  the master chain, its processor, and its meters
 - [Library replacement and song
   opening](architecture/library-replacement.md#library-replacement-and-song-opening):
   library replacement and song opening

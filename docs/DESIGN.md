@@ -526,11 +526,15 @@ These pages hold the per-panel chapters and state matrices.
   toolbar and Maximise.
 - [Sounds and clips](design/components-clips.md): clip drawing and arrangement
   lanes.
-- [Mixer, tool windows, and FX returns](design/components-boards.md): the boards
-  of the lower panel, and the shared window shell and controls.
+- [Mixer, tool windows, and shared controls](design/components-boards.md): the Mixer
+  board, and the shared window shell and controls.
+- [Mastering board and FX returns](design/components-racks.md): the two
+  hardware racks of the lower panel and their Deep Edit windows.
 - [Sound tools and Album Review](design/components-tools.md): Time Stretcher,
   Effect Studio, Sample Editor, Album Review.
 - [Step synth](design/components-step-synth.md): the Step synth board.
+- [Step synth grid, tempo, and actions](design/components-step-synth-controls.md):
+  the pitch grid, scale, tempo, voice, and actions.
 - [Options, dialogs, and feedback](design/components-dialogs.md): Options,
   utility windows, blocking dialogs, empty states.
 

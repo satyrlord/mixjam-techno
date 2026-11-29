@@ -365,6 +365,8 @@ fn stretch_stop_and_close_reopen_discard_successful_pending_results() {
         } else {
             app.stretch.open = false;
             app.close_stretch_request();
+            // A closed request frees the stretcher for the next one at once.
+            assert!(!app.session.is_stretching());
             app.stretch.open = true;
         }
         let deadline = std::time::Instant::now() + Duration::from_secs(30);

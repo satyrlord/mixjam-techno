@@ -1,6 +1,9 @@
 //! Modern input capture with the original manual's two-bar count-in.
 use crate::audio::Pcm;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{
+    SampleFormat,
+    traits::{DeviceTrait, HostTrait, StreamTrait},
+};
 use std::{
     cell::UnsafeCell,
     sync::{
@@ -201,6 +204,13 @@ impl CaptureProducer {
         }
     }
 
+    fn push_samples<T: cpal::Sample>(&mut self, data: &[T])
+    where
+        f32: cpal::FromSample<T>,
+    {
+        self.push(data.iter().map(|&sample| sample.to_sample::<f32>()));
+    }
+
     /// Mix interleaved input frames to mono and push them without locking or
     /// allocating. A trailing partial frame is dropped.
     fn push(&mut self, mut data: impl ExactSizeIterator<Item = f32>) {
@@ -370,45 +380,12 @@ impl Recorder {
             .map_err(|e| format!("Cannot read the audio input settings: {e}"))?;
         let format = supported.sample_format();
         let config: cpal::StreamConfig = supported.into();
-        if config.channels == 0
-            || config.channels > 32
-            || config.sample_rate.0 == 0
-            || config.sample_rate.0 > 384000
-        {
-            return Err("The audio input settings are not supported.".into());
-        }
+        validate_input_settings(&config)?;
         let sample_rate = config.sample_rate.0;
         let skip = (sample_rate as f64 * 480.0 / bpm).round() as u64;
         let shared = Shared::new(RING_CAPACITY, skip, crate::audio::MAX_WAV_SAMPLES);
-        let mut capture = CaptureProducer::new(config.channels as usize, skip, Arc::clone(&shared));
-        let errors = Arc::clone(&shared);
-        let on_error = move |error: cpal::StreamError| {
-            errors.set_error(format!("Audio input failed: {error}"));
-        };
-        let stream = match format {
-            cpal::SampleFormat::F32 => device.build_input_stream(
-                &config,
-                move |data: &[f32], _| capture.push(data.iter().copied()),
-                on_error,
-                None,
-            ),
-            cpal::SampleFormat::I16 => device.build_input_stream(
-                &config,
-                move |data: &[i16], _| capture.push(data.iter().map(|x| *x as f32 / 32768.0)),
-                on_error,
-                None,
-            ),
-            cpal::SampleFormat::U16 => device.build_input_stream(
-                &config,
-                move |data: &[u16], _| {
-                    capture.push(data.iter().map(|x| (*x as f32 - 32768.0) / 32768.0))
-                },
-                on_error,
-                None,
-            ),
-            _ => return Err("This audio input sample format is not supported.".into()),
-        }
-        .map_err(|e| format!("Cannot open the audio input: {e}"));
+        let capture = CaptureProducer::new(config.channels as usize, skip, Arc::clone(&shared));
+        let stream = open_input(&device, &config, capture, format);
         Self::start_stream(stream, shared, sample_rate)
     }
 
@@ -478,9 +455,78 @@ impl Recorder {
     }
 }
 
+fn validate_input_settings(config: &cpal::StreamConfig) -> Result<(), String> {
+    if !(1..=32).contains(&config.channels) || !(1..=384_000).contains(&config.sample_rate.0) {
+        return Err("The audio input settings are not supported.".into());
+    }
+    Ok(())
+}
+
+fn open_input(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    capture: CaptureProducer,
+    format: SampleFormat,
+) -> Result<cpal::Stream, String> {
+    match format {
+        SampleFormat::F32 => build_input::<f32>(device, config, capture),
+        SampleFormat::F64 => build_input::<f64>(device, config, capture),
+        SampleFormat::I16 => build_input::<i16>(device, config, capture),
+        SampleFormat::U16 => build_input::<u16>(device, config, capture),
+        other => open_other_integer_input(device, config, capture, other),
+    }
+}
+
+fn open_other_integer_input(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    capture: CaptureProducer,
+    format: SampleFormat,
+) -> Result<cpal::Stream, String> {
+    match format {
+        SampleFormat::I8 => build_input::<i8>(device, config, capture),
+        SampleFormat::I32 => build_input::<i32>(device, config, capture),
+        SampleFormat::I64 => build_input::<i64>(device, config, capture),
+        SampleFormat::U8 => build_input::<u8>(device, config, capture),
+        SampleFormat::U32 => build_input::<u32>(device, config, capture),
+        SampleFormat::U64 => build_input::<u64>(device, config, capture),
+        _ => Err("This audio input sample format is not supported.".into()),
+    }
+}
+
+fn build_input<T: cpal::SizedSample>(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    mut capture: CaptureProducer,
+) -> Result<cpal::Stream, String>
+where
+    f32: cpal::FromSample<T>,
+{
+    let errors = Arc::clone(&capture.shared);
+    device
+        .build_input_stream(
+            config,
+            move |data: &[T], _| capture.push_samples(data),
+            move |error| errors.set_error(format!("Audio input failed: {error}")),
+            None,
+        )
+        .map_err(|e| format!("Cannot open the audio input: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_formats_normalize_before_folding_to_mono() {
+        let (recorder, mut capture) = Recorder::synthetic(2, 0, 8, 8, false);
+        capture.push_samples(&[i8::MIN, 0]);
+        capture.push_samples(&[1_u32 << 31, 1_u32 << 30]);
+        capture.push_samples(&[0.75_f64, 0.25]);
+        let (pcm, error) = recorder.finish().unwrap();
+        assert_eq!(pcm.samples, [-0.5, -0.25, 0.5]);
+        assert!(error.is_none());
+    }
 
     #[test]
     fn an_input_open_error_leaves_no_drain_worker() {

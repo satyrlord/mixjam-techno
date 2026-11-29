@@ -194,6 +194,32 @@ fn new_mix_cancels_a_sample_drag_before_its_pointer_release() {
 }
 
 #[test]
+fn new_mix_closes_views_that_name_a_track_or_missing_sound_of_the_old_song() {
+    let (_context, mut app) = fixture();
+    app.eq_track = Some(0);
+    app.files.path_prompt = Some(super::super::paths::PathPrompt {
+        request: FileRequest::ResolveMissing(7),
+        open_token: None,
+        text: String::new(),
+        error: None,
+        focused: false,
+    });
+    app.new_mix();
+    assert_eq!(app.eq_track, None);
+    assert!(app.files.path_prompt.is_none());
+    // A file choice that names no part of the song stays open.
+    app.files.path_prompt = Some(super::super::paths::PathPrompt {
+        request: FileRequest::OptionsFolder,
+        open_token: None,
+        text: String::new(),
+        error: None,
+        focused: false,
+    });
+    app.new_mix();
+    assert!(app.files.path_prompt.is_some());
+}
+
+#[test]
 fn scan_adoption_clears_selection_and_drag_from_the_previous_palette() {
     let dir = crate::test_folder::TestFolder::new("mixjam-ui-scan");
     let old = dir.join("old");

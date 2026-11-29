@@ -1,5 +1,32 @@
 use super::*;
 
+#[test]
+fn wav_and_stems_reserve_tail_frames_only_for_a_routed_effect() {
+    let mut editor = crate::engine::Editor::new(Project::default());
+    editor.place(1, 0, 0, 256).unwrap();
+    let mut project = editor.project().clone();
+    project.tracks[0].sends[0] = 0.5;
+    project.fx.buses[1].module = crate::fx::Module::EchoformDelay(Default::default());
+    let mut mix = mix_with_samples(&project, &HashMap::from([(1, tone(100.0))])).unwrap();
+    mix.frames = Mix::MAX_WAV_FRAMES;
+    let root = crate::test_folder::TestFolder::new("mixjam-wav-tail-length");
+    // Both exports fail at the destination checks without starting a giant render.
+    let path = root.join("missing-directory");
+    let too_long = "This song is too long for a WAV file.";
+    let check = |fx: &FxBuses, routed| {
+        let wav = mix.write_wav(&path.join("song.wav"), &project.master, fx);
+        let stems = mix.write_stems(&path, "Song", fx);
+        assert_eq!(wav.unwrap_err() == too_long, routed);
+        assert_eq!(stems.unwrap_err() == too_long, routed);
+    };
+    check(&project.fx, false);
+    let mut fx = project.fx;
+    fx.buses[0].module = fx.buses[1].module;
+    check(&fx, true);
+    fx.buses[0].powered = false;
+    check(&fx, false);
+}
+
 /// A failed stem render must keep every earlier export, including files
 /// whose new samples were staged before the failure.
 fn rejected_stems_keep_saved_files(project: &Project, mix: &Mix, part: &str) {

@@ -34,6 +34,11 @@ placeholder for a missing sample, and the song opens. The placeholder keeps the
 original path for **Import details**. To replace it, use **Resolve manually**
 and choose a WAV.
 
+In the other legacy formats, the application opens an external sample at its
+saved location only if it has a full drive path. It can also find a matching
+sample in the selected libraries. If neither lookup succeeds, use **Resolve
+manually** to choose a WAV.
+
 To select a WAV file for a missing sample:
 
 1. Right-click the placeholder.

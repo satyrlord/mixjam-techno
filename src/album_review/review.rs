@@ -230,15 +230,35 @@ fn is_https(address: &str) -> bool {
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
 }
 
-/// Whether `id` has only lowercase letters, digits, and single inner hyphens.
+/// Whether `id` can name a review file on Windows.
 pub fn valid_id(id: &str) -> bool {
-    !id.is_empty()
+    !windows_device_name(id)
         && id.split('-').all(|part| {
             !part.is_empty()
                 && part
                     .bytes()
                     .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
         })
+}
+
+fn windows_device_name(id: &str) -> bool {
+    matches!(id, "con" | "prn" | "aux" | "nul")
+        || matches!(
+            id.as_bytes(),
+            [b'c', b'o', b'm', b'1'..=b'9'] | [b'l', b'p', b't', b'1'..=b'9']
+        )
+}
+
+fn id_issue(id: &str) -> Option<String> {
+    if windows_device_name(id) {
+        Some(format!("id \"{id}\" is a reserved Windows device name"))
+    } else if !valid_id(id) {
+        Some(format!(
+            "id \"{id}\" must use lowercase a-z, 0-9, and single hyphens"
+        ))
+    } else {
+        None
+    }
 }
 
 fn blank(text: &str) -> bool {
@@ -264,12 +284,30 @@ impl Review {
     /// Every rule that this review breaks; empty when it can be saved.
     pub fn issues(&self) -> Vec<String> {
         let mut issues = Vec::new();
-        if !valid_id(&self.id) {
-            issues.push(format!(
-                "id \"{}\" must use lowercase a-z, 0-9, and single hyphens",
-                self.id
-            ));
+        self.metadata_issues(&mut issues);
+        self.link_issues(&mut issues);
+        if self.overview.contains(SCAFFOLD_OVERVIEW) {
+            issues.push("overview still has the scaffold placeholder text".into());
         }
+        if self.tracks.is_empty() {
+            issues.push("tracks must contain at least one track".into());
+        }
+        self.runtime_issues(&mut issues);
+        let mut track_numbers = std::collections::BTreeSet::new();
+        for (index, track) in self.tracks.iter().enumerate() {
+            if !track_numbers.insert(track.num) {
+                issues.push(format!(
+                    "tracks[{index}].num {} repeats an earlier track number",
+                    track.num
+                ));
+            }
+            track_issues(track, &format!("tracks[{index}]"), self.kind, &mut issues);
+        }
+        issues
+    }
+
+    fn metadata_issues(&self, issues: &mut Vec<String>) {
+        issues.extend(id_issue(&self.id));
         for (field, value) in [
             ("artist", &self.artist),
             ("title", &self.title),
@@ -298,25 +336,6 @@ impl Review {
         if self.is_soundtrack == Some(false) {
             issues.push("isSoundtrack must be true when present".into());
         }
-        self.link_issues(&mut issues);
-        if self.overview.contains(SCAFFOLD_OVERVIEW) {
-            issues.push("overview still has the scaffold placeholder text".into());
-        }
-        if self.tracks.is_empty() {
-            issues.push("tracks must contain at least one track".into());
-        }
-        self.runtime_issues(&mut issues);
-        let mut track_numbers = std::collections::BTreeSet::new();
-        for (index, track) in self.tracks.iter().enumerate() {
-            if !track_numbers.insert(track.num) {
-                issues.push(format!(
-                    "tracks[{index}].num {} repeats an earlier track number",
-                    track.num
-                ));
-            }
-            track_issues(track, &format!("tracks[{index}]"), self.kind, &mut issues);
-        }
-        issues
     }
 
     fn link_issues(&self, issues: &mut Vec<String>) {

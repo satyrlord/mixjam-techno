@@ -4,6 +4,7 @@ import io
 import math
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -35,7 +36,7 @@ class RenderCacheTests(unittest.TestCase):
                 if keyed:
                     song.ducker(1, 2)
                 with mock.patch.object(render, 'run', side_effect=RuntimeError('render failed')), \
-                        mock.patch.object(render, 'run_stems', return_value=False):
+                        mock.patch.object(render, 'run_stems', return_value=None):
                     with self.assertRaisesRegex(RuntimeError, 'render failed'):
                         render.render_lanes(song.document(), {'track 1': [1]}, out, jobs=1)
                 self.assertEqual(previous.read_bytes(), contents)
@@ -148,7 +149,8 @@ class RenderCacheTests(unittest.TestCase):
                 key = -1 if part['lanes'][0]['polarityInverted'] else 1
                 mixjam.write_wav(command[command.index('--output') + 1], 44100,
                                  np.full((8, 2), 0.5 + key))
-            return mock.Mock(returncode=0)
+            return mock.Mock(returncode=0, stdout=(
+                'Wrote 2 tracks and 1 FX return as stereo audio at 44100 Hz to stems\n'))
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(render.env, 'exe', return_value=Path('renderer')), \
                 mock.patch.object(render.subprocess, 'run', side_effect=native):
@@ -839,11 +841,81 @@ class RenderCacheTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path, wav = root / 'lane-02.mixjam', root / 'lane-02.wav'
-            with mock.patch.object(render, 'run_stems', return_value=False), \
+            with mock.patch.object(render, 'run_stems', return_value=None), \
                     mock.patch.object(render, 'run') as native:
                 render.keyed_parts(song.document(), [2], path, wav, root / 'data')
             native.assert_called_once()
             self.assertFalse(path.exists())
+
+    def test_stem_counts_come_from_the_native_export_result(self):
+        with mock.patch.object(render.env, 'exe', return_value=Path('mixjam-techno')), \
+                mock.patch.object(render, 'contain'), mock.patch.object(render.subprocess, 'run') as native:
+            output = ('Imported tempo: 120 -> 130 BPM.\n'
+                      'Wrote 2 tracks and 1 FX return as stereo audio at 44100 Hz to stems/\N{HIRAGANA LETTER A}\n')
+            native.return_value = subprocess.CompletedProcess([], 0, output, '')
+            self.assertEqual(render.run_stems('lane.mixjam', 'stems', 'data'), (2, 1))
+            self.assertEqual(native.call_args.kwargs['encoding'], 'utf-8')
+            native.return_value = subprocess.CompletedProcess([], 0, 'Unknown exporter output', '')
+            with self.assertRaisesRegex(SystemExit, 'did not report its file counts'):
+                render.run_stems('lane.mixjam', 'stems', 'data')
+
+    def test_stem_schema_only_changes_keyed_cache_keys(self):
+        song = mixjam.Song('empty template').document()
+        with mock.patch.object(render, 'exe_stamp', return_value='same-renderer'):
+            unkeyed = render.lane_key(song, [1], False, {})
+            keyed = render.lane_key(song, [1], True, {})
+            self.assertIsNotNone(unkeyed)
+            self.assertIsNotNone(keyed)
+            with mock.patch.object(render, 'KEYED_STEMS_SCHEMA', render.KEYED_STEMS_SCHEMA + 1):
+                self.assertEqual(render.lane_key(song, [1], False, {}), unkeyed)
+                self.assertNotEqual(render.lane_key(song, [1], True, {}), keyed)
+
+    def test_keyed_parts_reject_incomplete_export_even_with_a_twin_and_fx(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'source.wav'
+            lost = root / 'missing.wav'
+            mixjam.write_wav(source, 44100, np.full((8, 2), 0.5))
+            mixjam.write_wav(lost, 44100, np.full((8, 2), 0.5))
+            song = mixjam.Song('keyed')
+            song.clip(1, source, 0, 96)
+            song.clip(2, lost, 0, 96)
+            song.clip(3, source, 0, 96)
+            song.ducker(2, 1)
+            path, wav = root / 'lane-02.mixjam', root / 'lane-02.wav'
+            count = (3, 1)
+
+            def stems(song_path, folder, data):
+                mixjam.write_wav(folder / 'lane - Track 01.wav', 44100, np.full((8, 2), 0.5))
+                if count[1]:
+                    mixjam.write_wav(folder / 'lane - Track 03.wav', 44100, np.full((8, 2), 0.25))
+                    mixjam.write_wav(folder / 'lane - FX 1 return.wav', 44100, np.full((8, 2), 0.125))
+                return count
+
+            with mock.patch.object(render, 'run_stems', side_effect=stems):
+                with self.assertRaisesRegex(SystemExit, 'lane-02.*reported 3 tracks and 1 FX returns'):
+                    render.keyed_parts(song.document(), [2, 3], path, wav, root / 'data')
+                self.assertFalse(wav.exists())
+                self.assertFalse(path.exists())
+                # The native loader can resolve an imported sample as missing.
+                lost.unlink()
+                count = (2, 1)
+                render.keyed_parts(song.document(), [2, 3], path, wav, root / 'data')
+                _, twin_and_fx = mixjam.read_wav(wav)
+                np.testing.assert_allclose(twin_and_fx, 0.375, atol=1 / 32768)
+                count = (1, 0)
+                render.keyed_parts(song.document(), [2], path, wav, root / 'data')
+                _, silent = mixjam.read_wav(wav)
+                self.assertFalse(silent.any())
+
+    def test_jobs_must_be_a_positive_whole_number(self):
+        for bad in ('0', '-2', 'x', '1.5'):
+            with self.subTest(jobs=bad), mock.patch.object(sys, 'stderr', io.StringIO()) as error, \
+                    self.assertRaises(SystemExit) as caught:
+                render.parse_arguments(['song.mixjam', 'out', '--jobs', bad])
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn('--jobs', error.getvalue())
+        self.assertEqual(render.parse_arguments(['song.mixjam', 'out', '--jobs', '3']).jobs, 3)
 
 
 if __name__ == '__main__':

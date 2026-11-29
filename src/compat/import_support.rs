@@ -1,5 +1,5 @@
-//! Shared helpers of the T1 and D1 imports: the saved import paths and the
-//! inferred bar length of an unresolved source.
+//! Shared helpers for native imports: the saved import paths and the inferred
+//! bar length of an unresolved source.
 //!
 //! A song file is not trusted. Both importers refuse network and device path
 //! forms before looking up the saved sample.
@@ -112,6 +112,16 @@ pub(super) fn saved_path(
         return Err(drive_error.into());
     }
     Ok(path)
+}
+
+/// Resolve a saved absolute drive path without probing the file system.
+pub(super) fn saved_drive_path(text: &str) -> Option<PathBuf> {
+    saved_path(text, || Err(String::new()), "").ok()
+}
+
+/// The file at a saved absolute drive path, if one is there.
+pub(super) fn saved_drive_file(text: &str) -> Option<PathBuf> {
+    saved_drive_path(text).filter(|path| path.is_file())
 }
 
 /// Find the file of a saved import path. It is the saved path itself when

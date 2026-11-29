@@ -1,13 +1,16 @@
 use super::*;
-use super::{client::words, server::key_path};
+use super::{
+    client::words,
+    server::{key_path, read_key},
+};
 use crate::album_review;
 use crate::test_folder::TestFolder;
 use std::{
-    io::{BufReader, Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
     path::PathBuf,
     sync::mpsc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 fn strings(words: &[&str]) -> Vec<String> {
@@ -573,4 +576,23 @@ fn a_connection_without_the_key_or_with_a_malformed_line_runs_nothing_more() {
     assert!(server.next().is_none());
     drop(server);
     assert!(std::fs::read_dir(&keys).unwrap().next().is_none());
+}
+
+#[test]
+fn a_complete_key_line_has_one_deadline_and_keeps_buffered_request_bytes() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (stream, _) = listener.accept().unwrap();
+    let mut reader = BufReader::with_capacity(8, &stream);
+    let key = "test-session-key";
+    client.write_all(b"test-session-key\r\nrequest\n").unwrap();
+    assert!(!read_key(&mut reader, key, Instant::now()));
+    assert!(read_key(
+        &mut reader,
+        key,
+        Instant::now() + Duration::from_secs(2)
+    ));
+    let mut request = String::new();
+    reader.read_line(&mut request).unwrap();
+    assert_eq!(request, "request\n");
 }

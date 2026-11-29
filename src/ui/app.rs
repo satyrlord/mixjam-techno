@@ -345,20 +345,9 @@ impl MixJamApp {
             self.sample_edit.end = 0;
         }
         let noticed = self.sync_notice();
-        // Playback that ends on its own leaves no stale "playing" status.
-        if !noticed
-            && !self.status_error
-            && !self.session.playing_mix()
-            && !self.session.is_previewing()
-        {
-            if self.status == "Playing mix." {
-                self.status = "Playback ended.".into();
-            } else if self.status.starts_with("Listening") {
-                self.status = "Preview ended.".into();
-            }
-        }
+        self.update_playback_status(noticed);
         if let Some(path) = self.session.take_opened_after_scan() {
-            self.clear_selection();
+            self.forget_song_views();
             if !self.status_error {
                 self.message(with_import_summary(
                     format!("Opened {}.", path.display()),
@@ -366,42 +355,64 @@ impl MixJamApp {
                 ));
             }
         }
-        match self.session.wave_scan() {
-            // Progress owns the status line until another message replaces it.
-            Some(scan)
-                if !self.status_error
-                    && !noticed
-                    && self
-                        .libraries
-                        .scan_status
-                        .as_ref()
-                        .is_none_or(|shown| *shown == self.status) =>
-            {
-                self.status = if scan.files_total == 0 {
-                    format!("Listing {}…", scan_subject(&scan.roots))
-                } else {
-                    format!(
-                        "Scanning {}: {} of {} WAVs",
-                        scan_subject(&scan.roots),
-                        scan.files_done,
-                        scan.files_total
-                    )
-                };
-                self.libraries.scan_status = Some(self.status.clone());
-            }
-            Some(_) => {}
-            None => {
-                self.libraries.scan_status = None;
-                if std::mem::take(&mut self.libraries.close_after_scan)
-                    && !self.status_error
-                    && !self.session.library().samples.is_empty()
-                {
-                    self.libraries.open = false;
-                }
-            }
-        }
+        self.update_scan_status(noticed);
         if recording && !self.session.is_recording() && self.session.has_recorded_take() {
             self.save_recorded_take();
+        }
+    }
+
+    fn update_playback_status(&mut self, noticed: bool) {
+        // Playback that ends on its own leaves no stale "playing" status.
+        if noticed
+            || self.status_error
+            || self.session.playing_mix()
+            || self.session.is_previewing()
+        {
+            return;
+        }
+        if self.status == "Playing mix." {
+            self.status = "Playback ended.".into();
+        } else if self.status.starts_with("Listening") {
+            self.status = "Preview ended.".into();
+        }
+    }
+
+    fn update_scan_status(&mut self, noticed: bool) {
+        let Some(scan) = self.session.wave_scan() else {
+            self.finish_library_scan();
+            return;
+        };
+        // Progress owns the status line until another message replaces it.
+        if self.status_error
+            || noticed
+            || self
+                .libraries
+                .scan_status
+                .as_ref()
+                .is_some_and(|shown| *shown != self.status)
+        {
+            return;
+        }
+        self.status = if scan.files_total == 0 {
+            format!("Listing {}…", scan_subject(&scan.roots))
+        } else {
+            format!(
+                "Scanning {}: {} of {} WAVs",
+                scan_subject(&scan.roots),
+                scan.files_done,
+                scan.files_total
+            )
+        };
+        self.libraries.scan_status = Some(self.status.clone());
+    }
+
+    fn finish_library_scan(&mut self) {
+        self.libraries.scan_status = None;
+        if std::mem::take(&mut self.libraries.close_after_scan)
+            && !self.status_error
+            && !self.session.library().samples.is_empty()
+        {
+            self.libraries.open = false;
         }
     }
 

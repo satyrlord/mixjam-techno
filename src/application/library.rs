@@ -2,6 +2,7 @@
 //! and changes of library folders and providers.
 use super::{PeakState, Product, Sample, Session};
 use crate::library::Library;
+use crate::products::LibraryBinding;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -96,7 +97,7 @@ impl Session {
         checked.validate()?;
         let persisted: Vec<_> = bindings
             .iter()
-            .filter(|binding| !library.wav_roots().contains(&binding.root))
+            .filter(|binding| optional_provider(&library, binding))
             .cloned()
             .collect();
         crate::project_io::save_library_config(&self.settings_root, &persisted)?;
@@ -155,59 +156,24 @@ impl Session {
         roots: &[PathBuf],
         source_bpm: f64,
     ) -> Result<Vec<String>, String> {
-        let mut warnings: Vec<String> = library
-            .unloaded_roots()
-            .iter()
-            .map(|(root, error)| format!("Library {} was not loaded: {error}", root.display()))
-            .collect();
-        if let Some((path, error)) = library.skipped_waves().first() {
-            let count = library.skipped_waves().len();
-            let files = if count == 1 { "WAV" } else { "WAVs" };
-            warnings.push(format!(
-                "Skipped {count} unreadable {files}, listed in Libraries. First: {}: {error}",
-                path.display()
-            ));
-        }
+        let mut warnings = scan_warnings(&library);
         for binding in self.library.bindings() {
-            // Bindings at the previous library folders came from their WAVs.
-            if self.library.wav_roots().contains(&binding.root) {
-                continue;
-            }
-            let mut candidate = library.clone();
-            if candidate.source_root(binding.product).is_some() {
-                // A folder that merely shares some audio with this product
-                // does not displace its provider.
-                if !self.preferred_providers.contains(&binding.product)
-                    && !library.is_sparse_wav_product(binding.product)
-                {
-                    continue;
-                }
-                candidate.remove_product(binding.product);
-            }
-            // The current library already holds this provider. Read it from
-            // disk again only when its folder is gone, to report that.
-            let kept = candidate
-                .register_loaded(binding.product, &self.library)
-                .and_then(|kept| {
-                    if kept {
-                        return Ok(());
-                    }
-                    candidate.register(
-                        binding.product,
-                        &binding.root,
-                        &crate::project_io::reference_samples_root(),
-                    )
-                });
-            match kept {
-                Ok(()) => library = candidate,
-                Err(error) => warnings.push(error),
+            if optional_provider(&self.library, binding)
+                && let Err(error) = self.keep_optional_provider(&mut library, binding)
+            {
+                warnings.push(error);
             }
         }
         let (project, library) = crate::project_io::resolve(self.project().clone(), &library)?;
         crate::project_io::save_wave_config_in(&self.settings_root, roots, source_bpm)?;
         self.stop();
-        // New sample sources are not an edit: a saved or untouched mix stays so.
-        let unsaved = self.unsaved;
+        // New sample sources are not an edit: a saved or untouched mix stays
+        // so. A resolve that changed the song itself, such as its clips, is a
+        // change that Save must keep.
+        let mut rebound = self.project().clone();
+        rebound.libraries.clone_from(&project.libraries);
+        rebound.imported_samples = project.imported_samples.clone();
+        let unsaved = self.unsaved || rebound != project;
         self.set_library(library);
         // New sources are not an edit: undo and redo stay while their steps
         // still name the same sounds.
@@ -219,4 +185,84 @@ impl Session {
         self.wave_folder_adopted = true;
         Ok(warnings)
     }
+
+    fn keep_optional_provider(
+        &self,
+        scanned: &mut Library,
+        binding: &LibraryBinding,
+    ) -> Result<(), String> {
+        let product = binding.product;
+        let scanned_root = scanned.source_root(product);
+        let rescanned_original = self.original_provider_shares_wav_root(binding, scanned);
+        if self.prefer_scanned_provider(scanned, binding, rescanned_original) {
+            return Ok(());
+        }
+        let mut candidate = scanned.clone();
+        if scanned_root.is_some() {
+            candidate.remove_product(product);
+        }
+        // Read the provider from disk only when its folder is gone, to report that.
+        let packed_only =
+            rescanned_original || self.original_provider_shares_wav_root(binding, &self.library);
+        if !candidate.register_loaded(product, &self.library, packed_only)? {
+            candidate.register(
+                product,
+                &binding.root,
+                &crate::project_io::reference_samples_root(),
+            )?;
+        }
+        if rescanned_original {
+            candidate.supplement_loaded(product, scanned);
+        }
+        *scanned = candidate;
+        Ok(())
+    }
+
+    fn original_provider_shares_wav_root(
+        &self,
+        binding: &LibraryBinding,
+        wav_library: &Library,
+    ) -> bool {
+        wav_library.is_wav_root(&binding.root)
+            && self.library.has_original_provider(binding.product)
+    }
+
+    fn prefer_scanned_provider(
+        &self,
+        scanned: &Library,
+        binding: &LibraryBinding,
+        rescanned_original: bool,
+    ) -> bool {
+        let product = binding.product;
+        let competing_wavs = scanned
+            .source_root(product)
+            .is_some_and(|root| !rescanned_original || root != binding.root);
+        // A folder that merely shares some audio with this product does not
+        // displace its provider.
+        competing_wavs
+            && !self.preferred_providers.contains(&product)
+            && !scanned.is_sparse_wav_product(product)
+    }
+}
+
+fn optional_provider(library: &Library, binding: &LibraryBinding) -> bool {
+    // An original installation can also be selected as a WAV folder.
+    !library.is_wav_root(&binding.root) || library.has_original_provider(binding.product)
+}
+
+fn scan_warnings(library: &Library) -> Vec<String> {
+    let mut warnings: Vec<String> = library
+        .unloaded_roots()
+        .iter()
+        .map(|(root, error)| format!("Library {} was not loaded: {error}", root.display()))
+        .collect();
+    if let Some((path, error)) = library.skipped_waves().first() {
+        let count = library.skipped_waves().len();
+        let files = if count == 1 { "WAV" } else { "WAVs" };
+        warnings.push(format!(
+            "Skipped {count} unreadable {files}, listed in Libraries. First: {}: {error}",
+            path.display()
+        ));
+    }
+    warnings
 }

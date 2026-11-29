@@ -430,6 +430,17 @@ fn nullable_fields_are_required_but_accept_null() {
 }
 
 #[test]
+fn save_never_replaces_a_version_7_project() {
+    let folder = crate::test_folder::TestFolder::new("mixjam-v7-save");
+    let path = folder.join("import.mixjam");
+    let original = br#"{"formatVersion": 7, "createdAt": "2020-01-01T00:00:00Z"}"#;
+    fs::write(&path, original).unwrap();
+    let error = save(&Project::default(), &path).unwrap_err();
+    assert!(error.contains("version 7"), "{error}");
+    assert_eq!(fs::read(&path).unwrap(), original);
+}
+
+#[test]
 fn saving_over_an_oversized_destination_does_not_read_its_contents() {
     let folder = crate::test_folder::TestFolder::new("mixjam-oversized-save");
     let path = folder.join("song.mixjam");

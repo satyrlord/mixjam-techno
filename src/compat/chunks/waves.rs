@@ -8,6 +8,7 @@ use super::{
     layout::{SENTINEL, WaveReference, first_text},
 };
 use crate::{
+    compat::import_support::saved_drive_file,
     engine::{MAX_TICKS, TICKS_PER_BAR},
     library::Library,
     products::Product,
@@ -26,21 +27,26 @@ use std::{
 /// reserving memory for records that are not there.
 const MAX_EMBEDDED_WAVES: usize = 100_000;
 
-/// An external audio file's bytes. A WAV file cannot be longer than the
-/// format's limit, so the read stops there and reports a longer file. A
-/// packed file is checked against its own limit when it is decoded.
+/// An external WAV file's bytes, up to the WAV size limit.
 pub(super) fn read_external_wave(path: &Path) -> Result<Vec<u8>, String> {
-    const MAX_BYTES: u64 = crate::wav::MAX_WAV_FILE_BYTES;
+    read_external_audio(
+        path,
+        crate::wav::MAX_WAV_FILE_BYTES,
+        "The external audio file is larger than 4 GiB.",
+    )
+}
+
+fn read_external_audio(path: &Path, max_bytes: u64, too_large: &str) -> Result<Vec<u8>, String> {
     let file = fs::File::open(path).map_err(|error| error.to_string())?;
-    if file.metadata().map_err(|error| error.to_string())?.len() > MAX_BYTES {
-        return Err("The external audio file is larger than 4 GiB.".into());
+    if file.metadata().map_err(|error| error.to_string())?.len() > max_bytes {
+        return Err(too_large.into());
     }
     let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1)
+    file.take(max_bytes + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err("The external audio file is larger than 4 GiB.".into());
+    if bytes.len() as u64 > max_bytes {
+        return Err(too_large.into());
     }
     Ok(bytes)
 }
@@ -340,31 +346,12 @@ pub(super) fn source_wave<'a>(
     embedded: &[EmbeddedRecord],
     library: &Library,
 ) -> Result<Wave<'a>, String> {
-    let normalized = normalize_saved_path(path);
-    let matches: Vec<_> = embedded
-        .iter()
-        .filter(|wave| normalize_saved_path(&wave.path) == normalized)
-        .collect();
-    if let Some(first) = matches.first() {
-        let first_bytes = &song_bytes[first.range.clone()];
-        if matches
-            .iter()
-            .any(|other| &song_bytes[other.range.clone()] != first_bytes)
-        {
-            return Err("The native WAV reference matches different embedded audio files.".into());
-        }
-        let (frames, sample_rate) = wave_info(first_bytes)?;
-        return Ok(Wave {
-            source_path: path.into(),
-            bytes: Cow::Borrowed(first_bytes),
-            frames,
-            sample_rate,
-        });
+    if let Some(raw) = embedded_audio(path, song_bytes, embedded)? {
+        return decoded_wave(path, Cow::Borrowed(raw));
     }
-    let file = if Path::new(path).is_file() {
-        PathBuf::from(path)
-    } else {
-        library.resolve_wav_reference(path)?
+    let file = match saved_drive_file(path) {
+        Some(file) => file,
+        None => library.resolve_wav_reference(path)?,
     };
     if !file.is_file() {
         return Err(format!(
@@ -372,11 +359,33 @@ pub(super) fn source_wave<'a>(
             basename(path)
         ));
     }
-    let bytes = read_external_wave(&file)?;
+    decoded_wave(path, Cow::Owned(read_external_wave(&file)?))
+}
+
+fn embedded_audio<'a>(
+    path: &str,
+    song_bytes: &'a [u8],
+    embedded: &[EmbeddedRecord],
+) -> Result<Option<&'a [u8]>, String> {
+    let normalized = normalize_saved_path(path);
+    let mut matches = embedded
+        .iter()
+        .filter(|wave| normalize_saved_path(&wave.path) == normalized);
+    let Some(first) = matches.next() else {
+        return Ok(None);
+    };
+    let raw = &song_bytes[first.range.clone()];
+    if matches.any(|other| &song_bytes[other.range.clone()] != raw) {
+        return Err("The native audio reference matches different embedded audio files.".into());
+    }
+    Ok(Some(raw))
+}
+
+fn decoded_wave<'a>(path: &str, bytes: Cow<'a, [u8]>) -> Result<Wave<'a>, String> {
     let (frames, sample_rate) = wave_info(&bytes)?;
     Ok(Wave {
         source_path: path.into(),
-        bytes: Cow::Owned(bytes),
+        bytes,
         frames,
         sample_rate,
     })
@@ -590,36 +599,28 @@ pub(super) fn d2_source_wave<'a>(
     library: &Library,
 ) -> Result<Wave<'a>, String> {
     let normalized = normalize_saved_path(path);
-    let matches: Vec<_> = embedded
-        .iter()
-        .filter(|source| normalize_saved_path(&source.path) == normalized)
-        .collect();
-    if let Some(first) = matches.first() {
-        let first_bytes = &song_bytes[first.range.clone()];
-        if matches
-            .iter()
-            .any(|other| &song_bytes[other.range.clone()] != first_bytes)
-        {
-            return Err("The native audio reference matches different embedded files.".into());
-        }
-        return if normalized.ends_with(".pxd") {
-            packed_wave(path, first_bytes)
-        } else {
-            let (frames, sample_rate) = wave_info(first_bytes)?;
-            Ok(Wave {
-                source_path: path.into(),
-                bytes: Cow::Borrowed(first_bytes),
-                frames,
-                sample_rate,
-            })
-        };
-    }
     if !normalized.ends_with(".pxd") {
-        return source_wave(path, &[], &[], library);
+        return source_wave(path, song_bytes, embedded, library);
     }
-    if Path::new(path).is_file() {
-        return packed_wave(path, &read_external_wave(Path::new(path))?);
+    if let Some(raw) = embedded_audio(path, song_bytes, embedded)? {
+        return packed_wave(path, raw);
     }
+    if let Some(file) = saved_drive_file(path) {
+        let bytes = read_external_audio(
+            &file,
+            legacy_format::packed::MAX_PACKED_BYTES,
+            "The external PXD file is larger than 64 MiB.",
+        )?;
+        return packed_wave(path, &bytes);
+    }
+    catalog_packed_wave(path, &normalized, library)
+}
+
+fn catalog_packed_wave(
+    path: &str,
+    normalized: &str,
+    library: &Library,
+) -> Result<Wave<'static>, String> {
     // Older standalone PXD references retain the catalog's relative folder/code.
     // Resolve that identity from selected providers; never use an arbitrary basename.
     let matches: Vec<_> = library

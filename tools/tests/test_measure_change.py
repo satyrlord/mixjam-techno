@@ -52,6 +52,7 @@ class ChangedLinesTests(unittest.TestCase):
 
     def test_paths_with_spaces_and_quotes_are_read(self):
         diff = ('--- /dev/null\n+++ b/src/sp ace.rs\t\n@@ -0,0 +1 @@\n+x\n'
+                'diff --git "a/src/q\\"uote.rs" "b/src/q\\"uote.rs"\n'
                 '--- /dev/null\n+++ "b/src/q\\"uote.rs"\n@@ -0,0 +1 @@\n+y\n')
         self.assertEqual(measure.changed_lines(diff), {'src/sp ace.rs': {1}, 'src/q"uote.rs': {1}})
 
@@ -78,7 +79,7 @@ class ChangeDiffTests(unittest.TestCase):
                            ('core.autocrlf', 'false')):
             run_git(self.root, 'config', key, value)
         (self.root / 'src').mkdir()
-        (self.root / 'src' / 'a.rs').write_text('fn a() {}\n', encoding='utf-8')
+        (self.root / 'src' / 'a.rs').write_bytes(b'fn a() {}\n')
         run_git(self.root, 'add', '.')
         run_git(self.root, 'commit', '-q', '-m', 'base')
 
@@ -86,10 +87,17 @@ class ChangeDiffTests(unittest.TestCase):
         self.folder.cleanup()
 
     def test_user_diff_settings_and_spaces_do_not_hide_changes(self):
-        (self.root / 'src' / 'a.rs').write_text('fn a() {}\nfn b() {}\n', encoding='utf-8')
+        (self.root / 'src' / 'a.rs').write_bytes(b'fn a() {}\nfn b() {}\n')
         (self.root / 'src' / 'new file.rs').write_text('fn c() {}\n', encoding='utf-8')
         diff = measure.change_diff('HEAD', self.root)
         self.assertEqual(measure.changed_lines(diff), {'src/a.rs': {2}, 'src/new file.rs': {1}})
+
+    def test_git_diff_preserves_control_bytes_and_header_like_added_lines(self):
+        source = self.root / 'src' / 'a.rs'
+        source.write_bytes(b'fn a() {}\nconst TEXT: &str = r"start\rend\f\v\n++ b/src/elsewhere.rs\n";\n')
+        diff = measure.change_diff('HEAD', self.root)
+        self.assertIn('start\rend\f\v\n', diff)
+        self.assertEqual(measure.changed_lines(diff), {'src/a.rs': {2, 3, 4}})
 
     def test_no_change_passes_and_a_change_without_coverage_fails(self):
         output = self.root / 'tmp' / 'measure'
@@ -146,6 +154,24 @@ class FunctionTests(unittest.TestCase):
         for path in ('src/x/tests/y.rs', 'src/x/tests.rs', 'src/ui/tests/z_tests.rs', 'src/a_tests.rs'):
             self.assertTrue(measure.is_test_path(path), path)
         self.assertFalse(measure.is_test_path('src/testing_tools.rs'))
+
+    def test_lines_are_numbered_as_git_numbers_them(self):
+        # Only LF ends a line. CRLF loses its CR, but embedded characters stay.
+        first = 'fn a() { let s = "x\r\f\v\u2028y"; }'
+        source = first + '\r\n\r\n#[cfg(test)]\r\nmod tests {\r\n}\r\nfn z() {}\r\n'
+        self.assertEqual(measure.source_lines(source)[:3], [first, '', '#[cfg(test)]'])
+        self.assertEqual(len(measure.source_lines(source)), 6)
+        self.assertEqual(measure.test_ranges(source), [(3, 5)])
+        diff = '--- /dev/null\n+++ b/src/a.rs\n@@ -0,0 +1,3 @@\n+one\f+two\n+three\n+four\n'
+        self.assertEqual(measure.changed_lines(diff), {"src/a.rs": {1, 2, 3}})
+
+    def test_a_failed_complexity_analyzer_exits_with_one_line_not_a_traceback(self):
+        failure = subprocess.CalledProcessError(2, ["analyzer"], stderr="bad\ninput\n")
+        with mock.patch.object(measure, "tool", return_value="analyzer"), \
+                mock.patch.object(measure.subprocess, "run", side_effect=failure):
+            with self.assertRaises(SystemExit) as caught:
+                measure.complexity_units(["src/a.rs"])
+        self.assertEqual(caught.exception.code, "rust-code-analysis-cli failed on src/a.rs: bad input")
 
     def test_an_external_test_module_declaration_is_not_a_block(self):
         source = "#[cfg(test)]\nmod tests;\nmod views;\n\npub fn load() {\n    work();\n}\n"

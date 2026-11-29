@@ -11,7 +11,7 @@ use super::{
     },
 };
 use crate::{
-    compat::{drums, settings},
+    compat::{drums, import_support::saved_drive_file, settings},
     engine::{
         Clip, ImportedSample, MAX_TICKS, MissingReference, MissingSample, Project, TICKS_PER_BAR,
         normalize_import,
@@ -391,7 +391,7 @@ pub(crate) fn build_project(
                     };
                     let candidates = if !has_embedded
                         && !source_path.to_lowercase().ends_with(".pxd")
-                        && !Path::new(&source_path).is_file()
+                        && saved_drive_file(&source_path).is_none()
                     {
                         library
                             .find_wav_candidates(&source_path)

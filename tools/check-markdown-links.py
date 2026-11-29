@@ -7,11 +7,14 @@ that GitHub slug. A link in a chat file (a skill, agent, prompt, or
 instruction file) must not have a #fragment, because the VS Code validator of
 those files reads the fragment as part of the file name.
 """
-from pathlib import Path, PurePosixPath
 import argparse
+from html.parser import HTMLParser
+import json
+from pathlib import Path, PurePosixPath
 import posixpath
 import re
 import subprocess
+import unicodedata
 from urllib.parse import unquote
 
 
@@ -20,9 +23,7 @@ FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 INLINE = re.compile(r"!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 REFERENCE = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)")
 HTML = re.compile(r"<(?:a|img)\b[^>]*?\s(?:href|src)\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
-ANCHOR = re.compile(r"<a\b[^>]*?\s(?:name|id)\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
-HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
-SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]+:")
+SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
 CHAT_FILE = re.compile(
     r"(?:^|/)(?:SKILL\.md|AGENTS\.md|CLAUDE\.md|copilot-instructions\.md|[^/]+\.(?:agent|prompt|instructions)\.md)$"
@@ -40,14 +41,13 @@ def public_files(root: Path) -> set[str]:
             if name and (root / name).exists()}
 
 
-def prose_lines(text: str, keep_code_spans: bool = False):
+def prose_lines(text: str):
     """(line number, line) for each line outside fenced code.
 
-    Code spans are removed unless keep_code_spans is set, because a link in a
-    code span is an example, not a link.
+    Code spans are removed because they contain examples.
     """
     fence = None
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(text.split("\n"), 1):
         match = FENCE.match(line)
         if fence:
             if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) \
@@ -57,29 +57,71 @@ def prose_lines(text: str, keep_code_spans: bool = False):
         if match:
             fence = match.group(1)
             continue
-        yield number, line if keep_code_spans else re.sub(r"(`+)(?!`).*?(?<!`)\1(?!`)", "", line)
+        yield number, re.sub(r"(`+)(?!`).*?(?<!`)\1(?!`)", "", line)
 
 
 def slug(heading: str) -> str:
-    """The GitHub anchor of a heading."""
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)
-    text = re.sub(r"<[^>]+>", "", text).replace("`", "")
-    text = re.sub(r"[^\w\- ]", "", text.strip().lower())
-    return text.replace(" ", "-")
+    """The GitHub slug of the visible heading text."""
+    return "".join(char for char in heading.strip().lower()
+                   if char in " -" or unicodedata.category(char)[0] in "LMN"
+                   or unicodedata.category(char) == "Pc").replace(" ", "-")
 
 
-def anchors(path: Path) -> set[str]:
+def without_front_matter(text: str) -> str:
+    """The text with a leading YAML front matter block blanked, so its lines stay numbered."""
+    lines = text.split("\n")
+    if lines and lines[0].rstrip() == "---":
+        for index in range(1, len(lines)):
+            if lines[index].rstrip() in ("---", "..."):
+                return "\n".join([""] * (index + 1) + lines[index + 1:])
+    return text
+
+
+class CustomAnchors(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.names = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.names.update(value for key, value in attrs if key in ("id", "name") and value)
+
+
+def anchors(headings: list[str], html: list[str]) -> set[str]:
     found, counts = set(), {}
-    text = path.read_text(encoding="utf-8", errors="replace")
-    for _, line in prose_lines(text, keep_code_spans=True):
-        match = HEADING.match(line)
-        if match:
-            base = slug(match.group(2))
-            count = counts.get(base, 0)
-            counts[base] = count + 1
-            found.add(base if count == 0 else f"{base}-{count}")
-    found.update(match.group(1) for match in ANCHOR.finditer(text))
-    return found
+    for heading in headings:
+        base = slug(heading)
+        if not base:
+            continue
+        count = counts.get(base, 0)
+        label = base if count == 0 else f"{base}-{count}"
+        while label in found:
+            count += 1
+            label = f"{base}-{count}"
+        counts[base] = count + 1
+        found.add(label)
+    custom = CustomAnchors()
+    custom.feed("\n".join(html))
+    custom.close()
+    return found | custom.names
+
+
+def anchor_index(documents: dict[str, str]) -> dict[str, set[str]]:
+    """Parse the Markdown documents in one call to the pinned parser."""
+    if not documents:
+        return {}
+    parser = Path(__file__).with_name("markdown-anchors.mjs")
+    if not (ROOT / "node_modules" / "markdown-it").is_dir():
+        raise SystemExit("The Markdown parser is missing. Run npm ci.")
+    try:
+        result = subprocess.run(["node", str(parser)], input=json.dumps(documents).encode("utf-8"),
+                                check=True, capture_output=True)
+    except FileNotFoundError:
+        raise SystemExit("Node.js is missing. Install Node.js to check Markdown anchors.") from None
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr.decode("utf-8", errors="replace").strip()
+        raise SystemExit(f"Cannot parse Markdown anchors. {detail}") from None
+    return {name: anchors(**data) for name, data in json.loads(result.stdout).items()}
 
 
 def link_targets(line: str):
@@ -94,13 +136,11 @@ def link_targets(line: str):
 def violations(root: Path) -> list[str]:
     public = public_files(root)
     folders = {str(parent) for name in public for parent in PurePosixPath(name).parents} - {"."}
-    cache: dict[str, set[str]] = {}
+    documents = {name: without_front_matter((root / name).read_text(encoding="utf-8", errors="replace"))
+                 for name in sorted(public) if name.lower().endswith(".md") and (root / name).is_file()}
+    labels = anchor_index(documents)
     found = []
-    for name in sorted(n for n in public if n.lower().endswith(".md")):
-        source = root / name
-        if not source.is_file():
-            continue
-        text = source.read_text(encoding="utf-8", errors="replace")
+    for name, text in documents.items():
         for number, line in prose_lines(text):
             for target in link_targets(line):
                 where = f"{name}:{number}: {target}"
@@ -134,11 +174,8 @@ def violations(root: Path) -> list[str]:
                     found.append(f"{where}: chat files cannot link to a #fragment;"
                                  " link the file and name the section")
                     continue
-                if resolved.lower().endswith(".md") and resolved in public:
-                    if resolved not in cache:
-                        cache[resolved] = anchors(root / resolved)
-                    if unquote(fragment).lower() not in cache[resolved]:
-                        found.append(f"{where}: no heading or anchor '{fragment}' in {resolved}")
+                if resolved in labels and unquote(fragment) not in labels[resolved]:
+                    found.append(f"{where}: no heading or anchor '{fragment}' in {resolved}")
     return found
 
 

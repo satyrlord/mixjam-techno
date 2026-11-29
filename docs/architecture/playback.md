@@ -92,6 +92,11 @@ separately from the observed callback frames and the last measured callback
 interval. CPAL does not expose the negotiated buffer capacity, so that value is
 not available.
 
+A WASAPI stream error stops playback. On the next playback or preview request,
+the player opens the current default output with the same buffer target. It
+uses the same fallback rules as at startup. If opening fails, the request gives
+an error and can be retried.
+
 `audio::flight` keeps the latest 30 seconds of device and mixer samples in
 preallocated atomic rings. The output callback writes to them without allocation
 or locks. A worker examines fresh audio for sustained loud broadband noise. It

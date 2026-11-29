@@ -93,6 +93,7 @@ pub(in crate::master) struct BusCompressor {
     ratio: Smoothed,
     sc_hpf_hz: Smoothed,
     sc_hpf: [Biquad; 2],
+    sc_hpf_active: bool,
     sc_refresh: Refresh,
     mix: Smoothed,
     makeup: Smoothed,
@@ -115,6 +116,7 @@ impl BusCompressor {
             ratio: Smoothed::new(1.0),
             sc_hpf_hz: Smoothed::new(20.0),
             sc_hpf: [Biquad::FLAT; 2],
+            sc_hpf_active: false,
             sc_refresh: Refresh(REFRESH),
             mix: Smoothed::new(1.0),
             makeup: Smoothed::new(1.0),
@@ -155,9 +157,13 @@ impl BusCompressor {
         self.design_sc_hpf(self.sc_hpf_hz.value());
     }
     fn design_sc_hpf(&mut self, hz: f64) {
-        let coeffs = if hz > SC_HPF_BYPASS_HZ {
+        self.sc_hpf_active = hz > SC_HPF_BYPASS_HZ;
+        let coeffs = if self.sc_hpf_active {
             Coefficients::high_pass(hz, FRAC_1_SQRT_2)
         } else {
+            // A bypassed filter does not run. Clear it so that it starts
+            // from rest, not from stale history, when it turns on again.
+            self.sc_hpf.iter_mut().for_each(Biquad::clear);
             Coefficients::FLAT
         };
         for stage in &mut self.sc_hpf {
@@ -179,16 +185,12 @@ impl BusCompressor {
         key: Option<(f32, f32)>,
     ) -> (f32, f32) {
         let (threshold, ratio) = (self.threshold.next(), self.ratio.next());
-        let gliding_sc = !self.sc_hpf_hz.settled();
-        let sc_hz = self.sc_hpf_hz.next();
-        if self.sc_refresh.due(gliding_sc, self.sc_hpf_hz.settled()) {
-            self.design_sc_hpf(sc_hz);
-        }
+        self.update_sc_hpf();
         let mix = self.mix.next();
         let makeup = self.makeup.next();
         let (l, r) = (f64::from(left), f64::from(right));
         let (mut kl, mut kr) = key.map_or((l, r), |(kl, kr)| (f64::from(kl), f64::from(kr)));
-        if sc_hz > SC_HPF_BYPASS_HZ {
+        if self.sc_hpf_active {
             kl = cascade(&mut self.sc_hpf, 0, kl);
             kr = cascade(&mut self.sc_hpf, 1, kr);
         }
@@ -213,6 +215,35 @@ impl BusCompressor {
         let total = (1.0 + (wet_gain - 1.0) * mix) * makeup;
         ((l * total) as f32, (r * total) as f32)
     }
+
+    fn update_sc_hpf(&mut self) {
+        let gliding = !self.sc_hpf_hz.settled();
+        let hz = self.sc_hpf_hz.next();
+        let due = self.sc_refresh.due(gliding, self.sc_hpf_hz.settled());
+        if due || (hz > SC_HPF_BYPASS_HZ) != self.sc_hpf_active {
+            self.design_sc_hpf(hz);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn bus_compressor_hpf_restarts_after_a_quick_bypass() {
+    let mut compressor = BusCompressor::new();
+    compressor.sc_hpf_hz.set(20.501);
+    compressor.clear();
+    compressor.process_keyed(0.0, 0.0, Some((1.0, 1.0)));
+    let mut ringing = compressor.sc_hpf;
+    assert_ne!(cascade(&mut ringing, 0, 0.0), 0.0);
+
+    // Cross below and then above the bypass threshold within one refresh period.
+    compressor.sc_hpf_hz.set(20.0);
+    compressor.process_keyed(0.0, 0.0, None);
+    assert!(!compressor.sc_hpf_active);
+    compressor.sc_hpf_hz.set(22.0);
+    compressor.process_keyed(0.0, 0.0, None);
+    assert!(compressor.sc_hpf_active);
+    assert_eq!(cascade(&mut compressor.sc_hpf, 0, 0.0), 0.0);
 }
 
 // Multiband ------------------------------------------------------------------------------------

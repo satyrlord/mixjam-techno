@@ -49,6 +49,65 @@ class MarkdownLinkTests(unittest.TestCase):
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
         self.assertIn("PASS", checked.stdout)
 
+    def test_html_anchor_ids_keep_their_case_and_ignore_html_examples(self):
+        files = {
+            "docs/guide.md": '# Guide\n\n<a id="MixedCase"></a>\n',
+            "README.md": "# Read me\n\n[anchor](docs/guide.md#MixedCase)\n",
+        }
+        checked = self.run_checker(files)
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        files["docs/guide.md"] += (
+            '\n<!-- <a id="comment"></a> -->\n\n'
+            '```html\n<a id="example"></a>\n```\n'
+        )
+        files["README.md"] += (
+            "\n[wrong case](docs/guide.md#mixedcase)\n"
+            "[comment](docs/guide.md#comment)\n[example](docs/guide.md#example)\n"
+        )
+        broken = self.run_checker(files)
+        self.assertEqual(broken.returncode, 1, broken.stdout + broken.stderr)
+        self.assertEqual(len(broken.stdout.splitlines()), 3, broken.stdout)
+
+    def test_setext_headings_have_anchors_but_breaks_and_front_matter_do_not(self):
+        checked = self.run_checker({
+            "docs/guide.md": (
+                "---\ntitle: Front\nsummary: '[metadata](ignored.md)'\n---\n\n"
+                "Big Title\n=========\n\n"
+                "Two line\nheading here\n---\n\n"
+                "<em>Inline</em> title\n---\n\n"
+                "Text before a break.\n\n---\n\n"
+                "- item\n---\n"
+            ),
+            "README.md": (
+                "# Read me\n\n"
+                "[big](docs/guide.md#big-title), [two](docs/guide.md#two-lineheading-here),\n"
+                "[inline](docs/guide.md#inline-title)\n"
+            ),
+        })
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        broken = self.run_checker({
+            "docs/guide.md": (
+                "---\ntitle: Front\n---\n\nText before a break.\n\n---\n\nPlain.\n===\n\n"
+                "- item\n---\n\n"
+                "[ref]: guide.md\n---\n\n"
+                "<pre>\nPretend heading\n---\n</pre>\n"
+            ),
+            "README.md": (
+                "# Read me\n\n[front](docs/guide.md#title-front)\n"
+                "[break](docs/guide.md#text-before-a-break)\n[rule](docs/guide.md#item)\n"
+                "[definition](docs/guide.md#ref-guidemd)\n[html](docs/guide.md#pretend-heading)\n"
+            ),
+        })
+        self.assertEqual(broken.returncode, 1, broken.stdout + broken.stderr)
+        self.assertEqual(len(broken.stdout.splitlines()), 5, broken.stdout)
+
+    def test_a_heading_suffix_cannot_repeat_an_earlier_anchor(self):
+        checked = self.run_checker({
+            "docs/guide.md": "# Topic\n\n## Topic-1\n\n## Topic\n",
+            "README.md": "# Read me\n\n[third](docs/guide.md#topic-2)\n",
+        })
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+
     def test_broken_links_fail(self):
         checked = self.run_checker({
             "private/notes.md": "# Notes\n\n[gone](gone.md)\n",

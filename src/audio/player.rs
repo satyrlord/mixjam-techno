@@ -102,25 +102,8 @@ impl Player {
         quality: crate::playback_quality::PlaybackQuality,
     ) -> Result<(), String> {
         let total = audio.frames();
-        if !(1..=2).contains(&audio.channels())
-            || audio.sample_rate() == 0
-            || audio.sample_rate() > 384_000
-        {
-            return Err("The audio must be mono or stereo with a supported sample rate.".into());
-        }
-        if total == 0 {
-            return Err("There is no audio to play.".into());
-        }
-        if let Some([a, b]) = loop_region
-            && (a >= b || b > total)
-        {
-            return Err("The audio loop is outside the song.".into());
-        }
-        let start = if let Some([a, b]) = loop_region {
-            if start_frame >= b { a } else { start_frame }
-        } else {
-            start_frame.min(total)
-        };
+        validate_audio(audio.as_ref(), total)?;
+        let start = validated_start(total, start_frame, loop_region)?;
         let previewing = master.is_none();
         let source = PlaybackSource::with_quality_block(
             audio,
@@ -133,8 +116,14 @@ impl Player {
         // The old playback is stopped before the new one is handed over: it
         // plays out the rest of its block, at most 5.8 ms, and renders no
         // other.
-        if let Some(old) = self.current.take() {
-            old.end();
+        self.stop();
+        // A lost or changed device ends its stream. Play opens the current
+        // default device again, so playback continues without a restart.
+        if self.output.failed() {
+            self.output = self
+                .output
+                .reopen()
+                .map_err(|e| format!("The audio output was lost: {e}"))?;
         }
         let volume = if previewing { self.preview_gain } else { 1.0 };
         self.current = Some(self.output.start(source, volume)?);
@@ -154,10 +143,13 @@ impl Player {
             current.end();
         }
         self.start_frame = 0;
+        self.total_frames = 0;
+        self.previewing = false;
         self.loop_region = None;
     }
+    /// False after the device's stream failed, since nothing plays then.
     pub fn is_playing(&self) -> bool {
-        self.current.as_ref().is_some_and(Playback::is_playing)
+        !self.output.failed() && self.current.as_ref().is_some_and(Playback::is_playing)
     }
     pub fn position_frames(&self) -> u64 {
         let elapsed = self.current.as_ref().map_or(0, Playback::played_frames);
@@ -171,5 +163,28 @@ impl Player {
         } else {
             pos.min(self.total_frames)
         }
+    }
+}
+
+fn validate_audio(audio: &dyn Frames, total: u64) -> Result<(), String> {
+    if !(1..=2).contains(&audio.channels()) || !(1..=384_000).contains(&audio.sample_rate()) {
+        return Err("The audio must be mono or stereo with a supported sample rate.".into());
+    }
+    if total == 0 {
+        return Err("There is no audio to play.".into());
+    }
+    Ok(())
+}
+
+fn validated_start(
+    total: u64,
+    start_frame: u64,
+    loop_region: Option<[u64; 2]>,
+) -> Result<u64, String> {
+    match loop_region {
+        Some([a, b]) if a >= b || b > total => Err("The audio loop is outside the song.".into()),
+        Some([a, b]) if start_frame >= b => Ok(a),
+        Some(_) => Ok(start_frame),
+        None => Ok(start_frame.min(total)),
     }
 }

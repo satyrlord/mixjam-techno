@@ -23,6 +23,7 @@ requests. The tool sends a descriptive user agent to both services.
 import argparse
 import http.client
 import json
+import re
 import sys
 import time
 import unicodedata
@@ -46,8 +47,12 @@ def get_json(url):
     request = urllib.request.Request(
         url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
     )
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-        return json.loads(response.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        error.close()
+        raise
 
 
 def musicbrainz(path, **params):
@@ -174,8 +179,12 @@ def describes_album(summary, artist):
     """Whether a page summary is about a record by the artist."""
     text = fold(" ".join(str(summary.get(key, "")) for key in ("description", "extract")))
     names = [fold(part).strip() for part in artist.replace("&", "/").replace(" and ", "/").split("/")]
-    record = any(word in text for word in ("album", "soundtrack", "score", "record", "suite"))
-    return record and any(name and name in text for name in names)
+    if not re.search(r"\b(?:album|soundtrack|score|record|suite)s?\b", text):
+        return False
+    # A whole-word match: "air" must not match inside "fair" or "repair".
+    return any(
+        name and re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text) for name in names
+    )
 
 
 class PageCover(NamedTuple):

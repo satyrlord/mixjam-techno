@@ -487,7 +487,23 @@ impl Output {
         source: PlaybackSource,
         volume: f32,
     ) -> Result<Playback, String> {
-        self.input.start(source, volume)
+        let playback = self.input.start(source, volume)?;
+        if self.failed() {
+            return Err("The audio output was lost. Start playback again to reopen it.".into());
+        }
+        Ok(playback)
+    }
+
+    /// True after a stream error. The audio library's thread has stopped, so
+    /// this output plays nothing more; the device was lost or changed.
+    pub(super) fn failed(&self) -> bool {
+        self.flight.stream_errors() > 0
+    }
+
+    /// Open the current default device again with this output's buffer
+    /// target, after the stream failed.
+    pub(super) fn reopen(&self) -> Result<Self, String> {
+        Self::open_with_target(self.target)
     }
 
     pub(crate) fn configuration(&self) -> OutputConfiguration {
@@ -499,6 +515,9 @@ impl Output {
     }
 
     pub(crate) fn status(&self) -> String {
+        if self.failed() {
+            return "The audio output was lost. Start playback again to reopen it.".into();
+        }
         status_text(self.configuration(), self.target, self.fallback_reason())
     }
 }

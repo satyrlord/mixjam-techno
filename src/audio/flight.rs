@@ -202,6 +202,10 @@ impl Flight {
         self.stream_errors.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub(crate) fn stream_errors(&self) -> u64 {
+        self.stream_errors.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn mixer_sources(&self) -> usize {
         self.sources.load(Ordering::Relaxed)
     }

@@ -1,5 +1,6 @@
 """Offline checks for the Album Review lookup tool. They make no network request."""
 import importlib.util
+from io import BytesIO
 from pathlib import Path
 import unittest
 from urllib.error import HTTPError
@@ -49,10 +50,19 @@ class LookupTests(unittest.TestCase):
     def test_lucene_phrases_escape_quotes_and_backslashes(self):
         self.assertEqual(lookup.phrase('Say "Hi" \\ now'), '"Say \\"Hi\\" \\\\ now"')
 
+    def test_short_artist_names_match_whole_words_only(self):
+        fair = {"description": "1999 fair album", "extract": "A repair record."}
+        self.assertFalse(lookup.describes_album(fair, "Air"))
+        self.assertFalse(lookup.describes_album({"extract": "A canal album."}, "Can"))
+        self.assertTrue(lookup.describes_album({"extract": "An album by Air, 1998."}, "Air"))
+        self.assertTrue(lookup.describes_album({"description": "Album by Can"}, "Neu! / Can"))
+        self.assertTrue(lookup.describes_album({"extract": "A record by Sigur Rós."}, "Sigur Ros"))
+
     def test_missing_cover_article_is_empty_and_service_failures_propagate(self):
         for status in (404, 503):
-            error = HTTPError("https://example.org", status, "response", {}, None)
-            with self.subTest(status=status), patch.object(lookup, "get_json", side_effect=error):
+            body = BytesIO(b"No metadata")
+            error = HTTPError("https://example.org", status, "response", {}, body)
+            with self.subTest(status=status), patch.object(lookup.urllib.request, "urlopen", side_effect=error):
                 if status == 404:
                     self.assertEqual(lookup.cover("A", "B", page="B")["coverUrl"], "")
                 else:
@@ -60,6 +70,7 @@ class LookupTests(unittest.TestCase):
                         lookup.cover("A", "B", page="B")
                     with self.assertRaises(HTTPError):
                         lookup.wiki_search("B")
+                self.assertTrue(body.closed)
 
     def test_cover_links_lose_tracking_parameters_only(self):
         self.assertEqual(
@@ -79,6 +90,7 @@ class LookupTests(unittest.TestCase):
             "Jon Hassell & Brian Eno"))
         self.assertFalse(lookup.describes_album({"description": "French musician"}, "Jean-Michel Jarre"))
         self.assertFalse(lookup.describes_album({"description": "1990 album by Enigma"}, "Vangelis"))
+        self.assertFalse(lookup.describes_album({"description": "Air discography and recordings"}, "Air"))
 
     def test_page_scores_prefer_the_album_article(self):
         exact = lookup.page_score("Oxygène (album)", "Oxygène", "Jean-Michel Jarre")

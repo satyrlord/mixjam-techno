@@ -28,6 +28,11 @@ class SongProjectionTests(unittest.TestCase):
             'importNotices': [], 'sourceNotices': [], 'libraries': [],
         }
 
+    def test_format_version_matches_the_application(self):
+        source = (Path(__file__).resolve().parents[2] / 'src' / 'mixjam' / 'song.rs').read_text(encoding='utf-8')
+        line = next(line for line in source.splitlines() if 'const FORMAT_VERSION' in line)
+        self.assertEqual(int(line.split('=')[1].strip(' ;')), FORMAT_VERSION)
+
     def test_version_12_song_preserves_all_master_settings(self):
         document = self.document(12)
         master = self.project(self.document())['master']

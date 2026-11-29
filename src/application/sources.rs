@@ -3,7 +3,10 @@ use super::{EffectsState, Pcm, Session, StepSynthState, pattern_beside};
 use crate::audio;
 use crate::engine::{ImportedSample, Project};
 use crate::library::Library;
-use std::{path::Path, sync::mpsc};
+use std::{
+    path::Path,
+    sync::{Arc, mpsc},
+};
 
 /// The source and tempo values captured for one Time Stretcher operation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -14,7 +17,8 @@ pub struct StretchSettings {
 }
 
 pub(super) struct StretchJob {
-    pub(super) settings: StretchSettings,
+    /// A discarded worker still owns its slot until processing ends.
+    pub(super) settings: Option<StretchSettings>,
     pub(super) receiver: mpsc::Receiver<Result<Pcm, String>>,
 }
 
@@ -221,13 +225,25 @@ impl Session {
     /// Read and stretch the selected source on a worker. Later control changes
     /// do not change the settings or source catalog used by this request.
     pub fn start_stretch(&mut self, settings: StretchSettings) -> Result<(), String> {
-        if self.stretch_job.is_some() || self.stretch_result.is_some() {
+        if self.is_stretching() || self.stretch_result.is_some() {
             return Err("Wait for the current stretch result before you start another.".into());
         }
         if self.missing_sample(settings.source_id).is_some() {
             return Err("This sample is missing. Select a folder with its source audio.".into());
         }
         let library = self.library.clone();
+        if self.stretch_job.is_some() {
+            self.stretch_waiting = Some((settings, library));
+            return Ok(());
+        }
+        self.spawn_stretch(settings, library)
+    }
+
+    fn spawn_stretch(
+        &mut self,
+        settings: StretchSettings,
+        library: Arc<Library>,
+    ) -> Result<(), String> {
         let (sender, receiver) = mpsc::channel();
         std::thread::Builder::new()
             .name("mixjam-techno-stretch".into())
@@ -238,11 +254,18 @@ impl Session {
                 let _ = sender.send(result);
             })
             .map_err(|error| format!("Cannot start Time Stretcher: {error}"))?;
-        self.stretch_job = Some(StretchJob { settings, receiver });
+        self.stretch_job = Some(StretchJob {
+            settings: Some(settings),
+            receiver,
+        });
         Ok(())
     }
     pub fn is_stretching(&self) -> bool {
-        self.stretch_job.is_some()
+        self.stretch_waiting.is_some()
+            || self
+                .stretch_job
+                .as_ref()
+                .is_some_and(|job| job.settings.is_some())
     }
     /// Receive a completed operation once. Call `poll` to advance the worker.
     pub fn take_stretch_result(&mut self) -> Option<(StretchSettings, Result<Pcm, String>)> {
@@ -259,16 +282,38 @@ impl Session {
                 Err("Time Stretcher stopped unexpectedly. Try again.".into())
             }
         };
-        self.stretch_result = Some((job.settings, result));
+        if let Some(settings) = job.settings {
+            self.stretch_result = Some((settings, result));
+        } else {
+            drop(result);
+        }
+        // Release any discarded PCM before a waiting request starts allocating.
         self.stretch_job = None;
+        self.start_waiting_stretch();
+    }
+    fn start_waiting_stretch(&mut self) {
+        if let Some((settings, library)) = self.stretch_waiting.take()
+            && let Err(error) = self.spawn_stretch(settings, library)
+        {
+            self.stretch_result = Some((settings, Err(error)));
+        }
+    }
+    /// Discard the current request or result. A new request can wait for the
+    /// worker to finish without decoding or stretching two sounds at once.
+    pub fn abandon_stretch(&mut self) {
+        self.discard_stretch();
+    }
+    fn discard_stretch(&mut self) -> Option<StretchSettings> {
+        let active = self
+            .stretch_job
+            .as_mut()
+            .and_then(|job| job.settings.take());
+        let waiting = self.stretch_waiting.take().map(|(settings, _)| settings);
+        let completed = self.stretch_result.take().map(|(settings, _)| settings);
+        active.or(waiting).or(completed)
     }
     pub(super) fn cancel_stretch(&mut self) {
-        let settings = self
-            .stretch_job
-            .take()
-            .map(|job| job.settings)
-            .or_else(|| self.stretch_result.take().map(|(settings, _)| settings));
-        if let Some(settings) = settings {
+        if let Some(settings) = self.discard_stretch() {
             self.stretch_result = Some((
                 settings,
                 Err("The song or sample library changed. Start Time Stretcher again.".into()),
