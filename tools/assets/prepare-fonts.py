@@ -23,6 +23,11 @@ PLEX_LICENSE = {
     "license_sha256": "7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da",
     "license_archive_path": "ibm-plex-sans/LICENSE.txt",
 }
+CASCADIA_SOURCE = "https://raw.githubusercontent.com/microsoft/cascadia-code/v2407.24/"
+CASCADIA_RELEASE = (
+    "https://github.com/microsoft/cascadia-code/releases/download/v2407.24/"
+    "CascadiaCode-2407.24.zip"
+)
 BARLOW_LICENSE = {
     "license": "LICENSE-Barlow.txt",
     "license_sha256": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f",
@@ -99,15 +104,34 @@ FONTS = (
         "file": "BarlowCondensed-SemiBold.ttf",
         "family": "Barlow Condensed SemiBold",
         "weight": 600,
-        "role": "Vintage headings",
+        "role": "Vintage headings and Studio hardware print",
         "sha256": "7b619d14bc2327509a9ef32b0890f709626f7ecc9ff61191c2a4314c5499d2d9",
         "source": GOOGLE_FONTS + "barlowcondensed/BarlowCondensed-SemiBold.ttf",
         "license_source": GOOGLE_FONTS + "barlowcondensed/OFL.txt",
         **BARLOW_LICENSE,
     },
+    {
+        "file": "CascadiaMono-Regular.ttf",
+        "family": "Cascadia Mono",
+        "weight": 400,
+        "role": "Studio hardware display values",
+        "sha256": "06520d032ec274fa5040b22c6f4a1d829081b24ba40b2da56dae89bf10c7b481",
+        "source": CASCADIA_RELEASE,
+        "archive_path": "ttf/static/CascadiaMono-Regular.ttf",
+        "license": "LICENSE-CascadiaMono.txt",
+        "license_sha256": "51882cd3cdba4e16f220f44ddb08a635c38c44ea6e0975db2574f4be6f958238",
+        "license_source": CASCADIA_SOURCE + "LICENSE",
+    },
 )
 # Text faces draw saved names, so they must cover Romanian as well as ASCII.
-TEXT_FACES = {"Inter Medium", "Fira Sans Medium", "Barlow Medium"}
+# Hardware print and display values can show saved names too.
+TEXT_FACES = {
+    "Inter Medium",
+    "Fira Sans Medium",
+    "Barlow Medium",
+    "Barlow Condensed SemiBold",
+    "Cascadia Mono",
+}
 
 
 def main() -> None:

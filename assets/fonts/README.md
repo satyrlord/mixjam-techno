@@ -10,6 +10,11 @@ text face and every theme's fallback for symbols that a theme face lacks.
 | Aero | Michroma 400 | Fira Sans Medium 500 |
 | Vintage | Barlow Condensed SemiBold 600 | Barlow Medium 500 |
 
+Studio also has two hardware faces. Legends printed on its hardware panels use
+Barlow Condensed SemiBold 600 at its natural size. Values in its hardware
+displays use Cascadia Mono 400. Inter is their fallback. The other themes use
+their text face for both.
+
 Convert visible titles to uppercase Latin text. Do not change the saved project
 names. The executable embeds every face. At run time, the application loads
 only the current theme's faces, the brand face, and Inter.
@@ -51,6 +56,12 @@ pinned source, without changes. `manifest.json` records the URLs and hashes.
   `2fe1e8c6b137fb13041a7cfca6fdcd8a910ea4dc`, under `ofl/`. Licenses:
   `LICENSE-FiraSans.txt`, `LICENSE-Michroma.txt`, and `LICENSE-Barlow.txt`,
   which covers both Barlow families.
+- `CascadiaMono-Regular.ttf`: the Cascadia Code release
+  [v2407.24](https://github.com/microsoft/cascadia-code/releases/tag/v2407.24),
+  archive `CascadiaCode-2407.24.zip`, entry
+  `ttf/static/CascadiaMono-Regular.ttf`. License: `LICENSE-CascadiaMono.txt`,
+  the `LICENSE` file of the repository at tag `v2407.24`. "Cascadia Code" is a
+  Reserved Font Name, so you must not modify the file.
 
 Studio's text face is Inter, not IBM Plex Sans Medium. Plex Sans has a 1.3 em
 line box. That box makes every text-driven row of the shared layout taller.
@@ -72,7 +83,7 @@ The script requires `fonttools`. It verifies these items:
 - the static weights and family names
 - the permission to embed
 - the ASCII coverage
-- the Romanian letters of every text face
+- the Romanian letters of every text face and hardware face
 
 Without `--check`, it updates only the manifest. To restore a font or license,
 retrieve its named upstream file or archive entry unchanged. Do not copy

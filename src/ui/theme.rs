@@ -401,6 +401,26 @@ pub(super) fn brand_family() -> egui::FontFamily {
     egui::FontFamily::Name(BRAND.into())
 }
 
+/// The family of legends printed on Studio hardware. Other themes print in
+/// their text face.
+pub(super) fn print_family() -> egui::FontFamily {
+    studio_family(PRINT)
+}
+
+/// The family of values in Studio hardware displays. Other themes show values
+/// in their text face.
+pub(super) fn value_family() -> egui::FontFamily {
+    studio_family(VALUE)
+}
+
+fn studio_family(name: &str) -> egui::FontFamily {
+    if current() == Theme::Studio {
+        egui::FontFamily::Name(name.into())
+    } else {
+        egui::FontFamily::Proportional
+    }
+}
+
 /// The type scale of the design's text roles, in points (DESIGN.md
 /// `typography`). The faces come from the theme; the sizes are the same in
 /// every theme.
@@ -420,6 +440,8 @@ pub(super) const HEADING_LINE: f32 = 1.041;
 
 const HEADING: &str = "Heading";
 const BRAND: &str = "Brand";
+const PRINT: &str = "Print";
+const VALUE: &str = "Value";
 
 struct Face {
     name: &'static str,
@@ -455,6 +477,19 @@ const INTER: Face = face(
     1.0,
     0.0,
 );
+const BARLOW_CONDENSED: &[u8] = include_bytes!("../../assets/fonts/BarlowCondensed-SemiBold.ttf");
+
+/// The print face and the value face of Studio hardware. Each keeps its
+/// natural row; the rises are measured as for the text faces.
+const STUDIO_HARDWARE: [Face; 2] = [
+    face("Barlow Condensed SemiBold", BARLOW_CONDENSED, 1.0, 0.05),
+    face(
+        "Cascadia Mono",
+        include_bytes!("../../assets/fonts/CascadiaMono-Regular.ttf"),
+        1.0,
+        0.0,
+    ),
+];
 
 /// The text face and the heading face of `theme`.
 fn faces(theme: Theme) -> [Face; 2] {
@@ -491,17 +526,13 @@ fn faces(theme: Theme) -> [Face; 2] {
                 1.0,
                 0.05,
             ),
-            face(
-                "Barlow Condensed SemiBold",
-                include_bytes!("../../assets/fonts/BarlowCondensed-SemiBold.ttf"),
-                1.2,
-                0.2162,
-            ),
+            face("Barlow Condensed SemiBold", BARLOW_CONDENSED, 1.2, 0.2162),
         ],
     }
 }
 /// Embed only the current theme's faces, the brand face, and Inter, which
-/// covers symbols that a theme face lacks.
+/// covers symbols that a theme face lacks. Studio also embeds its hardware
+/// print and value faces.
 pub(super) fn configure_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let fallback = fonts.families[&egui::FontFamily::Proportional].clone();
@@ -531,6 +562,15 @@ pub(super) fn configure_fonts(ctx: &egui::Context) {
     let text = chain(add(&text), &inter);
     let heading = chain(add(&heading), &inter);
     let brand = chain(add(&SYNCOPATE), &inter);
+    // Register under the names that painters ask for, so the two can never
+    // differ. Outside Studio those names are the text face.
+    if current() == Theme::Studio {
+        let [print, value] = STUDIO_HARDWARE
+            .each_ref()
+            .map(|face| chain(add(face), &inter));
+        fonts.families.insert(print_family(), print);
+        fonts.families.insert(value_family(), value);
+    }
     fonts
         .families
         .insert(egui::FontFamily::Proportional, text.clone());
@@ -1145,6 +1185,48 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn print_and_value_fonts_have_every_needed_glyph() {
+        let ascii: String = (' '..='~').collect();
+        let needed = format!("{ascii}ĂăÂâÎîȘșȚț∞Ø−·");
+        let ctx = egui::Context::default();
+        for theme in [Theme::Aero, Theme::Vintage, Theme::Studio] {
+            adopt(&ctx, theme);
+            // A pass applies the fonts that the adoption set.
+            let _ = ctx.run(egui::RawInput::default(), |_| {});
+            let width = |family: egui::FontFamily, text: &str| {
+                ctx.fonts_mut(|fonts| {
+                    fonts
+                        .layout_no_wrap(
+                            text.into(),
+                            egui::FontId::new(13.0, family),
+                            Color32::WHITE,
+                        )
+                        .size()
+                        .x
+                })
+            };
+            for family in [print_family(), value_family()] {
+                let font = egui::FontId::new(13.0, family.clone());
+                assert!(
+                    ctx.fonts_mut(|fonts| fonts.has_glyphs(&font, &needed)),
+                    "{theme:?} {family:?}"
+                );
+            }
+            let studio = theme == Theme::Studio;
+            // Values are monospaced, and print is narrower than the text face.
+            assert_eq!(
+                width(value_family(), "iiii") == width(value_family(), "MMMM"),
+                studio
+            );
+            assert_eq!(
+                width(print_family(), "PRINT") < width(egui::FontFamily::Proportional, "PRINT"),
+                studio
+            );
+        }
+        paint_as(Theme::Studio);
     }
 
     #[test]

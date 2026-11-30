@@ -100,16 +100,21 @@ up by its measured offset, so that its capitals are centered in that row.
 Text faces have line boxes near the 1.21 em of Inter, so heights that follow
 the text stay the same. Inter supplies symbols that a theme face does not have.
 
-| Theme | Headings | Text |
-| --- | --- | --- |
-| Studio | IBM Plex Sans SemiBold, raised 0.1555 em | Inter Medium |
-| Aero | Michroma at 86%, raised 0.176 em | Fira Sans Medium |
-| Vintage | Barlow Condensed SemiBold at 120%, raised 0.2162 em | Barlow Medium, raised 0.05 em |
+| Theme | Headings | Text | Hardware print | Hardware values |
+| --- | --- | --- | --- | --- |
+| Studio | IBM Plex Sans SemiBold, raised 0.1555 em | Inter Medium | Barlow Condensed SemiBold, raised 0.05 em | Cascadia Mono |
+| Aero | Michroma at 86%, raised 0.176 em | Fira Sans Medium | Text face | Text face |
+| Vintage | Barlow Condensed SemiBold at 120%, raised 0.2162 em | Barlow Medium, raised 0.05 em | Text face | Text face |
+
+Studio hardware prints its legends in the print face, and its displays show
+values in the value face. These faces have the families `Print` and `Value`.
+In the other themes, the two families are the text face.
 
 Every font file is unchanged from its pinned source, has its license, and
 permits installable embedding. `tools/assets/prepare-fonts.py` checks this.
 The executable embeds every face. The font setup loads only the faces of the
-current theme, with the brand face and Inter.
+current theme, with the brand face and Inter. Studio also loads its print and
+value faces.
 
 The Channel Strip, FX rack, Mastering board modules, and Deep Edit share the
 instrument painters in `src/ui/controls/instrument.rs` and
