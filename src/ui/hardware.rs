@@ -1,0 +1,14 @@
+//! The Studio hardware look: coated graphite panels, spun knobs, backlit keys,
+//! and recessed displays, all painted in code. A tool opts in with
+//! `theme::with_hardware`; the shared painters then draw these parts.
+//!
+//! One lamp at the upper left lights every part (`lamp`). Each part is a
+//! seeded image, made once for each size and variant, and kept (`texture`).
+#[path = "hardware/lamp.rs"]
+mod lamp;
+#[path = "hardware/texture.rs"]
+mod texture;
+
+#[cfg(test)]
+#[path = "hardware/tests.rs"]
+mod tests;
