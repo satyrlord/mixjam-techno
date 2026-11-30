@@ -29,7 +29,9 @@ pub(super) use clip_fields::{
     inline_gain_field, inline_number_field, number_field, snapped_fade_ticks,
 };
 pub(super) use knobs::{RotarySpec, rotary, wheel};
-pub(super) use readouts::{disclosure, number, progress, radio, status_text, value_style};
+pub(super) use readouts::{
+    disclosure, number, progress, radio, status_text, value_font, value_style,
+};
 pub(super) use sliders::{slider, stepped_slider};
 pub(super) use surfaces::{
     inset, metal_rack_cabinet, panel, rail_panel, rail_separator, section, status_well, well,

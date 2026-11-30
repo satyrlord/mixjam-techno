@@ -429,13 +429,16 @@ pub(super) const HARDWARE_PANEL_BOTTOM: Color32 = rgb(37, 39, 43);
 pub(super) const HARDWARE_PANEL_POOL: u8 = 7;
 /// The most that the grain moves a panel, in levels, either way.
 pub(super) const HARDWARE_GRAIN: u8 = 4;
+/// Values in a hardware display, and the black face of the display.
+pub(super) const HARDWARE_VALUE: Color32 = rgb(214, 226, 196);
+pub(super) const HARDWARE_DISPLAY: Color32 = rgb(9, 11, 12);
 
 #[cfg(test)]
 pub(super) static HARDWARE_ROLES: HardwareRoles = HardwareRoles {
     legend: HARDWARE_LEGEND,
     legend_dim: HARDWARE_LEGEND_DIM,
     lit: HARDWARE_LIT,
-    value: rgb(214, 226, 196),
+    value: HARDWARE_VALUE,
     amber: HARDWARE_AMBER,
     coral: HARDWARE_CORAL,
     key_ink: HARDWARE_KEY_INK,
@@ -445,7 +448,7 @@ pub(super) static HARDWARE_ROLES: HardwareRoles = HardwareRoles {
     grain: HARDWARE_GRAIN,
     key_top: HARDWARE_KEY_TOP,
     key_bottom: HARDWARE_KEY_BOTTOM,
-    display: rgb(9, 11, 12),
+    display: HARDWARE_DISPLAY,
 };
 
 pub(super) fn current() -> Theme {

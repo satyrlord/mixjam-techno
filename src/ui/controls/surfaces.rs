@@ -1,5 +1,6 @@
 //! Chassis surfaces: the tool panel and the rail panel in the current theme,
 //! the rail separator, and the inset, section, and well frames.
+use super::super::hardware::display;
 use super::super::hardware::panel as hardware;
 use super::*;
 
@@ -264,7 +265,12 @@ pub(crate) fn section(ui: &egui::Ui, rect: Rect, label: &str) {
     }
 }
 
+/// A value window: a recessed display with glass in the hardware scope.
 pub(crate) fn well(ui: &egui::Ui, rect: Rect) {
+    if theme::hardware() {
+        display::well(ui, rect);
+        return;
+    }
     ui.painter().rect_filled(rect, 3.0, roles().ink);
     ui.painter().rect_stroke(
         rect,
@@ -276,6 +282,18 @@ pub(crate) fn well(ui: &egui::Ui, rect: Rect) {
 
 pub(crate) fn status_well(ui: &egui::Ui, rect: Rect, error: bool) {
     well(ui, rect);
+    if theme::hardware() {
+        // A display edge stays dark; only an error draws a line in it.
+        if error {
+            ui.painter().rect_stroke(
+                rect,
+                display::WELL_RADIUS,
+                Stroke::new(1.0_f32, theme::HARDWARE_CORAL),
+                egui::StrokeKind::Inside,
+            );
+        }
+        return;
+    }
     let edge = if error {
         roles().coral
     } else {

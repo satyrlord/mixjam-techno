@@ -616,9 +616,9 @@ fn value_window(ui: &mut egui::Ui, well: Rect, value: &mut f64, spec: &Dial<'_>,
     let format = spec.format;
     let formatted = format.show(typed);
     if well.width() < WELL.x {
-        ui.style_mut().override_font_id = Some(FontId::proportional(11.0));
+        ui.style_mut().override_font_id = Some(controls::value_font(11.0));
     } else if shortening(ui, well, &formatted) > 0 {
-        ui.style_mut().override_font_id = Some(FontId::proportional(11.5));
+        ui.style_mut().override_font_id = Some(controls::value_font(11.5));
     }
     let level = shortening(ui, well, &formatted);
     let show = move |value: f64| shorten(&format.show(value), level);

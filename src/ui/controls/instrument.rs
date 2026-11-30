@@ -984,6 +984,9 @@ pub(in super::super) fn scope_well(
     let r = roles();
     let painter = ui.painter();
     let (bg, trace) = scope_colors(accent);
+    if theme::hardware() {
+        return hardware_scope_well(ui, rect, trace);
+    }
     let grid = match r.material {
         Material::Metal | Material::Plastic => {
             Color32::from_rgba_unmultiplied(trace.r(), trace.g(), trace.b(), 44)
@@ -1019,6 +1022,26 @@ pub(in super::super) fn scope_well(
         (_, false) => Color32::from_rgb(242, 182, 88),
     };
     (bg, trace, grid, right_color)
+}
+
+/// A scope as one hardware display: the recess, faint grid lines, and glass
+/// over what the scope draws. A second trace is amber, or cyan beside a warm
+/// one.
+fn hardware_scope_well(
+    ui: &egui::Ui,
+    rect: Rect,
+    trace: Color32,
+) -> (Color32, Color32, Color32, Color32) {
+    use super::super::hardware::display;
+    display::recess(ui.painter(), rect, display::SCOPE_RADIUS);
+    display::glass(ui, rect, display::SCOPE_RADIUS);
+    let grid = Color32::from_rgba_unmultiplied(150, 170, 160, 40);
+    let second = if trace.r() > trace.b().saturating_add(24) {
+        Color32::from_rgb(104, 196, 236)
+    } else {
+        theme::HARDWARE_AMBER
+    };
+    (theme::HARDWARE_DISPLAY, trace, grid, second)
 }
 
 fn draw_scope_chrome(
@@ -1120,6 +1143,10 @@ pub(in super::super) fn scope_frame_state(
 }
 
 fn draw_glow_trace(painter: &egui::Painter, poly: Vec<Pos2>, trace: Color32, glow: bool) {
+    if theme::hardware() {
+        super::super::hardware::display::trace(painter, poly, trace);
+        return;
+    }
     if glow {
         painter.add(egui::Shape::line(
             poly.clone(),

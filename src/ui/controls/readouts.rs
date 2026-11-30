@@ -121,17 +121,37 @@ pub(crate) fn progress(ui: &mut egui::Ui, label: &str, fraction: Option<f32>, wi
     });
 }
 
+/// The font of a value of `size`: the Value face in a hardware display, and
+/// the text face elsewhere.
+pub(crate) fn value_font(size: f32) -> FontId {
+    if theme::hardware() {
+        FontId::new(size, theme::value_family())
+    } else {
+        FontId::proportional(size)
+    }
+}
+
+/// The size of values in a hardware display, as in the mock.
+const DISPLAY_VALUE_SIZE: f32 = 11.0;
+
 pub(crate) fn value_style(ui: &mut egui::Ui) {
+    let hardware = theme::hardware();
+    let (font, text, face) = if hardware {
+        let font = value_font(DISPLAY_VALUE_SIZE);
+        (font, theme::HARDWARE_VALUE, theme::HARDWARE_DISPLAY)
+    } else {
+        (value_font(13.0), roles().legend, roles().ink)
+    };
     let style = ui.style_mut();
-    style.override_font_id = Some(FontId::proportional(13.0));
+    style.override_font_id = Some(font);
     style.drag_value_text_style = egui::TextStyle::Body;
     style.spacing.button_padding = Vec2::new(2.0, 0.0);
     // Compact wells have an 18-point inner rectangle. A larger native minimum
     // grows the invisible value button below that rectangle and shifts its text.
     style.spacing.interact_size.y = 18.0;
     style.wrap_mode = Some(egui::TextWrapMode::Extend);
-    style.visuals.override_text_color = Some(roles().legend);
-    style.visuals.extreme_bg_color = roles().ink;
+    style.visuals.override_text_color = Some(text);
+    style.visuals.extreme_bg_color = face;
     for widget in [
         &mut style.visuals.widgets.inactive,
         &mut style.visuals.widgets.hovered,
@@ -140,11 +160,11 @@ pub(crate) fn value_style(ui: &mut egui::Ui) {
         widget.bg_fill = Color32::TRANSPARENT;
         widget.weak_bg_fill = Color32::TRANSPARENT;
         widget.bg_stroke = Stroke::NONE;
-        widget.fg_stroke.color = roles().legend;
+        widget.fg_stroke.color = text;
     }
     // egui paints a focused or dragged value with these visuals. The edge
     // shows keyboard focus on a field that is not yet being typed in.
-    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, roles().legend);
+    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, text);
 }
 
 /// Compact editable value for ordinary dialog forms.

@@ -243,23 +243,35 @@ pub(super) fn pool(rect: Rect, point: Pos2) -> f32 {
 
 /// The pool, added to the body on a mesh whose rows follow the outline.
 fn paint_pool(painter: &egui::Painter, rect: Rect, radius: f32) {
+    let rows = pool_rows(rect, radius, POOL_ROWS);
+    painter.add(rounded_mesh(rect, radius, &rows, POOL_COLUMNS, |point| {
+        let level = pool(rect, point).round() as u8;
+        Color32::from_rgba_premultiplied(level, level, level, 0)
+    }));
+}
+
+/// A mesh over the rounded outline at the heights of `rows`, with `columns`
+/// even steps across each row, colored by position.
+pub(super) fn rounded_mesh(
+    rect: Rect,
+    radius: f32,
+    rows: &[f32],
+    columns: u32,
+    color: impl Fn(Pos2) -> Color32,
+) -> egui::Mesh {
     let mut mesh = egui::Mesh::default();
-    for (row, y) in pool_rows(rect, radius, POOL_ROWS).into_iter().enumerate() {
+    for (row, y) in rows.iter().copied().enumerate() {
         let (left, right) = span(rect, radius, y);
-        for column in 0..=POOL_COLUMNS {
-            let share = column as f32 / POOL_COLUMNS as f32;
+        for column in 0..=columns {
+            let share = column as f32 / columns as f32;
             let point = Pos2::new(egui::lerp(left..=right, share), y);
-            let level = pool(rect, point).round() as u8;
-            mesh.colored_vertex(
-                point,
-                Color32::from_rgba_premultiplied(level, level, level, 0),
-            );
+            mesh.colored_vertex(point, color(point));
         }
         if let Some(row) = u32::try_from(row).ok().filter(|row| *row > 0) {
-            join_rows(&mut mesh, row, POOL_COLUMNS);
+            join_rows(&mut mesh, row, columns);
         }
     }
-    painter.add(mesh);
+    mesh
 }
 
 /// The heights of the rows of a rounded-rect mesh: close together where a
