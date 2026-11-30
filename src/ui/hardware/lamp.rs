@@ -1,9 +1,7 @@
 //! The light of the hardware: one lamp at the upper left of the panel, and
 //! the shape math that the parts share. Distances are in the units of the
 //! caller, usually physical pixels.
-use eframe::egui::Vec2;
-#[cfg(test)]
-use eframe::egui::{Pos2, Rect};
+use eframe::egui::{Pos2, Rect, Vec2};
 
 /// The direction from a surface toward the lamp, in screen axes (y down):
 /// to the left and more steeply up.
@@ -18,7 +16,6 @@ pub(super) fn smooth(low: f32, high: f32, value: f32) -> f32 {
 
 /// The signed distance from `point` to the edge of `rect` with corners of
 /// `radius`: negative inside, positive outside.
-#[cfg(test)] // Until the panel uses it.
 pub(super) fn rounded_box(point: Pos2, rect: Rect, radius: f32) -> f32 {
     let offset = (point - rect.center()).abs() - rect.size() / 2.0 + Vec2::splat(radius);
     offset.max(Vec2::ZERO).length() + offset.x.max(offset.y).min(0.0) - radius
@@ -27,7 +24,6 @@ pub(super) fn rounded_box(point: Pos2, rect: Rect, radius: f32) -> f32 {
 /// The outward direction of the edge of a rounded box near `point`, from the
 /// change of its distance over 0.4 units. It is zero where the distance does
 /// not change, such as at the center.
-#[cfg(test)] // Until the panel uses it.
 pub(super) fn box_normal(point: Pos2, rect: Rect, radius: f32) -> Vec2 {
     const STEP: f32 = 0.4;
     let distance = |dx: f32, dy: f32| rounded_box(point + Vec2::new(dx, dy), rect, radius);

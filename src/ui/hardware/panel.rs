@@ -1,0 +1,358 @@
+//! The coated panel of the hardware: a graphite body that darkens away from
+//! the lamp, the lamp's pool at the upper left, a fine seeded grain, and a
+//! lit edge. Also the marks cut and printed on a panel: grooves, brackets,
+//! section titles, and a shallow inset.
+use super::super::grain;
+use super::super::theme::{
+    HARDWARE_GRAIN, HARDWARE_LEGEND_DIM, HARDWARE_PANEL_BOTTOM, HARDWARE_PANEL_POOL,
+    HARDWARE_PANEL_TOP, print_family,
+};
+use super::lamp::{box_normal, facing};
+use super::texture::{self, Key};
+use eframe::egui::epaint::tessellator::{Path, path};
+use eframe::egui::epaint::{PathShape, PathStroke, RectShape};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rangef, Rect, Stroke};
+use std::f32::consts::FRAC_PI_2;
+
+/// The corner radius of a tool panel.
+pub(in super::super) const PANEL_RADIUS: f32 = 6.0;
+/// The side of the grain tile, in pixels. It repeats without a seam.
+pub(super) const TILE: usize = 128;
+const GRAIN_SEED: u64 = 0x7061_6e6c;
+/// Levels of grain for one unit of noise.
+const GRAIN_DEPTH: f32 = 1.1;
+/// The panel level from which a dark grain texel takes its levels.
+const GRAIN_BASE: f32 = 47.0;
+/// The width of the lit and shaded edge.
+const EDGE_WIDTH: f32 = 1.2;
+/// The size and tracking of print.
+const PRINT_SIZE: f32 = 12.0;
+const TRACKING: f32 = 0.7;
+/// The pool of the lamp is a smooth bump: these many columns and middle rows
+/// of a mesh follow it, and these many rows follow each rounded corner.
+const POOL_COLUMNS: u32 = 16;
+const POOL_ROWS: usize = 16;
+const CORNER_ROWS: usize = 4;
+
+/// The light on an edge where it faces the lamp, and where it faces away.
+#[derive(Clone, Copy)]
+struct Edge {
+    toward: Color32,
+    away: Color32,
+}
+
+/// A raised panel: lit toward the lamp, shaded away from it.
+const PANEL_EDGE: Edge = Edge {
+    toward: Color32::from_rgba_premultiplied(51, 51, 51, 51),
+    away: Color32::from_black_alpha(140),
+};
+
+/// A sunken area: its far wall catches the light.
+const INSET_EDGE: Edge = Edge {
+    toward: Color32::from_black_alpha(115),
+    away: Color32::from_rgba_premultiplied(26, 26, 26, 26),
+};
+
+/// Paint a hardware panel in `rect`.
+pub(in super::super) fn panel(painter: &egui::Painter, rect: Rect, radius: f32) {
+    let rect = snap(painter, rect);
+    let radius = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    paint_body(painter, rect, radius);
+    paint_pool(painter, rect, radius);
+    paint_grain(painter, rect, radius);
+    paint_edge(painter, rect, radius, PANEL_EDGE);
+}
+
+/// Paint a shallow area sunk into a panel.
+pub(in super::super) fn inset(painter: &egui::Painter, rect: Rect, radius: f32) {
+    let rect = snap(painter, rect);
+    painter.rect_filled(rect, radius, Color32::from_black_alpha(46));
+    paint_edge(painter, rect, radius, INSET_EDGE);
+}
+
+/// A groove cut across a panel: a dark line with a faint lit line below it.
+pub(in super::super) fn groove_h(painter: &egui::Painter, x: impl Into<Rangef>, y: f32) {
+    let (x, y) = (x.into(), pixel_center(painter, y));
+    painter.hline(x, y, Stroke::new(1.0_f32, groove_dark()));
+    painter.hline(x, y + 1.0, Stroke::new(1.0_f32, groove_lit()));
+}
+
+/// A groove cut down a panel: a dark line with a faint lit line to its right.
+#[cfg(test)] // Until the EQ uses it.
+pub(in super::super) fn groove_v(painter: &egui::Painter, x: f32, y: impl Into<Rangef>) {
+    let x = pixel_center(painter, x);
+    let y = y.into();
+    painter.vline(x, y, Stroke::new(1.0_f32, groove_dark()));
+    painter.vline(x + 1.0, y, Stroke::new(1.0_f32, groove_lit()));
+}
+
+fn groove_dark() -> Color32 {
+    Color32::from_black_alpha(128)
+}
+
+fn groove_lit() -> Color32 {
+    Color32::from_white_alpha(15)
+}
+
+/// A printed bracket over a group of controls: a dim label at the middle of a
+/// thin line with a short end mark down at each side.
+#[cfg(test)] // Until the EQ uses it.
+pub(in super::super) fn bracket(painter: &egui::Painter, x: Rangef, y: f32, label: &str) {
+    let label = print(
+        painter,
+        Pos2::new(x.center(), y),
+        Align2::CENTER_CENTER,
+        label,
+        HARDWARE_LEGEND_DIM,
+    );
+    let stroke = Stroke::new(
+        1.0_f32,
+        super::super::theme::HARDWARE_LEGEND.gamma_multiply(0.28),
+    );
+    let y = pixel_center(painter, y);
+    let [left, right] = [x.min, x.max].map(|end| pixel_center(painter, end));
+    painter.hline(left..=label.left() - 6.0, y, stroke);
+    painter.hline(label.right() + 6.0..=right, y, stroke);
+    for end in [left, right] {
+        painter.vline(end, y..=y + 5.0, stroke);
+    }
+}
+
+/// A section title: dim print with a groove after it to the right edge.
+pub(in super::super) fn section(painter: &egui::Painter, rect: Rect, label: &str) {
+    let y = rect.center().y;
+    let right = rect.right() - 8.0;
+    let mut left = rect.left() + 8.0;
+    if !label.is_empty() {
+        let at = Pos2::new(left, y);
+        left = print(painter, at, Align2::LEFT_CENTER, label, HARDWARE_LEGEND_DIM).right() + 10.0;
+    }
+    if left < right {
+        groove_h(painter, left..=right, y);
+    }
+}
+
+/// The title of a bay, printed at its upper left. A bay has no box: the tool
+/// sets it apart with grooves and brackets.
+pub(in super::super) fn bay_title(painter: &egui::Painter, rect: Rect, title: &str, active: bool) {
+    if title.is_empty() {
+        return;
+    }
+    let color = if active {
+        HARDWARE_LEGEND_DIM
+    } else {
+        HARDWARE_LEGEND_DIM.gamma_multiply(0.6)
+    };
+    let at = Pos2::new(rect.left() + 14.0, rect.top() + 11.0);
+    print(painter, at, Align2::LEFT_CENTER, title, color);
+}
+
+/// Print `text` on a panel: uppercase, tracked, in the Print face. Gives the
+/// rect of the print.
+pub(in super::super) fn print(
+    painter: &egui::Painter,
+    anchor: Pos2,
+    align: Align2,
+    text: &str,
+    color: Color32,
+) -> Rect {
+    let mut job = egui::text::LayoutJob::default();
+    job.append(
+        &text.to_uppercase(),
+        0.0,
+        egui::TextFormat {
+            font_id: FontId::new(PRINT_SIZE, print_family()),
+            color,
+            extra_letter_spacing: TRACKING,
+            ..Default::default()
+        },
+    );
+    let galley = painter.layout_job(job);
+    let rect = align.anchor_size(anchor, galley.size());
+    painter.galley(rect.min, galley, color);
+    rect
+}
+
+/// `rect` with its corners on pixel edges, so each grain texel is one pixel.
+fn snap(painter: &egui::Painter, rect: Rect) -> Rect {
+    let pixels = painter.ctx().pixels_per_point();
+    let round = |point: Pos2| ((point.to_vec2() * pixels).round() / pixels).to_pos2();
+    Rect::from_min_max(round(rect.min), round(rect.max))
+}
+
+/// The center of the pixel that holds `at`, so a 1-point line is sharp.
+fn pixel_center(painter: &egui::Painter, at: f32) -> f32 {
+    let pixels = painter.ctx().pixels_per_point();
+    ((at * pixels).floor() + 0.5) / pixels
+}
+
+/// The body color at `point`: lighter toward the lamp, along the panel.
+pub(super) fn body_color(rect: Rect, point: Pos2) -> Color32 {
+    let across = (point.x - rect.left()) / rect.width();
+    let down = (point.y - rect.top()) / rect.height();
+    let share = (0.35 * across + 0.65 * down).clamp(0.0, 1.0);
+    HARDWARE_PANEL_TOP.lerp_to_gamma(HARDWARE_PANEL_BOTTOM, share)
+}
+
+/// The body: the rounded outline with smooth edges, shaded by position. The
+/// shade is linear, so the corners of the outline carry it exactly.
+fn paint_body(painter: &egui::Painter, rect: Rect, radius: f32) {
+    let mut points = Vec::new();
+    path::rounded_rectangle(&mut points, rect, radius.into());
+    let mut outline = Path::default();
+    outline.add_line_loop(&points);
+    let mut mesh = egui::Mesh::default();
+    let feathering = 1.0 / painter.ctx().pixels_per_point();
+    outline.fill(feathering, Color32::WHITE, &mut mesh);
+    for vertex in &mut mesh.vertices {
+        vertex.color = body_color(rect, vertex.pos).gamma_multiply_u8(vertex.color.a());
+    }
+    painter.add(mesh);
+}
+
+/// How much the lamp's pool lightens the panel at `point`, in levels.
+pub(super) fn pool(rect: Rect, point: Pos2) -> f32 {
+    let x = (point.x - rect.left() - rect.width() * 0.16) / (rect.width() * 0.62);
+    let y = (point.y - rect.top() + rect.height() * 0.06) / (rect.height() * 0.75);
+    f32::from(HARDWARE_PANEL_POOL) * (-(x * x + y * y)).exp()
+}
+
+/// The pool, added to the body on a mesh whose rows follow the outline.
+fn paint_pool(painter: &egui::Painter, rect: Rect, radius: f32) {
+    let mut mesh = egui::Mesh::default();
+    for (row, y) in pool_rows(rect, radius).into_iter().enumerate() {
+        let (left, right) = span(rect, radius, y);
+        for column in 0..=POOL_COLUMNS {
+            let share = column as f32 / POOL_COLUMNS as f32;
+            let point = Pos2::new(egui::lerp(left..=right, share), y);
+            let level = pool(rect, point).round() as u8;
+            mesh.colored_vertex(
+                point,
+                Color32::from_rgba_premultiplied(level, level, level, 0),
+            );
+        }
+        if let Some(row) = u32::try_from(row).ok().filter(|row| *row > 0) {
+            join_rows(&mut mesh, row);
+        }
+    }
+    painter.add(mesh);
+}
+
+/// The heights of the rows of the pool mesh: close together where a corner
+/// rounds, and even between.
+fn pool_rows(rect: Rect, radius: f32) -> Vec<f32> {
+    let arc = (0..CORNER_ROWS)
+        .map(|step| radius * (1.0 - (step as f32 / CORNER_ROWS as f32 * FRAC_PI_2).cos()));
+    let middle = rect.height() - 2.0 * radius;
+    let mut rows: Vec<f32> = arc.clone().map(|drop| rect.top() + drop).collect();
+    rows.extend(
+        (0..=POOL_ROWS).map(|step| rect.top() + radius + middle * step as f32 / POOL_ROWS as f32),
+    );
+    rows.extend(arc.rev().map(|rise| rect.bottom() - rise));
+    rows
+}
+
+/// The left and right ends of the rounded outline at height `y`.
+fn span(rect: Rect, radius: f32, y: f32) -> (f32, f32) {
+    let depth = (y - rect.top()).min(rect.bottom() - y);
+    let inset = if depth >= radius {
+        0.0
+    } else {
+        radius - (radius * radius - (radius - depth).powi(2)).max(0.0).sqrt()
+    };
+    (rect.left() + inset, rect.right() - inset)
+}
+
+/// Two triangles for each column between `row` and the row above it.
+fn join_rows(mesh: &mut egui::Mesh, row: u32) {
+    let width = POOL_COLUMNS + 1;
+    let (above, below) = ((row - 1) * width, row * width);
+    for column in 0..POOL_COLUMNS {
+        mesh.add_triangle(above + column, above + column + 1, below + column);
+        mesh.add_triangle(above + column + 1, below + column + 1, below + column);
+    }
+}
+
+/// The grain, one texel on each pixel, repeated from the panel's corner.
+fn paint_grain(painter: &egui::Painter, rect: Rect, radius: f32) {
+    let ctx = painter.ctx();
+    let key = Key {
+        part: "panel-grain",
+        size: [TILE, TILE],
+        variant: 0,
+    };
+    let options = egui::TextureOptions::NEAREST_REPEAT;
+    let tile = texture::texture(ctx, key, options, |_| grain_image());
+    let repeats = rect.size() * ctx.pixels_per_point() / TILE as f32;
+    let uv = Rect::from_min_size(Pos2::ZERO, repeats);
+    let shape = RectShape::filled(rect, radius, Color32::WHITE).with_texture(tile.id(), uv);
+    painter.add(shape);
+}
+
+/// The lit and shaded edge: a thin line inside the outline, colored by the
+/// way that each part of it faces the lamp.
+fn paint_edge(painter: &egui::Painter, rect: Rect, radius: f32, edge: Edge) {
+    let half = EDGE_WIDTH / 2.0;
+    let mut points = Vec::new();
+    path::rounded_rectangle(
+        &mut points,
+        rect.shrink(half),
+        (radius - half).max(0.0).into(),
+    );
+    let stroke = PathStroke::new_uv(EDGE_WIDTH, move |_, point| {
+        let face = facing(box_normal(point, rect, radius));
+        if face >= 0.0 {
+            edge.toward.gamma_multiply(face)
+        } else {
+            edge.away.gamma_multiply(-face)
+        }
+    });
+    painter.add(PathShape::closed_line(points, stroke));
+}
+
+/// The grain tile: seeded noise, softened, then given a relief lit from the
+/// upper left, in levels and within the grain bound.
+pub(super) fn grain_levels() -> Vec<f32> {
+    let white = grain::field([TILE, TILE], GRAIN_SEED, |random, _| random.normal());
+    let bound = f32::from(HARDWARE_GRAIN);
+    relief(&white, [TILE, TILE])
+        .into_iter()
+        .map(|level| (level * GRAIN_DEPTH).clamp(-bound, bound))
+        .collect()
+}
+
+/// Noise softened by the texels above and to the left, then less the texel
+/// up and to the left, so each speck has a lit and a shaded side. Neighbours
+/// wrap around the edges, so the tile repeats without a seam.
+pub(super) fn relief(white: &[f32], [width, height]: [usize; 2]) -> Vec<f32> {
+    let at = |values: &[f32], index: usize, [dx, dy]: [usize; 2]| {
+        let x = (index % width + width - dx) % width;
+        let y = (index / width + height - dy) % height;
+        values[y * width + x]
+    };
+    let soft: Vec<f32> = (0..width * height)
+        .map(|index| {
+            let near = |step| at(white, index, step);
+            (2.0 * near([0, 0]) + near([0, 1]) + near([1, 0]) + 0.5 * near([1, 1])) / 2.5
+        })
+        .collect();
+    (0..width * height)
+        .map(|index| at(&soft, index, [0, 0]) - 0.55 * at(&soft, index, [1, 1]))
+        .collect()
+}
+
+/// One grain texel: a light texel adds its levels, and a dark one takes away
+/// about as many from a panel.
+pub(super) fn grain_texel(level: f32) -> Color32 {
+    if level >= 0.0 {
+        let add = level.round() as u8;
+        Color32::from_rgba_premultiplied(add, add, add, 0)
+    } else {
+        Color32::from_black_alpha((-level / GRAIN_BASE * 255.0).round() as u8)
+    }
+}
+
+fn grain_image() -> egui::ColorImage {
+    let pixels = grain_levels().into_iter().map(grain_texel).collect();
+    egui::ColorImage::new([TILE, TILE], pixels)
+}

@@ -2,6 +2,7 @@ use super::super::theme::{self, DialFace, KnobStyle, with_hardware, with_knob_st
 use super::knob::{
     Finish, body_image, cap_image, cap_radius, direction, finish, image_side, pointer, tick_count,
 };
+use super::panel::TILE;
 use super::raster::render;
 use super::texture::VARIANTS;
 use eframe::egui::{self, Color32, Pos2, Vec2};
@@ -187,12 +188,14 @@ fn hardware_textures_stay_below_their_budget() {
         .iter()
         .map(|diameter| image_side(*diameter, 1.0))
         .collect();
-    // A body and a cap for each finish and variant, at 4 bytes a texel.
+    // A body and a cap for each finish and variant, at 4 bytes a texel, and
+    // the panel's grain tile.
     let bytes: usize = sides
         .iter()
         .map(|side| side * side * 4 * (1 + 2 * usize::from(VARIANTS)))
-        .sum();
-    assert!(bytes < BUDGET, "knob textures take {bytes} bytes");
+        .sum::<usize>()
+        + TILE * TILE * 4;
+    assert!(bytes < BUDGET, "hardware textures take {bytes} bytes");
     sides.dedup();
     assert_eq!(
         sides.len(),

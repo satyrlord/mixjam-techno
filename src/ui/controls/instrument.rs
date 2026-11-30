@@ -126,6 +126,10 @@ struct BaySpec<'a> {
 fn paint_bay(ui: &egui::Ui, rect: Rect, spec: BaySpec<'_>) {
     let r = roles();
     let painter = ui.painter();
+    if theme::hardware() {
+        super::super::hardware::panel::bay_title(painter, rect, spec.title, spec.active);
+        return;
+    }
     let is_metal = r.material == Material::Metal;
     paint_bay_shell(painter, rect, spec.active, spec.show_led);
     let base_text = if spec.ink_on_light { r.ink } else { r.legend };

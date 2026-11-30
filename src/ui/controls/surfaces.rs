@@ -1,5 +1,6 @@
 //! Chassis surfaces: the tool panel and the rail panel in the current theme,
 //! the rail separator, and the inset, section, and well frames.
+use super::super::hardware::panel as hardware;
 use super::*;
 
 /// A tool chassis in the current theme: a flat software panel with its
@@ -8,6 +9,10 @@ use super::*;
 pub(crate) fn panel(ui: &egui::Ui, rect: Rect) {
     let palette = Palette::of(ui);
     let p = ui.painter();
+    if theme::hardware() {
+        hardware::panel(p, rect, hardware::PANEL_RADIUS);
+        return;
+    }
     match roles().material {
         Material::Flat => {
             p.rect_filled(rect, 6.0, palette.body());
@@ -182,6 +187,10 @@ pub(crate) fn rail_separator(ui: &mut egui::Ui) {
 /// and a pressed bay on Vintage.
 pub(crate) fn inset(ui: &egui::Ui, rect: Rect) {
     let painter = ui.painter();
+    if theme::hardware() {
+        hardware::inset(painter, rect, 3.0);
+        return;
+    }
     match roles().material {
         Material::Flat => {
             painter.rect_filled(rect, 3.0, roles().face);
@@ -229,6 +238,10 @@ pub(crate) fn inset(ui: &egui::Ui, rect: Rect) {
 }
 
 pub(crate) fn section(ui: &egui::Ui, rect: Rect, label: &str) {
+    if theme::hardware() {
+        hardware::section(ui.painter(), rect, label);
+        return;
+    }
     ui.painter().rect_filled(rect, 3.0, roles().face);
     let galley =
         ui.painter()

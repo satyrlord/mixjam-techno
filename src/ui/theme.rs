@@ -411,20 +411,29 @@ pub(super) struct HardwareRoles {
 
 /// The print of Studio's hardware, such as the scale of a knob.
 pub(super) const HARDWARE_LEGEND: Color32 = rgb(206, 209, 208);
+/// Secondary print of Studio's hardware, such as a section title.
+pub(super) const HARDWARE_LEGEND_DIM: Color32 = rgb(170, 175, 178);
+/// The coated graphite of a hardware panel, at its top and at its bottom.
+pub(super) const HARDWARE_PANEL_TOP: Color32 = rgb(57, 60, 65);
+pub(super) const HARDWARE_PANEL_BOTTOM: Color32 = rgb(37, 39, 43);
+/// The most that the lamp's pool lightens a panel, in levels.
+pub(super) const HARDWARE_PANEL_POOL: u8 = 7;
+/// The most that the grain moves a panel, in levels, either way.
+pub(super) const HARDWARE_GRAIN: u8 = 4;
 
 #[cfg(test)]
 pub(super) static HARDWARE_ROLES: HardwareRoles = HardwareRoles {
     legend: HARDWARE_LEGEND,
-    legend_dim: rgb(170, 175, 178),
+    legend_dim: HARDWARE_LEGEND_DIM,
     lit: rgb(190, 232, 96),
     value: rgb(214, 226, 196),
     amber: rgb(246, 178, 64),
     coral: rgb(255, 130, 130),
     key_ink: rgb(18, 21, 14),
-    panel_top: rgb(57, 60, 65),
-    panel_bottom: rgb(37, 39, 43),
-    panel_pool: 7,
-    grain: 4,
+    panel_top: HARDWARE_PANEL_TOP,
+    panel_bottom: HARDWARE_PANEL_BOTTOM,
+    panel_pool: HARDWARE_PANEL_POOL,
+    grain: HARDWARE_GRAIN,
     key_top: rgb(63, 67, 72),
     key_bottom: rgb(40, 43, 47),
     display: rgb(9, 11, 12),

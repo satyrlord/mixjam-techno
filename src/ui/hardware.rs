@@ -8,12 +8,17 @@
 pub(super) mod knob;
 #[path = "hardware/lamp.rs"]
 mod lamp;
+#[path = "hardware/panel.rs"]
+pub(super) mod panel;
 #[path = "hardware/texture.rs"]
 mod texture;
 
 #[cfg(test)]
 #[path = "hardware/knob_tests.rs"]
 mod knob_tests;
+#[cfg(test)]
+#[path = "hardware/panel_tests.rs"]
+mod panel_tests;
 #[cfg(test)]
 #[path = "hardware/raster.rs"]
 mod raster;
