@@ -56,9 +56,12 @@ pub(super) fn choice<T: Copy + PartialEq>(
             .width(CHOICE_WIDTH)
             .selected_text(selected)
             .show_ui(ui, |ui| {
-                for (item, label) in choices {
-                    ui.selectable_value(value, *item, *label);
-                }
+                // The list is a menu, so it stays flat in a hardware tool.
+                super::theme::without_hardware(|| {
+                    for (item, label) in choices {
+                        ui.selectable_value(value, *item, *label);
+                    }
+                })
             });
         choice_named(&response.response, name, selected);
     });

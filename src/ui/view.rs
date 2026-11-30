@@ -105,7 +105,8 @@ impl HoverHints for Response {
     }
     fn hover_details(self, contents: impl FnOnce(&mut egui::Ui)) -> Self {
         if hints_shown(&self) {
-            self.on_hover_ui(contents)
+            // A tooltip stays flat, also over a hardware tool.
+            self.on_hover_ui(|ui| theme::without_hardware(|| contents(ui)))
         } else {
             self
         }

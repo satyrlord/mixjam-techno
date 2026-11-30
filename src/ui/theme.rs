@@ -345,6 +345,89 @@ fn current_knob_style() -> KnobStyle {
     KNOB_STYLE.with(Cell::get)
 }
 
+thread_local! {
+    /// Whether this thread paints inside a tool that opted in to Studio's
+    /// hardware material.
+    static HARDWARE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Restores the hardware scope that was open before, also on unwind.
+struct HardwareGuard(bool);
+
+impl Drop for HardwareGuard {
+    fn drop(&mut self) {
+        HARDWARE.with(|cell| cell.set(self.0));
+    }
+}
+
+fn hardware_scope<R>(open: bool, f: impl FnOnce() -> R) -> R {
+    let _guard = HardwareGuard(HARDWARE.with(|cell| cell.replace(open)));
+    f()
+}
+
+/// Paint `f` with Studio's hardware material: a tool opens this scope around
+/// its body, and the shared painters branch on `hardware`.
+#[cfg(test)]
+pub(super) fn with_hardware<R>(f: impl FnOnce() -> R) -> R {
+    hardware_scope(true, f)
+}
+
+/// Paint `f` flat inside a hardware tool. Menus and tooltips use it, because
+/// they open from a tool but stay flat.
+pub(super) fn without_hardware<R>(f: impl FnOnce() -> R) -> R {
+    hardware_scope(false, f)
+}
+
+/// Whether to paint the hardware material: only inside `with_hardware`, and
+/// only in a flat theme. Aero and Vintage keep their own materials.
+#[cfg(test)]
+pub(super) fn hardware() -> bool {
+    HARDWARE.with(Cell::get) && roles().material == Material::Flat
+}
+
+/// The colors of Studio's hardware material: printed legends, lit keys,
+/// display values, and the graphite of panels, keys, and displays.
+#[cfg(test)]
+pub(super) struct HardwareRoles {
+    pub legend: Color32,
+    /// Secondary print, such as the numbers of a scale.
+    pub legend_dim: Color32,
+    pub lit: Color32,
+    pub value: Color32,
+    pub amber: Color32,
+    /// Record and errors only.
+    pub coral: Color32,
+    /// Print on a lit key.
+    pub key_ink: Color32,
+    pub panel_top: Color32,
+    pub panel_bottom: Color32,
+    /// The most that the lamp's pool lightens a panel, per channel.
+    pub panel_pool: u8,
+    /// The most that the grain moves a panel or key, per channel, either way.
+    pub grain: u8,
+    pub key_top: Color32,
+    pub key_bottom: Color32,
+    pub display: Color32,
+}
+
+#[cfg(test)]
+pub(super) static HARDWARE_ROLES: HardwareRoles = HardwareRoles {
+    legend: rgb(206, 209, 208),
+    legend_dim: rgb(170, 175, 178),
+    lit: rgb(190, 232, 96),
+    value: rgb(214, 226, 196),
+    amber: rgb(246, 178, 64),
+    coral: rgb(255, 130, 130),
+    key_ink: rgb(18, 21, 14),
+    panel_top: rgb(57, 60, 65),
+    panel_bottom: rgb(37, 39, 43),
+    panel_pool: 7,
+    grain: 4,
+    key_top: rgb(63, 67, 72),
+    key_bottom: rgb(40, 43, 47),
+    display: rgb(9, 11, 12),
+};
+
 pub(super) fn current() -> Theme {
     CURRENT.with(Cell::get)
 }
@@ -1183,6 +1266,110 @@ mod tests {
                     index == 0 || (*body != r.canvas && *body != r.panel),
                     "{theme:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn the_hardware_scope_is_studio_only() {
+        for theme in Theme::ALL {
+            paint_as(theme);
+            assert!(!hardware(), "{theme:?} outside the scope");
+            with_hardware(|| assert_eq!(hardware(), theme == Theme::Studio, "{theme:?}"));
+        }
+        paint_as(Theme::Studio);
+    }
+
+    #[test]
+    fn the_hardware_scope_ends_with_its_closure() {
+        with_hardware(|| {
+            with_hardware(|| assert!(hardware()));
+            assert!(hardware(), "a nested scope keeps the outer one");
+            without_hardware(|| {
+                assert!(!hardware());
+                with_hardware(|| assert!(hardware()));
+                assert!(!hardware());
+            });
+            assert!(hardware(), "a flat popup returns to the tool");
+            let caught = std::panic::catch_unwind(|| without_hardware(|| panic!("painter")));
+            assert!(caught.is_err());
+            assert!(hardware(), "a panic in a popup restores the tool's scope");
+        });
+        assert!(!hardware());
+        let caught = std::panic::catch_unwind(|| with_hardware(|| panic!("painter")));
+        assert!(caught.is_err());
+        assert!(!hardware(), "a panic in a tool closes the scope");
+    }
+
+    #[test]
+    fn tooltips_and_menus_leave_the_hardware_scope() {
+        use super::super::view::HoverHints;
+        let ctx = egui::Context::default();
+        ctx.style_mut(|style| style.interaction.tooltip_delay = 0.0);
+        let seen = Cell::new(None);
+        let mut center = Pos2::ZERO;
+        for frame in 0..6 {
+            let events = if frame > 0 {
+                vec![egui::Event::PointerMoved(center)]
+            } else {
+                vec![]
+            };
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    with_hardware(|| {
+                        let response = ui.button("Hardware key");
+                        center = response.rect.center();
+                        response.hover_details(|_| seen.set(Some(hardware())));
+                        // Popup rows, as a menu or a choice list paints them.
+                        without_hardware(|| assert!(!hardware()));
+                        assert!(hardware());
+                    });
+                });
+            });
+        }
+        assert_eq!(seen.get(), Some(false), "the tooltip must show, flat");
+    }
+
+    #[test]
+    fn hardware_colors_keep_their_contrast() {
+        let h = &HARDWARE_ROLES;
+        let shift = |c: Color32, by: i16| {
+            let channel = |v: u8| (v as i16 + by).clamp(0, 255) as u8;
+            Color32::from_rgb(channel(c.r()), channel(c.g()), channel(c.b()))
+        };
+        let scale = |c: Color32, k: f32| {
+            let channel = |v: u8| (v as f32 * k).round().min(255.0) as u8;
+            Color32::from_rgb(channel(c.r()), channel(c.g()), channel(c.b()))
+        };
+        let grain = h.grain as i16;
+        let panel = [
+            shift(h.panel_top, h.panel_pool as i16 + grain),
+            shift(h.panel_bottom, -grain),
+        ];
+        let key = [shift(h.key_top, grain), shift(h.key_bottom, -grain)];
+        // Faint glass lightens the top of a display by about 6% of white.
+        let display = [h.display.lerp_to_gamma(Color32::WHITE, 0.06), h.display];
+        // A lit key is brightest at its core and darkest at its rim.
+        let lit = |color: Color32| [shift(scale(color, 1.04), 8), scale(color, 0.70)];
+        let checks = [
+            ("legend on panel", h.legend, panel, 4.5),
+            ("dim legend on panel", h.legend_dim, panel, 3.0),
+            ("legend on key", h.legend, key, 4.5),
+            ("value on display", h.value, display, 4.5),
+            ("amber on display", h.amber, display, 4.5),
+            ("coral on display", h.coral, display, 4.5),
+            ("lit lime on display", h.lit, display, 4.5),
+            ("ink on lit lime", h.key_ink, lit(h.lit), 4.5),
+            ("ink on lit amber", h.key_ink, lit(h.amber), 4.5),
+        ];
+        for (what, text, fills, minimum) in checks {
+            for fill in fills {
+                let ratio = contrast(text, fill);
+                assert!(ratio >= minimum, "{what} {fill:?}: {ratio:.2}:1");
             }
         }
     }
