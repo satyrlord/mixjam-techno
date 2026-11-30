@@ -34,7 +34,7 @@ pub(super) fn render(
 pub(super) fn render_ui(
     size: [usize; 2],
     background: Color32,
-    mut paint: impl FnMut(&egui::Ui),
+    mut paint: impl FnMut(&mut egui::Ui),
 ) -> egui::ColorImage {
     let ctx = egui::Context::default();
     theme::adopt(&ctx, Theme::Studio);

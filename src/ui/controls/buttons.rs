@@ -1,8 +1,18 @@
 //! Buttons: the shared button faces by role, the header icon buttons, the
 //! toggle, and the keyboard focus ring they share.
+use super::super::hardware;
 use super::*;
 
 pub(crate) fn icon_button_surface(ui: &egui::Ui, response: &Response, active: bool) {
+    if theme::hardware() {
+        paint_hardware_key(
+            ui.painter(),
+            response,
+            response.rect.shrink(1.5),
+            active.then_some(hardware::key::Lit::Lime),
+        );
+        return;
+    }
     paint_button(ui, response, "", ButtonRole::Secondary);
     if active {
         ui.painter().rect_stroke(
@@ -12,6 +22,27 @@ pub(crate) fn icon_button_surface(ui: &egui::Ui, response: &Response, active: bo
             egui::StrokeKind::Inside,
         );
     }
+}
+
+fn paint_hardware_key(
+    painter: &egui::Painter,
+    response: &Response,
+    rect: Rect,
+    lit: Option<hardware::key::Lit>,
+) -> hardware::key::Painted {
+    hardware::key::paint(
+        painter,
+        &hardware::key::Key {
+            rect,
+            radius: hardware::key::DEFAULT_RADIUS,
+            lit,
+            hovered: response.hovered(),
+            pressed: response.is_pointer_button_down_on(),
+            focused: response.has_focus(),
+            enabled: response.enabled(),
+            id: response.id,
+        },
+    )
 }
 
 /// The palette's accent is reserved for focus, selection and active indicators.
@@ -67,7 +98,49 @@ pub(crate) fn rail_surface(ui: &egui::Ui, response: &Response, active: bool) {
     }
 }
 
+fn paint_hardware_button(ui: &egui::Ui, response: &Response, label: &str, role: ButtonRole) {
+    let touched =
+        response.enabled() && (response.hovered() || response.is_pointer_button_down_on());
+    if matches!(role, ButtonRole::Tertiary) && !touched {
+        let color = if response.enabled() {
+            theme::HARDWARE_LEGEND
+        } else {
+            theme::HARDWARE_LEGEND_DIM
+        };
+        let text = egui::RichText::new(label)
+            .font(FontId::proportional(13.0))
+            .color(color)
+            .underline();
+        let galley = egui::WidgetText::from(text).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            (response.rect.width() - 12.0).max(0.0),
+            egui::TextStyle::Button,
+        );
+        ui.painter()
+            .with_clip_rect(response.rect.intersect(ui.clip_rect()))
+            .galley(response.rect.center() - galley.size() / 2.0, galley, color);
+        focus(ui, response);
+        return;
+    }
+    let lit = match role {
+        ButtonRole::Primary => Some(hardware::key::Lit::Lime),
+        ButtonRole::Danger => Some(hardware::key::Lit::Coral),
+        ButtonRole::Secondary | ButtonRole::Tertiary => None,
+    };
+    let painted = paint_hardware_key(ui.painter(), response, response.rect.shrink(1.5), lit);
+    hardware::key::label(ui, painted.face, label, 12.0, painted.ink);
+}
+
 fn paint_button(ui: &egui::Ui, response: &Response, label: &str, role: ButtonRole) {
+    if theme::hardware() {
+        paint_hardware_button(ui, response, label, role);
+    } else {
+        paint_themed_button(ui, response, label, role);
+    }
+}
+
+fn paint_themed_button(ui: &egui::Ui, response: &Response, label: &str, role: ButtonRole) {
     let quiet = matches!(role, ButtonRole::Tertiary);
     let down = response.is_pointer_button_down_on();
     let raised = !quiet || (response.enabled() && (response.hovered() || down));
@@ -230,6 +303,41 @@ pub(crate) fn button_at(
     response
 }
 
+fn paint_hardware_header_button(ui: &egui::Ui, response: &Response, rect: Rect, icon: HeaderIcon) {
+    let painted = paint_hardware_key(ui.painter(), response, rect.shrink(2.0), None);
+    let center = painted.face.center();
+    let pen = Stroke::new(1.5_f32, painted.ink);
+    match icon {
+        HeaderIcon::Close => {
+            ui.painter().line_segment(
+                [center + Vec2::new(-4.0, -4.0), center + Vec2::new(4.0, 4.0)],
+                pen,
+            );
+            ui.painter().line_segment(
+                [center + Vec2::new(4.0, -4.0), center + Vec2::new(-4.0, 4.0)],
+                pen,
+            );
+        }
+        HeaderIcon::Collapse => {
+            let points = vec![
+                center + Vec2::new(-5.0, -2.5),
+                center + Vec2::new(0.0, 2.5),
+                center + Vec2::new(5.0, -2.5),
+            ];
+            ui.painter().add(egui::Shape::line(points, pen));
+        }
+        HeaderIcon::Expand => {
+            let points = vec![
+                center + Vec2::new(-2.5, -5.0),
+                center + Vec2::new(2.5, 0.0),
+                center + Vec2::new(-2.5, 5.0),
+            ];
+            ui.painter().add(egui::Shape::line(points, pen));
+        }
+        HeaderIcon::Help => hardware::key::label(ui, painted.face, "?", 13.0, painted.ink),
+    }
+}
+
 pub(crate) fn header_button(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -243,6 +351,19 @@ pub(crate) fn header_button(
             .max_rect(rect),
     );
     let response = child.interact(rect, child.id().with(key), Sense::click());
+    if theme::hardware() {
+        paint_hardware_header_button(ui, &response, rect, icon);
+    } else {
+        paint_flat_header_button(ui, &response, rect, icon);
+        focus(ui, &response);
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), name)
+    });
+    response.hover_hint(name)
+}
+
+fn paint_flat_header_button(ui: &egui::Ui, response: &Response, rect: Rect, icon: HeaderIcon) {
     let center = rect.center();
     if response.hovered() || response.has_focus() {
         ui.painter().rect_filled(
@@ -310,11 +431,6 @@ pub(crate) fn header_button(
             );
         }
     }
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), name)
-    });
-    focus(ui, &response);
-    response.hover_hint(name)
 }
 
 /// How long a confirmation cue shows, in seconds.
@@ -394,6 +510,21 @@ fn paint_toggle_visual(ui: &egui::Ui, rect: Rect, label: &str, on: bool, enabled
     );
 }
 
+fn paint_hardware_toggle(ui: &egui::Ui, response: &Response, rect: Rect, label: &str, on: bool) {
+    let painted = paint_hardware_key(
+        ui.painter(),
+        response,
+        rect.shrink(1.5),
+        on.then_some(hardware::key::Lit::Lime),
+    );
+    if label.is_empty() {
+        let bar = Rect::from_center_size(painted.face.center(), Vec2::new(8.0, 2.0));
+        ui.painter().rect_filled(bar, 1.0, painted.ink);
+    } else {
+        hardware::key::label(ui, painted.face, label, 12.0, painted.ink);
+    }
+}
+
 pub(crate) fn toggle_at(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -407,7 +538,12 @@ pub(crate) fn toggle_at(
         *value = !*value;
         response.mark_changed();
     }
-    paint_toggle_visual(ui, rect, label, *value, enabled);
+    if theme::hardware() {
+        paint_hardware_toggle(ui, &response, rect, label, *value);
+    } else {
+        paint_toggle_visual(ui, rect, label, *value, enabled);
+        focus(ui, &response);
+    }
     response.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::Checkbox,
@@ -416,6 +552,5 @@ pub(crate) fn toggle_at(
             label,
         )
     });
-    focus(ui, &response);
     response
 }

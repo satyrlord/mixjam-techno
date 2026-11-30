@@ -413,6 +413,15 @@ pub(super) struct HardwareRoles {
 pub(super) const HARDWARE_LEGEND: Color32 = rgb(206, 209, 208);
 /// Secondary print of Studio's hardware, such as a section title.
 pub(super) const HARDWARE_LEGEND_DIM: Color32 = rgb(170, 175, 178);
+/// Lit key and LED colors of Studio's hardware.
+pub(super) const HARDWARE_LIT: Color32 = rgb(190, 232, 96);
+pub(super) const HARDWARE_AMBER: Color32 = rgb(246, 178, 64);
+pub(super) const HARDWARE_CORAL: Color32 = rgb(255, 130, 130);
+/// Print on a lit key.
+pub(super) const HARDWARE_KEY_INK: Color32 = rgb(18, 21, 14);
+/// Unlit key top and bottom shades.
+pub(super) const HARDWARE_KEY_TOP: Color32 = rgb(63, 67, 72);
+pub(super) const HARDWARE_KEY_BOTTOM: Color32 = rgb(40, 43, 47);
 /// The coated graphite of a hardware panel, at its top and at its bottom.
 pub(super) const HARDWARE_PANEL_TOP: Color32 = rgb(57, 60, 65);
 pub(super) const HARDWARE_PANEL_BOTTOM: Color32 = rgb(37, 39, 43);
@@ -425,17 +434,17 @@ pub(super) const HARDWARE_GRAIN: u8 = 4;
 pub(super) static HARDWARE_ROLES: HardwareRoles = HardwareRoles {
     legend: HARDWARE_LEGEND,
     legend_dim: HARDWARE_LEGEND_DIM,
-    lit: rgb(190, 232, 96),
+    lit: HARDWARE_LIT,
     value: rgb(214, 226, 196),
-    amber: rgb(246, 178, 64),
-    coral: rgb(255, 130, 130),
-    key_ink: rgb(18, 21, 14),
+    amber: HARDWARE_AMBER,
+    coral: HARDWARE_CORAL,
+    key_ink: HARDWARE_KEY_INK,
     panel_top: HARDWARE_PANEL_TOP,
     panel_bottom: HARDWARE_PANEL_BOTTOM,
     panel_pool: HARDWARE_PANEL_POOL,
     grain: HARDWARE_GRAIN,
-    key_top: rgb(63, 67, 72),
-    key_bottom: rgb(40, 43, 47),
+    key_top: HARDWARE_KEY_TOP,
+    key_bottom: HARDWARE_KEY_BOTTOM,
     display: rgb(9, 11, 12),
 };
 
@@ -681,11 +690,11 @@ pub(super) fn configure_fonts(ctx: &egui::Context) {
 /// The segments in each corner of `rounded_outline`.
 const OUTLINE_STEPS: usize = 6;
 /// The number of points in `rounded_outline`.
-const OUTLINE_POINTS: usize = 4 * (OUTLINE_STEPS + 1);
+pub(super) const OUTLINE_POINTS: usize = 4 * (OUTLINE_STEPS + 1);
 
 /// Points around a rounded rectangle, clockwise from its top edge, each with
 /// its outward unit normal.
-fn rounded_outline(rect: Rect, radius: f32) -> [(Pos2, Vec2); OUTLINE_POINTS] {
+pub(super) fn rounded_outline(rect: Rect, radius: f32) -> [(Pos2, Vec2); OUTLINE_POINTS] {
     let radius = radius
         .min(rect.width() / 2.0)
         .min(rect.height() / 2.0)

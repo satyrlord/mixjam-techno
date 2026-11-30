@@ -307,34 +307,17 @@ fn bat_label_width(ui: &egui::Ui, label: &str) -> f32 {
     }) + 8.0
 }
 
-/// Toggle switch styled cleanly for chassis hardware across all three themes.
-pub(in super::super) fn bat_toggle(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    name: &str,
+fn paint_bat_switch_chrome(
+    ui: &egui::Ui,
+    switch_rect: Rect,
     label: &str,
-    value: &mut bool,
-    hint: &str,
+    value: bool,
+    enabled: bool,
     ink_on_light: bool,
-) -> Response {
+) {
     let r = roles();
-    let enabled = ui.is_enabled();
-    let switch_rect = Rect::from_min_size(rect.min, Vec2::new(28.0, 20.0));
-    let label_w = bat_label_width(ui, label);
-    let hit_rect = Rect::from_min_size(
-        rect.min,
-        Vec2::new(
-            rect.width().max(switch_rect.width() + label_w),
-            switch_rect.height(),
-        ),
-    );
-    let response = toggle_at(ui, hit_rect, name, "", value);
-    super::reveal_focus(ui, &response);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, response.enabled(), *value, name)
-    });
     if r.material == Material::Metal {
-        paint_metal_slide_switch(ui.painter(), switch_rect, *value, enabled);
+        paint_metal_slide_switch(ui.painter(), switch_rect, value, enabled);
     }
     if !label.is_empty() {
         let base = if ink_on_light { r.ink } else { r.legend };
@@ -350,6 +333,38 @@ pub(in super::super) fn bat_toggle(
             FontId::proportional(11.0),
             color,
         );
+    }
+}
+
+/// Toggle switch styled cleanly for chassis hardware across all three themes.
+pub(in super::super) fn bat_toggle(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    name: &str,
+    label: &str,
+    value: &mut bool,
+    hint: &str,
+    ink_on_light: bool,
+) -> Response {
+    let enabled = ui.is_enabled();
+    let switch_rect = Rect::from_min_size(rect.min, Vec2::new(28.0, 20.0));
+    let label_w = bat_label_width(ui, label);
+    let hit_rect = Rect::from_min_size(
+        rect.min,
+        Vec2::new(
+            rect.width().max(switch_rect.width() + label_w),
+            switch_rect.height(),
+        ),
+    );
+    let hardware = theme::hardware();
+    let toggle_label = if hardware { label } else { "" };
+    let response = toggle_at(ui, hit_rect, name, toggle_label, value);
+    super::reveal_focus(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, response.enabled(), *value, name)
+    });
+    if !hardware {
+        paint_bat_switch_chrome(ui, switch_rect, label, *value, enabled, ink_on_light);
     }
     let hint_text = format!("{name}: {}. {hint}", if *value { "on" } else { "off" });
     response.hover_hint(&hint_text).disabled_hint(hint_text)
@@ -394,29 +409,47 @@ struct StripKeyDraw {
     prev_selected: bool,
 }
 
-fn draw_strip_key<T: Copy + PartialEq>(
-    ui: &mut egui::Ui,
+fn paint_hardware_strip_key(
+    ui: &egui::Ui,
     painter: &egui::Painter,
+    response: &egui::Response,
+    key_rect: Rect,
+    vertical: bool,
+    selected: bool,
+    label: &str,
+) {
+    let shrink = if vertical {
+        Vec2::new(1.5, 2.0)
+    } else {
+        Vec2::new(2.0, 1.5)
+    };
+    let rect = Rect::from_min_max(key_rect.min + shrink, key_rect.max - shrink);
+    let painted = super::super::hardware::key::paint(
+        painter,
+        &super::super::hardware::key::Key {
+            rect,
+            radius: super::super::hardware::key::DEFAULT_RADIUS,
+            lit: selected.then_some(super::super::hardware::key::Lit::Lime),
+            hovered: response.hovered(),
+            pressed: response.is_pointer_button_down_on(),
+            focused: response.has_focus(),
+            enabled: response.enabled(),
+            id: response.id,
+        },
+    );
+    super::super::hardware::key::label(ui, painted.face, label, 11.0, painted.ink);
+}
+
+fn paint_strip_key_visual(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    draw: &StripKeyDraw,
     strip: &KeyStrip<'_>,
-    draw: StripKeyDraw,
-    item: &(T, &str, &str),
-    value: &mut T,
-) -> (egui::Response, isize) {
-    let enabled = ui.is_enabled();
-    let (option, label, hint) = *item;
-    let selected = *value == option;
-    let response = ui.interact(
-        draw.key,
-        strip_key_id(ui, strip.name, draw.index),
-        egui::Sense::click(),
-    );
-    super::reveal_focus(ui, &response);
-    name_key(
-        &response,
-        &format!("{} {label}", strip.name),
-        label,
-        (enabled, selected),
-    );
+    label: &str,
+    selected: bool,
+) {
+    let painter = ui.painter();
+    let enabled = response.enabled();
     let face = KeyFace {
         rect: draw.key.shrink(1.5),
         radius: draw.radius - 1.0,
@@ -440,7 +473,45 @@ fn draw_strip_key<T: Copy + PartialEq>(
         FontId::proportional(11.0),
         ink,
     );
-    paint_key_focus(ui, painter, &response, draw.key, draw.radius);
+    paint_key_focus(ui, painter, response, draw.key, draw.radius);
+}
+
+fn draw_strip_key<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    strip: &KeyStrip<'_>,
+    draw: StripKeyDraw,
+    item: &(T, &str, &str),
+    value: &mut T,
+) -> (egui::Response, isize) {
+    let enabled = ui.is_enabled();
+    let (option, label, hint) = *item;
+    let selected = *value == option;
+    let response = ui.interact(
+        draw.key,
+        strip_key_id(ui, strip.name, draw.index),
+        egui::Sense::click(),
+    );
+    super::reveal_focus(ui, &response);
+    name_key(
+        &response,
+        &format!("{} {label}", strip.name),
+        label,
+        (enabled, selected),
+    );
+    if theme::hardware() {
+        paint_hardware_strip_key(
+            ui,
+            painter,
+            &response,
+            draw.key,
+            strip.vertical,
+            selected,
+            label,
+        );
+    } else {
+        paint_strip_key_visual(ui, &response, &draw, strip, label, selected);
+    }
     let step = if enabled {
         strip_arrow_delta(&response, strip.vertical)
     } else {
@@ -489,12 +560,15 @@ pub(in super::super) fn key_strip<T: Copy + PartialEq>(
     options: &[(T, &str, &str)],
 ) -> bool {
     let r = roles();
+    let hardware = theme::hardware();
     let font = FontId::proportional(11.0);
     let labels: Vec<&str> = options.iter().map(|(_, label, _)| *label).collect();
     let keys = strip_keys(ui, &strip, &labels, &font);
     let (radius, well_bg) = strip_well(r.material, r.strip_slot);
     let painter = ui.painter().clone();
-    painter.rect_filled(strip.rect, radius, well_bg);
+    if !hardware {
+        painter.rect_filled(strip.rect, radius, well_bg);
+    }
     let mut changed = false;
     let mut arrow_target: Option<usize> = None;
     let count = options.len();
@@ -523,12 +597,14 @@ pub(in super::super) fn key_strip<T: Copy + PartialEq>(
         }
     }
     changed |= apply_strip_arrow(ui, strip.name, arrow_target, value, options);
-    painter.rect_stroke(
-        strip.rect,
-        radius,
-        Stroke::new(1.0_f32, r.well_edge.gamma_multiply(0.7)),
-        egui::StrokeKind::Inside,
-    );
+    if !hardware {
+        painter.rect_stroke(
+            strip.rect,
+            radius,
+            Stroke::new(1.0_f32, r.well_edge.gamma_multiply(0.7)),
+            egui::StrokeKind::Inside,
+        );
+    }
     changed
 }
 

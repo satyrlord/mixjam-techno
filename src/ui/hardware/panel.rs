@@ -36,9 +36,9 @@ const CORNER_ROWS: usize = 4;
 
 /// The light on an edge where it faces the lamp, and where it faces away.
 #[derive(Clone, Copy)]
-struct Edge {
-    toward: Color32,
-    away: Color32,
+pub(super) struct Edge {
+    pub(super) toward: Color32,
+    pub(super) away: Color32,
 }
 
 /// A raised panel: lit toward the lamp, shaded away from it.
@@ -174,29 +174,42 @@ pub(in super::super) fn print(
 }
 
 /// `rect` with its corners on pixel edges, so each grain texel is one pixel.
-fn snap(painter: &egui::Painter, rect: Rect) -> Rect {
+pub(super) fn snap(painter: &egui::Painter, rect: Rect) -> Rect {
     let pixels = painter.ctx().pixels_per_point();
     let round = |point: Pos2| ((point.to_vec2() * pixels).round() / pixels).to_pos2();
     Rect::from_min_max(round(rect.min), round(rect.max))
 }
 
 /// The center of the pixel that holds `at`, so a 1-point line is sharp.
-fn pixel_center(painter: &egui::Painter, at: f32) -> f32 {
+pub(super) fn pixel_center(painter: &egui::Painter, at: f32) -> f32 {
     let pixels = painter.ctx().pixels_per_point();
     ((at * pixels).floor() + 0.5) / pixels
 }
 
-/// The body color at `point`: lighter toward the lamp, along the panel.
-pub(super) fn body_color(rect: Rect, point: Pos2) -> Color32 {
-    let across = (point.x - rect.left()) / rect.width();
-    let down = (point.y - rect.top()) / rect.height();
+/// The color at `point` on a surface shaded along the lamp direction.
+fn shaded_color(rect: Rect, point: Pos2, [top, bottom]: [Color32; 2]) -> Color32 {
+    let across = (point.x - rect.left()) / rect.width().max(1e-6);
+    let down = (point.y - rect.top()) / rect.height().max(1e-6);
     let share = (0.35 * across + 0.65 * down).clamp(0.0, 1.0);
-    HARDWARE_PANEL_TOP.lerp_to_gamma(HARDWARE_PANEL_BOTTOM, share)
+    top.lerp_to_gamma(bottom, share)
 }
 
-/// The body: the rounded outline with smooth edges, shaded by position. The
-/// shade is linear, so the corners of the outline carry it exactly.
-fn paint_body(painter: &egui::Painter, rect: Rect, radius: f32) {
+/// The body color at `point`: lighter toward the lamp, along the panel.
+#[cfg(test)]
+pub(super) fn body_color(rect: Rect, point: Pos2) -> Color32 {
+    shaded_color(rect, point, [HARDWARE_PANEL_TOP, HARDWARE_PANEL_BOTTOM])
+}
+
+/// Paint a rounded rectangle with smooth edges, shaded along the lamp between `shades`.
+pub(super) fn paint_shaded_rect(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    shades: [Color32; 2],
+) {
+    if !rect.is_positive() {
+        return;
+    }
     let mut points = Vec::new();
     path::rounded_rectangle(&mut points, rect, radius.into());
     let mut outline = Path::default();
@@ -205,9 +218,20 @@ fn paint_body(painter: &egui::Painter, rect: Rect, radius: f32) {
     let feathering = 1.0 / painter.ctx().pixels_per_point();
     outline.fill(feathering, Color32::WHITE, &mut mesh);
     for vertex in &mut mesh.vertices {
-        vertex.color = body_color(rect, vertex.pos).gamma_multiply_u8(vertex.color.a());
+        vertex.color = shaded_color(rect, vertex.pos, shades).gamma_multiply_u8(vertex.color.a());
     }
     painter.add(mesh);
+}
+
+/// The body: the rounded outline with smooth edges, shaded by position. The
+/// shade is linear, so the corners of the outline carry it exactly.
+fn paint_body(painter: &egui::Painter, rect: Rect, radius: f32) {
+    paint_shaded_rect(
+        painter,
+        rect,
+        radius,
+        [HARDWARE_PANEL_TOP, HARDWARE_PANEL_BOTTOM],
+    );
 }
 
 /// How much the lamp's pool lightens the panel at `point`, in levels.
@@ -220,7 +244,7 @@ pub(super) fn pool(rect: Rect, point: Pos2) -> f32 {
 /// The pool, added to the body on a mesh whose rows follow the outline.
 fn paint_pool(painter: &egui::Painter, rect: Rect, radius: f32) {
     let mut mesh = egui::Mesh::default();
-    for (row, y) in pool_rows(rect, radius).into_iter().enumerate() {
+    for (row, y) in pool_rows(rect, radius, POOL_ROWS).into_iter().enumerate() {
         let (left, right) = span(rect, radius, y);
         for column in 0..=POOL_COLUMNS {
             let share = column as f32 / POOL_COLUMNS as f32;
@@ -232,28 +256,30 @@ fn paint_pool(painter: &egui::Painter, rect: Rect, radius: f32) {
             );
         }
         if let Some(row) = u32::try_from(row).ok().filter(|row| *row > 0) {
-            join_rows(&mut mesh, row);
+            join_rows(&mut mesh, row, POOL_COLUMNS);
         }
     }
     painter.add(mesh);
 }
 
-/// The heights of the rows of the pool mesh: close together where a corner
-/// rounds, and even between.
-fn pool_rows(rect: Rect, radius: f32) -> Vec<f32> {
+/// The heights of the rows of a rounded-rect mesh: close together where a
+/// corner rounds, and even between.
+pub(super) fn pool_rows(rect: Rect, radius: f32, middle_rows: usize) -> Vec<f32> {
+    let middle_rows = middle_rows.max(1);
     let arc = (0..CORNER_ROWS)
         .map(|step| radius * (1.0 - (step as f32 / CORNER_ROWS as f32 * FRAC_PI_2).cos()));
-    let middle = rect.height() - 2.0 * radius;
+    let middle = (rect.height() - 2.0 * radius).max(0.0);
     let mut rows: Vec<f32> = arc.clone().map(|drop| rect.top() + drop).collect();
     rows.extend(
-        (0..=POOL_ROWS).map(|step| rect.top() + radius + middle * step as f32 / POOL_ROWS as f32),
+        (0..=middle_rows)
+            .map(|step| rect.top() + radius + middle * step as f32 / middle_rows as f32),
     );
     rows.extend(arc.rev().map(|rise| rect.bottom() - rise));
     rows
 }
 
 /// The left and right ends of the rounded outline at height `y`.
-fn span(rect: Rect, radius: f32, y: f32) -> (f32, f32) {
+pub(super) fn span(rect: Rect, radius: f32, y: f32) -> (f32, f32) {
     let depth = (y - rect.top()).min(rect.bottom() - y);
     let inset = if depth >= radius {
         0.0
@@ -264,17 +290,23 @@ fn span(rect: Rect, radius: f32, y: f32) -> (f32, f32) {
 }
 
 /// Two triangles for each column between `row` and the row above it.
-fn join_rows(mesh: &mut egui::Mesh, row: u32) {
-    let width = POOL_COLUMNS + 1;
+pub(super) fn join_rows(mesh: &mut egui::Mesh, row: u32, columns: u32) {
+    let width = columns + 1;
     let (above, below) = ((row - 1) * width, row * width);
-    for column in 0..POOL_COLUMNS {
+    for column in 0..columns {
         mesh.add_triangle(above + column, above + column + 1, below + column);
         mesh.add_triangle(above + column + 1, below + column + 1, below + column);
     }
 }
 
-/// The grain, one texel on each pixel, repeated from the panel's corner.
-fn paint_grain(painter: &egui::Painter, rect: Rect, radius: f32) {
+/// The grain, one texel on each pixel, repeated from `offset_texels` with `tint`.
+pub(super) fn paint_grain_tinted(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    tint: Color32,
+    offset_texels: [usize; 2],
+) {
     let ctx = painter.ctx();
     let key = Key {
         part: "panel-grain",
@@ -284,22 +316,37 @@ fn paint_grain(painter: &egui::Painter, rect: Rect, radius: f32) {
     let options = egui::TextureOptions::NEAREST_REPEAT;
     let tile = texture::texture(ctx, key, options, |_| grain_image());
     let repeats = rect.size() * ctx.pixels_per_point() / TILE as f32;
-    let uv = Rect::from_min_size(Pos2::ZERO, repeats);
-    let shape = RectShape::filled(rect, radius, Color32::WHITE).with_texture(tile.id(), uv);
+    let min = Pos2::new(
+        offset_texels[0] as f32 / TILE as f32,
+        offset_texels[1] as f32 / TILE as f32,
+    );
+    let uv = Rect::from_min_size(min, repeats);
+    let shape = RectShape::filled(rect, radius, tint).with_texture(tile.id(), uv);
     painter.add(shape);
 }
 
-/// The lit and shaded edge: a thin line inside the outline, colored by the
-/// way that each part of it faces the lamp.
-fn paint_edge(painter: &egui::Painter, rect: Rect, radius: f32, edge: Edge) {
-    let half = EDGE_WIDTH / 2.0;
+/// The grain, one texel on each pixel, repeated from the panel's corner.
+fn paint_grain(painter: &egui::Painter, rect: Rect, radius: f32) {
+    paint_grain_tinted(painter, rect, radius, Color32::WHITE, [0, 0]);
+}
+
+/// The lit and shaded edge: a thin line of `width` inside the outline, colored
+/// by the way that each part of it faces the lamp.
+pub(super) fn paint_edge_width(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    width: f32,
+    edge: Edge,
+) {
+    let half = width / 2.0;
     let mut points = Vec::new();
     path::rounded_rectangle(
         &mut points,
         rect.shrink(half),
         (radius - half).max(0.0).into(),
     );
-    let stroke = PathStroke::new_uv(EDGE_WIDTH, move |_, point| {
+    let stroke = PathStroke::new_uv(width, move |_, point| {
         let face = facing(box_normal(point, rect, radius));
         if face >= 0.0 {
             edge.toward.gamma_multiply(face)
@@ -308,6 +355,11 @@ fn paint_edge(painter: &egui::Painter, rect: Rect, radius: f32, edge: Edge) {
         }
     });
     painter.add(PathShape::closed_line(points, stroke));
+}
+
+/// The lit and shaded edge with the default panel width.
+fn paint_edge(painter: &egui::Painter, rect: Rect, radius: f32, edge: Edge) {
+    paint_edge_width(painter, rect, radius, EDGE_WIDTH, edge);
 }
 
 /// The grain tile: seeded noise, softened, then given a relief lit from the

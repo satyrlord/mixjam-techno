@@ -1,5 +1,6 @@
 //! The small controls of a mixer strip: the send knob, the switch and text
 //! buttons, the pan slider, and the buttons for EQ, polarity, and bypass.
+use super::super::hardware;
 use super::*;
 
 /// How a mixer control is drawn: on a strip at the strip's scale, with
@@ -182,6 +183,10 @@ fn lamp_face(ui: &mut egui::Ui, rect: Rect, key: &str, short: &str, on: bool) ->
     let response = face(ui, rect, key, 1.0, None);
     let lamp = Pos2::new(rect.left() + 6.0, rect.center().y);
     let label_at = rect.center() + Vec2::new(4.0, 0.0);
+    if theme::hardware() {
+        paint_hardware_lamp_face(ui, &response, rect, lamp, label_at, short, on);
+        return response;
+    }
     if on {
         ui.painter().circle_filled(lamp, 2.0, roles().lamp_on);
         text(ui, label_at, short, 10.0, roles().muted);
@@ -196,6 +201,38 @@ fn lamp_face(ui: &mut egui::Ui, rect: Rect, key: &str, short: &str, on: bool) ->
         struck_text(ui, label_at, short, 10.0, roles().muted);
     }
     response
+}
+
+fn paint_hardware_lamp_face(
+    ui: &egui::Ui,
+    response: &Response,
+    rect: Rect,
+    lamp: Pos2,
+    label_at: Pos2,
+    short: &str,
+    on: bool,
+) {
+    let offset = hardware_pressed_offset(response);
+    hardware::key::led(
+        ui.painter(),
+        lamp + offset,
+        2.2,
+        hardware::key::Lit::Lime,
+        on,
+    );
+    let ink = hardware_ink(false, ui.is_enabled());
+    let at = label_at + offset;
+    if on || !ui.is_enabled() {
+        hardware::key::label(
+            ui,
+            Rect::from_center_size(at, rect.size()),
+            short,
+            10.0,
+            ink,
+        );
+    } else {
+        struck_text(ui, at, short, 10.0, ink);
+    }
 }
 
 /// A switch's checked state, its on/off hint, and its toggle on a click.
@@ -222,7 +259,18 @@ pub(crate) fn bus_solo(ui: &mut egui::Ui, rect: Rect, name: &str, on: &mut bool)
         (None, roles().muted)
     };
     let response = face(ui, rect, &key, 1.0, fill);
-    text(ui, rect.center(), TrackSwitch::Solo.letter(), 11.0, letter);
+    if theme::hardware() {
+        let color = hardware_ink(*on, ui.is_enabled());
+        hardware::key::label(
+            ui,
+            rect.translate(hardware_pressed_offset(&response)),
+            TrackSwitch::Solo.letter(),
+            11.0,
+            color,
+        );
+    } else {
+        text(ui, rect.center(), TrackSwitch::Solo.letter(), 11.0, letter);
+    }
     toggle(
         response,
         &key,
@@ -252,25 +300,26 @@ pub(super) fn bypass_button(ui: &mut egui::Ui, rect: Rect, scale: f32, bypass: &
         scale,
         bypass.then(|| roles().strip_lit),
     );
-    let (lamp, label) = if *bypass {
+    let offset = hardware_pressed_offset(&response);
+    let (lamp, label) = if theme::hardware() {
+        let color = hardware_ink(*bypass, ui.is_enabled());
+        (color, color)
+    } else if *bypass {
         (roles().ink, roles().ink)
     } else {
         (roles().muted, roles().legend)
     };
-    ui.painter().rect_filled(
-        Rect::from_center_size(
-            rect.center_top() + Vec2::new(0.0, 5.0) * scale,
-            Vec2::new(12.0, 2.0) * scale,
-        ),
-        1.0,
-        lamp,
-    );
-    text(
+    paint_lamp_and_label(
         ui,
-        rect.center() + Vec2::new(0.0, 3.0) * scale,
-        "Bypass",
-        10.0 * scale,
-        label,
+        rect,
+        LampLabel {
+            scale,
+            offset,
+            text: "Bypass",
+            size: 10.0 * scale,
+            lamp,
+            ink: label,
+        },
     );
     toggle(
         response,
@@ -385,12 +434,15 @@ pub(super) fn polarity_button(
         scale,
         (*inverted).then(|| roles().strip_lit),
     );
-    let color = if *inverted {
+    let offset = hardware_pressed_offset(&response);
+    let color = if theme::hardware() {
+        hardware_ink(*inverted, ui.is_enabled())
+    } else if *inverted {
         roles().ink
     } else {
         roles().legend
     };
-    polarity_glyph(ui, rect, scale, color);
+    polarity_glyph(ui, rect.translate(offset), scale, color);
     polarity_response(response, name, &key, inverted)
 }
 
@@ -452,27 +504,83 @@ fn button(
     selected: bool,
 ) -> Response {
     let response = face(ui, rect, name, scale, selected.then(|| roles().strip_lit));
-    text(
-        ui,
-        rect.center(),
-        label,
-        10.0 * scale,
-        if selected {
-            roles().ink
-        } else {
-            roles().legend
-        },
-    );
+    if theme::hardware() {
+        let color = hardware_ink(selected, ui.is_enabled());
+        hardware::key::label(
+            ui,
+            rect.translate(hardware_pressed_offset(&response)),
+            label,
+            10.0 * scale,
+            color,
+        );
+    } else {
+        text(
+            ui,
+            rect.center(),
+            label,
+            10.0 * scale,
+            if selected {
+                roles().ink
+            } else {
+                roles().legend
+            },
+        );
+    }
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), name)
     });
     response
 }
 
+fn hardware_pressed_offset(response: &Response) -> Vec2 {
+    if theme::hardware() && response.enabled() && response.is_pointer_button_down_on() {
+        Vec2::Y
+    } else {
+        Vec2::ZERO
+    }
+}
+
+fn hardware_ink(lit: bool, enabled: bool) -> Color32 {
+    if lit {
+        theme::HARDWARE_KEY_INK
+    } else if enabled {
+        theme::HARDWARE_LEGEND
+    } else {
+        theme::HARDWARE_LEGEND_DIM
+    }
+}
+
+fn paint_hardware_face(
+    painter: &egui::Painter,
+    response: &Response,
+    rect: Rect,
+    scale: f32,
+    lit: Option<Color32>,
+) {
+    let radius = (if rect.height() <= 16.0 { 2.0 } else { 3.0 }) * scale;
+    hardware::key::paint(
+        painter,
+        &hardware::key::Key {
+            rect,
+            radius,
+            lit: lit.map(hardware::key::Lit::for_color),
+            hovered: response.hovered(),
+            pressed: response.is_pointer_button_down_on(),
+            focused: response.has_focus(),
+            enabled: response.enabled(),
+            id: response.id,
+        },
+    );
+}
+
 /// A strip button's face, named `name`: `lit` fills it, else it rests dark
 /// and lifts on hover.
 fn face(ui: &mut egui::Ui, rect: Rect, name: &str, scale: f32, lit: Option<Color32>) -> Response {
     let response = ui.interact(rect, ui.id().with(name), Sense::click());
+    if theme::hardware() {
+        paint_hardware_face(ui.painter(), &response, rect, scale, lit);
+        return response;
+    }
     let fill = lit.unwrap_or(if response.hovered() {
         roles().raised
     } else {
@@ -538,6 +646,39 @@ pub(super) fn switch_button(
     clicked
 }
 
+struct LampLabel<'a> {
+    scale: f32,
+    offset: Vec2,
+    text: &'a str,
+    size: f32,
+    lamp: Color32,
+    ink: Color32,
+}
+
+/// Paint a strip key's top lamp bar and centered label below it.
+fn paint_lamp_and_label(ui: &egui::Ui, rect: Rect, spec: LampLabel<'_>) {
+    ui.painter().rect_filled(
+        Rect::from_center_size(
+            rect.center_top() + Vec2::new(0.0, 5.0) * spec.scale + spec.offset,
+            Vec2::new(12.0, 2.0) * spec.scale,
+        ),
+        1.0,
+        spec.lamp,
+    );
+    let center = rect.center() + Vec2::new(0.0, 3.0) * spec.scale + spec.offset;
+    if theme::hardware() {
+        hardware::key::label(
+            ui,
+            Rect::from_center_size(center, rect.size()),
+            spec.text,
+            spec.size,
+            spec.ink,
+        );
+    } else {
+        text(ui, center, spec.text, spec.size, spec.ink);
+    }
+}
+
 /// A strip's switch face: a lamp bar over the letter, both Accent while on.
 fn strip_switch(
     ui: &mut egui::Ui,
@@ -548,36 +689,45 @@ fn strip_switch(
     enabled: bool,
 ) -> Response {
     let response = face(ui, rect, label, scale, None);
-    let ink = if enabled {
+    let offset = hardware_pressed_offset(&response);
+    let ink = if theme::hardware() {
+        if enabled {
+            roles().accent
+        } else {
+            hardware_ink(false, ui.is_enabled())
+        }
+    } else if enabled {
         roles().accent
     } else {
         roles().muted
     };
-    ui.painter().rect_filled(
-        Rect::from_center_size(
-            rect.center_top() + Vec2::new(0.0, 5.0) * scale,
-            Vec2::new(12.0, 2.0) * scale,
-        ),
-        1.0,
-        ink,
-    );
-    text(
+    paint_lamp_and_label(
         ui,
-        rect.center() + Vec2::new(0.0, 3.0) * scale,
-        switch.letter(),
-        11.0 * scale,
-        ink,
+        rect,
+        LampLabel {
+            scale,
+            offset,
+            text: switch.letter(),
+            size: 11.0 * scale,
+            lamp: ink,
+            ink,
+        },
     );
     response
 }
 
 /// `text` with a line through it, for a switch that is off.
 fn struck_text(ui: &egui::Ui, pos: Pos2, value: &str, size: f32, color: Color32) {
+    let family = if theme::hardware() {
+        theme::print_family()
+    } else {
+        egui::FontFamily::Proportional
+    };
     let bounds = ui.painter().text(
         pos,
         Align2::CENTER_CENTER,
         value,
-        FontId::proportional(size),
+        FontId::new(size, family),
         color,
     );
     let y = bounds.center().y;
