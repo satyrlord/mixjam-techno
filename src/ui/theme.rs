@@ -380,7 +380,6 @@ pub(super) fn without_hardware<R>(f: impl FnOnce() -> R) -> R {
 
 /// Whether to paint the hardware material: only inside `with_hardware`, and
 /// only in a flat theme. Aero and Vintage keep their own materials.
-#[cfg(test)]
 pub(super) fn hardware() -> bool {
     HARDWARE.with(Cell::get) && roles().material == Material::Flat
 }
@@ -410,9 +409,12 @@ pub(super) struct HardwareRoles {
     pub display: Color32,
 }
 
+/// The print of Studio's hardware, such as the scale of a knob.
+pub(super) const HARDWARE_LEGEND: Color32 = rgb(206, 209, 208);
+
 #[cfg(test)]
 pub(super) static HARDWARE_ROLES: HardwareRoles = HardwareRoles {
-    legend: rgb(206, 209, 208),
+    legend: HARDWARE_LEGEND,
     legend_dim: rgb(170, 175, 178),
     lit: rgb(190, 232, 96),
     value: rgb(214, 226, 196),
@@ -963,17 +965,45 @@ fn plastic_dial(
     );
 }
 
-/// A rotary face drawn in code. `fraction` turns the pointer through 270
-/// degrees from lower left; `accent` marks the value on Studio and colors the
-/// cap on Aero. `on_light` marks a light surface under the control.
-pub(super) fn dial(
-    painter: &egui::Painter,
-    center: Pos2,
-    radius: f32,
-    fraction: f32,
-    accent: Color32,
-    on_light: bool,
-) {
+/// A rotary face to draw in code.
+pub(super) struct DialFace {
+    pub center: Pos2,
+    pub radius: f32,
+    /// Turns the pointer through 270 degrees from lower left.
+    pub fraction: f32,
+    /// Marks the value on Studio and colors the cap on Aero.
+    pub accent: Color32,
+    /// A light surface is under the control.
+    pub on_light: bool,
+    /// A disabled hardware knob fades its scale and pointer.
+    pub enabled: bool,
+    /// The widget, which keeps the grain of its hardware knob.
+    pub id: egui::Id,
+}
+
+/// Draw a rotary face in the current material. Inside the hardware scope it
+/// is a spun knob with a printed scale, and it has no value arc.
+pub(super) fn dial(painter: &egui::Painter, face: &DialFace) {
+    if hardware() {
+        let knob = super::hardware::knob::Knob {
+            center: face.center,
+            diameter: face.radius * 2.0,
+            fraction: face.fraction,
+            enabled: face.enabled,
+            id: face.id,
+            style: current_knob_style(),
+        };
+        super::hardware::knob::paint(painter, &knob);
+        return;
+    }
+    let DialFace {
+        center,
+        radius,
+        fraction,
+        accent,
+        on_light,
+        ..
+    } = *face;
     let roles = roles();
     let start = -225.0;
     let end = start + 270.0 * fraction.clamp(0.0, 1.0);

@@ -1860,7 +1860,7 @@ dependencies = [
 
 [[package]]
 name = "mixjam-techno"
-version = "1.160.0"
+version = "1.161.0"
 dependencies = [
  "cpal",
  "deunicode",

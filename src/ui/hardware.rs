@@ -4,11 +4,19 @@
 //!
 //! One lamp at the upper left lights every part (`lamp`). Each part is a
 //! seeded image, made once for each size and variant, and kept (`texture`).
+#[path = "hardware/knob.rs"]
+pub(super) mod knob;
 #[path = "hardware/lamp.rs"]
 mod lamp;
 #[path = "hardware/texture.rs"]
 mod texture;
 
+#[cfg(test)]
+#[path = "hardware/knob_tests.rs"]
+mod knob_tests;
+#[cfg(test)]
+#[path = "hardware/raster.rs"]
+mod raster;
 #[cfg(test)]
 #[path = "hardware/tests.rs"]
 mod tests;

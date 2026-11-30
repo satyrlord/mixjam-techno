@@ -38,8 +38,6 @@ mod form;
 mod fx;
 #[path = "ui/grain.rs"]
 mod grain;
-// Tests only until the first hardware painter uses it.
-#[cfg(test)]
 #[path = "ui/hardware.rs"]
 mod hardware;
 #[path = "ui/help.rs"]

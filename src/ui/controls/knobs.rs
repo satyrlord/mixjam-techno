@@ -187,10 +187,11 @@ fn rotary_accesskit_input(ui: &egui::Ui, id: egui::Id, value: &mut f64, spec: &R
 }
 
 fn rotary_ring(ui: &egui::Ui, response: &Response, center: Pos2, radius: f32, on_light: bool) {
-    if !response.enabled() {
+    // A disabled hardware knob fades its own scale and pointer instead.
+    if !response.enabled() && !theme::hardware() {
         ui.painter()
             .circle_filled(center, radius + 1.0, Color32::from_black_alpha(100));
-    } else if response.has_focus() || response.hovered() {
+    } else if response.enabled() && (response.has_focus() || response.hovered()) {
         let width = if response.has_focus() {
             2.0_f32
         } else {
@@ -235,11 +236,15 @@ fn rotary_paint(ui: &egui::Ui, response: &Response, rect: Rect, fraction: f32) {
     }
     theme::dial(
         ui.painter(),
-        center,
-        radius,
-        fraction,
-        print_color(ui),
-        on_light,
+        &theme::DialFace {
+            center,
+            radius,
+            fraction,
+            accent: print_color(ui),
+            on_light,
+            enabled: response.enabled(),
+            id: response.id,
+        },
     );
     rotary_ring(ui, response, center, radius, on_light);
 }
