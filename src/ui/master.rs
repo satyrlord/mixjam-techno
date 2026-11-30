@@ -13,6 +13,8 @@ use mixjam_techno::application::{
 mod board;
 #[path = "master/deep_edit.rs"]
 mod deep_edit;
+#[path = "master/dial_row.rs"]
+pub(super) mod dial_row;
 #[path = "master/dials.rs"]
 mod dials;
 #[path = "master/enclosure.rs"]
@@ -30,6 +32,7 @@ mod units;
 use board::*;
 pub(super) use board::{bypass_switch, preset_selector, show, status};
 pub(super) use deep_edit::{DEEP_EDIT_TITLE, show_deep_edit};
+pub(super) use dial_row::{DialCell, DialRow, dial_group, dial_row};
 use dials::*;
 pub(super) use dials::{COMPACT_WELL, Dial, Format, compact_dial, decimal, dial};
 use enclosure::*;

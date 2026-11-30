@@ -1,7 +1,7 @@
 //! The lane header's own parts: the derived lane name and the small pan knob.
 //! The song stores no lane names, so a lane is named after the sound family of
 //! its first clip.
-use super::mixer::{FaderRange, gain_keys, gain_semantics};
+use super::mixer::{FaderRange, fader_pointer, gain_keys, gain_semantics};
 use super::*;
 
 /// The lane header's width.
@@ -165,38 +165,11 @@ pub(super) fn clip_fader(ui: &mut egui::Ui, rect: Rect, name: &str, gain: &mut f
     );
     let rail = rect.shrink2(Vec2::new(4.0, 0.0));
     let dragged = controls::primary_dragged(ui, &response);
-    let pointer_edit = clip_fader_pointer(ui, &response, rail, dragged, gain);
+    let pointer_edit = fader_pointer(ui, &response, rail, dragged, range, true, gain);
     let adjusted = gain_keys(ui, &response, gain, range);
     paint_clip_fader(ui, rect, rail, *gain, &response, dragged);
     gain_semantics(ui, response, name, before, *gain, range);
     before != *gain || pointer_edit || adjusted
-}
-
-fn clip_fader_pointer(
-    ui: &egui::Ui,
-    response: &Response,
-    rail: Rect,
-    dragged: bool,
-    gain: &mut f32,
-) -> bool {
-    let range = FaderRange::Clip;
-    let pointer = if dragged {
-        controls::drag_position(ui, response)
-    } else {
-        response
-            .interact_pointer_pos()
-            .filter(|_| controls::primary_clicked(ui, response))
-    };
-    if let Some(pos) = pointer {
-        let fine = ui.input(|input| input.modifiers.shift);
-        let fraction = if fine && dragged {
-            range.fraction(*gain) + ui.input(|input| input.pointer.delta().x) / rail.width() * 0.1
-        } else {
-            (pos.x - rail.left()) / rail.width()
-        };
-        *gain = range.gain(fraction);
-    }
-    pointer.is_some()
 }
 
 fn paint_clip_fader(

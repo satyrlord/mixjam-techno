@@ -175,6 +175,7 @@ pub(super) fn tape_speed_dial(
         },
         format: Format::Speed,
         choices: &[15.0, 30.0],
+        size: controls::DialSize::Legacy,
     };
     match compact_well {
         Some(well) => compact_dial(ui, positions, &mut speed, spec, on, well),
@@ -220,6 +221,7 @@ fn card_hero_dials(
                 range: knob.range(),
                 format,
                 choices: &[],
+                size: controls::DialSize::Legacy,
             },
             on,
         );

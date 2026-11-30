@@ -808,6 +808,7 @@ pub(super) fn synced_time_dial(
             decimals: 0,
             logarithmic: false,
             choices: &steps,
+            size: controls::DialSize::Legacy,
         },
     );
     let hint = "Turn to step the note length. Double-click to reset.";

@@ -129,6 +129,7 @@ pub(super) fn trim_dial(
             range: Knob::Trim.range(),
             format,
             choices: &[],
+            size: controls::DialSize::Legacy,
         },
         true,
     );
@@ -202,20 +203,7 @@ pub(super) fn over_control(
     if response.clicked() {
         lamps.over = false;
     }
-    led(
-        ui,
-        over.left_center() + Vec2::new(9.0, 0.0),
-        5.0,
-        lamps.over,
-        roles().lamp_peak,
-    );
-    ui.painter().text(
-        over.left_center() + Vec2::new(20.0, 0.0),
-        Align2::LEFT_CENTER,
-        "OVER",
-        FontId::proportional(10.5),
-        legend,
-    );
+    paint_over_lamp(ui, over, lamps.over, legend);
     if response.has_focus() {
         ui.painter().rect_stroke(
             over.expand(1.0),
@@ -236,6 +224,40 @@ pub(super) fn over_control(
         "{state} Lights when the output's true peak passes {OVER_DBTP:.0} dBTP, and stays lit \
          until you click it."
     ));
+}
+
+fn paint_over_lamp(ui: &egui::Ui, over: Rect, lit: bool, legend: Color32) {
+    if theme::hardware() {
+        super::super::hardware::key::led(
+            ui.painter(),
+            over.left_center() + Vec2::new(9.0, 0.0),
+            4.0,
+            super::super::hardware::key::Lit::Coral,
+            lit,
+        );
+        super::super::hardware::panel::print(
+            ui.painter(),
+            over.left_center() + Vec2::new(20.0, 0.0),
+            Align2::LEFT_CENTER,
+            "OVER",
+            theme::HARDWARE_LEGEND,
+        );
+        return;
+    }
+    led(
+        ui,
+        over.left_center() + Vec2::new(9.0, 0.0),
+        5.0,
+        lit,
+        roles().lamp_peak,
+    );
+    ui.painter().text(
+        over.left_center() + Vec2::new(20.0, 0.0),
+        Align2::LEFT_CENTER,
+        "OVER",
+        FontId::proportional(10.5),
+        legend,
+    );
 }
 
 fn output_readouts(ui: &egui::Ui, rect: Rect, reading: &MeterReading, live: bool) {
@@ -385,6 +407,13 @@ pub(in super::super) fn strip_meter(
         ui.ctx().request_repaint_after(metering.repaint_delay());
     }
     peak_bar(ui, bar, reading, live, false);
+    if theme::hardware() {
+        super::super::hardware::display::glass(
+            ui,
+            bar,
+            super::super::hardware::display::WELL_RADIUS,
+        );
+    }
     let peak = if reading.true_peak_max.is_finite() {
         format!("Peak {} dBTP", show_level(reading.true_peak_max))
     } else {
@@ -392,13 +421,7 @@ pub(in super::super) fn strip_meter(
     };
     let hot = reading.true_peak_max > OVER_DBTP;
     let response = ui.interact(readout, ui.id().with("master-peak"), Sense::hover());
-    ui.painter().text(
-        readout.center(),
-        Align2::CENTER_CENTER,
-        &peak,
-        FontId::proportional(11.0),
-        ink,
-    );
+    paint_strip_peak_readout(ui, readout, &peak, hot, ink);
     response.hover_hint(format!(
         "{peak}{}. The highest true peak of the playback so far, after the master \
          pedalboard. Mastering shows the full meters.",
@@ -411,6 +434,34 @@ pub(in super::super) fn strip_meter(
     let mut lamps = Lamps::load(ui.ctx());
     over_control(ui, over, "Master clear OVER", reading, &mut lamps, ink);
     lamps.store(ui.ctx());
+}
+
+fn paint_strip_peak_readout(ui: &egui::Ui, readout: Rect, peak: &str, hot: bool, ink: Color32) {
+    if !theme::hardware() {
+        ui.painter().text(
+            readout.center(),
+            Align2::CENTER_CENTER,
+            peak,
+            FontId::proportional(11.0),
+            ink,
+        );
+        return;
+    }
+    let radius = super::super::hardware::display::WELL_RADIUS;
+    super::super::hardware::display::recess(ui.painter(), readout, radius);
+    let color = if hot {
+        theme::HARDWARE_AMBER
+    } else {
+        theme::HARDWARE_VALUE
+    };
+    ui.painter().text(
+        readout.center(),
+        Align2::CENTER_CENTER,
+        peak,
+        FontId::new(10.0, theme::value_family()),
+        color,
+    );
+    super::super::hardware::display::glass(ui, readout, radius);
 }
 
 fn peak_bar(ui: &egui::Ui, peak: Rect, reading: &MeterReading, live: bool, labels: bool) {
@@ -453,6 +504,14 @@ fn peak_bar(ui: &egui::Ui, peak: Rect, reading: &MeterReading, live: bool, label
 
 /// A meter's dark track.
 fn bar(ui: &egui::Ui, rect: Rect) {
+    if theme::hardware() {
+        super::super::hardware::display::recess(
+            ui.painter(),
+            rect,
+            super::super::hardware::display::WELL_RADIUS,
+        );
+        return;
+    }
     ui.painter().rect_filled(rect, 2.0, roles().ink);
     ui.painter().rect_stroke(
         rect,

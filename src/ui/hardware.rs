@@ -6,6 +6,8 @@
 //! seeded image, made once for each size and variant, and kept (`texture`).
 #[path = "hardware/display.rs"]
 pub(super) mod display;
+#[path = "hardware/fader.rs"]
+pub(super) mod fader;
 #[path = "hardware/key.rs"]
 pub(super) mod key;
 #[path = "hardware/knob.rs"]
@@ -21,6 +23,9 @@ mod texture;
 #[path = "hardware/display_tests.rs"]
 mod display_tests;
 #[cfg(test)]
+#[path = "hardware/fader_tests.rs"]
+mod fader_tests;
+#[cfg(test)]
 #[path = "hardware/key_tests.rs"]
 mod key_tests;
 #[cfg(test)]
@@ -31,7 +36,7 @@ mod knob_tests;
 mod panel_tests;
 #[cfg(test)]
 #[path = "hardware/raster.rs"]
-mod raster;
+pub(super) mod raster;
 #[cfg(test)]
 #[path = "hardware/tests.rs"]
 mod tests;

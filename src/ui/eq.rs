@@ -1,4 +1,4 @@
-//! The 3-theme Channel Strip floating window (`736x500 pt`) for a single
+//! The 3-theme Channel Strip floating window (`736x520 pt`) for a single
 //! track (`Track 1..64 EQ`): track switcher, live response/transfer/GR scopes,
 //! and grouped hardware bays (`EQ`, `Drive`, `Compressor & Stereo`,
 //! `Filter & Ducker`).
@@ -18,11 +18,11 @@ mod scopes;
 pub(super) use scopes::response_curve;
 
 const CONTENT_W: f32 = 736.0;
-const CONTENT_H: f32 = 500.0;
+const CONTENT_H: f32 = 520.0;
 const HEADER_H: f32 = 26.0;
-const SCOPE_H: f32 = 108.0;
-const EQ_BAY_H: f32 = 124.0;
-const ROW2_BAY_H: f32 = 220.0;
+const SCOPE_H: f32 = 104.0;
+const EQ_BAY_H: f32 = 144.0;
+const ROW2_BAY_H: f32 = 226.0;
 const GAP: f32 = 8.0;
 
 /// Track settings edited by the Channel Strip window.
@@ -85,6 +85,7 @@ impl MixJamApp {
         dialog::window(&name)
             .open(&mut open)
             .palette(controls::Palette::Utility)
+            .hardware()
             .default_width(CONTENT_W + 36.0 + scrollbar)
             .default_height(CONTENT_H + 20.0)
             .constrain_to(viewport)
@@ -157,44 +158,58 @@ fn show_strip(
     let header_event = header_bar(ui, header_rect, name, track, &mut draft, filter_active);
 
     let scope_y = header_rect.bottom() + 6.0;
-    let eq_scope =
-        Rect::from_min_size(Pos2::new(bounds.left(), scope_y), Vec2::new(328.0, SCOPE_H));
-    let drv_scope = Rect::from_min_size(
-        Pos2::new(eq_scope.right() + GAP, scope_y),
-        Vec2::new(192.0, SCOPE_H),
-    );
-    let gr_scope = Rect::from_min_size(
-        Pos2::new(drv_scope.right() + GAP, scope_y),
-        Vec2::new(200.0, SCOPE_H),
-    );
-    scopes::response_curve(ui, eq_scope, &draft.eq, name);
-    scopes::drive_scope(ui, drv_scope, &draft.drive, track);
-    dynamics.show(ui, gr_scope, track);
+    if theme::hardware() {
+        let scopes_rect = Rect::from_min_size(
+            Pos2::new(bounds.left(), scope_y),
+            Vec2::new(CONTENT_W, SCOPE_H),
+        );
+        scopes::shared_display(ui, scopes_rect, name, track, &draft, dynamics);
+    } else {
+        let eq_scope =
+            Rect::from_min_size(Pos2::new(bounds.left(), scope_y), Vec2::new(328.0, SCOPE_H));
+        let drv_scope = Rect::from_min_size(
+            Pos2::new(eq_scope.right() + GAP, scope_y),
+            Vec2::new(192.0, SCOPE_H),
+        );
+        let gr_scope = Rect::from_min_size(
+            Pos2::new(drv_scope.right() + GAP, scope_y),
+            Vec2::new(200.0, SCOPE_H),
+        );
+        scopes::response_curve(ui, eq_scope, &draft.eq, name);
+        scopes::drive_scope(ui, drv_scope, &draft.drive, track);
+        dynamics.show(ui, gr_scope, track);
+    }
+    let scope_bottom = scope_y + SCOPE_H;
 
     let mut flags = bays::EditFlags {
         turned: false,
         switched: false,
     };
     let eq_bay_rect = Rect::from_min_size(
-        Pos2::new(bounds.left(), eq_scope.bottom() + GAP),
+        Pos2::new(bounds.left(), scope_bottom + GAP),
         Vec2::new(CONTENT_W, EQ_BAY_H),
     );
     flags.merge(bays::eq_bay(ui, eq_bay_rect, name, &mut draft));
 
-    let row2_y = eq_bay_rect.bottom() + GAP;
+    let row2_y = eq_bay_rect.bottom() + 6.0;
     let drv_rect = Rect::from_min_size(
         Pos2::new(bounds.left(), row2_y),
-        Vec2::new(188.0, ROW2_BAY_H),
+        Vec2::new(186.0, ROW2_BAY_H),
     );
     let cmp_rect = Rect::from_min_size(
         Pos2::new(drv_rect.right() + GAP, row2_y),
-        Vec2::new(280.0, ROW2_BAY_H),
+        Vec2::new(274.0, ROW2_BAY_H),
     );
     let duk_rect = Rect::from_min_size(
         Pos2::new(cmp_rect.right() + GAP, row2_y),
-        Vec2::new(252.0, ROW2_BAY_H),
+        Vec2::new(260.0, ROW2_BAY_H),
     );
-    if theme::roles().material == theme::Material::Metal {
+    if theme::hardware() {
+        let groove_y = (row2_y + 5.0)..=(drv_rect.bottom() - 8.0);
+        hardware::panel::groove_h(ui.painter(), bounds.left()..=bounds.right(), row2_y - 3.0);
+        hardware::panel::groove_v(ui.painter(), drv_rect.right() + GAP * 0.5, groove_y.clone());
+        hardware::panel::groove_v(ui.painter(), cmp_rect.right() + GAP * 0.5, groove_y);
+    } else if theme::roles().material == theme::Material::Metal {
         paint_modular_routing_traces(ui.painter(), eq_bay_rect, drv_rect, cmp_rect, duk_rect);
     }
 
@@ -283,67 +298,57 @@ fn the_filter_lamp_lights_for_the_lane_resonance_and_slope() {
     assert!(header_leds(&flat, false).iter().all(|(_, on, _)| !on));
 }
 
-fn header_bar(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    name: &str,
-    track: usize,
-    draft: &mut Channel,
-    filter_active: bool,
-) -> Option<WindowEvent> {
-    let prev_rect = Rect::from_min_size(rect.min, Vec2::new(26.0, 24.0));
-    let prev_name = format!("{name} previous track");
-    let prev_resp = controls::button_at(
-        ui,
-        prev_rect,
-        &prev_name,
-        "<",
-        controls::ButtonRole::Secondary,
-        track > 0,
-    );
-    if name_control(prev_resp, &prev_name)
-        .hover_hint("Switch Channel Strip to the previous track.")
-        .clicked()
-    {
-        return Some(WindowEvent::SelectTrack(track - 1));
-    }
-
-    let badge_rect = Rect::from_min_size(
-        Pos2::new(prev_rect.right() + 4.0, rect.top()),
-        Vec2::new(68.0, 24.0),
-    );
-    controls::well(ui, badge_rect);
+fn track_badge(ui: &egui::Ui, rect: Rect, track: usize) {
+    controls::well(ui, rect);
+    let (font, color) = if theme::hardware() {
+        (
+            FontId::new(12.0, theme::value_family()),
+            theme::HARDWARE_VALUE,
+        )
+    } else {
+        (FontId::proportional(11.0), roles().legend)
+    };
     ui.painter().text(
-        badge_rect.center(),
+        rect.center(),
         Align2::CENTER_CENTER,
         format!("Track {}", track + 1),
-        FontId::proportional(11.0),
-        roles().legend,
+        font,
+        color,
     );
+}
 
-    let next_rect = Rect::from_min_size(
-        Pos2::new(badge_rect.right() + 4.0, rect.top()),
-        Vec2::new(26.0, 24.0),
-    );
-    let next_name = format!("{name} next track");
-    let next_resp = controls::button_at(
-        ui,
-        next_rect,
-        &next_name,
-        ">",
-        controls::ButtonRole::Secondary,
-        track + 1 < TRACK_COUNT,
-    );
-    if name_control(next_resp, &next_name)
-        .hover_hint("Switch Channel Strip to the next track.")
-        .clicked()
-    {
-        return Some(WindowEvent::SelectTrack(track + 1));
+fn paint_header_leds(ui: &egui::Ui, rect: Rect, led_x0: f32, draft: &Channel, filter_active: bool) {
+    let leds = header_leds(draft, filter_active);
+    if theme::hardware() {
+        let painter = ui.painter();
+        let names = ["EQ", "Drive", "Comp", "Width", "Filter", "Duck"];
+        for (idx, ((_, on, _), label)) in leds.into_iter().zip(names).enumerate() {
+            let lx = led_x0 + idx as f32 * 60.0;
+            let cy = rect.center().y;
+            hardware::key::led(
+                painter,
+                Pos2::new(lx, cy),
+                2.6,
+                hardware::key::Lit::Lime,
+                on,
+            );
+            let color = if on {
+                theme::HARDWARE_LEGEND
+            } else {
+                theme::HARDWARE_LEGEND_DIM
+            };
+            hardware::panel::print(
+                painter,
+                Pos2::new(lx + 8.0, cy),
+                Align2::LEFT_CENTER,
+                label,
+                color,
+            );
+        }
+        return;
     }
-
     let r = roles();
-    let led_x0 = next_rect.right() + 14.0;
-    for (idx, (tag, on, color)) in header_leds(draft, filter_active).into_iter().enumerate() {
+    for (idx, (tag, on, color)) in leds.into_iter().enumerate() {
         let chip = Rect::from_min_size(
             Pos2::new(led_x0 + idx as f32 * 44.0, rect.top() + 2.0),
             Vec2::new(40.0, 20.0),
@@ -362,17 +367,78 @@ fn header_bar(
             if on { r.legend } else { r.disabled_text },
         );
     }
+}
+
+fn header_bar(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    name: &str,
+    track: usize,
+    draft: &mut Channel,
+    filter_active: bool,
+) -> Option<WindowEvent> {
+    let hw = theme::hardware();
+    let (gap, badge_w, reset_w) = (6.0, 160.0, 66.0);
+    let prev_rect = Rect::from_min_size(rect.min, Vec2::new(26.0, 24.0));
+    let prev_name = format!("{name} previous track");
+    let prev_resp = controls::button_at(
+        ui,
+        prev_rect,
+        &prev_name,
+        "<",
+        controls::ButtonRole::Secondary,
+        track > 0,
+    );
+    if name_control(prev_resp, &prev_name)
+        .hover_hint("Switch Channel Strip to the previous track.")
+        .clicked()
+    {
+        return Some(WindowEvent::SelectTrack(track - 1));
+    }
+
+    let badge_rect = Rect::from_min_size(
+        Pos2::new(
+            prev_rect.right() + gap,
+            rect.top() + if hw { 2.0 } else { 0.0 },
+        ),
+        Vec2::new(badge_w, if hw { 20.0 } else { 24.0 }),
+    );
+    track_badge(ui, badge_rect, track);
+
+    let next_rect = Rect::from_min_size(
+        Pos2::new(badge_rect.right() + gap, rect.top()),
+        Vec2::new(26.0, 24.0),
+    );
+    let next_name = format!("{name} next track");
+    let next_resp = controls::button_at(
+        ui,
+        next_rect,
+        &next_name,
+        ">",
+        controls::ButtonRole::Secondary,
+        track + 1 < TRACK_COUNT,
+    );
+    if name_control(next_resp, &next_name)
+        .hover_hint("Switch Channel Strip to the next track.")
+        .clicked()
+    {
+        return Some(WindowEvent::SelectTrack(track + 1));
+    }
+
+    let led_x0 = next_rect.right() + if hw { 42.0 } else { 14.0 };
+    paint_header_leds(ui, rect, led_x0, draft, filter_active);
 
     let reset_name = format!("Reset {name}");
     let reset_rect = Rect::from_min_size(
-        Pos2::new(rect.right() - 80.0, rect.top()),
-        Vec2::new(80.0, 24.0),
+        Pos2::new(rect.right() - reset_w, rect.top()),
+        Vec2::new(reset_w, 24.0),
     );
+    let reset_label = if hw { "RESET" } else { "Reset" };
     let reset_resp = controls::button_at(
         ui,
         reset_rect,
         &reset_name,
-        "Reset",
+        reset_label,
         controls::ButtonRole::Secondary,
         true,
     );

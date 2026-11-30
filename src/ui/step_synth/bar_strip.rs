@@ -2,6 +2,7 @@
 //! it into view and marks it in the loop or playing; the scale with
 //! Randomise; and, at the right, the bar actions. Hairlines part the groups.
 //! A narrow strip keeps every control and shows Listen and Randomise as icons.
+use super::super::hardware;
 use super::*;
 
 /// The strip's measures at its width.
@@ -52,8 +53,12 @@ pub(super) fn bar_strip(
     action
 }
 
-/// A hairline between two groups, on a pixel's centre.
+/// A hairline or hardware groove between two groups, on a pixel's centre.
 fn divider(ui: &egui::Ui, rect: Rect, x: f32) {
+    if theme::hardware() {
+        hardware::panel::groove_v(ui.painter(), x, rect.top() + 4.0..=rect.bottom() - 4.0);
+        return;
+    }
     let x = egui::emath::GuiRounding::round_to_pixel_center(x, ui.ctx().pixels_per_point());
     ui.painter().line_segment(
         [
@@ -62,6 +67,47 @@ fn divider(ui: &egui::Ui, rect: Rect, x: f32) {
         ],
         Stroke::new(1.0_f32, roles().tool_edge),
     );
+}
+
+fn paint_bar_markings(
+    ui: &egui::Ui,
+    cell: Rect,
+    in_view: bool,
+    selected: bool,
+    looped: f32,
+    playing: bool,
+) {
+    let hw = theme::hardware();
+    let accent = if hw {
+        theme::HARDWARE_LIT
+    } else {
+        controls::Palette::Olive.accent()
+    };
+    if in_view && !selected {
+        // The other bars in view keep a faint outline.
+        ui.painter().rect_stroke(
+            cell.shrink(2.0).translate(Vec2::new(0.0, -1.0)),
+            3.0,
+            Stroke::new(1.0_f32, accent.gamma_multiply(0.55)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    // The loop mark under the bar: full when the whole bar plays.
+    if looped > 0.0 {
+        let mark = Rect::from_min_size(
+            cell.left_bottom() + Vec2::new(2.0, 2.0),
+            Vec2::new((cell.width() - 4.0) * looped, 3.0),
+        );
+        ui.painter().rect_filled(mark, 1.0, accent);
+    }
+    if playing {
+        let dot = cell.right_top() + Vec2::new(-6.0, 6.0);
+        if hw {
+            hardware::key::led(ui.painter(), dot, 3.0, hardware::key::Lit::Lime, true);
+        } else {
+            ui.painter().circle_filled(dot, 3.0, roles().coral);
+        }
+    }
 }
 
 /// A key per bar from `x`. Returns where the group ends.
@@ -82,48 +128,85 @@ fn bar_keys(
             Pos2::new(x + bar as f32 * (bar_width + 4.0), rect.top()),
             Vec2::new(bar_width, 28.0),
         );
-        let in_view = bar / bars == *view_bar / bars;
         let name = format!("View bar {}", bar + 1);
+        let selected = bar == *view_bar;
         let response = key(
             ui,
             cell,
             Key {
-                selected: Some(bar == *view_bar),
+                selected: Some(selected),
                 ..Key::new(&name, &format!("{}", bar + 1))
             },
         )
         .hover_hint(&name);
-        if in_view && bar != *view_bar {
-            // The other bars in view keep a faint outline.
-            ui.painter().rect_stroke(
-                cell.shrink(2.0).translate(Vec2::new(0.0, -1.0)),
-                3.0,
-                Stroke::new(
-                    1.0_f32,
-                    controls::Palette::Olive.accent().gamma_multiply(0.55),
-                ),
-                egui::StrokeKind::Inside,
-            );
-        }
+        paint_bar_markings(
+            ui,
+            cell,
+            bar / bars == *view_bar / bars,
+            selected,
+            pattern::bar_in_loop(length, bar),
+            playing.is_some_and(|step| step / BAR == bar),
+        );
         if response.clicked() {
             *view_bar = bar;
         }
-        // The loop mark under the bar: full when the whole bar plays.
-        let looped = pattern::bar_in_loop(length, bar);
-        if looped > 0.0 {
-            let mark = Rect::from_min_size(
-                cell.left_bottom() + Vec2::new(2.0, 2.0),
-                Vec2::new((cell.width() - 4.0) * looped, 3.0),
-            );
-            ui.painter()
-                .rect_filled(mark, 1.0, controls::Palette::Olive.accent());
-        }
-        if playing.is_some_and(|step| step / BAR == bar) {
-            ui.painter()
-                .circle_filled(cell.right_top() + Vec2::new(-6.0, 6.0), 3.0, roles().coral);
-        }
     }
     x + pattern::BARS as f32 * bar_width + 12.0
+}
+
+fn scale_combo(ui: &mut egui::Ui, width: f32, state: &mut StepSynthState, editor: &mut Editor) {
+    let response = egui::ComboBox::from_id_salt("step-synth-scale")
+        .selected_text(state.scale.label())
+        .width(width)
+        .truncate()
+        // The list is short, so it shows all its rows.
+        .height(f32::INFINITY)
+        .show_ui(ui, |ui| {
+            theme::without_hardware(|| {
+                for scale in pattern::Scale::ALL {
+                    // A choice closes the list, also for an agent.
+                    if ui
+                        .selectable_value(&mut state.scale, scale, scale.label())
+                        .clicked()
+                    {
+                        editor.edit("the scale change");
+                        ui.close();
+                    }
+                }
+            });
+        })
+        .response;
+    name_control(response, "Scale").hover_hint(format!(
+        "Scale: {}. It shades the pitch rows, and Randomise writes in it. \
+         Every note stays playable.",
+        state.scale.label()
+    ));
+}
+
+fn root_combo(ui: &mut egui::Ui, width: f32, state: &mut StepSynthState, editor: &mut Editor) {
+    let ctx = ui.ctx().clone();
+    let roots = egui::ComboBox::from_id_salt("step-synth-root")
+        .selected_text(pattern::ROOTS[usize::from(state.root % 12)])
+        .width(width)
+        .height(f32::INFINITY);
+    // The 12 rows are taller than egui's limit for a new menu.
+    let response = view::tall_menu(&ctx, || {
+        roots.show_ui(ui, |ui| {
+            theme::without_hardware(|| {
+                for (root, name) in pattern::ROOTS.iter().enumerate() {
+                    if ui
+                        .selectable_value(&mut state.root, root as u8, *name)
+                        .clicked()
+                    {
+                        editor.edit("the root change");
+                        ui.close();
+                    }
+                }
+            });
+        })
+    })
+    .response;
+    name_control(response, "Scale root").hover_hint("The scale's root. A is the source pitch.");
 }
 
 /// Scale, its root, and Randomise from `x`. The scale shades the rows
@@ -141,9 +224,9 @@ fn scale_group(
     } else {
         // Narrow enough to leave room for Fill; the list truncates, and its
         // tooltip names the scale.
-        (80.0, 42.0)
+        (74.0, 44.0)
     };
-    ui.scope_builder(
+    let combos = ui.scope_builder(
         egui::UiBuilder::new().max_rect(Rect::from_min_size(
             Pos2::new(x, rect.top() + 1.0),
             Vec2::new(scale_width + 4.0 + root_width, 26.0),
@@ -151,57 +234,21 @@ fn scale_group(
         |ui| {
             form_style(ui);
             ui.spacing_mut().item_spacing.x = 4.0;
+            if !strip.wide {
+                ui.spacing_mut().button_padding.x = 5.0;
+            }
             ui.horizontal(|ui| {
-                let response = egui::ComboBox::from_id_salt("step-synth-scale")
-                    .selected_text(state.scale.label())
-                    .width(scale_width)
-                    .truncate()
-                    // The list is short, so it shows all its rows.
-                    .height(f32::INFINITY)
-                    .show_ui(ui, |ui| {
-                        for scale in pattern::Scale::ALL {
-                            // A choice closes the list, also for an agent.
-                            if ui
-                                .selectable_value(&mut state.scale, scale, scale.label())
-                                .clicked()
-                            {
-                                editor.edit("the scale change");
-                                ui.close();
-                            }
-                        }
-                    })
-                    .response;
-                name_control(response, "Scale").hover_hint(format!(
-                    "Scale: {}. It shades the pitch rows, and Randomise writes in it. \
-                     Every note stays playable.",
-                    state.scale.label()
-                ));
-                let ctx = ui.ctx().clone();
-                let roots = egui::ComboBox::from_id_salt("step-synth-root")
-                    .selected_text(pattern::ROOTS[usize::from(state.root % 12)])
-                    .width(root_width)
-                    .height(f32::INFINITY);
-                // The 12 rows are taller than egui's limit for a new menu.
-                let response = view::tall_menu(&ctx, || {
-                    roots.show_ui(ui, |ui| {
-                        for (root, name) in pattern::ROOTS.iter().enumerate() {
-                            if ui
-                                .selectable_value(&mut state.root, root as u8, *name)
-                                .clicked()
-                            {
-                                editor.edit("the root change");
-                                ui.close();
-                            }
-                        }
-                    })
-                })
-                .response;
-                name_control(response, "Scale root")
-                    .hover_hint("The scale's root. A is the source pitch.");
+                scale_combo(ui, scale_width, state, editor);
+                root_combo(ui, root_width, state, editor);
             });
         },
     );
-    let x = x + scale_width + 4.0 + root_width + 4.0;
+    let x = combos
+        .response
+        .rect
+        .right()
+        .max(x + scale_width + 4.0 + root_width)
+        + 4.0;
     if key(
         ui,
         Rect::from_min_size(

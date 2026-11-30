@@ -6,11 +6,12 @@ notes have their own page.
 ## Pitch grid and scale
 
 The grid shows 25 rows: +12 through -12 semitones around the octave in view.
-The row 0, in olive with a tick at the gutter, is the source pitch. The grid
-opens on the octave nearest the middle of the notes. It goes there
-again after a load or Randomise. The − and + keys beside the step ruler show
-the octave between them. These keys and Page Up and Page Down move the view
-one octave at a time, within three octaves up or down. A note outside the rows
+Row 0 marks the source pitch with a tick at the gutter. It is lime in Studio
+and olive in Aero and Vintage. The grid opens on the octave nearest the middle
+of the notes. It goes there again after a load or Randomise. The − and + keys
+beside the step ruler show the octave between them. Use these keys or Page Up
+and Page Down to move the view one octave at a time, within three octaves up
+or down. A note outside the rows
 marks the top or bottom edge of the grid in coral. Every note stays valid in
 the -48 through +48 range.
 

@@ -281,19 +281,23 @@ pub(crate) fn well(ui: &egui::Ui, rect: Rect) {
 }
 
 pub(crate) fn status_well(ui: &egui::Ui, rect: Rect, error: bool) {
-    well(ui, rect);
     if theme::hardware() {
-        // A display edge stays dark; only an error draws a line in it.
+        // Keep idle hardware status quiet on the panel; reserve a glass well
+        // and coral border for errors and missing audio.
         if error {
+            well(ui, rect);
             ui.painter().rect_stroke(
                 rect,
                 display::WELL_RADIUS,
                 Stroke::new(1.0_f32, theme::HARDWARE_CORAL),
                 egui::StrokeKind::Inside,
             );
+        } else {
+            hardware::groove_h(ui.painter(), rect.left()..=rect.right(), rect.top());
         }
         return;
     }
+    well(ui, rect);
     let edge = if error {
         roles().coral
     } else {

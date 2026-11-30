@@ -16,12 +16,14 @@ mod gain;
 mod material;
 #[path = "mixer/strips.rs"]
 mod strips;
+#[cfg(test)]
+pub(super) use buttons::pan_slider;
 use buttons::*;
 pub(super) use buttons::{LIMITER_HINT, Look, bus_solo, bus_switches};
 use gain::*;
-pub(super) use gain::{FaderRange, gain_keys, gain_semantics};
+pub(super) use gain::{FaderRange, fader_pointer, gain_keys, gain_semantics};
 #[cfg(test)]
-pub(super) use gain::{GAIN_FINE_STEP_DB, GAIN_STEP_DB, useful_taper_span};
+pub(super) use gain::{GAIN_FINE_STEP_DB, GAIN_STEP_DB, gain_rail, useful_taper_span};
 pub(super) use material::card_surface;
 use material::*;
 pub(super) use strips::{MasterState, show};

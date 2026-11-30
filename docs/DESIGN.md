@@ -100,10 +100,10 @@ typography:
     fontWeight: 500
     lineHeight: 1.21
   print:
-    fontFamily: "Barlow Condensed"
+    fontFamily: "Inter"
     fontSize: "12px"
-    fontWeight: 600
-    lineHeight: 1.0
+    fontWeight: 500
+    lineHeight: 1.21
   value:
     fontFamily: "Cascadia Mono"
     fontSize: "11px"
@@ -210,8 +210,9 @@ MixJam Techno is a native desktop studio for Windows, built in Rust
 main work area. Docked panels hold the transport, the sound browser, the
 inspector, and the lower boards for mixing and mastering. Collapsible floating
 windows hold the hardware tools. A theme change updates palette, surface
-material, corner shape, and typefaces in place. It never moves a widget
-rectangle, accessible name, or control behavior.
+material, corner shape, and typefaces. All themes keep the same workspace
+layout, accessible names, and control behavior. Component pages specify any
+differences in placement inside a shared surface.
 
 Each theme gives the studio a distinct material:
 
@@ -342,16 +343,14 @@ theme.
 **Body Font:** Inter Medium (Studio), Fira Sans Medium (Aero), or Barlow Medium
 (Vintage). Inter Medium supplies shared fallback symbols.
 
-**Print Font:** Barlow Condensed SemiBold, uppercase and slightly tracked, for
-legends printed on Studio hardware panels and keys.
+**Print Font:** The text face of the current theme for printed hardware legends.
 
-**Value Font:** Cascadia Mono Regular for values and names on the dark displays
-of Studio hardware. Bundle it with its license (SIL Open Font License 1.1)
-before code uses it.
+**Value Font:** Cascadia Mono Regular for values and names in graphical displays.
+The application bundles it with its SIL Open Font License 1.1.
 
 Heading faces pin every uppercase title row to a uniform 1.041 em line box.
-Measured rise offsets (`0.1555 em`, `0.176 em`, `0.2162 em`) keep panel
-geometry identical across themes.
+Measured rise offsets (`0.1555 em`, `0.176 em`, `0.2162 em`) center the title
+letters in those rows.
 
 ### Hierarchy
 
@@ -527,7 +526,7 @@ stay fixed to their content size. Tool bodies include:
 - Effect Studio (`Red`): six accented bays (`bat_toggle` switches on five bays,
   two on `Echo`, and a `key_strip` on `Distortion / output`) with shared rotary
   knobs.
-- `Track N EQ`: `736x500` shared instrument scope and dial window.
+- `Track N EQ`: a `736x520` body with instrument scopes and dials.
 
 ### Inputs / Fields
 
@@ -568,6 +567,8 @@ These pages hold the per-panel chapters and state matrices.
 - [Layout](design/layout.md): window regions, sizes, and spacing.
 - [Elevation, depth, and shapes](design/elevation-and-shapes.md): layering and
   corner rules.
+- [UI inventory](UI-INVENTORY.md): every screen, tab, dialog, and popup, with
+  its edges, code, and captures.
 
 ### Component pages
 

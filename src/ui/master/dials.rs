@@ -146,6 +146,7 @@ pub(crate) struct Dial<'a> {
     pub range: KnobRange,
     pub format: Format,
     pub choices: &'a [f64],
+    pub size: controls::DialSize,
 }
 
 /// A knob's printed label, accessible name, description, and value format.
@@ -523,17 +524,7 @@ fn draw_dial(
     label_size: f32,
 ) {
     let [center, well, label] = positions;
-    let range = spec.range;
-    let base_label = if ui.visuals().dark_mode {
-        roles().legend
-    } else {
-        roles().ink
-    };
-    let label_color = if enabled {
-        base_label
-    } else {
-        base_label.gamma_multiply(if ui.visuals().dark_mode { 0.66 } else { 0.58 })
-    };
+    let label_color = dial_label_color(ui, enabled);
     ui.painter().text(
         label,
         Align2::CENTER_CENTER,
@@ -542,18 +533,7 @@ fn draw_dial(
         label_color,
     );
     controls::well(ui, Rect::from_center_size(well, well_size));
-    let (low, high) = (decimal(range.low), decimal(range.high));
-    let hint = format!(
-        "{}: {} to {}. {}",
-        spec.name,
-        spec.format.show(low),
-        spec.format.show(high),
-        if spec.hint.is_empty() {
-            "Drag, or click the value to enter one."
-        } else {
-            spec.hint
-        }
-    );
+    let hint = dial_hint(&spec);
     ui.add_enabled_ui(enabled, |ui| {
         dial_rotary(ui, center, value, &spec, &hint);
         ui.scope(|ui| {
@@ -568,13 +548,48 @@ fn draw_dial(
     });
 }
 
+/// Foreground color for a dial's printed label on a dark or light bay.
+pub(super) fn dial_label_color(ui: &egui::Ui, enabled: bool) -> Color32 {
+    let dark = ui.visuals().dark_mode;
+    let base = if dark { roles().legend } else { roles().ink };
+    if enabled {
+        base
+    } else {
+        base.gamma_multiply(if dark { 0.66 } else { 0.58 })
+    }
+}
+
+/// Tooltip and status description of a dial from its spec and range.
+pub(super) fn dial_hint(spec: &Dial<'_>) -> String {
+    let range = spec.range;
+    let (low, high) = (decimal(range.low), decimal(range.high));
+    let suffix = if spec.hint.is_empty() {
+        "Drag, or click the value to enter one."
+    } else {
+        spec.hint
+    };
+    format!(
+        "{}: {} to {}. {}",
+        spec.name,
+        spec.format.show(low),
+        spec.format.show(high),
+        suffix
+    )
+}
+
 /// A dial's rotary at `center`; its value moves on the knob's grid.
-fn dial_rotary(ui: &mut egui::Ui, center: Pos2, value: &mut f64, spec: &Dial<'_>, hint: &str) {
+pub(super) fn dial_rotary(
+    ui: &mut egui::Ui,
+    center: Pos2,
+    value: &mut f64,
+    spec: &Dial<'_>,
+    hint: &str,
+) {
     let range = spec.range;
     let before = *value;
     let response = controls::rotary(
         ui,
-        Rect::from_center_size(center, Vec2::splat(44.0)),
+        Rect::from_center_size(center, Vec2::splat(spec.size.hit_side())),
         value,
         controls::RotarySpec {
             name: spec.name,
@@ -585,6 +600,7 @@ fn dial_rotary(ui: &mut egui::Ui, center: Pos2, value: &mut f64, spec: &Dial<'_>
             decimals: if range.step < 1.0 { 1 } else { 0 },
             logarithmic: range.logarithmic,
             choices: spec.choices,
+            size: spec.size,
         },
     );
     // A drag, a reset, or a value set by assistive technology names a
@@ -605,7 +621,13 @@ fn dial_rotary(ui: &mut egui::Ui, center: Pos2, value: &mut f64, spec: &Dial<'_>
 
 /// A dial's value window in its `well`: it shows the value and takes a
 /// typed one, with or without the unit.
-fn value_window(ui: &mut egui::Ui, well: Rect, value: &mut f64, spec: &Dial<'_>, hint: &str) {
+pub(super) fn value_window(
+    ui: &mut egui::Ui,
+    well: Rect,
+    value: &mut f64,
+    spec: &Dial<'_>,
+    hint: &str,
+) {
     let range = spec.range;
     let (low, high) = (decimal(range.low), decimal(range.high));
     controls::value_style(ui);
@@ -615,11 +637,7 @@ fn value_window(ui: &mut egui::Ui, well: Rect, value: &mut f64, spec: &Dial<'_>,
     let typed = *value;
     let format = spec.format;
     let formatted = format.show(typed);
-    if well.width() < WELL.x {
-        ui.style_mut().override_font_id = Some(controls::value_font(11.0));
-    } else if shortening(ui, well, &formatted) > 0 {
-        ui.style_mut().override_font_id = Some(controls::value_font(11.5));
-    }
+    override_well_font(ui, well, &formatted);
     let level = shortening(ui, well, &formatted);
     let show = move |value: f64| shorten(&format.show(value), level);
     // Leaving the window parses the text it shows. Unchanged text is no
@@ -645,6 +663,18 @@ fn value_window(ui: &mut egui::Ui, well: Rect, value: &mut f64, spec: &Dial<'_>,
         .disabled_hint(hint);
     if *value != typed {
         *value = typed_onto_dial(*value, spec);
+    }
+}
+
+/// Selects compact font overrides for narrow wells outside hardware displays.
+fn override_well_font(ui: &mut egui::Ui, well: Rect, formatted: &str) {
+    if theme::hardware() {
+        return;
+    }
+    if well.width() < WELL.x {
+        ui.style_mut().override_font_id = Some(controls::value_font(10.5));
+    } else if shortening(ui, well, formatted) > 0 {
+        ui.style_mut().override_font_id = Some(controls::value_font(11.5));
     }
 }
 

@@ -10,14 +10,12 @@ text face and every theme's fallback for symbols that a theme face lacks.
 | Aero | Michroma 400 | Fira Sans Medium 500 |
 | Vintage | Barlow Condensed SemiBold 600 | Barlow Medium 500 |
 
-Studio also has two hardware faces. Legends printed on its hardware panels use
-Barlow Condensed SemiBold 600 at its natural size. Values in its hardware
-displays use Cascadia Mono 400. Inter is their fallback. The other themes use
-their text face for both.
+Printed hardware legends use the text face of the current theme. All themes
+use Cascadia Mono 400 for graphical displays and shared value fields.
 
 Convert visible titles to uppercase Latin text. Do not change the saved project
 names. The executable embeds every face. At run time, the application loads
-only the current theme's faces, the brand face, and Inter.
+the current theme's faces, the brand face, Cascadia Mono, and Inter.
 
 ## Syncopate Bold
 

@@ -417,11 +417,7 @@ fn resized_musical_content_keeps_nested_grid_effects_and_status_inside_the_chass
             "EFFECT STUDIO",
             "Listen before saving. Save sound adds a new WAV to Effect.",
         ),
-        (
-            "stretch",
-            "TIME STRETCHER",
-            "Same tempo. Duration is unchanged.",
-        ),
+        ("stretch", "TIME STRETCHER", "No tempo change."),
     ] {
         let (ctx, mut app) = fixture();
         ctx.enable_accesskit();
@@ -476,7 +472,9 @@ fn resized_musical_content_keeps_nested_grid_effects_and_status_inside_the_chass
             for text in screen(&output).texts() {
                 let label = text.label();
                 if text.clip().is_positive()
-                    && ["Cutoff", "Filter", "Pitch", "Original BPM", status].contains(&label)
+                    && ["Cutoff", "Filter", "Pitch", "Original BPM", status]
+                        .iter()
+                        .any(|candidate| label.eq_ignore_ascii_case(candidate))
                 {
                     found += 1;
                     assert!(

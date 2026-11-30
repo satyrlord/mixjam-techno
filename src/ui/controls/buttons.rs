@@ -30,19 +30,7 @@ fn paint_hardware_key(
     rect: Rect,
     lit: Option<hardware::key::Lit>,
 ) -> hardware::key::Painted {
-    hardware::key::paint(
-        painter,
-        &hardware::key::Key {
-            rect,
-            radius: hardware::key::DEFAULT_RADIUS,
-            lit,
-            hovered: response.hovered(),
-            pressed: response.is_pointer_button_down_on(),
-            focused: response.has_focus(),
-            enabled: response.enabled(),
-            id: response.id,
-        },
-    )
+    hardware::key::paint_control(painter, rect, response, lit)
 }
 
 /// The palette's accent is reserved for focus, selection and active indicators.
@@ -521,7 +509,7 @@ fn paint_hardware_toggle(ui: &egui::Ui, response: &Response, rect: Rect, label: 
         let bar = Rect::from_center_size(painted.face.center(), Vec2::new(8.0, 2.0));
         ui.painter().rect_filled(bar, 1.0, painted.ink);
     } else {
-        hardware::key::label(ui, painted.face, label, 12.0, painted.ink);
+        hardware::key::label(ui, painted.face, label, 11.0, painted.ink);
     }
 }
 

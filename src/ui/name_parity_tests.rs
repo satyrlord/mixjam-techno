@@ -41,6 +41,22 @@ const RENAMED: &[(&str, &str)] = &[
         "label\tCutoff, Modulation rate, and Color use logarithmic ranges. Echo delay is in \
          beats; Tail mode picks Trim, Wrap loop, or Ring out.",
     ),
+    // Sample Editor and Time Stretcher distilled idle status lines.
+    (
+        "label\t75600 source frames selected · 1.714 s after pitch",
+        "label\tOutput 1.714 s",
+    ),
+    (
+        "label\tSame tempo. Duration is unchanged.",
+        "label\tNo tempo change.",
+    ),
+    // Options describes the current Studio surfaces.
+    (
+        "label\tStudio is plain and flat, Aero is colorful plastic, and Vintage is worn painted \
+         metal. Only the look changes. Apply switches it, even while a song plays.",
+        "label\tStudio pairs a flat workspace with graphite hardware. Aero uses colorful plastic, \
+         and Vintage uses brushed metal. Apply switches the theme, even during playback.",
+    ),
 ];
 
 fn sample(id: u32, name: &str, group: &str) -> Sample {
@@ -251,6 +267,16 @@ fn every_name() -> BTreeSet<String> {
     app.selection.sample = None;
     app.boards.module = BottomModule::Mixer;
     app.eq_track = Some(0);
+    names(&context, &mut app, &mut found);
+    // Visit the enabled Drive state to check its transfer description.
+    let mut track = app.session.project().tracks[0].clone();
+    track.drive.on = true;
+    app.session
+        .edit(EditCommand::SetTrack {
+            index: 0,
+            track: Box::new(track),
+        })
+        .unwrap();
     names(&context, &mut app, &mut found);
     app.eq_track = None;
     app.fx_deep_edit = Some(0);

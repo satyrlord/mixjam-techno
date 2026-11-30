@@ -62,7 +62,13 @@ fn sample_editor_readiness_keeps_actions_visible_and_offers_missing_source_recov
                 "{label}: available={available}, missing={missing}, frames={frames}, {range}"
             );
         }
-        accessible_node(&output, "Sample editor status");
+        let footer = screen(&output).node("Sample editor status").rect();
+        let live_messages = screen(&output)
+            .within(footer)
+            .nodes()
+            .filter(|node| node.node().live() == Some(egui::accesskit::Live::Polite))
+            .count();
+        assert_eq!(live_messages, 1, "Announce each footer message once.");
         let actions = if missing {
             assert_full_recovery_caption(&output);
             vec![("Import details", sample_editor::Action::Details)]
@@ -271,7 +277,7 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
             output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
         let window = screen(&output).node("SAMPLE EDITOR").rect();
-        assert_procedural_chassis(&output, "Granite");
+        assert_hardware_chassis(&output, "Granite");
         assert!(viewport.contains_rect(window));
         let footer = screen(&output).node("Sample editor status").rect();
         assert!(window.contains_rect(footer));
@@ -618,4 +624,85 @@ fn sample_editor_pitch_scale_shows_the_engine_pitch_range() {
             "The pitch scale must show the engine limit {label}."
         );
     }
+}
+
+#[test]
+fn sample_editor_opts_in_to_hardware() {
+    each_theme(|theme| {
+        let (ctx, mut app) = fixture();
+        ctx.enable_accesskit();
+        app.selection.sample = Some(1);
+        app.sample_edit.open = true;
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        assert_hardware_chassis(&output, "Granite");
+        let speed_is_value = screen(&output).texts().any(|text| {
+            text.label() == "1.00x"
+                && text
+                    .shape()
+                    .galley
+                    .job
+                    .sections
+                    .iter()
+                    .any(|s| s.format.font_id.family == theme::value_family())
+        });
+        assert!(speed_is_value, "{theme:?}");
+    });
+}
+
+#[test]
+fn sample_editor_controls_do_not_overlap() {
+    each_theme(|theme| {
+        for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {
+            let (ctx, mut app) = fixture();
+            ctx.enable_accesskit();
+            app.selection.sample = Some(1);
+            app.sample_edit.open = true;
+            for _ in 0..3 {
+                frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            }
+            let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            let window = screen(&output).node("SAMPLE EDITOR").rect().expand(0.5);
+            let names = [
+                "Source sound",
+                "Start frame",
+                "Increase Start frame",
+                "Decrease Start frame",
+                "End frame",
+                "Increase End frame",
+                "Decrease End frame",
+                "Pitch (semitones)",
+                "Pitch value",
+                "Increase Pitch",
+                "Decrease Pitch",
+                "Listen edit",
+                "Save edited sound",
+                "Sample editor status",
+            ];
+            let rects: Vec<_> = names
+                .into_iter()
+                .map(|name| (name, screen(&output).node(name).rect()))
+                .collect();
+            for (name, rect) in &rects {
+                assert!(
+                    window.contains_rect(*rect),
+                    "{theme:?} {size:?} {name}: {rect:?}"
+                );
+            }
+            for i in 0..rects.len() {
+                for j in (i + 1)..rects.len() {
+                    assert!(
+                        !rects[i].1.shrink(0.5).intersects(rects[j].1.shrink(0.5)),
+                        "{theme:?} {size:?}: {} ({:?}) overlaps {} ({:?})",
+                        rects[i].0,
+                        rects[i].1,
+                        rects[j].0,
+                        rects[j].1
+                    );
+                }
+            }
+        }
+    });
 }

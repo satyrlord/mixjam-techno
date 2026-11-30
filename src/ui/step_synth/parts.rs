@@ -2,6 +2,16 @@
 //! forms and scroll bars, and its lettering.
 use super::*;
 
+/// Value display font and color for graphical displays and legacy wells.
+pub(super) fn well_text_style(size: f32) -> (FontId, Color32) {
+    let color = if theme::hardware() {
+        theme::HARDWARE_VALUE
+    } else {
+        roles().legend
+    };
+    (controls::value_font(size), color)
+}
+
 /// A dial in a cell: the knob at the left, its name over its value well.
 pub(super) fn dial(
     ui: &mut egui::Ui,
@@ -12,12 +22,17 @@ pub(super) fn dial(
 ) {
     let center = Pos2::new(cell.left() + 22.0, cell.center().y);
     let well = Pos2::new(cell.right() - 27.0, cell.bottom() - 11.0);
+    let label_color = if theme::hardware() {
+        theme::HARDWARE_LEGEND
+    } else {
+        roles().legend
+    };
     left_text(
         ui,
         Pos2::new(cell.left() + 49.0, cell.top() + 9.0),
         spec.name,
-        12.0,
-        roles().legend,
+        if theme::hardware() { 11.0 } else { 12.0 },
+        label_color,
     );
     let rotary = controls::rotary(
         ui,
@@ -44,71 +59,89 @@ pub(super) fn dial(
     });
 }
 
-/// The pattern length as a value well: drag sideways or scroll to change it,
-/// or use the arrow keys, Home, and End.
-pub(super) fn length_control(ui: &mut egui::Ui, rect: Rect, length: &mut u8) {
-    let response = ui.interact(rect, ui.id().with("length"), Sense::click_and_drag());
-    let mut value = i64::from(*length);
-    let start = controls::primary_drag_start(ui, &response).is_some();
+fn apply_length_drag(ui: &egui::Ui, drag_id: egui::Id, value: &mut i64) {
+    if let Some((start, travel)) = ui.ctx().data(|data| data.get_temp::<(i64, f32)>(drag_id)) {
+        let delta = ui.input(|input| input.pointer.delta());
+        let travel = travel + delta.x - delta.y;
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(drag_id, (start, travel)));
+        *value = start + (travel / 6.0).round() as i64;
+    }
+}
+
+fn drag_length(ui: &egui::Ui, response: &Response, value: &mut i64) {
+    let start = controls::primary_drag_start(ui, response).is_some();
     if response.clicked() || start {
         response.request_focus();
     }
     let drag_id = response.id.with("drag");
     if start {
         ui.ctx()
-            .data_mut(|data| data.insert_temp(drag_id, (value, 0.0_f32)));
+            .data_mut(|data| data.insert_temp(drag_id, (*value, 0.0_f32)));
     }
-    if controls::primary_drag_or_stop(ui, &response)
-        && let Some((start, travel)) = ui.ctx().data(|data| data.get_temp::<(i64, f32)>(drag_id))
-    {
-        let delta = ui.input(|input| input.pointer.delta());
-        let travel = travel + delta.x - delta.y;
-        ui.ctx()
-            .data_mut(|data| data.insert_temp(drag_id, (start, travel)));
-        value = start + (travel / 6.0).round() as i64;
+    if controls::primary_drag_or_stop(ui, response) {
+        apply_length_drag(ui, drag_id, value);
     }
-    value += controls::wheel(ui, &response) as i64;
-    if response.has_focus() {
-        lock_arrows(ui, &response);
-        ui.input_mut(|input| {
-            for key in [egui::Key::ArrowUp, egui::Key::ArrowRight] {
-                if input.consume_key(egui::Modifiers::NONE, key) {
-                    value += 1;
-                }
-            }
-            for key in [egui::Key::ArrowDown, egui::Key::ArrowLeft] {
-                if input.consume_key(egui::Modifiers::NONE, key) {
-                    value -= 1;
-                }
-            }
-            if input.consume_key(egui::Modifiers::NONE, egui::Key::Home) {
-                value = i64::from(*pattern::LENGTH_RANGE.start());
-            }
-            if input.consume_key(egui::Modifiers::NONE, egui::Key::End) {
-                value = i64::from(*pattern::LENGTH_RANGE.end());
-            }
-        });
+}
+
+fn read_length_keys(ui: &egui::Ui, response: &Response, value: &mut i64) {
+    if !response.has_focus() {
+        return;
     }
+    lock_arrows(ui, response);
+    ui.input_mut(|input| {
+        for key in [egui::Key::ArrowUp, egui::Key::ArrowRight] {
+            if input.consume_key(egui::Modifiers::NONE, key) {
+                *value += 1;
+            }
+        }
+        for key in [egui::Key::ArrowDown, egui::Key::ArrowLeft] {
+            if input.consume_key(egui::Modifiers::NONE, key) {
+                *value -= 1;
+            }
+        }
+        if input.consume_key(egui::Modifiers::NONE, egui::Key::Home) {
+            *value = i64::from(*pattern::LENGTH_RANGE.start());
+        }
+        if input.consume_key(egui::Modifiers::NONE, egui::Key::End) {
+            *value = i64::from(*pattern::LENGTH_RANGE.end());
+        }
+    });
+}
+
+fn read_length_accesskit(ui: &egui::Ui, id: egui::Id, value: &mut i64) {
     ui.input(|input| {
         use egui::accesskit::{Action, ActionData};
-        for request in input.accesskit_action_requests(response.id, Action::SetValue) {
+        for request in input.accesskit_action_requests(id, Action::SetValue) {
             if let Some(ActionData::NumericValue(draft)) = request.data
                 && draft.is_finite()
             {
-                value = draft.round() as i64;
+                *value = draft.round() as i64;
             }
         }
-        value += input.num_accesskit_action_requests(response.id, Action::Increment) as i64
-            - input.num_accesskit_action_requests(response.id, Action::Decrement) as i64;
+        *value += input.num_accesskit_action_requests(id, Action::Increment) as i64
+            - input.num_accesskit_action_requests(id, Action::Decrement) as i64;
     });
+}
+
+/// The pattern length as a value well: drag sideways or scroll to change it,
+/// or use the arrow keys, Home, and End.
+pub(super) fn length_control(ui: &mut egui::Ui, rect: Rect, length: &mut u8) {
+    let response = ui.interact(rect, ui.id().with("length"), Sense::click_and_drag());
+    let mut value = i64::from(*length);
+    drag_length(ui, &response, &mut value);
+    value += controls::wheel(ui, &response) as i64;
+    read_length_keys(ui, &response, &mut value);
+    read_length_accesskit(ui, response.id, &mut value);
     *length = pattern::clamp_length(value);
     controls::well(ui, rect);
+    let (font, color) = well_text_style(13.0);
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,
         format!("{length}"),
-        FontId::proportional(13.0),
-        roles().legend,
+        font,
+        color,
     );
     focus(ui, &response, response.has_focus(), roles().legend);
     response.widget_info(|| egui::WidgetInfo::slider(true, f64::from(*length), "Length"));

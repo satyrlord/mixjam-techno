@@ -1,5 +1,6 @@
 //! The top bar: the brand, the song name, the transport buttons, and the
 //! position readout, packed tighter in a compact window.
+use super::super::hardware;
 use super::*;
 use mixjam_techno::application::tick_seconds;
 
@@ -48,20 +49,28 @@ impl MixJamApp {
                     .inner_margin(egui::Margin::symmetric(18, TOP_BAR_MARGIN)),
             )
             .show(ctx, |ui| {
-                ui.horizontal_centered(|ui| {
-                    let compact = ui.available_width() < TOP_BAR_COMPACT_WIDTH;
-                    ui.spacing_mut().item_spacing.x = if compact { 4.0 } else { 6.0 };
-                    if let Some(icons) = &icons {
-                        icons.brand_image(ui);
+                theme::with_hardware(|| {
+                    if theme::hardware() {
+                        let bar = ui
+                            .max_rect()
+                            .expand2(Vec2::new(18.0, f32::from(TOP_BAR_MARGIN)));
+                        hardware::panel::panel(ui.painter(), bar, 0.0);
                     }
-                    stacked_brand(ui, compact);
-                    ui.add_space(6.0);
-                    // A narrow bar gives the separator's room to the name.
-                    if !compact {
-                        ui.separator();
-                        ui.add_space(2.0);
-                    }
-                    self.transport(ui, icons.as_deref(), compact);
+                    ui.horizontal_centered(|ui| {
+                        let compact = ui.available_width() < TOP_BAR_COMPACT_WIDTH;
+                        ui.spacing_mut().item_spacing.x = if compact { 4.0 } else { 6.0 };
+                        if let Some(icons) = &icons {
+                            icons.brand_image(ui);
+                        }
+                        stacked_brand(ui, compact);
+                        ui.add_space(6.0);
+                        // A narrow bar gives the separator's room to the name.
+                        if !compact {
+                            header_divider(ui);
+                            ui.add_space(2.0);
+                        }
+                        self.transport(ui, icons.as_deref(), compact);
+                    });
                 });
             });
     }
@@ -282,7 +291,12 @@ impl MixJamApp {
             !compact,
         );
         ui.add_space(if compact { 2.0 } else { 10.0 });
-        ui.label(egui::RichText::new("BPM").color(roles().muted));
+        let bpm_color = if theme::hardware() {
+            theme::HARDWARE_LEGEND_DIM
+        } else {
+            roles().muted
+        };
+        ui.label(egui::RichText::new("BPM").color(bpm_color));
         let mut bpm = self.session.project().bpm;
         if bpm_picker(
             ui,
@@ -306,7 +320,11 @@ impl MixJamApp {
         button: f32,
     ) -> f32 {
         // Undo, Redo and Help against the right edge.
-        let action_width = if compact { 32.0 } else { 40.0 };
+        let action_width = match (icons.is_some(), compact) {
+            (true, true) => 32.0,
+            (true, false) => 40.0,
+            (false, _) => 48.0,
+        };
         let help_gap = if compact { 4.0 } else { 8.0 };
         let spacing = ui.spacing().item_spacing.x;
         let actions = 3.0 * action_width + 2.0 * spacing + help_gap;
@@ -320,11 +338,8 @@ impl MixJamApp {
             self.session.has_history_step(false),
             self.session.has_history_step(true),
         );
-        let action = |ui: &mut egui::Ui, icon: RailIcon, label: &str, enabled: bool| match icons {
-            Some(icons) => {
-                action_icon_button(ui, icons, icon, label, enabled, icon.hint(), action_width)
-            }
-            None => action_button(ui, label, false).hover_hint(label),
+        let action = |ui: &mut egui::Ui, icon: RailIcon, label: &str, enabled: bool| {
+            header_action_button(ui, icons, icon, label, enabled, action_width)
         };
         if action(ui, RailIcon::Undo, "Undo", can_undo).clicked() {
             self.history_step(false);
@@ -340,6 +355,44 @@ impl MixJamApp {
     }
 }
 
+fn header_divider(ui: &mut egui::Ui) {
+    let size = Vec2::new(6.0, ui.available_size_before_wrap().y);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let center = rect.center();
+    if theme::hardware() {
+        hardware::panel::groove_v(
+            ui.painter(),
+            center.x,
+            (center.y - 18.0)..=(center.y + 18.0),
+        );
+    } else {
+        ui.painter().vline(
+            center.x,
+            rect.y_range(),
+            ui.visuals().widgets.noninteractive.bg_stroke,
+        );
+    }
+}
+
+fn paint_position_text(
+    ui: &egui::Ui,
+    rect: Rect,
+    text: &str,
+    mut size: f32,
+    align: Align2,
+    color: Color32,
+) {
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let layout = |size| painter.layout_no_wrap(text.into(), controls::value_font(size), color);
+    let mut galley = layout(size);
+    while galley.size().x > rect.width() && size > 1.0 {
+        size -= 0.5;
+        galley = layout(size);
+    }
+    let position = align.align_size_within_rect(galley.size(), rect).min;
+    painter.galley(position, galley, color);
+}
+
 fn transport_position(
     ui: &mut egui::Ui,
     size: Vec2,
@@ -352,10 +405,14 @@ fn transport_position(
     let seconds = tick_seconds(tick, bpm) as u64;
     let text = format!("{:02} : {:02}", seconds / 60, seconds % 60);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    // Vintage reads time from an amber display window; the other themes from
-    // the header itself.
-    let display = roles().material == theme::Material::Metal;
-    if display {
+    let window = rect.shrink(1.0);
+    let hardware = theme::hardware();
+    let color = if hardware {
+        hardware::display::recess(ui.painter(), window, hardware::display::WELL_RADIUS);
+        theme::HARDWARE_VALUE
+    } else if roles().material == theme::Material::Metal {
+        // Vintage reads time from an amber display window; the other themes
+        // from the header itself.
         ui.painter().rect_filled(rect.shrink(2.0), 4.0, roles().ink);
         ui.painter().rect_stroke(
             rect.shrink(2.0),
@@ -363,32 +420,38 @@ fn transport_position(
             Stroke::new(1.0_f32, roles().line),
             egui::StrokeKind::Inside,
         );
+        roles().accent
     } else {
         ui.painter()
             .rect_filled(rect, roles().corner(6.0), roles().canvas);
+        roles().text
+    };
+    paint_position_text(
+        ui,
+        window,
+        &text,
+        if bar_and_beat { 22.0 } else { 18.0 },
+        Align2::CENTER_CENTER,
+        color,
+    );
+    if hardware {
+        hardware::display::glass(ui, window, hardware::display::WELL_RADIUS);
     }
-    ui.painter()
-        .with_clip_rect(rect.intersect(ui.clip_rect()))
-        .text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            &text,
-            FontId::proportional(if size.x < POSITION_SIZE.x { 19.0 } else { 23.0 }),
-            if display {
-                roles().accent
-            } else {
-                roles().text
-            },
-        );
     // Bar and beat beside the time, where the top bar has room.
     if bar_and_beat {
         let (beside, _) = ui.allocate_exact_size(Vec2::new(44.0, size.y), Sense::hover());
-        ui.painter().text(
-            beside.left_center(),
+        let color = if hardware {
+            theme::HARDWARE_LEGEND_DIM
+        } else {
+            roles().muted
+        };
+        paint_position_text(
+            ui,
+            beside,
+            &format!("{bars} . {beat}"),
+            12.0,
             Align2::LEFT_CENTER,
-            format!("{bars} . {beat}"),
-            FontId::proportional(12.0),
-            roles().muted,
+            color,
         );
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &text));
@@ -581,14 +644,34 @@ pub(in super::super) enum TransportIcon {
     Record,
 }
 
-pub(in super::super) fn transport_button(
-    ui: &mut egui::Ui,
-    size: f32,
+fn transport_key_lit(icon: TransportIcon, active: bool) -> Option<hardware::key::Lit> {
+    match icon {
+        TransportIcon::Play | TransportIcon::Pause => Some(hardware::key::Lit::Lime),
+        TransportIcon::Record => active.then_some(hardware::key::Lit::Coral),
+        TransportIcon::Loop => active.then_some(hardware::key::Lit::Lime),
+        _ => None,
+    }
+}
+
+fn paint_hardware_transport_key(
+    ui: &egui::Ui,
+    response: &Response,
     icon: TransportIcon,
     active: bool,
-    tooltip: &str,
-) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+) -> (Pos2, Color32) {
+    let lit = transport_key_lit(icon, active);
+    let painted =
+        hardware::key::paint_control(ui.painter(), response.rect.shrink(1.5), response, lit);
+    (painted.face.center(), painted.ink)
+}
+
+fn paint_themed_transport_key(
+    ui: &egui::Ui,
+    response: &Response,
+    rect: Rect,
+    icon: TransportIcon,
+    active: bool,
+) -> (Pos2, Color32) {
     let primary = matches!(icon, TransportIcon::Play | TransportIcon::Pause);
     let fill = if primary {
         roles().accent
@@ -598,8 +681,6 @@ pub(in super::super) fn transport_button(
         roles().raised
     };
     theme::surface(ui.painter(), rect, roles().corner(6.0), fill);
-    let center = rect.center();
-    let painter = ui.painter();
     let color = if primary {
         roles().on_light
     } else if active {
@@ -607,101 +688,8 @@ pub(in super::super) fn transport_button(
     } else {
         roles().text
     };
-    // Snapped corners keep the flat edge on a pixel boundary; a fractional
-    // edge leaves a faint ghost column beside the glyph.
-    let triangle = |x: f32, direction: f32| {
-        painter.add(egui::Shape::convex_polygon(
-            [
-                Vec2::new(x - direction * 5.0, -9.0),
-                Vec2::new(x - direction * 5.0, 9.0),
-                Vec2::new(x + direction * 7.0, 0.0),
-            ]
-            .map(|offset| {
-                egui::emath::GuiRounding::round_to_pixels(
-                    center + offset,
-                    painter.pixels_per_point(),
-                )
-            })
-            .to_vec(),
-            color,
-            Stroke::NONE,
-        ));
-    };
-    match icon {
-        TransportIcon::Play => triangle(0.0, 1.0),
-        TransportIcon::Pause => {
-            for x in [-5.0, 5.0] {
-                painter.rect_filled(
-                    Rect::from_center_size(center + Vec2::new(x, 0.0), Vec2::new(5.0, 18.0)),
-                    0.0,
-                    color,
-                );
-            }
-        }
-        TransportIcon::Stop => {
-            painter.rect_filled(
-                Rect::from_center_size(center, Vec2::splat(17.0)),
-                0.0,
-                color,
-            );
-        }
-        TransportIcon::Record => {
-            painter.circle_filled(center, 10.0, roles().coral);
-            if active {
-                painter.circle_stroke(center, 13.0, Stroke::new(1.0_f32, roles().text));
-            }
-        }
-        TransportIcon::Back => {
-            triangle(-5.0, -1.0);
-            triangle(7.0, -1.0);
-        }
-        TransportIcon::Forward => {
-            triangle(-7.0, 1.0);
-            triangle(5.0, 1.0);
-        }
-        TransportIcon::Start => {
-            triangle(3.0, -1.0);
-            painter.line_segment(
-                [
-                    center + Vec2::new(-10.0, -10.0),
-                    center + Vec2::new(-10.0, 10.0),
-                ],
-                Stroke::new(3.0_f32, color),
-            );
-        }
-        TransportIcon::End => {
-            triangle(-3.0, 1.0);
-            painter.line_segment(
-                [
-                    center + Vec2::new(10.0, -10.0),
-                    center + Vec2::new(10.0, 10.0),
-                ],
-                Stroke::new(3.0_f32, color),
-            );
-        }
-        TransportIcon::Loop => {
-            // Two opposed arrows around a rounded rectangle; the second half
-            // is the first turned half a circle.
-            for side in [1.0_f32, -1.0] {
-                let at = |x: f32, y: f32| center + Vec2::new(x, y) * side;
-                let mut points = vec![at(-7.0, 0.5)];
-                points.extend((0..=6).map(|i| {
-                    let a = std::f32::consts::PI * (1.0 + i as f32 / 12.0);
-                    at(-4.0 + 3.0 * a.cos(), -2.0 + 3.0 * a.sin())
-                }));
-                points.push(at(4.5, -5.0));
-                painter.add(egui::Shape::line(points, Stroke::new(2.2_f32, color)));
-                painter.add(egui::Shape::convex_polygon(
-                    vec![at(10.0, -5.0), at(4.0, -9.5), at(4.0, -0.5)],
-                    color,
-                    Stroke::NONE,
-                ));
-            }
-        }
-    }
-    // An outline marks an engaged loop, so the state does not rest on color.
     if active && matches!(icon, TransportIcon::Loop) {
-        painter.rect_stroke(
+        ui.painter().rect_stroke(
             rect.shrink(0.5),
             6.0,
             Stroke::new(1.0_f32, roles().accent),
@@ -709,20 +697,156 @@ pub(in super::super) fn transport_button(
         );
     }
     if response.has_focus() {
-        painter.rect_stroke(
+        let focus = if primary {
+            roles().on_light
+        } else {
+            roles().accent
+        };
+        ui.painter().rect_stroke(
             rect.shrink(2.0),
             6.0,
-            Stroke::new(
-                2.0_f32,
-                if primary {
-                    roles().on_light
-                } else {
-                    roles().accent
-                },
-            ),
+            Stroke::new(2.0_f32, focus),
             egui::StrokeKind::Inside,
         );
     }
+    (rect.center(), color)
+}
+
+fn paint_loop_glyph(painter: &egui::Painter, center: Pos2, color: Color32) {
+    // Two opposed arrows around a rounded rectangle; the second half is the
+    // first turned half a circle.
+    for side in [1.0_f32, -1.0] {
+        let at = |x: f32, y: f32| center + Vec2::new(x, y) * side;
+        let mut points = vec![at(-7.0, 0.5)];
+        points.extend((0..=6).map(|i| {
+            let a = std::f32::consts::PI * (1.0 + i as f32 / 12.0);
+            at(-4.0 + 3.0 * a.cos(), -2.0 + 3.0 * a.sin())
+        }));
+        points.push(at(4.5, -5.0));
+        painter.add(egui::Shape::line(points, Stroke::new(2.2_f32, color)));
+        painter.add(egui::Shape::convex_polygon(
+            vec![at(10.0, -5.0), at(4.0, -9.5), at(4.0, -0.5)],
+            color,
+            Stroke::NONE,
+        ));
+    }
+}
+
+fn paint_triangle_glyph(painter: &egui::Painter, center: Pos2, x: f32, dir: f32, color: Color32) {
+    // Snapped corners keep the flat edge on a pixel boundary; a fractional
+    // edge leaves a faint ghost column beside the glyph.
+    painter.add(egui::Shape::convex_polygon(
+        [
+            Vec2::new(x - dir * 5.0, -9.0),
+            Vec2::new(x - dir * 5.0, 9.0),
+            Vec2::new(x + dir * 7.0, 0.0),
+        ]
+        .map(|offset| {
+            egui::emath::GuiRounding::round_to_pixels(center + offset, painter.pixels_per_point())
+        })
+        .to_vec(),
+        color,
+        Stroke::NONE,
+    ));
+}
+
+fn paint_pause_glyph(painter: &egui::Painter, center: Pos2, color: Color32) {
+    for x in [-5.0, 5.0] {
+        painter.rect_filled(
+            Rect::from_center_size(center + Vec2::new(x, 0.0), Vec2::new(5.0, 18.0)),
+            0.0,
+            color,
+        );
+    }
+}
+
+fn paint_end_stop_glyph(painter: &egui::Painter, center: Pos2, dir: f32, color: Color32) {
+    paint_triangle_glyph(painter, center, -dir * 3.0, dir, color);
+    painter.line_segment(
+        [
+            center + Vec2::new(dir * 10.0, -10.0),
+            center + Vec2::new(dir * 10.0, 10.0),
+        ],
+        Stroke::new(3.0_f32, color),
+    );
+}
+
+fn paint_record_glyph(painter: &egui::Painter, center: Pos2, active: bool, hardware_mode: bool) {
+    let dot = if hardware_mode {
+        if active {
+            theme::HARDWARE_KEY_INK
+        } else {
+            theme::HARDWARE_CORAL
+        }
+    } else {
+        roles().coral
+    };
+    let radius = if hardware_mode && active { 9.0 } else { 10.0 };
+    painter.circle_filled(center, radius, dot);
+    if active {
+        let (radius, width, ring) = if hardware_mode {
+            (12.5, 1.2_f32, theme::HARDWARE_KEY_INK)
+        } else {
+            (13.0, 1.0, roles().text)
+        };
+        painter.circle_stroke(center, radius, Stroke::new(width, ring));
+    }
+}
+
+fn paint_double_triangle(painter: &egui::Painter, center: Pos2, dir: f32, color: Color32) {
+    paint_triangle_glyph(painter, center, -7.0 * dir, dir, color);
+    paint_triangle_glyph(painter, center, 5.0 * dir, dir, color);
+}
+
+fn paint_shuttle_glyph(painter: &egui::Painter, center: Pos2, icon: TransportIcon, color: Color32) {
+    match icon {
+        TransportIcon::Back => paint_double_triangle(painter, center, -1.0, color),
+        TransportIcon::Forward => paint_double_triangle(painter, center, 1.0, color),
+        TransportIcon::Start => paint_end_stop_glyph(painter, center, -1.0, color),
+        TransportIcon::End => paint_end_stop_glyph(painter, center, 1.0, color),
+        TransportIcon::Loop => paint_loop_glyph(painter, center, color),
+        _ => {}
+    }
+}
+
+fn paint_transport_glyph(
+    painter: &egui::Painter,
+    center: Pos2,
+    icon: TransportIcon,
+    active: bool,
+    color: Color32,
+    hardware_mode: bool,
+) {
+    match icon {
+        TransportIcon::Play => paint_triangle_glyph(painter, center, 0.0, 1.0, color),
+        TransportIcon::Pause => paint_pause_glyph(painter, center, color),
+        TransportIcon::Stop => {
+            painter.rect_filled(
+                Rect::from_center_size(center, Vec2::splat(17.0)),
+                0.0,
+                color,
+            );
+        }
+        TransportIcon::Record => paint_record_glyph(painter, center, active, hardware_mode),
+        other => paint_shuttle_glyph(painter, center, other, color),
+    }
+}
+
+pub(in super::super) fn transport_button(
+    ui: &mut egui::Ui,
+    size: f32,
+    icon: TransportIcon,
+    active: bool,
+    tooltip: &str,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    let hardware_mode = theme::hardware();
+    let (center, color) = if hardware_mode {
+        paint_hardware_transport_key(ui, &response, icon, active)
+    } else {
+        paint_themed_transport_key(ui, &response, rect, icon, active)
+    };
+    paint_transport_glyph(ui.painter(), center, icon, active, color, hardware_mode);
     response.widget_info(|| {
         if matches!(icon, TransportIcon::Loop | TransportIcon::Record) {
             egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), active, tooltip)

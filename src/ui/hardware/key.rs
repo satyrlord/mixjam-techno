@@ -13,8 +13,6 @@ use std::f32::consts::TAU;
 pub(in super::super) const DEFAULT_RADIUS: f32 = 3.0;
 /// Dark cut-out well around keys and LEDs.
 const CUTOUT: Color32 = Color32::from_rgb(8, 9, 10);
-/// Tracking applied to print labels on keys.
-const KEY_TRACKING: f32 = 0.5;
 
 /// The interior glow color of a lit key or LED.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,18 +29,6 @@ impl Lit {
             Self::Lime => HARDWARE_LIT,
             Self::Amber => HARDWARE_AMBER,
             Self::Coral => HARDWARE_CORAL,
-        }
-    }
-
-    /// Map an arbitrary semantic color onto the nearest Studio hardware light.
-    pub(in super::super) fn for_color(color: Color32) -> Self {
-        let [red, green, blue, _] = color.to_array();
-        if green >= red && green > blue {
-            Self::Lime
-        } else if red > green.saturating_add(90) && blue >= green.saturating_sub(20) {
-            Self::Coral
-        } else {
-            Self::Amber
         }
     }
 
@@ -117,6 +103,28 @@ pub(in super::super) fn paint(painter: &egui::Painter, key: &Key) -> Painted {
     Painted { face, ink }
 }
 
+/// Paint a frosted hardware key driven by an interactive egui `response`.
+pub(in super::super) fn paint_control(
+    painter: &egui::Painter,
+    rect: Rect,
+    response: &egui::Response,
+    lit: Option<Lit>,
+) -> Painted {
+    paint(
+        painter,
+        &Key {
+            rect,
+            radius: DEFAULT_RADIUS,
+            lit,
+            hovered: response.hovered(),
+            pressed: response.is_pointer_button_down_on(),
+            focused: response.has_focus(),
+            enabled: response.enabled(),
+            id: response.id,
+        },
+    )
+}
+
 /// Paint a single-line print label centered on `face`.
 pub(in super::super) fn label(ui: &egui::Ui, face: Rect, text: &str, size: f32, color: Color32) {
     if text.is_empty() {
@@ -129,7 +137,6 @@ pub(in super::super) fn label(ui: &egui::Ui, face: Rect, text: &str, size: f32, 
         egui::TextFormat {
             font_id: FontId::new(size, print_family()),
             color,
-            extra_letter_spacing: KEY_TRACKING,
             ..Default::default()
         },
     );

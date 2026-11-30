@@ -247,6 +247,7 @@ fn spec() -> RotarySpec<'static> {
         decimals: 3,
         logarithmic: false,
         choices: &[],
+        size: DialSize::Legacy,
     }
 }
 
@@ -443,4 +444,188 @@ fn palette_lookup_uses_explicit_state_when_panel_fills_match() {
     assert_eq!(unstyled_panel, Some(Palette::Utility));
     assert_eq!(window_a, Some(Palette::Olive));
     assert_eq!(window_b, Some(Palette::Indigo));
+}
+
+const DIAL_SIZES: [DialSize; 6] = [
+    DialSize::Large(44.0),
+    DialSize::Large(40.0),
+    DialSize::Legacy,
+    DialSize::Medium(30.0),
+    DialSize::Medium(28.0),
+    DialSize::Small(16.0),
+];
+
+fn run_rotary_frame(
+    ctx: &egui::Context,
+    size: DialSize,
+    hardware: bool,
+    value: &mut f64,
+    events: Vec<egui::Event>,
+) -> (egui::FullOutput, Rect) {
+    let mut response_rect = Rect::NOTHING;
+    let center = Pos2::new(80.0, 80.0);
+    let rect = Rect::from_center_size(center, Vec2::splat(size.hit_side()));
+    let output = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(200.0, 200.0))),
+            events,
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let mut draw = |ui: &mut egui::Ui| {
+                    response_rect = rotary(
+                        ui,
+                        rect,
+                        value,
+                        RotarySpec {
+                            low: 0.0,
+                            high: 1.0,
+                            reset: 0.5,
+                            size,
+                            ..spec()
+                        },
+                    )
+                    .rect;
+                };
+                if hardware {
+                    theme::with_hardware(|| draw(ui));
+                } else {
+                    draw(ui);
+                }
+            });
+        },
+    );
+    (output, response_rect)
+}
+
+fn shape_dial_reach(shape: &egui::Shape, center: Pos2) -> f32 {
+    match shape {
+        egui::Shape::Circle(circle) => circle.radius,
+        egui::Shape::Path(path) => path
+            .points
+            .iter()
+            .map(|point| point.distance(center))
+            .fold(0.0_f32, f32::max),
+        egui::Shape::Mesh(mesh) => mesh.calc_bounds().width() / 2.0,
+        _ => 0.0,
+    }
+}
+
+fn painted_dial_extent(output: &egui::FullOutput, center: Pos2) -> f32 {
+    output
+        .shapes
+        .iter()
+        .skip(1)
+        .map(|clipped| shape_dial_reach(&clipped.shape, center))
+        .fold(0.0_f32, f32::max)
+}
+
+#[test]
+fn every_dial_size_has_the_same_drag_travel() {
+    let center = Pos2::new(80.0, 80.0);
+    let press = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for size in DIAL_SIZES {
+        let ctx = egui::Context::default();
+        let mut value = 0.0;
+        let _ = run_rotary_frame(&ctx, size, false, &mut value, vec![]);
+        let _ = run_rotary_frame(
+            &ctx,
+            size,
+            false,
+            &mut value,
+            vec![egui::Event::PointerMoved(center), press(center, true)],
+        );
+        let half = center - Vec2::new(0.0, 75.0);
+        let _ = run_rotary_frame(
+            &ctx,
+            size,
+            false,
+            &mut value,
+            vec![egui::Event::PointerMoved(half)],
+        );
+        assert!(
+            (value - 0.5).abs() < 0.02,
+            "{size:?}: 75pt drag gave {value}"
+        );
+        let full = center - Vec2::new(0.0, 150.0);
+        let _ = run_rotary_frame(
+            &ctx,
+            size,
+            false,
+            &mut value,
+            vec![egui::Event::PointerMoved(full)],
+        );
+        let _ = run_rotary_frame(&ctx, size, false, &mut value, vec![press(full, false)]);
+        assert!(
+            (value - 1.0).abs() < 0.02,
+            "{size:?}: 150pt drag gave {value}"
+        );
+    }
+}
+
+#[test]
+fn legacy_dials_do_not_change() {
+    assert_eq!(DialSize::default(), DialSize::Legacy);
+    assert_eq!(DialSize::Legacy.diameter(), 36.0);
+    assert_eq!(DialSize::Legacy.radius(), 18.0);
+    assert_eq!(DialSize::Legacy.hit_side(), 44.0);
+    let center = Pos2::new(80.0, 80.0);
+    let expected_rect = Rect::from_center_size(center, Vec2::splat(44.0));
+    for theme in theme::Theme::ALL {
+        theme::paint_as(theme);
+        let ctx = egui::Context::default();
+        let mut value = 0.5;
+        let (output, rect) = run_rotary_frame(&ctx, DialSize::Legacy, false, &mut value, vec![]);
+        assert_eq!(rect, expected_rect, "{theme:?}");
+        let extent = painted_dial_extent(&output, center);
+        let expected_extent = if theme == theme::Theme::Studio {
+            16.0
+        } else {
+            18.0
+        };
+        assert!(
+            (extent - expected_extent).abs() < 0.6,
+            "{theme:?}: legacy dial reach {extent} != {expected_extent}"
+        );
+    }
+    theme::paint_as(theme::Theme::Studio);
+}
+
+#[test]
+fn a_dial_size_is_the_same_in_every_theme() {
+    let modes = [
+        (theme::Theme::Studio, false),
+        (theme::Theme::Studio, true),
+        (theme::Theme::Aero, false),
+        (theme::Theme::Vintage, false),
+    ];
+    for (theme, hardware) in modes {
+        theme::paint_as(theme);
+        let mut extents = Vec::new();
+        for size in DIAL_SIZES {
+            assert!(size.hit_side() >= 24.0, "{size:?} hit area too small");
+            let ctx = egui::Context::default();
+            let mut value = 0.5;
+            let (output, rect) = run_rotary_frame(&ctx, size, hardware, &mut value, vec![]);
+            assert_eq!(
+                rect,
+                Rect::from_center_size(Pos2::new(80.0, 80.0), Vec2::splat(size.hit_side())),
+                "{theme:?} {hardware} {size:?}"
+            );
+            extents.push(painted_dial_extent(&output, Pos2::new(80.0, 80.0)));
+        }
+        for pair in extents.windows(2) {
+            assert!(
+                pair[0] > pair[1],
+                "{theme:?} hw={hardware}: dial extents not monotonic {extents:?}"
+            );
+        }
+    }
+    theme::paint_as(theme::Theme::Studio);
 }

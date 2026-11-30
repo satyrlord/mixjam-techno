@@ -26,8 +26,8 @@ const GRAIN_BASE: f32 = 47.0;
 /// The width of the lit and shaded edge.
 const EDGE_WIDTH: f32 = 1.2;
 /// The size and tracking of print.
-const PRINT_SIZE: f32 = 12.0;
-const TRACKING: f32 = 0.7;
+const PRINT_SIZE: f32 = 10.0;
+const TRACKING: f32 = 0.5;
 /// The pool of the lamp is a smooth bump: these many columns and middle rows
 /// of a mesh follow it, and these many rows follow each rounded corner.
 const POOL_COLUMNS: u32 = 16;
@@ -56,6 +56,10 @@ const INSET_EDGE: Edge = Edge {
 /// Paint a hardware panel in `rect`.
 pub(in super::super) fn panel(painter: &egui::Painter, rect: Rect, radius: f32) {
     let rect = snap(painter, rect);
+    let feathering = 1.0 / painter.ctx().pixels_per_point();
+    if !painter.clip_rect().intersects(rect.expand(feathering)) {
+        return;
+    }
     let radius = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
     paint_body(painter, rect, radius);
     paint_pool(painter, rect, radius);
@@ -78,7 +82,6 @@ pub(in super::super) fn groove_h(painter: &egui::Painter, x: impl Into<Rangef>, 
 }
 
 /// A groove cut down a panel: a dark line with a faint lit line to its right.
-#[cfg(test)] // Until the EQ uses it.
 pub(in super::super) fn groove_v(painter: &egui::Painter, x: f32, y: impl Into<Rangef>) {
     let x = pixel_center(painter, x);
     let y = y.into();
@@ -96,7 +99,6 @@ fn groove_lit() -> Color32 {
 
 /// A printed bracket over a group of controls: a dim label at the middle of a
 /// thin line with a short end mark down at each side.
-#[cfg(test)] // Until the EQ uses it.
 pub(in super::super) fn bracket(painter: &egui::Painter, x: Rangef, y: f32, label: &str) {
     let label = print(
         painter,

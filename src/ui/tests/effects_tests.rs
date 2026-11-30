@@ -572,6 +572,7 @@ fn rack_double_click_resets_each_bay_to_its_audio_default() {
 #[test]
 fn scrolling_rack_ends_at_the_last_bay() {
     let ctx = egui::Context::default();
+    configure_style(&ctx);
     let mut state = EffectsState::default();
     for width in [560.0, 1000.0] {
         let mut measured = (0.0, 0.0);

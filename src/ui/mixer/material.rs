@@ -1,6 +1,7 @@
 //! The Vintage Mixer's materials, painted in code: the ivory strips, the
-//! graphite floor and returns, and the dark ridged fader cap. Studio and Aero
-//! paint their strips with the theme's surfaces.
+//! graphite floor and returns, and the dark ridged fader cap. Studio paints
+//! hardware panels; Aero paints its strips with the theme's surfaces.
+use super::super::hardware;
 use super::*;
 
 /// The two strip materials of Vintage.
@@ -100,19 +101,32 @@ pub(super) fn tile(painter: &egui::Painter, rect: Rect, stock: Stock) {
     painter.add(mesh);
 }
 
-/// Paints the Mixer's floor: graphite in Vintage, the floor color elsewhere.
+/// Paints the Mixer's floor: graphite in Vintage, a dark hardware floor in
+/// Studio hardware, and the floor color elsewhere.
 pub(super) fn floor(painter: &egui::Painter, rect: Rect) {
-    if vintage() {
+    if theme::hardware() {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(24, 26, 30));
+    } else if vintage() {
         tile(painter, rect, Stock::Graphite);
     } else {
         painter.rect_filled(rect, 0.0, roles().mixer_floor);
     }
 }
 
-/// Paints a strip's body: ivory, or graphite for a return, in Vintage, and
-/// the theme's strip surface elsewhere.
+/// Paints a strip's body: a raised hardware panel with shadow in Studio
+/// hardware, ivory or graphite in Vintage, and the theme's strip surface
+/// elsewhere.
 pub(super) fn strip_body(painter: &egui::Painter, rect: Rect, is_return: bool) {
-    if vintage() {
+    if theme::hardware() {
+        let shadow = egui::epaint::Shadow {
+            offset: [3, 5],
+            blur: 4,
+            spread: 0,
+            color: Color32::from_black_alpha(153),
+        };
+        painter.add(shadow.as_shape(rect, egui::CornerRadius::same(2)));
+        hardware::panel::panel(painter, rect, 2.0);
+    } else if vintage() {
         tile(
             painter,
             rect,
@@ -175,6 +189,10 @@ const SHADED_ROWS: [(usize, [u8; 3]); 9] = [
 /// snapped to physical pixels, or the theme's cap, flat on Studio and
 /// molded on Aero. Both stay inside Vintage's 24 by 32 pixels.
 pub(super) fn gain_cap(painter: &egui::Painter, center: Pos2, scale: f32) {
+    if theme::hardware() {
+        super::super::hardware::fader::paint_fader_cap(painter, center, scale);
+        return;
+    }
     let roles = roles();
     let (rect, inset) = match roles.material {
         theme::Material::Metal => {

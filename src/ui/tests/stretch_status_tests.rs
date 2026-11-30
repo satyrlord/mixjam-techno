@@ -5,29 +5,22 @@ use super::*;
 #[test]
 fn stretch_idle_status_returns_after_a_preview_and_marks_unheard_settings() {
     for (audition, original, expected) in [
-        (
-            None,
-            160.0,
-            "Duration +33%. Pitch preservation is approximate. Listen before saving.",
-        ),
+        (None, 160.0, "Approximate pitch · listen before saving."),
         (
             Some((1, 160.0, 120.0)),
             160.0,
-            "Duration +33%. Pitch preservation is approximate.",
+            "Previewed · approximate pitch.",
         ),
         (
             Some((1, 160.0, 120.0)),
             150.0,
-            "Duration +25%. Pitch preservation is approximate. Listen before saving.",
+            "Approximate pitch · listen before saving.",
         ),
-        (
-            Some((1, 160.0, 120.0)),
-            120.0,
-            "Same tempo. Duration is unchanged.",
-        ),
+        (Some((1, 160.0, 120.0)), 120.0, "No tempo change."),
     ] {
         let ctx = egui::Context::default();
         configure_style(&ctx);
+        ctx.enable_accesskit();
         let (mut original, mut target, mut open) = (original, 120.0, true);
         let mut output = egui::FullOutput::default();
         for _ in 0..3 {
@@ -64,6 +57,20 @@ fn stretch_idle_status_returns_after_a_preview_and_marks_unheard_settings() {
             );
         }
         text_rect(&output, expected);
+        let footer = screen(&output).node("Time Stretcher status").rect();
+        let status = screen(&output)
+            .within(footer)
+            .nodes()
+            .find(|node| [node.node().label(), node.value()].contains(&Some(expected)))
+            .expect("The idle status must be available to assistive technology.");
+        let tooltip = status.node().description().unwrap_or_default();
+        assert!(
+            tooltip.starts_with(expected),
+            "The tooltip must include the current status {expected:?}. Found {tooltip:?}."
+        );
+        if original != target {
+            assert!(tooltip.contains("Open Help for details."));
+        }
     }
 }
 
@@ -193,7 +200,7 @@ fn stretch_status_and_error_messages_are_confined_to_the_footer_below_the_skin()
         let status = if missing {
             "Missing audio. Open Import details to resolve the sound."
         } else {
-            message.unwrap_or("Duration +33%. Pitch preservation is approximate.")
+            message.unwrap_or("Previewed · approximate pitch.")
         };
         let painted = screen(&output)
             .find(status)
@@ -442,15 +449,15 @@ fn stretch_recovery_control_clears_action_border_and_context_help_fits_viewport(
             frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
         let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        let details = accessible_node(&output, "Import details")
-            .1
+        let footer_node = screen(&output).node("Time Stretcher status");
+        let footer = footer_node.node().bounds().unwrap();
+        let details = screen(&output)
+            .within(footer_node.rect())
+            .node("Import details")
+            .node()
             .bounds()
             .unwrap();
         let save = accessible_node(&output, "Save stretched sound")
-            .1
-            .bounds()
-            .unwrap();
-        let footer = accessible_node(&output, "Time Stretcher status")
             .1
             .bounds()
             .unwrap();

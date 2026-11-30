@@ -6,15 +6,19 @@
 
 ## Time Stretcher
 
-`src/ui/stretch.rs` supplies the `640x356` two-bay body (`Original BPM` and
+`src/ui/stretch.rs` supplies the `640x308` two-bay body (`Original BPM` and
 `Target BPM`) inside the common shell, with a live `Ratio X.XXx | ±N% length`
-readout well and a green `Saved` badge pill. The source selector has search,
-bounded long names, full-name tooltips, and a virtualized list. Each opening
-starts with an empty search that has focus. Original BPM accepts 30-300, and
-Original uses the shared rotary interaction. Target is the labeled tempo slider
-over 120, 125, 130, 135, 140, 160, and 180. A double-click on Original restores
-the tempo of the selected source. A double-click on Target resets it to 140.
-Hover alone never changes a value.
+readout well and a green `Saved` indicator. In Studio, the shell paints a
+coated hardware panel with a vertical groove between the two bays, a large spun
+metal dial without a blue tint, a stepped tempo slider, Value font wells, and a
+recessed lime `Saved` LED. In Aero and Vintage, the original dial keeps its blue
+anodized cap and procedural bay frames. The source selector has search, bounded
+long names, full-name tooltips, and a virtualized list. Each opening starts
+with an empty search that has focus. Original BPM accepts 30-300, and Original
+uses the shared rotary interaction. Target is the labeled tempo slider over
+120, 125, 130, 135, 140, 160, and 180. A double-click on Original restores the
+tempo of the selected source. A double-click on Target resets it to 140. Hover
+alone never changes a value.
 
 Listen and Save need available audio. Processing uses the application worker
 and disables duplicate requests. Listen becomes Stop listening while the
@@ -26,11 +30,10 @@ application status keeps the full path.
 
 Feedback shows progress, errors, save confirmation, or the source and tempo
 values of the current audition. Draft changes stay separate from the running
-preview. Idle guidance says that the duration changes and that the pitch
-stays approximately the same. Equal tempos state that the duration does not
-change. Keep the "Listen before saving" guidance until the user hears the
-current settings. Errors start with Cannot and have an explicit error
-indication. The full feedback stays available in a tooltip and a polite
+preview. Idle guidance notes approximate pitch and prompts the user to listen
+before saving when unheard. Equal tempos state that there is no tempo change.
+Errors start with Cannot and have an explicit error indication. The full
+feedback stays available in a tooltip and a polite
 accessible live region. Missing audio offers Import details. Help explains the
 ranges, input, reset, processing, preview, and audible limits.
 
@@ -74,10 +77,13 @@ presentation makes no claim of DSP equivalence.
 
 ## Sample Editor
 
-`src/ui/sample_editor.rs` supplies a `640x368` two-bay layout (`Trim Range`
+`src/ui/sample_editor.rs` supplies a `640x364` two-bay layout (`Trim Range`
 with visual trim bar and `Pitch & Speed` with live `{speed:.2}x` readout
 well), source strip metadata (`duration · sample rate`), actions, and feedback
-inside the common shell. Use the shared value fields, slider, buttons, and
+inside the common shell. In Studio, the shell paints a coated hardware panel
+with a horizontal groove between `Trim Range` and `Pitch & Speed`, a recessed
+glass trim bar in lime, Value font displays, frosted action and stepper keys,
+and a hardware pitch slider. Use the shared value fields, slider, buttons, and
 header. The source name truncates, with a full tooltip and accessible value.
 
 Start frame is inclusive and zero-based. End frame is exclusive. An End equal
@@ -95,10 +101,9 @@ a source change resets the range to the actual frames of the source.
 Listen edit and Save edited sound use the shared secondary and primary
 buttons. If the source is absent or missing, the frame range is not valid, or
 the pitch is not valid, these buttons are disabled. A disabled button gives an
-explicit reason. Feedback shows
-the selected frames and the duration after pitch, or the reason that editing
-is not available. Keep the full status in its tooltip and a polite accessible
-live region. Missing audio offers Import details. Esc first leaves exact
+explicit reason. Feedback shows the output duration after pitch, or the reason
+that editing is not available. Keep the full status in its tooltip and a polite
+accessible live region. Missing audio offers Import details. Esc first leaves exact
 entry, a popup, or a higher window. If none of these applies, Esc closes the
 topmost editor.
 

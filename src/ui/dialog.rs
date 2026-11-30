@@ -183,6 +183,8 @@ struct Shell<'a> {
     focus_controls: Option<fn(&Response)>,
     /// The window opens beside this rectangle, not at the centre.
     anchor: Option<Rect>,
+    /// Opt this window into Studio's painted-hardware look.
+    hardware: bool,
 }
 struct ShellResponse {
     help: bool,
@@ -251,21 +253,29 @@ fn show_shell<R>(
         help: false,
         close: false,
     };
+    let fixed_pos = geometry.position;
     egui::Area::new(frame.id)
         .kind(egui::UiKind::Window)
         .order(state.layer.order)
-        .fixed_pos(geometry.position)
+        .fixed_pos(fixed_pos)
         .movable(false)
         .sense(Sense::CLICK | Sense::DRAG)
         .fade_in(false)
         .show(ctx, |ui| {
-            hardware_style(ui, spec.palette);
-            backdrop_clicked = state.blocking && backdrop(ui);
-            let bounds = shell_frame(ui, &frame, geometry.size);
-            let header = Rect::from_min_size(bounds.min, Vec2::new(bounds.width(), HEADER));
-            buttons = shell_header(ui, &frame, header, &mut geometry);
-            if !frame.collapsed {
-                shell_body(ui, &frame, bounds, (&mut geometry, &mut min), contents);
+            let area_ui = || {
+                paint_shell_area(
+                    ui,
+                    &frame,
+                    &state,
+                    (&mut geometry, &mut min),
+                    (&mut backdrop_clicked, &mut buttons),
+                    contents,
+                );
+            };
+            if spec.hardware {
+                theme::with_hardware(area_ui);
+            } else {
+                area_ui();
             }
         });
     if shell_dismissed(&frame, &state, backdrop_clicked) {
@@ -276,6 +286,27 @@ fn show_shell<R>(
     }
     store_shell(&frame, geometry, min);
     buttons
+}
+
+/// Paint one frame inside the shell area, after any hardware scope is opened.
+fn paint_shell_area<R>(
+    ui: &mut egui::Ui,
+    frame: &Frame,
+    state: &ShellState,
+    sizes: (&mut Geometry, &mut Vec2),
+    out: (&mut bool, &mut ShellResponse),
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) {
+    let (geometry, min) = sizes;
+    let (backdrop_clicked, buttons) = out;
+    hardware_style(ui, frame.spec.palette);
+    *backdrop_clicked = state.blocking && backdrop(ui);
+    let bounds = shell_frame(ui, frame, geometry.size);
+    let header = Rect::from_min_size(bounds.min, Vec2::new(bounds.width(), HEADER));
+    *buttons = shell_header(ui, frame, header, geometry);
+    if !frame.collapsed {
+        shell_body(ui, frame, bounds, (geometry, min), contents);
+    }
 }
 
 /// The smallest size of the window on this frame. A window that follows its
@@ -398,15 +429,29 @@ fn shell_frame(ui: &mut egui::Ui, frame: &Frame, size: Vec2) -> Rect {
         })
     });
     ui.set_clip_rect(spec.viewport);
-    ui.painter().add(
-        egui::epaint::Shadow {
-            offset: [0, 5],
-            blur: 12,
-            spread: 0,
-            color: Color32::from_black_alpha(85),
-        }
-        .as_shape(bounds, egui::CornerRadius::same(roles().corner(9.0) as u8)),
-    );
+    let (shadow_radius, shadow) = if theme::hardware() {
+        (
+            hardware::panel::PANEL_RADIUS as u8,
+            egui::epaint::Shadow {
+                offset: [7, 12],
+                blur: 14,
+                spread: 0,
+                color: Color32::from_black_alpha(191),
+            },
+        )
+    } else {
+        (
+            roles().corner(9.0) as u8,
+            egui::epaint::Shadow {
+                offset: [0, 5],
+                blur: 12,
+                spread: 0,
+                color: Color32::from_black_alpha(85),
+            },
+        )
+    };
+    ui.painter()
+        .add(shadow.as_shape(bounds, egui::CornerRadius::same(shadow_radius)));
     controls::panel(ui, bounds);
     bounds
 }
@@ -472,12 +517,18 @@ fn paint_title(ui: &mut egui::Ui, title: &str, header: Rect) {
         header.min + Vec2::new(48.0, 0.0),
         header.max - Vec2::new(88.0, 0.0),
     );
+    let (size, color, tracking) = if theme::hardware() {
+        (17.0, Color32::from_rgb(228, 231, 231), 1.2)
+    } else {
+        (18.0, roles().legend, 0.0)
+    };
     let mut job = egui::text::LayoutJob::simple_singleline(
         title_text(title),
-        FontId::new(18.0, theme::heading_family()),
-        roles().legend,
+        FontId::new(size, theme::heading_family()),
+        color,
     );
-    job.sections[0].format.line_height = Some(18.0 * theme::HEADING_LINE);
+    job.sections[0].format.line_height = Some(size * theme::HEADING_LINE);
+    job.sections[0].format.extra_letter_spacing = tracking;
     let galley = ui.painter().layout_job(job);
     ui.painter().with_clip_rect(title_rect).galley(
         Pos2::new(
@@ -485,7 +536,7 @@ fn paint_title(ui: &mut egui::Ui, title: &str, header: Rect) {
             header.center().y - galley.size().y / 2.0,
         ),
         galley,
-        roles().legend,
+        color,
     );
 }
 
@@ -514,6 +565,36 @@ fn close_key(ui: &mut egui::Ui, frame: &Frame, header: Rect) -> bool {
     close_button.clicked()
 }
 
+fn paint_header_divider(painter: &egui::Painter, bounds: Rect, header_bottom: f32) {
+    if theme::hardware() {
+        hardware::panel::groove_h(
+            painter,
+            bounds.left() + 8.0..=bounds.right() - 8.0,
+            header_bottom,
+        );
+    } else {
+        painter.line_segment(
+            [
+                Pos2::new(bounds.left() + 10.0, header_bottom),
+                Pos2::new(bounds.right() - 10.0, header_bottom),
+            ],
+            Stroke::new(1.0_f32, Color32::from_black_alpha(150)),
+        );
+    }
+}
+
+fn body_bounds(ui: &egui::Ui, bounds: Rect, inset_body: bool) -> Rect {
+    let body = Rect::from_min_max(
+        bounds.min + Vec2::new(12.0, HEADER + 12.0),
+        bounds.max - Vec2::splat(12.0),
+    );
+    if inset_body && !theme::hardware() {
+        controls::inset(ui, body.expand(4.0));
+    }
+    // Text in a bay keeps clear of its edge.
+    body.shrink(if inset_body { 6.0 } else { 0.0 })
+}
+
 /// The body under the header: the content, then the fitted height and the
 /// resize handles. `sizes` holds the window's geometry and its smallest size.
 fn shell_body<R>(
@@ -526,22 +607,8 @@ fn shell_body<R>(
     let (geometry, min) = sizes;
     let spec = frame.spec;
     let header_bottom = bounds.top() + HEADER;
-    ui.painter().line_segment(
-        [
-            Pos2::new(bounds.left() + 10.0, header_bottom),
-            Pos2::new(bounds.right() - 10.0, header_bottom),
-        ],
-        Stroke::new(1.0_f32, Color32::from_black_alpha(150)),
-    );
-    let body = Rect::from_min_max(
-        bounds.min + Vec2::new(12.0, HEADER + 12.0),
-        bounds.max - Vec2::splat(12.0),
-    );
-    if spec.inset_body {
-        controls::inset(ui, body.expand(4.0));
-    }
-    // Text in a bay keeps clear of its edge.
-    let body = body.shrink(if spec.inset_body { 6.0 } else { 0.0 });
+    paint_header_divider(ui.painter(), bounds, header_bottom);
+    let body = body_bounds(ui, bounds, spec.inset_body);
     let mut content = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("hardware-content")
@@ -698,6 +765,54 @@ fn store_shell(frame: &Frame, geometry: Geometry, min: Vec2) {
     });
 }
 
+fn edge_range(lo: f32, hi: f32, edge: f32, dir: i32) -> std::ops::RangeInclusive<f32> {
+    match dir {
+        -1 => lo..=lo + edge,
+        1 => hi - edge..=hi,
+        _ => lo + edge..=hi - edge,
+    }
+}
+
+fn resize_cursor(h: i32, v: i32) -> egui::CursorIcon {
+    if h == 0 {
+        egui::CursorIcon::ResizeVertical
+    } else if v == 0 {
+        egui::CursorIcon::ResizeHorizontal
+    } else if h == v {
+        egui::CursorIcon::ResizeNwSe
+    } else {
+        egui::CursorIcon::ResizeNeSw
+    }
+}
+
+fn apply_resize_drag(
+    ui: &egui::Ui,
+    response: &Response,
+    g: &mut Geometry,
+    min: Vec2,
+    dirs: (i32, i32),
+) {
+    let (h, v) = dirs;
+    if !response.dragged() || response.drag_started() {
+        return;
+    }
+    let delta = ui.input(|i| i.pointer.delta());
+    let before = g.size;
+    if h != 0 {
+        g.size.x = (before.x + delta.x * h as f32).max(min.x);
+    }
+    if v != 0 {
+        g.size.y = (before.y + delta.y * v as f32).max(min.y);
+    }
+    if h < 0 {
+        g.position.x += before.x - g.size.x;
+    }
+    if v < 0 {
+        g.position.y += before.y - g.size.y;
+    }
+    ui.ctx().request_repaint();
+}
+
 fn resize_handles(ui: &mut egui::Ui, rect: Rect, g: &mut Geometry, min: Vec2) {
     let edge = 6.0;
     for (index, h, v) in [
@@ -710,57 +825,29 @@ fn resize_handles(ui: &mut egui::Ui, rect: Rect, g: &mut Geometry, min: Vec2) {
         (6, 0, 1),
         (7, 1, 1),
     ] {
-        let x = match h {
-            -1 => rect.left()..=rect.left() + edge,
-            1 => rect.right() - edge..=rect.right(),
-            _ => rect.left() + edge..=rect.right() - edge,
-        };
-        let y = match v {
-            -1 => rect.top()..=rect.top() + edge,
-            1 => rect.bottom() - edge..=rect.bottom(),
-            _ => rect.top() + edge..=rect.bottom() - edge,
-        };
-        let cursor = if h == 0 {
-            egui::CursorIcon::ResizeVertical
-        } else if v == 0 {
-            egui::CursorIcon::ResizeHorizontal
-        } else if h == v {
-            egui::CursorIcon::ResizeNwSe
-        } else {
-            egui::CursorIcon::ResizeNeSw
-        };
+        let x = edge_range(rect.left(), rect.right(), edge, h);
+        let y = edge_range(rect.top(), rect.bottom(), edge, v);
         let response = ui
             .interact(
                 Rect::from_x_y_ranges(x, y),
                 ui.id().with(("resize", index)),
                 Sense::DRAG,
             )
-            .on_hover_cursor(cursor);
-        if response.dragged() && !response.drag_started() {
-            let delta = ui.input(|i| i.pointer.delta());
-            let before = g.size;
-            if h != 0 {
-                g.size.x = (before.x + delta.x * h as f32).max(min.x);
-            }
-            if v != 0 {
-                g.size.y = (before.y + delta.y * v as f32).max(min.y);
-            }
-            if h < 0 {
-                g.position.x += before.x - g.size.x;
-            }
-            if v < 0 {
-                g.position.y += before.y - g.size.y;
-            }
-            ui.ctx().request_repaint();
-        }
+            .on_hover_cursor(resize_cursor(h, v));
+        apply_resize_drag(ui, &response, g, min, (h, v));
     }
+    let grip_color = if theme::hardware() {
+        theme::HARDWARE_LEGEND.gamma_multiply(0.5)
+    } else {
+        roles().legend
+    };
     for offset in [0.0, 4.0, 8.0] {
         ui.painter().line_segment(
             [
                 rect.right_bottom() - Vec2::new(7.0 + offset, 7.0),
                 rect.right_bottom() - Vec2::new(7.0, 7.0 + offset),
             ],
-            Stroke::new(1.0_f32, roles().legend),
+            Stroke::new(1.0_f32, grip_color),
         );
     }
 }
@@ -778,6 +865,8 @@ pub(super) struct Window<'a> {
     focus_controls: Option<fn(&Response)>,
     palette: controls::Palette,
     anchor: Option<Rect>,
+    hardware: bool,
+    inset_body: bool,
 }
 pub(super) fn window(title: &str) -> Window<'_> {
     Window {
@@ -793,9 +882,22 @@ pub(super) fn window(title: &str) -> Window<'_> {
         focus_controls: None,
         palette: controls::Palette::Utility,
         anchor: None,
+        hardware: false,
+        inset_body: true,
     }
 }
 impl<'a> Window<'a> {
+    /// Use Studio's painted hardware panel and controls in this window.
+    pub(super) fn hardware(mut self) -> Self {
+        self.hardware = true;
+        self
+    }
+    /// Match the common tool shell around a body of `size` without extra inset chrome.
+    pub(super) fn tool_body(mut self, size: Vec2) -> Self {
+        self.size = size + Vec2::new(24.0, HEADER + 24.0);
+        self.inset_body = false;
+        self
+    }
     /// Show `?` in the header and set `requested` when the user clicks it.
     pub(super) fn help(mut self, requested: &'a mut bool) -> Self {
         self.help = Some(requested);
@@ -868,12 +970,13 @@ impl<'a> Window<'a> {
                 close: self.open.is_some(),
                 blocking: false,
                 palette: self.palette,
-                inset_body: true,
+                inset_body: self.inset_body,
                 fit: self.fit,
                 scroll: self.scroll,
                 fixed: self.fixed,
                 focus_controls: self.focus_controls,
                 anchor: self.anchor,
+                hardware: self.hardware,
             },
             contents,
         );
@@ -921,6 +1024,7 @@ pub(super) fn tool<R>(
             fixed: false,
             focus_controls: None,
             anchor: None,
+            hardware: false,
         },
         contents,
     );
@@ -966,6 +1070,7 @@ pub(super) fn modal<R>(
             fixed: false,
             focus_controls: None,
             anchor: None,
+            hardware: false,
         },
         contents,
     );

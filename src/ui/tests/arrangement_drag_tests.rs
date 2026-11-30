@@ -243,6 +243,7 @@ fn sparse_tracks_keep_model_ids_for_drag_copy_selection_and_mixer() {
     );
     assert!(app.session.project().tracks[63].muted);
     assert!(!app.session.project().tracks[1].muted);
+    ctx.enable_accesskit();
     let output = ctx.run(
         egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 350.0))),
@@ -252,9 +253,10 @@ fn sparse_tracks_keep_model_ids_for_drag_copy_selection_and_mixer() {
             egui::CentralPanel::default().show(ctx, |ui| app.mixer(ui));
         },
     );
+    assert!(has_control(&output, "Track 1 gain") && has_control(&output, "Track 64 gain"));
+    assert!(!has_control(&output, "Track 2 gain") && !has_control(&output, "Track 32 gain"));
     let labels: BTreeSet<_> = screen(&output).texts().map(|text| text.label()).collect();
-    assert!(labels.contains("Track 1") && labels.contains("Track 64"));
-    assert!(!labels.contains("Track 2") && !labels.contains("Track 32"));
+    assert!(labels.contains("1") && labels.contains("64"));
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let canvas = app.score.rect.unwrap();

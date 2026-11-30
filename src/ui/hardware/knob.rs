@@ -4,7 +4,7 @@
 use super::super::grain::Random;
 use super::super::theme::{HARDWARE_LEGEND, KnobStyle};
 use super::lamp::{LAMP, facing, smooth};
-use super::texture::{self, Key};
+use super::texture::{self, Key, over};
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -332,14 +332,6 @@ impl Shape {
         over(&mut color, [0.0; 3], ring * (-lit).max(0.0) * 0.5);
         color
     }
-}
-
-/// Lay `shade` over `color` with `alpha`. Both are premultiplied levels.
-fn over(color: &mut [f32; 4], shade: [f32; 3], alpha: f32) {
-    for (level, paint) in color.iter_mut().zip(shade) {
-        *level = *level * (1.0 - alpha) + paint * alpha;
-    }
-    color[3] = color[3] * (1.0 - alpha) + 255.0 * alpha;
 }
 
 /// How a cap was spun: the turn of its fans, their gloss, and the phase of

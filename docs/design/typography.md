@@ -28,11 +28,11 @@ application. See `assets/fonts/README.md`.
 - Title names the project.
 - Body is for fields and explanatory text.
 
-Body, Button, Clip, Small, and Metadata all use the text face. Track labels
-and numeric controls also use it. Clip labels use the Clip size. They use the
-Metadata size when their rectangle is less than 28 points high. Small and
-Metadata are for compact controls and sample details. Status text uses the
-text face at 12 points. These are local sizes in the same text family.
+Body, Button, Clip, Small, and Metadata all use the text face. Graphical
+displays and shared value fields use Cascadia Mono. Clip labels use the Clip
+size, or the Metadata size when their rectangle is less than 28 points high.
+Small and Metadata are for compact controls and sample details. Status text
+uses the text face at 12 points.
 
 ## Top bar text
 

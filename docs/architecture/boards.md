@@ -15,9 +15,9 @@ These boards have their own pages:
 presentation of the Mixer in the current theme. Its `gain_keys` and
 `gain_semantics` (`mixer/gain.rs`) give the gain rail of the Mixer and the clip
 fader the same wheel, key, accessibility, and double-click behavior.
-`mixer/material.rs` paints the Vintage graphite and ivory materials and the
-Vintage fader cap in code. Studio and Aero paint the strips and fader caps
-with their theme surfaces. All three use the same physical-pixel scale.
+`mixer/material.rs` selects the strip and fader material. Studio uses coated
+panels and machined hardware caps. Aero uses molded plastic. Vintage uses
+procedural graphite and ivory materials with a ridged fader cap.
 
 Each strip is 108 logical points wide. Master stays outside the occupied-track
 bank, which scrolls horizontally. On each track strip, the EQ button starts the
@@ -59,9 +59,9 @@ rules.
 Native controls paint live labels, dB values, rail marks, pan, routing,
 polarity, focus, and hover. Gain uses a piecewise dB taper, with 72% of the
 travel between -24 and +12 dB. The bottom section maps linear amplitude to
-exact silence. Unity is at 0 dB on the gain rail. Center aligns with the pan
-midpoint, just below its rail. Polarity has a separate slashed-circle button.
-Control tooltips and the Help window give detailed guidance.
+exact silence. Unity is at 0 dB on the gain rail. Studio places the Center key
+beside pan. Aero and Vintage place it below the pan midpoint. Polarity has a
+separate slashed-circle button. Tooltips and Help describe the controls.
 
 Vintage makes its ivory and graphite tiles at runtime from seeded noise in
 `src/ui/grain.rs`, which also makes the brushed grain of the pedals. A tile is

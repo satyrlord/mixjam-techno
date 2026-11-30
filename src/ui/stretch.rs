@@ -4,7 +4,7 @@ use super::*;
 /// The original tempos that the Time Stretcher offers, in BPM: a view range
 /// inside the engine's `TEMPO_RANGE`.
 const STRETCH_BPM: std::ops::RangeInclusive<f64> = 30.0..=300.0;
-const WINDOW_SIZE: Vec2 = Vec2::new(640.0, 356.0);
+const WINDOW_SIZE: Vec2 = Vec2::new(640.0, 308.0);
 const PAD_X: f32 = 12.0;
 const INNER_W: f32 = 616.0;
 const BAY_W: f32 = 303.0;
@@ -52,39 +52,51 @@ pub(super) fn show(
     target: &mut f64,
 ) -> Action {
     let mut action = Action::None;
-    let response = dialog::tool(
-        ctx,
-        "Time Stretcher",
-        open,
-        WINDOW_SIZE,
-        controls::Palette::Marine,
-        true,
-        |ui| {
-            let (bounds, _) = ui.allocate_exact_size(WINDOW_SIZE, Sense::hover());
-            if let Some(id) = draw_source_selector(ui, bounds, &source) {
-                action = Action::Select(id);
-            }
-            draw_original_bay(ui, bounds, &source, original);
-            draw_target_bay(ui, bounds, &feedback, *original, target);
-            let previewed =
-                feedback
-                    .audition
-                    .is_some_and(|(id, audition_original, audition_target)| {
-                        source.id == Some(id)
-                            && *original == audition_original
-                            && *target == audition_target
-                    });
-            let (status, idle) = status_message(&source, &feedback, *original, *target, previewed);
-            if let Some(next) = draw_action_row(ui, bounds, &source, &feedback) {
-                action = next;
-            }
-            if draw_status_footer(ui, bounds, &source, &feedback, &status, idle) {
-                action = Action::Details;
-            }
-        },
-    );
-    if response.help {
-        return Action::Help;
+    let mut help = false;
+    dialog::window("Time Stretcher")
+        .hardware()
+        .tool_body(WINDOW_SIZE)
+        .palette(controls::Palette::Marine)
+        .open(open)
+        .help(&mut help)
+        .show(ctx, |ui| {
+            action = draw_body(ui, &source, &feedback, original, target);
+        });
+    if help { Action::Help } else { action }
+}
+
+fn draw_body(
+    ui: &mut egui::Ui,
+    source: &Source<'_>,
+    feedback: &Feedback<'_>,
+    original: &mut f64,
+    target: &mut f64,
+) -> Action {
+    let mut action = Action::None;
+    let (bounds, _) = ui.allocate_exact_size(WINDOW_SIZE, Sense::hover());
+    if let Some(id) = draw_source_selector(ui, bounds, source) {
+        action = Action::Select(id);
+    }
+    draw_original_bay(ui, bounds, source, original);
+    if theme::hardware() {
+        hardware::panel::groove_v(
+            ui.painter(),
+            bounds.left() + 319.5,
+            bounds.top() + 62.0..=bounds.top() + 202.0,
+        );
+    }
+    draw_target_bay(ui, bounds, feedback, *original, target);
+    let previewed = feedback
+        .audition
+        .is_some_and(|(id, audition_original, audition_target)| {
+            source.id == Some(id) && *original == audition_original && *target == audition_target
+        });
+    let (status, idle) = status_message(source, feedback, *original, *target, previewed);
+    if let Some(next) = draw_action_row(ui, bounds, source, feedback) {
+        action = next;
+    }
+    if draw_status_footer(ui, bounds, source, feedback, &status, idle) {
+        action = Action::Details;
     }
     action
 }
@@ -97,21 +109,32 @@ fn draw_source_selector(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>) ->
             .max_rect(rect_in(bounds, 18.0, 11.0, 604.0, 30.0))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
         |ui| {
+            let selected_color = if theme::hardware() {
+                theme::HARDWARE_VALUE
+            } else {
+                roles().legend
+            };
             let sounds = egui::ComboBox::from_id_salt("stretch-source")
                 .width(600.0)
                 .truncate()
                 .height(320.0)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .selected_text(source.name)
+                .selected_text(
+                    egui::RichText::new(source.name)
+                        .font(controls::value_font(12.0))
+                        .color(selected_color),
+                )
                 .show_ui(ui, |ui| {
-                    ui.set_width(580.0);
-                    let query = source_search_query(ui);
-                    let indices = matching_source_indices(ui, source, &query);
-                    let matches: Vec<_> = indices
-                        .iter()
-                        .map(|&index| &source.samples[index])
-                        .collect();
-                    chosen_source = draw_source_rows(ui, &query, &matches, source.id);
+                    theme::without_hardware(|| {
+                        ui.set_width(580.0);
+                        let query = source_search_query(ui);
+                        let indices = matching_source_indices(ui, source, &query);
+                        let matches: Vec<_> = indices
+                            .iter()
+                            .map(|&index| &source.samples[index])
+                            .collect();
+                        chosen_source = draw_source_rows(ui, &query, &matches, source.id);
+                    });
                 })
                 .response;
             name_control(sounds, "Source sound").hover_hint(source.name);
@@ -236,23 +259,26 @@ fn draw_source_rows(
 fn draw_original_bay(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>, original: &mut f64) {
     let bay = rect_in(bounds, PAD_X, 56.0, BAY_W, 152.0);
     controls::instrument::bay(ui, bay, "Original BPM", LEFT_ACCENT, false);
-    theme::with_knob_style(theme::KnobStyle::Anodized([56, 172, 216]), || {
-        controls::rotary(
-            ui,
-            rect_in(bounds, 137.5, 88.0, 52.0, 52.0),
-            original,
-            controls::RotarySpec {
-                name: "Original BPM knob",
-                low: *STRETCH_BPM.start(),
-                high: *STRETCH_BPM.end(),
-                reset: source.bpm,
-                step: 1.0,
-                decimals: 0,
-                logarithmic: false,
-                choices: &[],
-            },
-        );
-    });
+    let knob_rect = rect_in(bounds, 137.5, 88.0, 52.0, 52.0);
+    let spec = controls::RotarySpec {
+        name: "Original BPM knob",
+        low: *STRETCH_BPM.start(),
+        high: *STRETCH_BPM.end(),
+        reset: source.bpm,
+        step: 1.0,
+        decimals: 0,
+        logarithmic: false,
+        choices: &[],
+        size: controls::DialSize::Large(44.0),
+    };
+    if theme::hardware() {
+        // Lit Color Rule: drop the blue tint in Studio hardware mode.
+        controls::rotary(ui, knob_rect, original, spec);
+    } else {
+        theme::with_knob_style(theme::KnobStyle::Anodized([56, 172, 216]), || {
+            controls::rotary(ui, knob_rect, original, spec);
+        });
+    }
     controls::well(ui, rect_in(bounds, 105.5, 160.0, 116.0, 30.0));
     ui.scope(|ui| {
         controls::value_style(ui);
@@ -265,6 +291,104 @@ fn draw_original_bay(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>, origi
     });
 }
 
+fn paint_saved_badge(ui: &egui::Ui, bounds: Rect) {
+    let badge = rect_in(bounds, 552.0, 60.0, 58.0, 14.0);
+    let led_center = Pos2::new(badge.left() + 7.5, badge.center().y);
+    let text_pos = Pos2::new(badge.left() + 14.0, badge.center().y);
+    if theme::hardware() {
+        hardware::display::recess(ui.painter(), badge, 2.0);
+        hardware::key::led(
+            ui.painter(),
+            led_center,
+            2.3,
+            hardware::key::Lit::Lime,
+            true,
+        );
+        ui.painter().text(
+            text_pos,
+            Align2::LEFT_CENTER,
+            "Saved",
+            FontId::new(10.0, theme::print_family()),
+            theme::HARDWARE_LEGEND,
+        );
+        return;
+    }
+    ui.painter().rect_filled(badge, 3.0, roles().ink);
+    ui.painter().rect_stroke(
+        badge,
+        3.0,
+        Stroke::new(1.0_f32, roles().lamp_good.gamma_multiply(0.85)),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter()
+        .circle_filled(led_center, 2.3, roles().lamp_good);
+    ui.painter().text(
+        text_pos,
+        Align2::LEFT_CENTER,
+        "Saved",
+        FontId::proportional(10.5),
+        roles().legend,
+    );
+}
+
+fn paint_ratio_well(ui: &egui::Ui, ratio_well: Rect, original: f64, target: f64) {
+    controls::well(ui, ratio_well);
+    let hw = theme::hardware();
+    let mid_x = ratio_well.center().x;
+    let divider = if hw {
+        theme::HARDWARE_LEGEND_DIM.gamma_multiply(0.35)
+    } else {
+        roles().well_edge.gamma_multiply(0.75)
+    };
+    ui.painter().line_segment(
+        [
+            Pos2::new(mid_x, ratio_well.top() + 5.0),
+            Pos2::new(mid_x, ratio_well.bottom() - 5.0),
+        ],
+        Stroke::new(1.0_f32, divider),
+    );
+    let ratio = original / target;
+    let delta_pct = (ratio - 1.0) * 100.0;
+    let changed = (original - target).abs() >= 0.05;
+    let length_text = if changed {
+        format!("{delta_pct:+.0}% length")
+    } else {
+        "0% length".to_owned()
+    };
+    let base = if hw {
+        theme::HARDWARE_VALUE
+    } else {
+        roles().legend
+    };
+    let accent = if hw {
+        theme::HARDWARE_AMBER
+    } else {
+        Color32::from_rgb(244, 198, 118)
+    };
+    let font = controls::value_font(12.0);
+    let length_color = if changed { accent } else { base };
+    ui.painter().text(
+        Pos2::new(
+            ratio_well.left() + ratio_well.width() * 0.25,
+            ratio_well.center().y,
+        ),
+        Align2::CENTER_CENTER,
+        format!("Ratio {ratio:.2}x"),
+        font.clone(),
+        base,
+    );
+    ui.painter().text(
+        Pos2::new(
+            ratio_well.left() + ratio_well.width() * 0.75,
+            ratio_well.center().y,
+        ),
+        Align2::CENTER_CENTER,
+        length_text,
+        font,
+        length_color,
+    );
+}
+
 fn draw_target_bay(
     ui: &mut egui::Ui,
     bounds: Rect,
@@ -275,26 +399,7 @@ fn draw_target_bay(
     let bay = rect_in(bounds, 325.0, 56.0, BAY_W, 152.0);
     controls::instrument::bay(ui, bay, "Target BPM", RIGHT_ACCENT, false);
     if feedback.saved {
-        let badge = rect_in(bounds, 552.0, 60.0, 58.0, 14.0);
-        ui.painter().rect_filled(badge, 3.0, roles().ink);
-        ui.painter().rect_stroke(
-            badge,
-            3.0,
-            Stroke::new(1.0_f32, roles().lamp_good.gamma_multiply(0.85)),
-            egui::StrokeKind::Inside,
-        );
-        ui.painter().circle_filled(
-            Pos2::new(badge.left() + 7.5, badge.center().y),
-            2.3,
-            roles().lamp_good,
-        );
-        ui.painter().text(
-            Pos2::new(badge.left() + 14.0, badge.center().y),
-            Align2::LEFT_CENTER,
-            "Saved",
-            FontId::proportional(10.5),
-            roles().legend,
-        );
+        paint_saved_badge(ui, bounds);
     }
     name_control(
         controls::stepped_slider(
@@ -308,48 +413,11 @@ fn draw_target_bay(
         ),
         "Target BPM",
     );
-    let ratio_well = rect_in(bounds, 345.0, 160.0, 263.0, 30.0);
-    controls::well(ui, ratio_well);
-    let mid_x = ratio_well.center().x;
-    ui.painter().line_segment(
-        [
-            Pos2::new(mid_x, ratio_well.top() + 5.0),
-            Pos2::new(mid_x, ratio_well.bottom() - 5.0),
-        ],
-        Stroke::new(1.0_f32, roles().well_edge.gamma_multiply(0.75)),
-    );
-    let ratio = original / *target;
-    let delta_pct = (ratio - 1.0) * 100.0;
-    let changed = (original - *target).abs() >= 0.05;
-    let length_text = if changed {
-        format!("{delta_pct:+.0}% length")
-    } else {
-        "0% length".to_owned()
-    };
-    let length_color = if changed {
-        Color32::from_rgb(244, 198, 118)
-    } else {
-        roles().legend
-    };
-    ui.painter().text(
-        Pos2::new(
-            ratio_well.left() + ratio_well.width() * 0.25,
-            ratio_well.center().y,
-        ),
-        Align2::CENTER_CENTER,
-        format!("Ratio {ratio:.2}x"),
-        FontId::proportional(12.0),
-        roles().legend,
-    );
-    ui.painter().text(
-        Pos2::new(
-            ratio_well.left() + ratio_well.width() * 0.75,
-            ratio_well.center().y,
-        ),
-        Align2::CENTER_CENTER,
-        length_text,
-        FontId::proportional(12.0),
-        length_color,
+    paint_ratio_well(
+        ui,
+        rect_in(bounds, 345.0, 160.0, 263.0, 30.0),
+        original,
+        *target,
     );
 }
 
@@ -391,18 +459,15 @@ fn status_message(
         return ("Select a source sound to begin.".to_owned(), false);
     }
     if original == target {
-        return ("Same tempo. Duration is unchanged.".to_owned(), false);
+        return ("No tempo change.".to_owned(), false);
     }
     (
-        format!(
-            "Duration {:+.0}%. Pitch preservation is approximate.{}",
-            (original / target - 1.0) * 100.0,
-            if previewed {
-                ""
-            } else {
-                " Listen before saving."
-            }
-        ),
+        if previewed {
+            "Previewed · approximate pitch."
+        } else {
+            "Approximate pitch · listen before saving."
+        }
+        .to_owned(),
         true,
     )
 }
@@ -471,7 +536,7 @@ fn draw_status_footer(
     status: &str,
     idle: bool,
 ) -> bool {
-    let footer_rect = rect_in(bounds, PAD_X, 272.0, INNER_W, 72.0);
+    let footer_rect = rect_in(bounds, PAD_X, 266.0, INNER_W, 34.0);
     controls::status_well(ui, footer_rect, feedback.error || source.missing);
     let footer = ui.interact(footer_rect, ui.id().with("status-footer"), Sense::hover());
     footer.widget_info(|| {
@@ -480,13 +545,14 @@ fn draw_status_footer(
     let text_rect = rect_in(
         bounds,
         22.0,
-        278.0,
+        269.0,
         if source.missing { 460.0 } else { 596.0 },
-        60.0,
+        28.0,
     );
     let hover = if idle {
         format!(
-            "{status}\nThe result can change in tone or develop audible artifacts. Open Help for details."
+            "{status}\nPitch preservation is approximate and can change transients or add audible \
+             artifacts. Open Help for details."
         )
     } else {
         status.to_owned()
@@ -496,14 +562,14 @@ fn draw_status_footer(
         text_rect,
         "stretch-status",
         status,
-        13.0,
+        12.0,
         feedback.error,
         &hover,
     );
     source.missing
         && controls::button_at(
             ui,
-            rect_in(bounds, 490.0, 292.0, 128.0, 32.0),
+            rect_in(bounds, 490.0, 269.0, 128.0, 28.0),
             "Import details",
             "Import details",
             controls::ButtonRole::Secondary,

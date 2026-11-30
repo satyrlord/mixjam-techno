@@ -1,11 +1,14 @@
 # Step synth
 
-Step synth is an Olive board in the lower panel. In Vintage, the outer frame
-uses a dark rack cabinet around the anodized Olive settings plate. Its tool
-rail button chooses the board. If the board already shows, the button folds the
-lower panel. `src/ui/step_synth.rs` supplies the board and the top row of the
-panel. The board has no status line of its own. Its messages and its idle hint
-show in the status bar.
+Step synth is a board in the lower panel. In Studio, it paints the coated
+hardware panel with a vertical groove between settings and grid, spun dials
+with Value wells, frosted backlit lime keys, and a recessed black screen around
+the flat pitch grid and play strip. In Aero it paints molded plastic, and in
+Vintage the outer frame uses a dark rack cabinet around the anodized Olive
+settings plate. Its tool rail button chooses the board. If the board already
+shows, the button folds the lower panel. `src/ui/step_synth.rs` supplies the
+board and the top row of the panel. The board has no status line of its own.
+Its messages and its idle hint show in the status bar.
 
 ## Board layout
 
@@ -74,9 +77,11 @@ status line says so. A loaded pattern keeps its own Start. The Start dial stops
 
 The bar buttons choose the viewed bar and bring its page of bars into view:
 
-- The other bars in view keep an olive outline.
-- A bar in the loop has an olive mark under its button.
-- A coral dot marks the bar that Listen plays.
+- The other bars in view keep a faint lime outline (olive in Aero and
+  Vintage).
+- A bar in the loop keeps a lime mark under its button (olive in Aero and
+  Vintage).
+- A lime LED (coral dot in Aero and Vintage) marks the bar that Listen plays.
 
 Copy to N copies the viewed bar onto bar N, the next bar. On the last bar, the
 key reads Copy bar and is disabled. Fill copies the viewed bar onto the other

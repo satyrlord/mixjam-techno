@@ -2,6 +2,20 @@
 //! disclosure header and radio button.
 use super::*;
 
+fn status_color(error: bool) -> Color32 {
+    if error {
+        if theme::hardware() {
+            theme::HARDWARE_CORAL
+        } else {
+            roles().coral
+        }
+    } else if theme::hardware() {
+        theme::HARDWARE_LEGEND_DIM
+    } else {
+        roles().legend
+    }
+}
+
 /// A tool footer's status text in `rect`, centered while it fits and scrolled
 /// from its top when it does not. A new message scrolls back to the top. Screen
 /// readers hear each change politely, and an error with an "Error:" prefix.
@@ -35,45 +49,56 @@ pub(crate) fn status_text(
         scroll = scroll.vertical_scroll_offset(0.0);
     }
     scroll.show(&mut child, |ui| {
-        let color = if error { roles().coral } else { roles().legend };
-        let mut job = egui::text::LayoutJob::simple(
-            text.into(),
-            FontId::proportional(size),
-            color,
-            ui.available_width(),
-        );
-        job.halign = egui::Align::Center;
-        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-        let (area, label) = ui.allocate_exact_size(
-            Vec2::new(
-                ui.available_width(),
-                galley.mesh_bounds.height().max(rect.height()),
-            ),
-            Sense::hover(),
-        );
-        let origin = if galley.mesh_bounds.height() <= rect.height() {
-            area.center() - galley.mesh_bounds.center().to_vec2()
-        } else {
-            Pos2::new(
-                area.center().x - galley.mesh_bounds.center().x,
-                area.top() - galley.mesh_bounds.top(),
-            )
-        };
-        ui.painter().galley(origin, galley, color);
-        let spoken = if error {
-            format!("Error: {text}")
-        } else {
-            text.into()
-        };
-        label.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Label, label.enabled(), &spoken)
-        });
-        ui.ctx().accesskit_node_builder(label.id, |node| {
-            node.set_live(egui::accesskit::Live::Polite)
-        });
-        label.hover_hint(hover);
+        paint_status_body(ui, rect, text, size, error, hover);
     });
     super::super::view::name_scroll_area(&child, id_salt, "Readout");
+}
+
+fn paint_status_body(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    text: &str,
+    size: f32,
+    error: bool,
+    hover: &str,
+) {
+    let color = status_color(error);
+    let mut job = egui::text::LayoutJob::simple(
+        text.into(),
+        FontId::proportional(size),
+        color,
+        ui.available_width(),
+    );
+    job.halign = egui::Align::Center;
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let (area, label) = ui.allocate_exact_size(
+        Vec2::new(
+            ui.available_width(),
+            galley.mesh_bounds.height().max(rect.height()),
+        ),
+        Sense::hover(),
+    );
+    let origin = if galley.mesh_bounds.height() <= rect.height() {
+        area.center() - galley.mesh_bounds.center().to_vec2()
+    } else {
+        Pos2::new(
+            area.center().x - galley.mesh_bounds.center().x,
+            area.top() - galley.mesh_bounds.top(),
+        )
+    };
+    ui.painter().galley(origin, galley, color);
+    let spoken = if error {
+        format!("Error: {text}")
+    } else {
+        text.into()
+    };
+    label.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Label, label.enabled(), &spoken)
+    });
+    ui.ctx().accesskit_node_builder(label.id, |node| {
+        node.set_live(egui::accesskit::Live::Polite)
+    });
+    label.hover_hint(hover);
 }
 
 /// Keep status text above the fill so contrast does not change with progress.
@@ -121,14 +146,9 @@ pub(crate) fn progress(ui: &mut egui::Ui, label: &str, fraction: Option<f32>, wi
     });
 }
 
-/// The font of a value of `size`: the Value face in a hardware display, and
-/// the text face elsewhere.
+/// The font of a value of `size`: the fixed-width Value face across all themes.
 pub(crate) fn value_font(size: f32) -> FontId {
-    if theme::hardware() {
-        FontId::new(size, theme::value_family())
-    } else {
-        FontId::proportional(size)
-    }
+    FontId::new(size, theme::value_family())
 }
 
 /// The size of values in a hardware display, as in the mock.
@@ -140,7 +160,7 @@ pub(crate) fn value_style(ui: &mut egui::Ui) {
         let font = value_font(DISPLAY_VALUE_SIZE);
         (font, theme::HARDWARE_VALUE, theme::HARDWARE_DISPLAY)
     } else {
-        (value_font(13.0), roles().legend, roles().ink)
+        (value_font(12.0), roles().legend, roles().ink)
     };
     let style = ui.style_mut();
     style.override_font_id = Some(font);

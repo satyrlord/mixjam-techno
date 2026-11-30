@@ -116,6 +116,7 @@ fn instrument_controls_render_telemetry_scope_and_all_materials() {
     for theme_kind in [Theme::Studio, Theme::Aero, Theme::Vintage] {
         theme::paint_as(theme_kind);
         let ctx = egui::Context::default();
+        theme::configure_fonts(&ctx);
         ctx.enable_accesskit();
         let meter_rect = Rect::from_min_size(Pos2::new(20.0, 260.0), Vec2::new(180.0, 24.0));
         let scope_rect = Rect::from_min_size(Pos2::new(320.0, 50.0), Vec2::new(240.0, 160.0));

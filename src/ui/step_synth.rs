@@ -91,6 +91,25 @@ pub(super) struct History<'a> {
     pub icons: Option<&'a RailIcons>,
 }
 
+fn paint_board_frames(board: &egui::Ui, area: Rect, settings_rect: Rect, grid_rect: Rect) {
+    if theme::hardware() {
+        controls::panel(board, area);
+        hardware::panel::groove_v(
+            board.painter(),
+            settings_rect.right() + 4.0,
+            settings_rect.top()..=settings_rect.bottom(),
+        );
+    } else if theme::roles().material == theme::Material::Metal {
+        controls::metal_rack_cabinet(board.painter(), area);
+        controls::panel(board, settings_rect);
+        controls::inset(board, grid_rect);
+    } else {
+        controls::panel(board, area);
+        controls::inset(board, settings_rect);
+        controls::inset(board, grid_rect);
+    }
+}
+
 /// Show the Step synth board in the space left in `ui`. The board is a tab
 /// panel named Step synth, so agents can scope to it by that name.
 /// `playing` is the pattern step Listen is playing. `icons` draws the
@@ -114,68 +133,59 @@ pub(super) fn show(
     // after this frame's controls have made their final edits.
     editor.track(state, true, false);
     let available = source.playable();
-    let mut board = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("step-synth-board")
-            .max_rect(area),
-    );
-    dialog::hardware_style(&mut board, controls::Palette::Olive);
-    board.set_clip_rect(area.intersect(ui.clip_rect()));
-    if theme::roles().material == theme::Material::Metal {
-        controls::metal_rack_cabinet(board.painter(), area);
-    } else {
-        controls::panel(&board, area);
-    }
-    ctx.accesskit_node_builder(board.unique_id(), |node| {
-        node.set_role(egui::accesskit::Role::TabPanel);
-        node.set_label("Step synth");
-        node.set_bounds(egui::accesskit::Rect {
-            x0: area.left().into(),
-            y0: area.top().into(),
-            x1: area.right().into(),
-            y1: area.bottom().into(),
-        });
+    let (action, listen) = theme::with_hardware(|| {
+        let mut board = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("step-synth-board")
+                .max_rect(area),
+        );
+        dialog::hardware_style(&mut board, controls::Palette::Olive);
+        board.set_clip_rect(area.intersect(ui.clip_rect()));
+        name_accesskit_bounds(
+            &ctx,
+            board.unique_id(),
+            egui::accesskit::Role::TabPanel,
+            "Step synth",
+            area,
+        );
+        let inner = area.shrink(BOARD_INSET + 8.0);
+        let settings_rect =
+            Rect::from_min_size(inner.min, Vec2::new(SETTINGS_WIDTH, inner.height()));
+        let grid_rect = Rect::from_min_max(
+            Pos2::new(settings_rect.right() + 8.0, inner.top()),
+            inner.max,
+        );
+        paint_board_frames(&board, area, settings_rect, grid_rect);
+        let action = settings(
+            &mut board,
+            settings_rect.shrink(6.0),
+            source,
+            state,
+            editor,
+            icons,
+        );
+        let listen = if show_effects {
+            effects_pane(
+                &mut board,
+                grid_rect.shrink(8.0),
+                state,
+                editor,
+                available,
+                playing,
+            )
+        } else {
+            grid_column(
+                &mut board,
+                grid_rect.shrink(8.0),
+                state,
+                view_bar,
+                editor,
+                playing,
+                available,
+            )
+        };
+        (action, listen)
     });
-    let inner = area.shrink(BOARD_INSET + 8.0);
-    let settings_rect = Rect::from_min_size(inner.min, Vec2::new(SETTINGS_WIDTH, inner.height()));
-    let grid_rect = Rect::from_min_max(
-        Pos2::new(settings_rect.right() + 8.0, inner.top()),
-        inner.max,
-    );
-    if theme::roles().material == theme::Material::Metal {
-        controls::panel(&board, settings_rect);
-    } else {
-        controls::inset(&board, settings_rect);
-    }
-    controls::inset(&board, grid_rect);
-    let action = settings(
-        &mut board,
-        settings_rect.shrink(6.0),
-        source,
-        state,
-        editor,
-        icons,
-    );
-    let listen = if show_effects {
-        effects_pane(
-            &mut board,
-            grid_rect.shrink(8.0),
-            state,
-            editor,
-            available,
-            playing,
-        )
-    } else {
-        grid_column(
-            &mut board,
-            grid_rect.shrink(8.0),
-            state,
-            view_bar,
-            editor,
-            playing,
-            available,
-        )
-    };
     editor.track(state, ctx.input(|input| input.pointer.any_down()), true);
     if matches!(action, Action::None) {
         listen

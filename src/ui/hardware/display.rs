@@ -35,6 +35,10 @@ pub(in super::super) fn well(ui: &egui::Ui, rect: Rect) {
 /// and the bezel's shadow on the top of the face.
 pub(in super::super) fn recess(painter: &egui::Painter, rect: Rect, radius: f32) {
     let rect = snap(painter, rect);
+    let bevel_margin = BEZEL + 1.0 + 1.0 / painter.ctx().pixels_per_point();
+    if !painter.clip_rect().intersects(rect.expand(bevel_margin)) {
+        return;
+    }
     let bezel = rect.expand(BEZEL);
     painter.rect_filled(bezel, radius + BEZEL, BEZEL_COLOR);
     paint_cut(painter, rect, radius);
@@ -45,6 +49,10 @@ pub(in super::super) fn recess(painter: &egui::Painter, rect: Rect, radius: f32)
 /// The glass of a display, on a layer just above the caller's, so that it
 /// lies over the values and traces drawn after it.
 pub(in super::super) fn glass(ui: &egui::Ui, rect: Rect, radius: f32) {
+    let rect = snap(ui.painter(), rect);
+    if !ui.clip_rect().intersects(rect) {
+        return;
+    }
     let parent = ui.layer_id();
     let layer = egui::LayerId::new(parent.order, parent.id.with("hardware-glass"));
     ui.ctx().set_sublayer(parent, layer);
@@ -101,7 +109,6 @@ fn paint_shadow(painter: &egui::Painter, face: Rect, radius: f32) {
 /// The glass: a faint sheen on the top half, and one slanted reflection of
 /// the lamp near the left.
 fn paint_glass(painter: &egui::Painter, rect: Rect, radius: f32) {
-    let rect = snap(painter, rect);
     let rows = pool_rows(rect, radius, (rect.height() / GLASS_STEP).ceil() as usize);
     let columns = (rect.width() / GLASS_STEP).ceil().max(1.0) as u32;
     painter.add(rounded_mesh(rect, radius, &rows, columns, |point| {

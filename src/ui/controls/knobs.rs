@@ -2,6 +2,33 @@
 //! with its pointer, keyboard, and accessibility behavior.
 use super::*;
 
+/// Visual size class of a rotary dial, carrying its face diameter in points.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum DialSize {
+    Large(f32),
+    Medium(f32),
+    Small(f32),
+    #[default]
+    Legacy,
+}
+
+impl DialSize {
+    pub(crate) fn diameter(self) -> f32 {
+        match self {
+            Self::Large(diameter) | Self::Medium(diameter) | Self::Small(diameter) => diameter,
+            Self::Legacy => 36.0,
+        }
+    }
+
+    pub(crate) fn radius(self) -> f32 {
+        self.diameter() / 2.0
+    }
+
+    pub(crate) fn hit_side(self) -> f32 {
+        (self.diameter() + 8.0).max(24.0)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct RotarySpec<'a> {
     pub name: &'a str,
@@ -12,6 +39,7 @@ pub(crate) struct RotarySpec<'a> {
     pub decimals: usize,
     pub logarithmic: bool,
     pub choices: &'a [f64],
+    pub size: DialSize,
 }
 
 impl RotarySpec<'_> {
@@ -208,15 +236,13 @@ fn rotary_ring(ui: &egui::Ui, response: &Response, center: Pos2, radius: f32, on
     }
 }
 
-fn rotary_paint(ui: &egui::Ui, response: &Response, rect: Rect, fraction: f32) {
+fn rotary_paint(ui: &egui::Ui, response: &Response, rect: Rect, radius: f32, fraction: f32) {
     let center = rect.center();
-    // Every theme's knob shares the same 18-point face radius.
-    let radius = 18.0;
     // Dials sit in dark bays. On a light painted surface, which a caller marks
     // by turning `dark_mode` off, the scale and focus ring use ink instead.
     let on_light = !ui.visuals().dark_mode;
     // Studio's value arc replaces the printed scale.
-    if roles().material != Material::Flat {
+    if roles().material != Material::Flat && radius >= 12.0 {
         let tick_color = if on_light {
             roles().ink
         } else {
@@ -323,7 +349,13 @@ pub(crate) fn rotary(
     if before != *value {
         response.mark_changed();
     }
-    rotary_paint(ui, &response, rect, spec.fraction(*value) as f32);
+    rotary_paint(
+        ui,
+        &response,
+        rect,
+        spec.size.radius(),
+        spec.fraction(*value) as f32,
+    );
     response.widget_info(|| egui::WidgetInfo::slider(response.enabled(), *value, spec.name));
     rotary_accesskit_node(ui, &response, *value, &spec);
     response.hover_hint(format!(

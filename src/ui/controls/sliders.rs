@@ -1,6 +1,65 @@
 //! Horizontal sliders: the continuous slider and the stepped slider over
 //! fixed choices.
+use super::super::hardware;
 use super::*;
+
+fn configure_slider_visuals(ui: &mut egui::Ui) {
+    if theme::hardware() {
+        hardware::fader::hide_slider_visuals(ui);
+        return;
+    }
+    // egui uses inactive.bg_fill for both the rail and idle handle. Keep
+    // its native rail and interaction, then paint the shared silver cap.
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.inactive.bg_fill = roles().ink;
+    for visual in [
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+    ] {
+        visual.bg_stroke = Stroke::new(1.0_f32, roles().ink);
+        visual.fg_stroke = Stroke::new(1.0_f32, roles().ink);
+    }
+    widgets.hovered.bg_fill = roles().cap;
+    widgets.active.bg_fill = roles().cap;
+}
+
+/// Distance between an egui horizontal slider's edge and its endpoint.
+pub(in super::super) fn horizontal_slider_inset(ui: &egui::Ui, height: f32) -> f32 {
+    let aspect = match ui.visuals().handle_shape {
+        egui::style::HandleShape::Circle => 1.0,
+        egui::style::HandleShape::Rect { aspect_ratio } => aspect_ratio,
+    };
+    height / 2.5 * aspect
+}
+
+fn paint_slider_visual(ui: &egui::Ui, response: &Response, value: f64, low: f64, high: f64) {
+    let radius = response.rect.height() / 2.5;
+    let inset = horizontal_slider_inset(ui, response.rect.height());
+    let fraction = ((value - low) / (high - low)).clamp(0.0, 1.0) as f32;
+    let left = response.rect.left() + inset;
+    let right = response.rect.right() - inset;
+    let center = Pos2::new(egui::lerp(left..=right, fraction), response.rect.center().y);
+    if theme::hardware() {
+        hardware::fader::horizontal_slot(ui.painter(), left, right, center.y, 1.0);
+        hardware::fader::paint_slider_cap(ui.painter(), center, 1.0, response.enabled());
+        hardware::fader::paint_slider_focus(
+            ui.painter(),
+            center,
+            1.0,
+            response.enabled() && response.has_focus(),
+            response.enabled() && response.hovered(),
+        );
+        return;
+    }
+    ui.painter().circle_filled(center, radius, roles().cap);
+    ui.painter()
+        .circle_stroke(center, radius, Stroke::new(1.5_f32, roles().ink));
+    if response.has_focus() {
+        ui.painter()
+            .circle_stroke(center, radius + 2.0, Stroke::new(2.0_f32, focus_color(ui)));
+    }
+}
 
 pub(crate) fn slider(
     ui: &mut egui::Ui,
@@ -10,42 +69,14 @@ pub(crate) fn slider(
 ) -> Response {
     ui.scope(|ui| {
         let (low, high) = (*range.start(), *range.end());
-        // egui uses inactive.bg_fill for both the rail and idle handle. Keep
-        // its native rail and interaction, then paint the shared silver cap.
-        let widgets = &mut ui.visuals_mut().widgets;
-        widgets.inactive.bg_fill = roles().ink;
-        for visual in [
-            &mut widgets.inactive,
-            &mut widgets.hovered,
-            &mut widgets.active,
-        ] {
-            visual.bg_stroke = Stroke::new(1.0_f32, roles().ink);
-            visual.fg_stroke = Stroke::new(1.0_f32, roles().ink);
-        }
-        widgets.hovered.bg_fill = roles().cap;
-        widgets.active.bg_fill = roles().cap;
+        configure_slider_visuals(ui);
         let response = ui.add(
             egui::Slider::new(value, range)
                 .show_value(false)
                 .step_by(0.1)
                 .clamping(egui::SliderClamping::Edits),
         );
-        let radius = response.rect.height() / 2.5;
-        let fraction = ((*value - low) / (high - low)).clamp(0.0, 1.0) as f32;
-        let center = Pos2::new(
-            egui::lerp(
-                (response.rect.left() + radius)..=(response.rect.right() - radius),
-                fraction,
-            ),
-            response.rect.center().y,
-        );
-        ui.painter().circle_filled(center, radius, roles().cap);
-        ui.painter()
-            .circle_stroke(center, radius, Stroke::new(1.5_f32, roles().ink));
-        if response.has_focus() {
-            ui.painter()
-                .circle_stroke(center, radius + 2.0, Stroke::new(2.0_f32, focus_color(ui)));
-        }
+        paint_slider_visual(ui, &response, *value, low, high);
         response.widget_info(|| egui::WidgetInfo::slider(response.enabled(), *value, name));
         response
     })
@@ -183,6 +214,11 @@ fn paint_stepped_ticks(
     mark: Color32,
 ) {
     let last = choices.len().saturating_sub(1).max(1) as f32;
+    let tick_stroke = Stroke::new(
+        1.0_f32,
+        mark.gamma_multiply(if theme::hardware() { 0.60 } else { 0.7 }),
+    );
+    let label_family = theme::print_family();
     for (index, choice) in choices.iter().enumerate() {
         let x = egui::lerp(geom.left..=geom.right, index as f32 / last);
         painter.line_segment(
@@ -190,7 +226,7 @@ fn paint_stepped_ticks(
                 Pos2::new(x, geom.rail_y - 6.0),
                 Pos2::new(x, geom.rail_y + 6.0),
             ],
-            Stroke::new(1.0_f32, mark.gamma_multiply(0.7)),
+            tick_stroke,
         );
         if geom.labels {
             let tint = if index == current {
@@ -202,7 +238,7 @@ fn paint_stepped_ticks(
                 Pos2::new(x, geom.rail_y + geom.radius + 4.0),
                 egui::Align2::CENTER_TOP,
                 format!("{choice:.0}"),
-                FontId::proportional(11.0),
+                FontId::new(11.0, label_family.clone()),
                 tint,
             );
         }
@@ -218,6 +254,18 @@ fn paint_stepped_ring(
     mark: Color32,
 ) {
     let painter = ui.painter();
+    if theme::hardware() {
+        if response.enabled() {
+            hardware::fader::paint_slider_focus(
+                painter,
+                cap,
+                1.0,
+                response.has_focus(),
+                response.hovered(),
+            );
+        }
+        return;
+    }
     if !response.enabled() {
         painter.rect_filled(rect, 2.0, Color32::from_black_alpha(100));
     } else if response.has_focus() {
@@ -252,6 +300,33 @@ fn stepped_accesskit_node(
     });
 }
 
+fn stepped_mark(ui: &egui::Ui) -> Color32 {
+    if theme::hardware() {
+        theme::HARDWARE_LEGEND
+    } else if ui.visuals().dark_mode {
+        roles().legend
+    } else {
+        roles().ink
+    }
+}
+
+fn paint_stepped_rail(painter: &egui::Painter, geom: &SteppedGeom) {
+    if theme::hardware() {
+        hardware::fader::horizontal_slot(painter, geom.left, geom.right, geom.rail_y, 1.0);
+    } else {
+        painter.rect(
+            Rect::from_min_max(
+                Pos2::new(geom.left - 3.0, geom.rail_y - 2.5),
+                Pos2::new(geom.right + 3.0, geom.rail_y + 2.5),
+            ),
+            2.5,
+            roles().ink,
+            Stroke::new(1.0_f32, roles().well_edge),
+            egui::StrokeKind::Outside,
+        );
+    }
+}
+
 fn paint_stepped_body(
     ui: &egui::Ui,
     response: &Response,
@@ -262,37 +337,29 @@ fn paint_stepped_body(
 ) -> (usize, usize) {
     // Sliders sit on dark panels; a caller marks a light surface by turning
     // `dark_mode` off, and the scale then uses ink, as dials do.
-    let mark = if ui.visuals().dark_mode {
-        roles().legend
-    } else {
-        roles().ink
-    };
+    let mark = stepped_mark(ui);
     let last = choices.len().saturating_sub(1);
     let current = nearest_choice(choices, value);
     let painter = ui.painter();
-    painter.rect(
-        Rect::from_min_max(
-            Pos2::new(geom.left - 3.0, geom.rail_y - 2.5),
-            Pos2::new(geom.right + 3.0, geom.rail_y + 2.5),
-        ),
-        2.5,
-        roles().ink,
-        Stroke::new(1.0_f32, roles().well_edge),
-        egui::StrokeKind::Outside,
-    );
+    paint_stepped_rail(painter, geom);
     paint_stepped_ticks(painter, choices, current, geom, mark);
     if !geom.labels {
+        let (family, color) = if theme::hardware() {
+            (theme::value_family(), theme::HARDWARE_VALUE)
+        } else {
+            (egui::FontFamily::Proportional, mark)
+        };
         painter.text(
             Pos2::new(rect.right(), rect.center().y),
             egui::Align2::RIGHT_CENTER,
             format!("{value:.0}"),
-            FontId::proportional(13.0),
-            mark,
+            FontId::new(13.0, family),
+            color,
         );
     }
     let cap_x = egui::lerp(geom.left..=geom.right, current as f32 / last.max(1) as f32);
     let cap = Pos2::new(cap_x, geom.rail_y);
-    paint_stepped_cap(painter, cap, geom.radius);
+    paint_stepped_cap(painter, cap, geom.radius, response.enabled());
     paint_stepped_ring(ui, response, rect, cap, geom.radius, mark);
     (current, last)
 }
@@ -355,7 +422,11 @@ pub(crate) fn stepped_slider(
     response.hover_hint(stepped_hint(name, choices, reset))
 }
 
-fn paint_stepped_cap(painter: &egui::Painter, cap: Pos2, radius: f32) {
+fn paint_stepped_cap(painter: &egui::Painter, cap: Pos2, radius: f32, enabled: bool) {
+    if theme::hardware() {
+        hardware::fader::paint_slider_cap(painter, cap, 1.0, enabled);
+        return;
+    }
     if roles().material == Material::Metal {
         let block = Rect::from_center_size(cap, Vec2::new(11.0, radius * 2.0 + 1.0));
         painter.rect_filled(block, 2.0, roles().ink);

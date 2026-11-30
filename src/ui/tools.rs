@@ -9,6 +9,25 @@ pub(super) fn rect_in(bounds: Rect, x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::from_min_size(bounds.min + Vec2::new(x, y), Vec2::new(w, h))
 }
 
+pub(super) fn name_accesskit_bounds(
+    ctx: &egui::Context,
+    id: egui::Id,
+    role: egui::accesskit::Role,
+    label: &str,
+    area: Rect,
+) {
+    ctx.accesskit_node_builder(id, |node| {
+        node.set_role(role);
+        node.set_label(label);
+        node.set_bounds(egui::accesskit::Rect {
+            x0: area.left().into(),
+            y0: area.top().into(),
+            x1: area.right().into(),
+            y1: area.bottom().into(),
+        });
+    });
+}
+
 pub(super) fn tool_panel(ui: &mut egui::Ui, size: Vec2) -> (Rect, egui::Ui) {
     let (bounds, _) = ui.allocate_exact_size(size, Sense::hover());
     let panel = ui.new_child(egui::UiBuilder::new().max_rect(bounds));

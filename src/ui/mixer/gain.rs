@@ -203,13 +203,27 @@ pub(super) fn gain_value(
     name: &str,
     gain: &mut f32,
 ) -> bool {
-    ui.painter().rect_filled(rect, 3.0, roles().strip_face);
+    let hardware = theme::hardware();
+    if !hardware {
+        ui.painter().rect_filled(rect, 3.0, roles().strip_face);
+    }
     let before = *gain;
+    let layout = if hardware {
+        egui::Layout::right_to_left(egui::Align::Center)
+    } else {
+        egui::Layout::left_to_right(egui::Align::Center)
+    };
+    let ink = if hardware {
+        theme::HARDWARE_VALUE
+    } else {
+        roles().legend
+    };
     ui.scope_builder(
         egui::UiBuilder::new()
             .id_salt(("gain-value", name))
-            .max_rect(rect),
-        |ui| gain_value_widget(ui, rect, scale, name, gain, roles().legend),
+            .max_rect(rect)
+            .layout(layout),
+        |ui| gain_value_widget(ui, rect, scale, name, gain, ink),
     );
     before != *gain
 }
@@ -265,13 +279,31 @@ fn gain_value_widget(
 }
 
 fn style_gain_value(ui: &mut egui::Ui, rect: Rect, scale: f32, ink: Color32) {
-    ui.spacing_mut().interact_size = rect.size();
+    let hardware = theme::hardware();
+    if hardware {
+        ui.spacing_mut().interact_size = Vec2::new(0.0, rect.height());
+        ui.spacing_mut().text_edit_width = rect.width();
+    } else {
+        ui.spacing_mut().interact_size = rect.size();
+    }
     // The value starts a little inside its face, so its sign clears the edge.
-    ui.spacing_mut().button_padding = Vec2::new(4.0 * scale, 0.0);
+    ui.spacing_mut().button_padding = Vec2::new(if hardware { 2.0 } else { 4.0 } * scale, 0.0);
     ui.style_mut().override_text_style = Some(egui::TextStyle::Body);
+    let font = if hardware {
+        ui.style_mut().drag_value_text_style = egui::TextStyle::Body;
+        // The narrow Master value shares its row with the longer title.
+        let size = if rect.width() < 54.0 * scale {
+            9.0
+        } else {
+            10.5
+        };
+        FontId::new(size * scale, theme::value_family())
+    } else {
+        FontId::proportional(12.0 * scale)
+    };
     ui.style_mut()
         .text_styles
-        .insert(egui::TextStyle::Body, FontId::proportional(12.0 * scale));
+        .insert(egui::TextStyle::Body, font);
     // The workspace style overrides text color; use the face's ink instead.
     ui.visuals_mut().override_text_color = Some(ink);
     let widgets = &mut ui.style_mut().visuals.widgets;
@@ -285,7 +317,8 @@ fn style_gain_value(ui: &mut egui::Ui, rect: Rect, scale: f32, ink: Color32) {
         widget.bg_stroke = Stroke::NONE;
         widget.fg_stroke.color = ink;
     }
-    widgets.active.bg_stroke = Stroke::new(1.0 * scale, ink);
+    let active_ring = if hardware { theme::HARDWARE_LIT } else { ink };
+    widgets.active.bg_stroke = Stroke::new(1.0 * scale, active_ring);
 }
 
 fn is_relative_gain_edit(ui: &egui::Ui, id: egui::Id, has_focus: bool) -> bool {
@@ -350,7 +383,7 @@ fn gain_value_semantics(ui: &egui::Ui, response: Response, name: &str, db: f32, 
     ));
 }
 
-pub(super) fn gain_rail(
+pub(in super::super) fn gain_rail(
     ui: &mut egui::Ui,
     scale: f32,
     rect: Rect,
@@ -358,13 +391,83 @@ pub(super) fn gain_rail(
     gain: &mut f32,
 ) -> bool {
     let before = *gain;
+    let cap_margin = if theme::hardware() { 20.0 } else { 16.0 };
     let response = ui.interact(
         // The whole cap stays draggable at either end. Position mapping
         // below still uses the physical rail and clamps beyond its ends.
-        rect.expand2(Vec2::new(0.0, 16.0 * scale)),
+        rect.expand2(Vec2::new(0.0, cap_margin * scale)),
         ui.id().with(("gain-rail", name)),
         Sense::click_and_drag(),
     );
+    paint_gain_slot(ui, rect, scale);
+    // A pointer edit leaves keyboard focus unchanged. Tab focuses the rail
+    // for key adjustments.
+    let dragged = controls::primary_dragged(ui, &response);
+    fader_pointer(ui, &response, rect, dragged, FaderRange::Mixer, false, gain);
+    gain_keys(ui, &response, gain, FaderRange::Mixer);
+    let cap = Pos2::new(
+        rect.center().x,
+        egui::lerp(rect.bottom()..=rect.top(), gain_fraction(*gain)),
+    );
+    gain_cap(ui.painter(), cap, scale);
+    focus_ring(ui, &response, rect, scale);
+    gain_semantics(ui, response, name, before, *gain, FaderRange::Mixer);
+    before != *gain
+}
+
+pub(crate) fn fader_pointer(
+    ui: &egui::Ui,
+    response: &Response,
+    rail: Rect,
+    dragged: bool,
+    range: FaderRange,
+    horizontal: bool,
+    gain: &mut f32,
+) -> bool {
+    let pointer = if dragged {
+        controls::drag_position(ui, response)
+    } else {
+        response
+            .interact_pointer_pos()
+            .filter(|_| controls::primary_clicked(ui, response))
+    };
+    if let Some(pos) = pointer {
+        let fine = ui.input(|input| input.modifiers.shift) && dragged;
+        let fraction = fader_drag_fraction(ui, rail, *gain, range, pos, fine, horizontal);
+        *gain = range.gain(fraction);
+    }
+    pointer.is_some()
+}
+
+fn fader_drag_fraction(
+    ui: &egui::Ui,
+    rail: Rect,
+    gain: f32,
+    range: FaderRange,
+    pos: Pos2,
+    fine_drag: bool,
+    horizontal: bool,
+) -> f32 {
+    if fine_drag {
+        let delta = ui.input(|input| input.pointer.delta());
+        let step = if horizontal {
+            delta.x / rail.width()
+        } else {
+            -delta.y / rail.height()
+        };
+        range.fraction(gain) + step * 0.1
+    } else if horizontal {
+        (pos.x - rail.left()) / rail.width()
+    } else {
+        (rail.bottom() - pos.y) / rail.height()
+    }
+}
+
+fn paint_gain_slot(ui: &egui::Ui, rect: Rect, scale: f32) {
+    if theme::hardware() {
+        super::super::hardware::fader::vertical_slot(ui.painter(), rect, scale);
+        return;
+    }
     let slot = Rect::from_center_size(
         rect.center(),
         Vec2::new(8.0 * scale, rect.height() + 4.0 * scale),
@@ -376,34 +479,6 @@ pub(super) fn gain_rail(
         Stroke::new(1.0 * scale, roles().strip_edge),
         egui::StrokeKind::Outside,
     );
-    // A pointer edit leaves keyboard focus unchanged. Tab focuses the rail
-    // for key adjustments.
-    let dragged = controls::primary_dragged(ui, &response);
-    let pointer = if dragged {
-        controls::drag_position(ui, &response)
-    } else {
-        response
-            .interact_pointer_pos()
-            .filter(|_| controls::primary_clicked(ui, &response))
-    };
-    if let Some(pos) = pointer {
-        let fine = ui.input(|input| input.modifiers.shift);
-        let fraction = if fine && dragged {
-            gain_fraction(*gain) - ui.input(|input| input.pointer.delta().y) / rect.height() * 0.1
-        } else {
-            (rect.bottom() - pos.y) / rect.height()
-        };
-        *gain = fraction_gain(fraction);
-    }
-    gain_keys(ui, &response, gain, FaderRange::Mixer);
-    let cap = Pos2::new(
-        rect.center().x,
-        egui::lerp(rect.bottom()..=rect.top(), gain_fraction(*gain)),
-    );
-    gain_cap(ui.painter(), cap, scale);
-    focus_ring(ui, &response, rect, scale);
-    gain_semantics(ui, response, name, before, *gain, FaderRange::Mixer);
-    before != *gain
 }
 
 /// The edits every gain fader takes besides the pointer: the wheel, the

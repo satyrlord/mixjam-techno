@@ -147,6 +147,7 @@ fn return_dial(draw: Draw<'_, '_>, level: &mut f32) {
             },
             format: Format::whole("%"),
             choices: &[],
+            size: controls::DialSize::Legacy,
         },
         true,
     );
@@ -174,6 +175,7 @@ fn draw_face_dial(
             range: knob(range),
             format: face.format,
             choices: &[],
+            size: controls::DialSize::Legacy,
         },
         enabled,
     );

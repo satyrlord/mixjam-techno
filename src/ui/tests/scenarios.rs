@@ -34,6 +34,32 @@ pub(super) fn assert_procedural_chassis(output: &egui::FullOutput, palette: &str
     );
 }
 
+/// Hardware-opted boards and tool windows paint Studio's coated grained panel,
+/// and keep Aero and Vintage procedural chassis outside hardware mode.
+pub(super) fn assert_hardware_chassis(output: &egui::FullOutput, palette: &str) {
+    if theme::current() != theme::Theme::Studio {
+        assert_procedural_chassis(output, palette);
+        return;
+    }
+    let large = |rect: Rect| rect.width() > 300.0 && rect.height() > 100.0;
+    let has_body = output.shapes.iter().any(|shape| match &shape.shape {
+        egui::Shape::Mesh(mesh) => {
+            mesh.texture_id == egui::TextureId::default() && large(mesh.calc_bounds())
+        }
+        _ => false,
+    });
+    let has_grain = output.shapes.iter().any(|shape| match &shape.shape {
+        egui::Shape::Rect(rect) => {
+            rect.fill_texture_id() != egui::TextureId::default() && large(rect.rect)
+        }
+        _ => false,
+    });
+    assert!(
+        has_body && has_grain,
+        "Studio {palette} hardware chassis must paint body and grain."
+    );
+}
+
 pub(super) fn effects_text_mesh_bounds(output: &egui::FullOutput, text: &str) -> Rect {
     screen(output)
         .texts()

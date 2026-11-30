@@ -4,15 +4,11 @@ The theme is an application preference on the Options Workspace page. Studio
 is the default. Apply changes the theme at once, also during playback. The
 theme never changes songs, history, audio, or renders.
 
-All three themes share one layout: the same control positions, sizes, ranges,
-keyboard order, accessible names, and features. A theme changes only color,
-material, silhouette, and type. Fixed slots, rows, strips, boards, and window
-geometry are the same in every theme. Dials can have different sizes by
-importance, but each dial has one size in all themes. A control can have the
-size of its label, such as a toolbar button. Its width follows the label in the
-text face of the theme. Fira Sans is approximately 6% narrower than Inter, and
-Barlow approximately 9%. Thus such a control, and the controls after it in its
-row, can move a few points to the left.
+All three themes share the workspace layout, control ranges, keyboard order,
+accessible names, and features. Studio hardware can group and place controls
+differently inside a shared surface, as the component pages specify. Each
+named dial size has the same dimensions in all themes. A control that sizes to
+its label, such as a toolbar button, uses the width of the current text face.
 
 `src/ui/theme.rs` owns one set of theme roles:
 
@@ -92,36 +88,36 @@ warm cream. The position readout and indicators use modular orange-amber.
 theme. States keep their cues that are not color (outlines, bars, names, and
 selected states) in every theme.
 
-**Typography.** Every theme keeps Syncopate Bold for the MIXJAM TECHNO
-product name. Headings and window titles use the heading face of the theme,
-in uppercase. Their rows have a fixed height of 1.041 em. This is the line box
-of Syncopate, and the shared layout uses it for its measures. Each face moves
-up by its measured offset, so that its capitals are centered in that row.
-Text faces have line boxes near the 1.21 em of Inter, so heights that follow
-the text stay the same. Inter supplies symbols that a theme face does not have.
+**Typography.** Every theme uses three UI fonts plus Syncopate Bold for the
+MIXJAM TECHNO product name. Headings and window titles use the heading face of
+the theme, in uppercase. Graphical displays use Cascadia Mono across every
+theme. Controls, legends, and status text use the text face of the theme.
+Heading rows have a fixed height of 1.041 em. This is the line box of
+Syncopate, and the shared layout uses it for its measures. Each face moves up
+by its measured offset, so that its capitals are centered in that row. Text
+faces have line boxes near the 1.21 em of Inter, so heights that follow the
+text stay the same. Inter supplies symbols that a theme face does not have.
 
-| Theme | Headings | Text | Hardware print | Hardware values |
-| --- | --- | --- | --- | --- |
-| Studio | IBM Plex Sans SemiBold, raised 0.1555 em | Inter Medium | Barlow Condensed SemiBold, raised 0.05 em | Cascadia Mono |
-| Aero | Michroma at 86%, raised 0.176 em | Fira Sans Medium | Text face | Text face |
-| Vintage | Barlow Condensed SemiBold at 120%, raised 0.2162 em | Barlow Medium, raised 0.05 em | Text face | Text face |
+| Theme | Headings | Text | Graphical displays |
+| --- | --- | --- | --- |
+| Studio | IBM Plex Sans SemiBold, raised 0.1555 em | Inter Medium | Cascadia Mono |
+| Aero | Michroma at 86%, raised 0.176 em | Fira Sans Medium | Cascadia Mono |
+| Vintage | Barlow Condensed SemiBold at 120%, raised 0.2162 em | Barlow Medium, raised 0.05 em | Cascadia Mono |
 
-Studio hardware prints its legends in the print face, and its displays show
-values in the value face. These faces have the families `Print` and `Value`.
-In the other themes, the two families are the text face.
+Hardware panels print their legends in `Print`, which resolves to the text
+face of the theme, and their displays show values in `Value` (`Cascadia Mono`).
 
 Every font file is unchanged from its pinned source, has its license, and
 permits installable embedding. `tools/assets/prepare-fonts.py` checks this.
 The executable embeds every face. The font setup loads only the faces of the
-current theme, with the brand face and Inter. Studio also loads its print and
-value faces.
+current theme, Cascadia Mono, the brand face, and Inter.
 
 The Channel Strip, FX rack, Mastering board modules, and Deep Edit share the
 instrument painters in `src/ui/controls/instrument.rs` and
 `instrument_scopes.rs`. The painters use `Material` to select the surface
-details. Studio uses flat frames, and Aero uses translucent plastic frames with
-a blue scope. Vintage uses olive-sage anodized plates, slide-handle switches,
-and a phosphor green scope.
+details. Studio hardware uses coated panels and recessed scopes. Aero uses
+translucent plastic frames with a blue scope. Vintage uses olive-sage anodized
+plates, slide-handle switches, and a phosphor green scope.
 
 **Code-only rendering.** All three themes paint chassis, bays, buttons, and
 dials in code, as bounded geometry or as textures. Code makes a texture from a

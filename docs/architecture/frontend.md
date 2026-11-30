@@ -40,9 +40,10 @@ bodies own their content and drafts. They have no window skins or button
 implementations of their own.
 
 The shared chassis across Utility, Marine, Granite, Red, Olive, and Indigo
-variants renders procedurally in code through `src/ui/controls/` and
-`src/ui/theme.rs`, with no chassis bitmap assets. Content reflows or scrolls on
-resize, and geometry and interaction stay identical across all three themes.
+variants renders procedurally through `src/ui/controls/`, `src/ui/hardware/`,
+and `src/ui/theme.rs`. Content reflows or scrolls on resize. Hardware
+presentation can change the placement of controls inside the shared layout.
+The same input and parameter code serves each theme.
 
 ## Collapse and blockers
 

@@ -4,15 +4,16 @@
 
 The application has three themes:
 
-- **Studio**, the default: plain, flat, and dark.
+- **Studio**, the default: a flat, dark workspace with graphite hardware on
+  the transport, Mixer, and some boards and tool windows.
 - **Aero**: colorful cobalt and aqua plastic.
 - **Vintage**: dark rack cabinets, brushed olive-sage plates, slotted corner
   screws, and ivory mixer strips.
 
 To change the theme, use **Theme** on the **Workspace** page of
-[Options](options.md#options). All themes have the same layout,
-controls, and keyboard order. Only the colors, materials, control shapes, and
-typefaces change. Titles are uppercase in all themes.
+[Options](options.md#options). The themes share the workspace layout,
+features, and keyboard order. Control placement within a board or tool can
+vary. Titles are uppercase in all themes.
 [DESIGN.md](../DESIGN.md) is the visual contract.
 
 The title, the window, the taskbar, and the Windows executable use the tribal

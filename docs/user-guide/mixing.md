@@ -48,9 +48,10 @@ headers also let you adjust Mute, Solo, and pan for each track.
   make the signal quieter. The fader gives more travel to the levels that are
   most useful for a mix.
 - To type an exact gain, click the gain value. To set 0 dB, select the small
-  **Unity** button at the 0 dB mark of the fader.
+  **Unity** button at the 0 dB mark of the fader. Studio labels it **U**.
 - Pan shows left, center, or right. To set the pan to the center, select the
-  small **Center** button at the middle of the pan control.
+  **C** key beside the pan control in Studio, or **Center** below it in Aero
+  and Vintage.
 - The slashed-circle button inverts the polarity of both channels. It does not
   change the gain or the pan. The button is amber when it inverts the polarity.
   The polarity setting stays the same at silence.

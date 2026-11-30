@@ -15,6 +15,11 @@ pub(in super::super) use scopes::*;
 #[path = "instrument_tests.rs"]
 mod tests;
 
+/// Text face for numeric readouts inside graphical scope displays across all themes.
+pub(in super::super) fn scope_value_font(size: f32) -> FontId {
+    FontId::new(size, theme::value_family())
+}
+
 pub(in super::super) fn paint_metal_top_and_led(
     painter: &egui::Painter,
     rect: Rect,
@@ -349,14 +354,18 @@ pub(in super::super) fn bat_toggle(
     let enabled = ui.is_enabled();
     let switch_rect = Rect::from_min_size(rect.min, Vec2::new(28.0, 20.0));
     let label_w = bat_label_width(ui, label);
-    let hit_rect = Rect::from_min_size(
-        rect.min,
-        Vec2::new(
-            rect.width().max(switch_rect.width() + label_w),
-            switch_rect.height(),
-        ),
-    );
     let hardware = theme::hardware();
+    let hit_rect = if hardware {
+        rect
+    } else {
+        Rect::from_min_size(
+            rect.min,
+            Vec2::new(
+                rect.width().max(switch_rect.width() + label_w),
+                switch_rect.height(),
+            ),
+        )
+    };
     let toggle_label = if hardware { label } else { "" };
     let response = toggle_at(ui, hit_rect, name, toggle_label, value);
     super::reveal_focus(ui, &response);
@@ -424,18 +433,11 @@ fn paint_hardware_strip_key(
         Vec2::new(2.0, 1.5)
     };
     let rect = Rect::from_min_max(key_rect.min + shrink, key_rect.max - shrink);
-    let painted = super::super::hardware::key::paint(
+    let painted = super::super::hardware::key::paint_control(
         painter,
-        &super::super::hardware::key::Key {
-            rect,
-            radius: super::super::hardware::key::DEFAULT_RADIUS,
-            lit: selected.then_some(super::super::hardware::key::Lit::Lime),
-            hovered: response.hovered(),
-            pressed: response.is_pointer_button_down_on(),
-            focused: response.has_focus(),
-            enabled: response.enabled(),
-            id: response.id,
-        },
+        rect,
+        response,
+        selected.then_some(super::super::hardware::key::Lit::Lime),
     );
     super::super::hardware::key::label(ui, painted.face, label, 11.0, painted.ink);
 }
@@ -1135,11 +1137,16 @@ pub(in super::super) fn scope_frame_state(
             state.active && r.material != Material::Flat,
         );
     }
-    let summary = match state.status {
-        Some(tag) if !state.active => format!("Non-linear transfer curve ({tag})"),
-        _ => "Non-linear transfer curve (Active)".to_owned(),
-    };
+    let summary = transfer_summary_text(state.active, state.status);
     hover_access_label(ui, rect, title, summary);
+}
+
+/// Summary string describing the transfer-curve state.
+pub(in super::super) fn transfer_summary_text(active: bool, status: Option<&str>) -> String {
+    match status {
+        Some(tag) if !active => format!("Non-linear transfer curve ({tag})"),
+        _ => "Non-linear transfer curve (Active)".to_owned(),
+    }
 }
 
 fn draw_glow_trace(painter: &egui::Painter, poly: Vec<Pos2>, trace: Color32, glow: bool) {
@@ -1166,7 +1173,7 @@ fn draw_horiz_fractions(painter: &egui::Painter, plot: Rect, fractions: &[f32], 
     }
 }
 
-fn hover_access_label(ui: &egui::Ui, rect: Rect, title: &str, value: String) {
+pub(in super::super) fn hover_access_label(ui: &egui::Ui, rect: Rect, title: &str, value: String) {
     let response = ui.interact(rect, ui.id().with(title), egui::Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, title));
     let hint = format!("{title}: {value}");
@@ -1197,28 +1204,28 @@ fn paint_delay_legend(
 ) {
     let y = rect.top() + 9.0;
     let tag_w = painter
-        .layout_no_wrap(tag.to_owned(), FontId::proportional(9.0), tag_color)
+        .layout_no_wrap(tag.to_owned(), scope_value_font(9.0), tag_color)
         .size()
         .x;
     painter.text(
         Pos2::new(rect.right() - 8.0, y),
         Align2::RIGHT_CENTER,
         tag,
-        FontId::proportional(9.0),
+        scope_value_font(9.0),
         tag_color,
     );
     painter.text(
         Pos2::new(rect.right() - 14.0 - tag_w, y),
         Align2::RIGHT_CENTER,
         "R",
-        FontId::proportional(9.0),
+        scope_value_font(9.0),
         right_color,
     );
     painter.text(
         Pos2::new(rect.right() - 24.0 - tag_w, y),
         Align2::RIGHT_CENTER,
         "L",
-        FontId::proportional(9.0),
+        scope_value_font(9.0),
         left_color,
     );
 }
@@ -1364,14 +1371,14 @@ fn paint_reverb_band_legend(
     let mut cursor = right_x;
     for (text, color) in items {
         let w = painter
-            .layout_no_wrap(text.clone(), FontId::proportional(9.0), color)
+            .layout_no_wrap(text.clone(), scope_value_font(9.0), color)
             .size()
             .x;
         painter.text(
             Pos2::new(cursor, y),
             Align2::RIGHT_CENTER,
             text,
-            FontId::proportional(9.0),
+            scope_value_font(9.0),
             color,
         );
         cursor -= w + 8.0;
@@ -1433,7 +1440,7 @@ pub(in super::super) fn reverb_scope_frame_state(
         Pos2::new(rect.left() + 8.0, rect.bottom() - 9.0),
         Align2::LEFT_CENTER,
         format!("0–{horizon:.2} s"),
-        FontId::proportional(9.0),
+        scope_value_font(9.0),
         r.legend,
     );
     paint_reverb_band_legend(

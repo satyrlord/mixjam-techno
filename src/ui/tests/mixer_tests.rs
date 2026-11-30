@@ -21,12 +21,13 @@ fn mixer_master_stays_visible_while_scrolling_all_tracks_at_supported_sizes() {
         let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         let master = text_rect(&output, "Master");
         assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(master));
-        let bank = text_rect(&output, "Track 1");
+        let bank =
+            screen(&output).node("Track 1 gain value").rect().left_top() + Vec2::new(-8.0, 4.0);
         frame_at_size(
             &ctx,
             &mut app,
             vec![
-                egui::Event::PointerMoved(bank.center()),
+                egui::Event::PointerMoved(bank),
                 egui::Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Point,
                     delta: Vec2::new(-20_000.0, 0.0),
@@ -41,12 +42,12 @@ fn mixer_master_stays_visible_while_scrolling_all_tracks_at_supported_sizes() {
         }
         let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         assert_eq!(text_rect(&output, "Master"), master, "Window: {size:?}");
-        let last = text_rect(&output, "Track 64");
+        let last = text_rect(&output, "64");
         assert!(last.right() < master.left(), "Window: {size:?}; {last:?}");
         assert!(
             screen(&output)
                 .texts()
-                .any(|text| text.label() == "Track 64" && text.clip().contains_rect(last))
+                .any(|text| text.label() == "64" && text.clip().contains_rect(last))
         );
         let bounds = accessible_node(&output, "Master gain").1.bounds().unwrap();
         let pos = Pos2::new((bounds.x0 + bounds.x1) as f32 / 2.0, bounds.y0 as f32 + 2.0);
@@ -137,9 +138,9 @@ fn arrangement_and_mixer_switches_mirror_states_edits_and_history() {
             assert_eq!(
                 painted.format().color,
                 if enabled {
-                    roles().accent
+                    theme::HARDWARE_KEY_INK
                 } else {
-                    roles().muted
+                    theme::HARDWARE_LEGEND
                 },
                 "{label}"
             );
@@ -409,13 +410,15 @@ fn mixer_summaries_and_control_identity_follow_sparse_project_tracks() {
     app.session.place(1, 0, 0).unwrap();
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(accessible_node(&output, "Track 64 gain").0, track64);
-    text_rect(&output, "Track 1");
-    text_rect(&output, "Track 64");
+    assert!(has_control(&output, "Track 1 gain"));
+    assert!(has_control(&output, "Track 64 gain"));
+    text_rect(&output, "1");
+    text_rect(&output, "64");
 }
 
 #[test]
 fn mixer_compact_rails_and_inline_resets_fit_in_every_theme() {
-    each_theme(|_| {
+    each_theme(|theme| {
         let (ctx, mut app) = fixture();
         ctx.enable_accesskit();
         let mut project = app.session.project().clone();
@@ -459,23 +462,41 @@ fn mixer_compact_rails_and_inline_resets_fit_in_every_theme() {
                 value.bottom() <= gain.top(),
                 "The dB readout must have room above its rail."
             );
-            // Vintage's machined cap, Aero's molded cap, and Studio's flat
-            // cap all sit inside the same 24 by 32 point envelope.
-            let height = match roles().material {
-                theme::Material::Metal => 32.0,
-                theme::Material::Plastic => 24.0,
-                theme::Material::Flat => 16.0,
+            // Vintage's machined cap, Aero's molded cap, and Studio's hardware
+            // cap sit cleanly inside the rail envelope.
+            let (width, height) = if theme == theme::Theme::Studio {
+                let size = hardware::fader::FADER_CAP_SIZE;
+                (size.x, size.y)
+            } else {
+                (
+                    24.0,
+                    match roles().material {
+                        theme::Material::Metal => 32.0,
+                        theme::Material::Plastic => 24.0,
+                        theme::Material::Flat => 16.0,
+                    },
+                )
             };
             let cap = output
                 .shapes
                 .iter()
                 .find_map(|shape| {
                     let bounds = match &shape.shape {
+                        egui::Shape::Mesh(mesh)
+                            if theme == theme::Theme::Studio
+                                && mesh.texture_id != egui::TextureId::Managed(0)
+                                && (mesh.calc_bounds().width() - 52.0).abs() <= 1.0 =>
+                        {
+                            Rect::from_center_size(
+                                mesh.calc_bounds().center(),
+                                hardware::fader::FADER_CAP_SIZE,
+                            )
+                        }
                         egui::Shape::Mesh(mesh) => mesh.calc_bounds(),
                         egui::Shape::Rect(rect) if rect.fill == roles().cap => rect.rect,
                         _ => return None,
                     };
-                    ((bounds.width() - 24.0).abs() <= 1.0
+                    ((bounds.width() - width).abs() <= 1.0
                         && (bounds.height() - height).abs() <= 1.0
                         && (bounds.center().x - gain.center().x).abs() <= 1.0
                         && gain.expand(1.0).contains(bounds.center()))
@@ -560,14 +581,22 @@ fn mixer_compact_rails_and_inline_resets_fit_in_every_theme() {
                 pan.top() - cap.bottom() >= 3.0,
                 "The fader cap must clear pan even at silence."
             );
-            assert!(
-                center.top() >= pan.bottom() - 1.0 && center.top() <= pan.bottom() + 4.0,
-                "Center must attach just below its pan rail without covering the slider."
-            );
-            assert!(
-                (pan.center().x - center.center().x).abs() <= 1.0,
-                "Center must mark the center of the pan rail."
-            );
+            if theme == theme::Theme::Studio {
+                assert!(
+                    center.left() >= pan.right()
+                        && (pan.center().y - center.center().y).abs() <= 1.0,
+                    "Center key must sit beside its pan rail in Studio."
+                );
+            } else {
+                assert!(
+                    center.top() >= pan.bottom() - 1.0 && center.top() <= pan.bottom() + 4.0,
+                    "Center must attach just below its pan rail without covering the slider."
+                );
+                assert!(
+                    (pan.center().x - center.center().x).abs() <= 1.0,
+                    "Center must mark the center of the pan rail."
+                );
+            }
             assert!(center.width() <= 44.0 && center.height() <= 18.0);
             assert!(!polarity.intersects(pan) && !polarity.intersects(center));
             assert!(!polarity.intersects(left) && !polarity.intersects(right));
@@ -1870,4 +1899,337 @@ fn track_export_asks_for_a_folder_and_writes_stem_wavs() {
     let title = app.session.project().title.clone();
     let part = crate::audio::read_wav(&dir.join(format!("{title} - Track 03.wav"))).unwrap();
     assert!(part.samples.iter().any(|sample| *sample > 0.1));
+}
+
+#[test]
+fn a_mixer_strip_shows_its_value_and_name_in_one_display() {
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    app.session
+        .edit(EditCommand::SetSwitch {
+            track: 0,
+            switch: TrackSwitch::Mute,
+            on: true,
+        })
+        .unwrap();
+    app.boards.module = BottomModule::Mixer;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let displays: Vec<Rect> = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) if rect.fill == theme::HARDWARE_DISPLAY => Some(rect.rect),
+            _ => None,
+        })
+        .collect();
+    let gain_value = screen(&output).node("Track 1 gain value").rect();
+    let header_display = displays
+        .iter()
+        .copied()
+        .find(|rect| {
+            rect.width() >= 90.0 && rect.height() >= 34.0 && rect.contains(gain_value.center())
+        })
+        .expect("Track 1 should show one header display around its dB value");
+    let lane_number = screen(&output).within(header_display).text("1").rect();
+    let summary = screen(&output)
+        .within(header_display)
+        .text("warm pulse 2")
+        .rect();
+    assert!(header_display.contains(lane_number.center()));
+    assert!(header_display.contains(summary.center()));
+
+    let status_text = text_rect(&output, "Muted");
+    assert!(
+        displays
+            .iter()
+            .any(|rect| rect.height() <= 18.0 && rect.contains(status_text.center())),
+        "Track status text must sit inside a hardware display."
+    );
+}
+
+#[test]
+fn mixer_pan_reaches_full_pan_at_the_painted_end_ticks() {
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    app.boards.module = BottomModule::Mixer;
+    let mods = egui::Modifiers::NONE;
+    frame(&ctx, &mut app, vec![], mods);
+    let output = frame(&ctx, &mut app, vec![], mods);
+    let pan = screen(&output).node("Track 1 pan").rect();
+    let mut ticks: Vec<f32> = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::LineSegment {
+                points: [top, bottom],
+                stroke,
+            } if stroke.color == theme::HARDWARE_LEGEND.gamma_multiply(0.60)
+                && top.x == bottom.x
+                && pan.x_range().contains(top.x)
+                && (top.y - pan.center().y - 6.0).abs() < 0.1
+                && (bottom.y - top.y - 5.0).abs() < 0.1 =>
+            {
+                Some(top.x)
+            }
+            _ => None,
+        })
+        .collect();
+    ticks.sort_by(f32::total_cmp);
+    assert_eq!(ticks.len(), 3, "The pan rail must have three major ticks.");
+    let at = |x| Pos2::new(x, pan.center().y);
+    drag(&ctx, &mut app, at(ticks[1]), at(ticks[0]), mods);
+    assert_eq!(app.session.project().tracks[0].pan, -1.0);
+    drag(&ctx, &mut app, at(ticks[0]), at(ticks[2]), mods);
+    assert_eq!(app.session.project().tracks[0].pan, 1.0);
+}
+
+#[test]
+fn mixer_return_automation_status_fits_its_display() {
+    let (ctx, mut app) = fixture();
+    app.session
+        .edit(EditCommand::SetReturnAutomation {
+            bus: 0,
+            points: vec![crate::automation::Point {
+                tick: 0,
+                value: 1.0,
+            }],
+        })
+        .unwrap();
+    app.boards.module = BottomModule::Mixer;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let status = effects_text_mesh_bounds(&output, "Return automated");
+    assert!(
+        output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Rect(display)
+            if display.fill == theme::HARDWARE_DISPLAY
+                && (display.rect.height() - 15.0).abs() < 0.5
+                && display.rect.shrink(2.0).contains_rect(status))
+        }),
+        "The full return automation status must clear the display edges."
+    );
+}
+
+#[test]
+fn mixer_master_gain_uses_the_value_font_and_clears_its_title() {
+    let (ctx, mut app) = fixture();
+    let master_gain = f32::from_bits(1);
+    app.session
+        .edit(EditCommand::SetMixer {
+            tracks: app.session.project().tracks.clone(),
+            master_gain,
+        })
+        .unwrap();
+    app.boards.module = BottomModule::Mixer;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let text = format!("{:.1} dB", crate::engine::amplitude_to_db(master_gain));
+    let screen = screen(&output);
+    let title = screen.text("Master").shape().visual_bounding_rect();
+    let value = screen.text(&text);
+    assert_eq!(value.format().font_id.family, theme::value_family());
+    assert!(title.right() + 2.0 <= value.shape().visual_bounding_rect().left());
+    assert_eq!(app.session.project().master_gain, master_gain);
+}
+
+#[test]
+fn mixer_u_and_c_keys_keep_their_full_names() {
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    let mut track = app.session.project().tracks[0].clone();
+    track.gain = 0.5;
+    track.pan = -0.5;
+    track.sends = [0.35, 0.0, 0.7, 0.0];
+    app.session
+        .edit(EditCommand::SetTrack {
+            index: 0,
+            track: Box::new(track),
+        })
+        .unwrap();
+    app.boards.module = BottomModule::Mixer;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+
+    let unity = screen(&output).node("Reset Track 1 gain to unity").rect();
+    let master_unity = screen(&output).node("Reset Master gain to unity").rect();
+    let center = screen(&output).node("Center Track 1 pan").rect();
+    assert!(
+        !screen(&output)
+            .within(unity)
+            .text("U")
+            .shape()
+            .galley
+            .elided
+    );
+    assert!(
+        !screen(&output)
+            .within(master_unity)
+            .text("U")
+            .shape()
+            .galley
+            .elided
+    );
+    assert!(
+        !screen(&output)
+            .within(center)
+            .text("C")
+            .shape()
+            .galley
+            .elided
+    );
+
+    for (bus, active) in [(1, true), (2, false), (3, true), (4, false)] {
+        let knob = screen(&output)
+            .node(&format!("Track 1 send FX {bus}"))
+            .rect();
+        let label = screen(&output)
+            .within(Rect::from_min_max(
+                Pos2::new(knob.left() - 6.0, knob.bottom()),
+                Pos2::new(knob.right() + 6.0, knob.bottom() + 20.0),
+            ))
+            .text(&bus.to_string());
+        let expected = if active {
+            theme::HARDWARE_LEGEND
+        } else {
+            theme::HARDWARE_LEGEND_DIM
+        };
+        assert_eq!(label.format().color, expected, "send {bus}");
+    }
+
+    click(&ctx, &mut app, unity.center(), egui::Modifiers::NONE);
+    click(&ctx, &mut app, center.center(), egui::Modifiers::NONE);
+    assert_eq!(app.session.project().tracks[0].gain, 1.0);
+    assert_eq!(app.session.project().tracks[0].pan, 0.0);
+}
+
+#[test]
+fn fader_labels_keep_their_minus_signs() {
+    each_theme(|_| {
+        let (ctx, mut app) = fixture();
+        ctx.enable_accesskit();
+        app.boards.module = BottomModule::Mixer;
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        for label in ["+12", "0", "\u{2212}12", "\u{2212}24", "\u{2212}inf"] {
+            let rect = text_rect(&output, label);
+            assert!(rect.is_positive(), "Missing fader label {label}");
+        }
+    });
+}
+
+#[test]
+fn every_fader_label_has_a_bright_tick_at_its_own_gain() {
+    theme::paint_as(theme::Theme::Studio);
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    app.boards.module = BottomModule::Mixer;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let bright = theme::HARDWARE_LEGEND.gamma_multiply(0.60);
+    for label in ["+12", "0", "\u{2212}12", "\u{2212}24", "\u{2212}inf"] {
+        let text = text_rect(&output, label);
+        let nearest = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::LineSegment { points, stroke }
+                    if stroke.color == bright
+                        && points[0].y == points[1].y
+                        && (text.left() - 30.0..text.left()).contains(&points[1].x) =>
+                {
+                    Some((points[0].y - text.center().y).abs())
+                }
+                _ => None,
+            })
+            .fold(f32::INFINITY, f32::min);
+        assert!(nearest <= 1.0, "{label} is {nearest} pt from its tick");
+    }
+}
+
+#[test]
+fn mixer_keys_follow_the_lit_color_rule() {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum KeyHue {
+        Lime,
+        Amber,
+        Coral,
+    }
+    fn classify_key_hue(color: egui::Color32) -> Option<KeyHue> {
+        let [r, g, b, _] = color.to_array();
+        if g > r.saturating_add(15) && g > b.saturating_add(40) {
+            Some(KeyHue::Lime)
+        } else if r > g.saturating_add(25) && g > b.saturating_add(40) {
+            Some(KeyHue::Amber)
+        } else if r > g.saturating_add(60) && b >= g.saturating_sub(15) {
+            Some(KeyHue::Coral)
+        } else {
+            None
+        }
+    }
+    fn key_hue(output: &egui::FullOutput, name: &str) -> KeyHue {
+        let rect = screen(output).node(name).rect();
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(filled)
+                    if (filled.rect.center() - rect.center()).length() <= 2.0
+                        && (filled.rect.width() - rect.width()).abs() <= 2.0
+                        && (filled.rect.height() - rect.height()).abs() <= 2.0 =>
+                {
+                    classify_key_hue(filled.fill)
+                }
+                _ => None,
+            })
+            .next()
+            .unwrap_or_else(|| panic!("Missing backlit face hue on {name}"))
+    }
+
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    let mut track = app.session.project().tracks[0].clone();
+    track.eq.on = true;
+    track.muted = true;
+    track.solo = true;
+    track.polarity_inverted = true;
+    track.left_enabled = true;
+    track.right_enabled = true;
+    app.session
+        .edit(EditCommand::SetTrack {
+            index: 0,
+            track: Box::new(track),
+        })
+        .unwrap();
+    let mut master = app.session.project().master;
+    master.bypass = true;
+    app.session.edit(EditCommand::SetMaster(master)).unwrap();
+    app.boards.module = BottomModule::Mixer;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+
+    for name in [
+        "Track 1 EQ",
+        "Track 1 solo",
+        "Track 1 left output",
+        "Track 1 right output",
+        "FX 1 power",
+        "FX 1 limiter",
+    ] {
+        assert_eq!(key_hue(&output, name), KeyHue::Lime, "{name}");
+    }
+    for name in ["Track 1 mute", "Track 1 polarity invert", "Master bypass"] {
+        assert_eq!(key_hue(&output, name), KeyHue::Amber, "{name}");
+    }
+    for name in [
+        "Track 1 EQ",
+        "Track 1 mute",
+        "Track 1 solo",
+        "Track 1 polarity invert",
+        "Track 1 left output",
+        "Track 1 right output",
+        "Master bypass",
+    ] {
+        assert_ne!(key_hue(&output, name), KeyHue::Coral, "{name}");
+    }
 }

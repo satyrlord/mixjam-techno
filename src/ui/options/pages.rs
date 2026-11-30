@@ -182,8 +182,8 @@ pub(crate) fn workspace(ui: &mut egui::Ui, values: &mut AppOptions) {
     );
     help(
         ui,
-        "Studio is plain and flat, Aero is colorful plastic, and Vintage is worn painted \
-         metal. Only the look changes. Apply switches it, even while a song plays.",
+        "Studio pairs a flat workspace with graphite hardware. Aero uses colorful plastic, \
+         and Vintage uses brushed metal. Apply switches the theme, even during playback.",
     );
     choice(
         ui,

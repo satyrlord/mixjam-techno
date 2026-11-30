@@ -367,7 +367,6 @@ fn hardware_scope<R>(open: bool, f: impl FnOnce() -> R) -> R {
 
 /// Paint `f` with Studio's hardware material: a tool opens this scope around
 /// its body, and the shared painters branch on `hardware`.
-#[cfg(test)]
 pub(super) fn with_hardware<R>(f: impl FnOnce() -> R) -> R {
     hardware_scope(true, f)
 }
@@ -507,24 +506,15 @@ pub(super) fn brand_family() -> egui::FontFamily {
     egui::FontFamily::Name(BRAND.into())
 }
 
-/// The family of legends printed on Studio hardware. Other themes print in
-/// their text face.
+/// The family of legends printed on hardware panels: the theme's normal text
+/// face, keeping each theme at three UI fonts.
 pub(super) fn print_family() -> egui::FontFamily {
-    studio_family(PRINT)
+    egui::FontFamily::Proportional
 }
 
-/// The family of values in Studio hardware displays. Other themes show values
-/// in their text face.
+/// The family of values in graphical displays across every theme.
 pub(super) fn value_family() -> egui::FontFamily {
-    studio_family(VALUE)
-}
-
-fn studio_family(name: &str) -> egui::FontFamily {
-    if current() == Theme::Studio {
-        egui::FontFamily::Name(name.into())
-    } else {
-        egui::FontFamily::Proportional
-    }
+    egui::FontFamily::Name(VALUE.into())
 }
 
 /// The type scale of the design's text roles, in points (DESIGN.md
@@ -546,7 +536,6 @@ pub(super) const HEADING_LINE: f32 = 1.041;
 
 const HEADING: &str = "Heading";
 const BRAND: &str = "Brand";
-const PRINT: &str = "Print";
 const VALUE: &str = "Value";
 
 struct Face {
@@ -585,17 +574,13 @@ const INTER: Face = face(
 );
 const BARLOW_CONDENSED: &[u8] = include_bytes!("../../assets/fonts/BarlowCondensed-SemiBold.ttf");
 
-/// The print face and the value face of Studio hardware. Each keeps its
-/// natural row; the rises are measured as for the text faces.
-const STUDIO_HARDWARE: [Face; 2] = [
-    face("Barlow Condensed SemiBold", BARLOW_CONDENSED, 1.0, 0.05),
-    face(
-        "Cascadia Mono",
-        include_bytes!("../../assets/fonts/CascadiaMono-Regular.ttf"),
-        1.0,
-        0.0,
-    ),
-];
+/// Fixed-width display face used for graphical displays in every theme.
+const CASCADIA_MONO: Face = face(
+    "Cascadia Mono",
+    include_bytes!("../../assets/fonts/CascadiaMono-Regular.ttf"),
+    1.0,
+    0.0,
+);
 
 /// The text face and the heading face of `theme`.
 fn faces(theme: Theme) -> [Face; 2] {
@@ -636,9 +621,8 @@ fn faces(theme: Theme) -> [Face; 2] {
         ],
     }
 }
-/// Embed only the current theme's faces, the brand face, and Inter, which
-/// covers symbols that a theme face lacks. Studio also embeds its hardware
-/// print and value faces.
+/// Embed only the current theme's heading and text faces, the fixed-width
+/// display face, the brand face, and Inter fallback for symbols.
 pub(super) fn configure_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let fallback = fonts.families[&egui::FontFamily::Proportional].clone();
@@ -668,15 +652,10 @@ pub(super) fn configure_fonts(ctx: &egui::Context) {
     let text = chain(add(&text), &inter);
     let heading = chain(add(&heading), &inter);
     let brand = chain(add(&SYNCOPATE), &inter);
-    // Register under the names that painters ask for, so the two can never
-    // differ. Outside Studio those names are the text face.
-    if current() == Theme::Studio {
-        let [print, value] = STUDIO_HARDWARE
-            .each_ref()
-            .map(|face| chain(add(face), &inter));
-        fonts.families.insert(print_family(), print);
-        fonts.families.insert(value_family(), value);
-    }
+    let value = chain(add(&CASCADIA_MONO), &inter);
+    fonts
+        .families
+        .insert(egui::FontFamily::Name(VALUE.into()), value);
     fonts
         .families
         .insert(egui::FontFamily::Proportional, text.clone());
@@ -1453,16 +1432,10 @@ mod tests {
                     "{theme:?} {family:?}"
                 );
             }
-            let studio = theme == Theme::Studio;
-            // Values are monospaced, and print is narrower than the text face.
-            assert_eq!(
-                width(value_family(), "iiii") == width(value_family(), "MMMM"),
-                studio
-            );
-            assert_eq!(
-                width(print_family(), "PRINT") < width(egui::FontFamily::Proportional, "PRINT"),
-                studio
-            );
+            // Values are monospaced in every theme, and hardware print uses
+            // the theme's normal text face.
+            assert_eq!(width(value_family(), "iiii"), width(value_family(), "MMMM"));
+            assert_eq!(print_family(), egui::FontFamily::Proportional);
         }
         paint_as(Theme::Studio);
     }

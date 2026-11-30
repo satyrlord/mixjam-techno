@@ -106,6 +106,47 @@ fn input(events: Vec<egui::Event>, modifiers: egui::Modifiers) -> egui::RawInput
     }
 }
 
+#[test]
+fn hardware_surfaces_skip_clipped_paint_and_keep_the_display_bezel() {
+    let ctx = studio_context();
+    let clip = Rect::from_min_max(Pos2::new(8.0, 8.0), Pos2::new(190.0, 180.0));
+    let draw = |x: f32| {
+        let frame = ctx.run(input(vec![], egui::Modifiers::NONE), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.set_clip_rect(clip);
+                let panel = Rect::from_min_size(Pos2::new(x, 20.0), Vec2::new(80.0, 120.0));
+                let display = Rect::from_min_size(Pos2::new(x, 40.0), Vec2::new(72.0, 30.0));
+                super::panel::panel(ui.painter(), panel, super::panel::PANEL_RADIUS);
+                display::well(ui, display);
+            });
+        });
+        frame
+            .shapes
+            .into_iter()
+            .filter(|shape| shape.clip_rect == clip)
+            .map(|shape| shape.shape)
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        draw(210.0).is_empty(),
+        "Fully clipped hardware emitted shapes.",
+    );
+    assert!(
+        draw(180.0).iter().any(|shape| {
+            matches!(shape, egui::Shape::Mesh(mesh)
+                if mesh.calc_bounds().size() == Vec2::new(72.0, 30.0))
+        }),
+        "A partly visible display must still draw its glass mesh.",
+    );
+    assert!(
+        draw(191.0).iter().any(|shape| {
+            matches!(shape, egui::Shape::Path(_))
+                && shape.visual_bounding_rect().left() < clip.right()
+        }),
+        "The bezel can be visible while the display face is clipped.",
+    );
+}
+
 /// One frame with a value window in or out of the scope. Gives the frame and
 /// the id of the value.
 fn value_frame(
@@ -130,8 +171,8 @@ fn value_frame(
 }
 
 #[test]
-fn value_wells_use_the_value_font_only_in_the_scope() {
-    for (theme, hardware, value_face) in [
+fn value_wells_use_the_value_font_and_hardware_color_in_scope() {
+    for (theme, hardware, hardware_color) in [
         (Theme::Studio, true, true),
         (Theme::Studio, false, false),
         (Theme::Aero, true, false),
@@ -144,17 +185,16 @@ fn value_wells_use_the_value_font_only_in_the_scope() {
         let (output, _) = value_frame(&ctx, vec![], egui::Modifiers::NONE, hardware, &mut value);
         let shape = text_shape(&output, "42");
         let format = &shape.galley.job.sections[0].format;
-        let family = &format.font_id.family;
-        // Out of Studio, the value family is the text face.
         assert_eq!(
-            *family == egui::FontFamily::Proportional,
-            !value_face,
-            "{theme:?}, scope {hardware}: {family:?}"
+            format.font_id.family,
+            theme::value_family(),
+            "{theme:?}, scope {hardware}"
         );
-        if value_face {
-            assert_eq!(*family, theme::value_family());
-            assert_eq!(shape.fallback_color, HARDWARE_VALUE);
-        }
+        assert_eq!(
+            shape.fallback_color == HARDWARE_VALUE,
+            hardware_color,
+            "{theme:?}, scope {hardware}"
+        );
     }
     theme::paint_as(Theme::Studio);
 }

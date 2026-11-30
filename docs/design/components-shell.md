@@ -18,12 +18,20 @@ action names. Help uses its own ringed question-mark PNG, with Help as its
 accessibility label. Tooltips name each action with its window or shortcut.
 Accessible names stay short.
 
+In Studio, the top bar paints a coated hardware panel at the same 64-point
+height, with a vertical groove between the brand and the transport. The
+position readout sits in a recessed glass display in the Value font, with bar
+and beat beside it when wide. Transport controls and header action buttons
+(Undo, Redo, Help) use frosted hardware keys. Play / pause (Space) is lit
+lime; Loop lights lime when active; Record shows a coral dot when idle and
+lights coral with dark ink while recording.
+
+In Aero and Vintage, an active transport or action control uses Accent or raised
+hover fills, and while Record is on it shows a coral circle with a Text ring.
 The Export icon in the tool rail has the tooltip "Export the song as a stereo
-WAV". Play / pause (Space) stays prominent in the transport, on an Accent
-fill. The other transport controls use raised surfaces and hover fills. While
-Record is on, it shows a coral circle with a Text ring. The symbols are native
-geometry that the application paints. They have tooltips and accessible action
-names.
+WAV". Play / pause (Space) stays prominent in the transport. The symbols are
+native geometry that the application paints. They have tooltips and accessible
+action names.
 
 ## Library loading
 

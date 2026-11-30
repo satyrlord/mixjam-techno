@@ -308,16 +308,13 @@ impl MixJamApp {
             );
             let area = ui.min_rect();
             self.step_synth.toolbar = Some((area, ui.layer_id()));
-            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
-                node.set_role(egui::accesskit::Role::Toolbar);
-                node.set_label("Step synth");
-                node.set_bounds(egui::accesskit::Rect {
-                    x0: area.left().into(),
-                    y0: area.top().into(),
-                    x1: area.right().into(),
-                    y1: area.bottom().into(),
-                });
-            });
+            name_accesskit_bounds(
+                ui.ctx(),
+                ui.unique_id(),
+                egui::accesskit::Role::Toolbar,
+                "Step synth",
+                area,
+            );
         });
     }
 

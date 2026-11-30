@@ -24,8 +24,8 @@ The Session trim and resampling are synchronous. Preview uses PCM playback.
 Save uses the WAV workflow, registers the result in Wave at the source BPM, and
 selects it. The panel and the artwork do no file or audio operations. Missing
 sources and invalid ranges disable the processing, with tooltips that give the
-reasons. The footer shows the range and the duration, or the recovery
-guidance.
+reasons. The trim bar shows the selected range. The footer shows the output
+duration or the recovery guidance.
 
 ## Time Stretcher
 

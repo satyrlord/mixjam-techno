@@ -1,5 +1,6 @@
 //! The settings column at the left of the board, and the effects pane that
 //! takes the grid's place.
+use super::super::hardware;
 use super::*;
 
 /// The settings column: source, pattern, tempo, and voice. It
@@ -120,12 +121,13 @@ fn sample_source_controls(
     let (width, half) = (at.width, at.half());
     let source_rect = at.rect(0.0, 54.0, width, 28.0);
     controls::well(ui, source_rect);
+    let (source_font, source_color) = well_text_style(12.5);
     let label = ui.put(
         source_rect.shrink2(Vec2::new(8.0, 4.0)),
         egui::Label::new(
             egui::RichText::new(source.name)
-                .font(FontId::proportional(12.5))
-                .color(roles().legend),
+                .font(source_font)
+                .color(source_color),
         )
         .truncate(),
     );
@@ -189,6 +191,7 @@ fn sample_source_controls(
             decimals: 0,
             logarithmic: false,
             choices: &[],
+            size: controls::DialSize::Medium(36.0),
         },
         "Start is where each note starts to read the source, in ms. Raise it to \
          cut the silence before the sound's first hit, so notes play on the beat.",
@@ -211,25 +214,23 @@ fn sample_source_controls(
         action = Some(Action::FindStart);
     }
     let looped = state.loop_source;
-    loop_source_toggle(
-        ui,
-        at.point(half + 14.0, 163.0),
-        at.point(half + 30.0, 163.0),
-        &mut state.loop_source,
-    );
+    loop_source_toggle(ui, at, half, &mut state.loop_source);
     named_change(editor, looped, state.loop_source, "the loop source change");
     action
 }
 
-fn loop_source_toggle(ui: &mut egui::Ui, center: Pos2, label_at: Pos2, value: &mut bool) {
-    let hit = Rect::from_min_size(
-        center - Vec2::new(14.0, 13.0),
-        Vec2::new((label_at.x - center.x + 90.0).max(110.0), 26.0),
-    );
-    // The compact source row places its label separately from the switch,
-    // so the full text fits before the settings column's scroll bar.
-    let response = controls::toggle_at(ui, hit, "Loop source", "", value);
-    left_text(ui, label_at, "Loop source", 13.0, roles().legend);
+fn loop_source_toggle(ui: &mut egui::Ui, at: Place, half: f32, value: &mut bool) {
+    let hit = at.rect(half, 150.0, 110.0, 26.0);
+    let response = if theme::hardware() {
+        controls::toggle_at(ui, hit, "Loop source", "Loop source", value)
+    } else {
+        let label_at = at.point(half + 30.0, 163.0);
+        // The compact source row places its label separately from the switch,
+        // so the full text fits before the settings column's scroll bar.
+        let response = controls::toggle_at(ui, hit, "Loop source", "", value);
+        left_text(ui, label_at, "Loop source", 13.0, roles().legend);
+        response
+    };
     response.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::Checkbox,
@@ -313,7 +314,14 @@ fn synth_source_controls(
     } else {
         format!("{}", state.osc_octave)
     };
-    lettering(ui, oct_well.center(), &oct_label, 12.5, roles().legend);
+    let (well_font, well_color) = well_text_style(12.5);
+    ui.painter().text(
+        oct_well.center(),
+        Align2::CENTER_CENTER,
+        &oct_label,
+        well_font,
+        well_color,
+    );
     if key(
         ui,
         at.rect(width - 28.0, 88.0, 28.0, 28.0),
@@ -344,6 +352,7 @@ fn synth_source_controls(
             decimals: 0,
             logarithmic: false,
             choices: &[],
+            size: controls::DialSize::Medium(36.0),
         },
         "Sub mixes a square oscillator one octave below the primary waveform.",
     );
@@ -355,7 +364,14 @@ fn synth_source_controls(
     controls::well(ui, pitch_well);
     let hz = 65.406 * 2.0_f64.powi(i32::from(state.osc_octave));
     let pitch_text = format!("C{} · {:.0} Hz", 2 + state.osc_octave, hz);
-    lettering(ui, pitch_well.center(), &pitch_text, 12.0, roles().legend);
+    let (pitch_font, pitch_color) = well_text_style(12.0);
+    ui.painter().text(
+        pitch_well.center(),
+        Align2::CENTER_CENTER,
+        &pitch_text,
+        pitch_font,
+        pitch_color,
+    );
 }
 
 /// The source's mode (Sample or Synth) and its controls.
@@ -567,6 +583,7 @@ fn tempo_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             decimals: 0,
             logarithmic: false,
             choices: &[],
+            size: controls::DialSize::Medium(36.0),
         },
         "Swing delays every second sixteenth, in percent of the eighth: \
          50 is straight, 67 a triplet feel, and 75 a dotted feel.",
@@ -586,6 +603,7 @@ fn tempo_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             decimals: 0,
             logarithmic: false,
             choices: &[],
+            size: controls::DialSize::Medium(36.0),
         },
         "Gate is how much of its last step a note sounds for, in percent. \
          A note that slides into the next one ignores it.",
@@ -613,16 +631,18 @@ fn voice_preset_combo(
         .height(340.0);
     let response = view::tall_menu(&ctx, || {
         combo.show_ui(&mut combo_ui, |ui| {
-            for preset in pattern::step_synth_presets() {
-                if ui
-                    .selectable_label(preset.name == current, preset.name)
-                    .clicked()
-                {
-                    preset.apply(state);
-                    editor.edit("the preset change");
-                    ui.close();
+            theme::without_hardware(|| {
+                for preset in pattern::step_synth_presets() {
+                    if ui
+                        .selectable_label(preset.name == current, preset.name)
+                        .clicked()
+                    {
+                        preset.apply(state);
+                        editor.edit("the preset change");
+                        ui.close();
+                    }
                 }
-            }
+            });
         })
     })
     .response;
@@ -672,6 +692,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             decimals: 1,
             logarithmic: false,
             choices: &[],
+            size: controls::DialSize::Medium(36.0),
         },
         "Accent is how much louder an accented note plays, in dB.",
     );
@@ -688,6 +709,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             decimals: 0,
             logarithmic: true,
             choices: &[],
+            size: controls::DialSize::Medium(36.0),
         },
         "Slide time is how long a slide takes to reach the next note's pitch, in ms.",
     );
@@ -705,6 +727,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             decimals: 0,
             logarithmic: false,
             choices: &[],
+            size: controls::DialSize::Medium(36.0),
         },
         "Exponential volume decay per phrase in ms; 0 keeps full note gate sustain.",
     );
@@ -723,6 +746,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             decimals: 0,
             logarithmic: false,
             choices: &[],
+            size: controls::DialSize::Medium(36.0),
         },
         "Bipolar filter envelope depth in percent; accented notes boost the sweep.",
     );
@@ -740,6 +764,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
             decimals: 0,
             logarithmic: true,
             choices: &[],
+            size: controls::DialSize::Medium(36.0),
         },
         "Filter envelope sweep decay time in ms.",
     );
@@ -809,14 +834,43 @@ pub(super) fn effects_pane(
     action
 }
 
+fn play_strip_fill(hw: bool, playing: bool, beat_start: bool) -> Color32 {
+    if playing {
+        if hw {
+            theme::HARDWARE_LIT
+        } else {
+            roles().coral
+        }
+    } else if beat_start {
+        roles().cell_edge
+    } else {
+        roles().face
+    }
+}
+
+fn play_strip_label(length: usize, playing: Option<usize>) -> String {
+    match playing {
+        Some(step) => format!(
+            "Playing step {} of {length}, bar {}",
+            step + 1,
+            step / BAR + 1
+        ),
+        None => format!("Pattern steps: {length}, not playing"),
+    }
+}
+
 /// One cell for each step of the pattern beside Listen, so the playing step
 /// shows while the effects hide the grid. A taller cell starts each bar.
 fn play_strip(ui: &mut egui::Ui, rect: Rect, length: usize, playing: Option<usize>) {
     if length == 0 || rect.width() <= 0.0 {
         return;
     }
-    let width = rect.width() / length as f32;
+    let hw = theme::hardware();
     let painter = ui.painter();
+    if hw {
+        hardware::display::recess(painter, rect.expand(2.0), hardware::display::WELL_RADIUS);
+    }
+    let width = rect.width() / length as f32;
     for step in 0..length {
         let left = rect.left() + step as f32 * width;
         let top = if step % BAR == 0 {
@@ -826,13 +880,7 @@ fn play_strip(ui: &mut egui::Ui, rect: Rect, length: usize, playing: Option<usiz
         };
         let cell = Rect::from_min_max(Pos2::new(left, top), Pos2::new(left + width, rect.bottom()))
             .shrink2(Vec2::new((width * 0.15).min(1.0), 0.0));
-        let fill = if playing == Some(step) {
-            roles().coral
-        } else if step % 4 == 0 {
-            roles().cell_edge
-        } else {
-            roles().face
-        };
+        let fill = play_strip_fill(hw, playing == Some(step), step % 4 == 0);
         painter.rect_filled(cell, 1.0, fill);
     }
     let response = ui.interact(rect, ui.id().with("play-strip"), Sense::hover());
@@ -840,14 +888,7 @@ fn play_strip(ui: &mut egui::Ui, rect: Rect, length: usize, playing: Option<usiz
         egui::WidgetInfo::labeled(
             egui::WidgetType::Label,
             true,
-            match playing {
-                Some(step) => format!(
-                    "Playing step {} of {length}, bar {}",
-                    step + 1,
-                    step / BAR + 1
-                ),
-                None => format!("Pattern steps: {length}, not playing"),
-            },
+            play_strip_label(length, playing),
         )
     });
 }

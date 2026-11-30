@@ -1,6 +1,7 @@
 //! Shared styling and small controls: the egui style, outlines, the action
 //! buttons, a sound tile's colors and details, the lane switches' hints and
 //! letters, and the controls that the Mixer and the effects windows share.
+use super::super::hardware;
 use super::*;
 
 /// A track's pan slider, named "{name} pan". While its pan lane has points,
@@ -121,14 +122,16 @@ pub(in super::super) fn recording_destination(
         .selected_text(format!("{}", *selected + 1))
         .width(48.0)
         .show_ui(ui, |ui| {
-            for index in 0..TRACK_COUNT {
-                let label = if occupied.contains(&index) {
-                    format!("Track {}", index + 1)
-                } else {
-                    format!("New track {}", index + 1)
-                };
-                ui.selectable_value(selected, index, label);
-            }
+            theme::without_hardware(|| {
+                for index in 0..TRACK_COUNT {
+                    let label = if occupied.contains(&index) {
+                        format!("Track {}", index + 1)
+                    } else {
+                        format!("New track {}", index + 1)
+                    };
+                    ui.selectable_value(selected, index, label);
+                }
+            });
         })
         .response;
     if response.gained_focus() {
@@ -256,33 +259,66 @@ pub(in super::super) fn action_button(ui: &mut egui::Ui, label: &str, active: bo
     response
 }
 
-pub(super) fn action_icon_button(
+pub(super) fn header_action_button(
     ui: &mut egui::Ui,
-    icons: &RailIcons,
+    icons: Option<&RailIcons>,
     icon: RailIcon,
     label: &str,
     enabled: bool,
-    hint: &str,
     width: f32,
 ) -> Response {
-    let response = ui.add_enabled(
-        enabled,
-        egui::Button::new("")
-            .fill(roles().raised)
-            .stroke(Stroke::NONE)
-            .min_size(Vec2::new(width, 30.0)),
-    );
-    ui.painter().image(
-        icons.texture_id(icon),
-        icons.icon_rect(ui.ctx(), response.rect.center()),
-        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-        if enabled {
+    let hardware = theme::hardware();
+    let (response, face, tint) = if hardware {
+        let response = ui
+            .add_enabled_ui(enabled, |ui| {
+                ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::click())
+                    .1
+            })
+            .inner;
+        let painted =
+            hardware::key::paint_control(ui.painter(), response.rect.shrink(1.5), &response, None);
+        let tint = if enabled {
+            painted.ink
+        } else {
+            theme::HARDWARE_LEGEND_DIM.gamma_multiply(0.55)
+        };
+        (response, painted.face, tint)
+    } else {
+        let response = ui.add_enabled(
+            enabled,
+            egui::Button::new("")
+                .fill(roles().raised)
+                .stroke(Stroke::NONE)
+                .min_size(Vec2::new(width, 30.0)),
+        );
+        focus_outline(ui, &response, roles().accent);
+        let tint = if enabled {
             roles().text
         } else {
             roles().muted.gamma_multiply(0.5)
-        },
-    );
-    focus_outline(ui, &response, roles().accent);
+        };
+        let face = response.rect;
+        (response, face, tint)
+    };
+    if let Some(icons) = icons {
+        ui.painter().image(
+            icons.texture_id(icon),
+            icons.icon_rect(ui.ctx(), face.center()),
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            tint,
+        );
+    } else if hardware {
+        hardware::key::label(ui, face, label, 11.5, tint);
+    } else {
+        ui.painter().text(
+            face.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(11.5),
+            tint,
+        );
+    }
+    let hint = icon.hint();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
     response
         .hover_hint(hint)

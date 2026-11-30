@@ -354,7 +354,11 @@ fn grid_keys(
 /// A row's pitch in the gutter. The source pitch, 0, is in the board's
 /// accent, with a tick at the gutter's edge.
 fn row_label(painter: &egui::Painter, left: f32, y: f32, note: i8, in_scale: bool) {
-    let accent = controls::Palette::Olive.accent();
+    let accent = if theme::hardware() {
+        theme::HARDWARE_LIT
+    } else {
+        controls::Palette::Olive.accent()
+    };
     painter.text(
         Pos2::new(left + GUTTER - 8.0, y + ROW / 2.0),
         Align2::RIGHT_CENTER,
@@ -384,112 +388,104 @@ fn row_label(painter: &egui::Painter, left: f32, y: f32, note: i8, in_scale: boo
     }
 }
 
-/// Bar and beat lines, then the notes over the cells, the dimmed steps past
-/// the length, and the selection.
-fn paint_notes(
+fn paint_out_of_range_note(
     ui: &egui::Ui,
     painter: &egui::Painter,
     content: Rect,
+    columns: Columns,
+    head: usize,
+    above: bool,
+) {
+    if !columns.contains(head) {
+        return;
+    }
+    let x = columns.x(head) + columns.width / 2.0;
+    let edge = if above {
+        ui.clip_rect().top().max(content.top())
+    } else {
+        ui.clip_rect().bottom().min(content.bottom()) - 4.0
+    };
+    painter.rect_filled(
+        Rect::from_min_size(Pos2::new(x - 6.0, edge), Vec2::new(12.0, 4.0)),
+        1.0,
+        roles().coral,
+    );
+}
+
+fn paint_note_bar(
+    painter: &egui::Painter,
     state: &StepSynthState,
     rows: Rows,
     columns: Columns,
+    head: usize,
+    note: i8,
+    bar: Rect,
+) {
+    let step = &state.steps[head];
+    let end = pattern::note_end(&state.steps, head);
+    let length = usize::from(state.length);
+    let color = if head >= length {
+        roles().coral.gamma_multiply(0.45)
+    } else {
+        roles().coral
+    };
+    painter.rect_filled(bar, 3.0, color);
+    painter.rect_stroke(
+        bar,
+        3.0,
+        Stroke::new(1.0_f32, roles().coral.lerp_to_gamma(roles().legend, 0.4)),
+        egui::StrokeKind::Inside,
+    );
+    if step.accent {
+        painter.rect_filled(
+            Rect::from_min_size(bar.min, Vec2::new(bar.width(), 3.0)),
+            egui::CornerRadius {
+                nw: 3,
+                ne: 3,
+                sw: 0,
+                se: 0,
+            },
+            roles().legend,
+        );
+    }
+    if !state.scale.contains(state.root, note) && columns.contains(head) {
+        // An off-scale note keeps its cell, with a notched corner.
+        let corner = bar.right_top();
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                corner + Vec2::new(-6.0, 1.0),
+                corner + Vec2::new(-1.0, 1.0),
+                corner + Vec2::new(-1.0, 6.0),
+            ],
+            roles().ink,
+            Stroke::NONE,
+        ));
+    }
+    if step.slide
+        && let Some(Step {
+            trig: Trig::Note(next),
+            ..
+        }) = state.steps.get(end + 1)
+        && columns.contains(end + 1)
+        && rows.contains(*next)
+    {
+        let y = rows.row_top(note);
+        let from = Pos2::new(bar.right() - 4.0, y + 1.0 + CELL_HEIGHT / 2.0);
+        let to = Pos2::new(
+            columns.x(end + 1) + 4.0,
+            rows.row_top(*next) + 1.0 + CELL_HEIGHT / 2.0,
+        );
+        painter.line_segment([from, to], Stroke::new(2.5_f32, roles().legend));
+    }
+}
+
+fn paint_note_overlays(
+    painter: &egui::Painter,
+    content: Rect,
+    length: usize,
+    columns: Columns,
     editor: &Editor,
 ) {
-    let length = usize::from(state.length);
-    for step in (columns.first..=columns.end()).step_by(4) {
-        let x = columns.x(step);
-        painter.line_segment(
-            [Pos2::new(x, content.top()), Pos2::new(x, content.bottom())],
-            Stroke::new(
-                if step % BAR == 0 { 1.5 } else { 1.0_f32 },
-                roles().grid_line,
-            ),
-        );
-    }
-    for (head, step) in state.steps.iter().enumerate() {
-        let Trig::Note(note) = step.trig else {
-            continue;
-        };
-        let end = pattern::note_end(&state.steps, head);
-        if end < columns.first || head >= columns.end() {
-            continue;
-        }
-        let from = head.max(columns.first);
-        let to = (end + 1).min(columns.end());
-        if !rows.contains(note) {
-            // A note outside the rows marks the grid's top or bottom.
-            if columns.contains(head) {
-                let x = columns.x(head) + columns.width / 2.0;
-                let edge = if note > rows.top_note {
-                    ui.clip_rect().top().max(content.top())
-                } else {
-                    ui.clip_rect().bottom().min(content.bottom()) - 4.0
-                };
-                painter.rect_filled(
-                    Rect::from_min_size(Pos2::new(x - 6.0, edge), Vec2::new(12.0, 4.0)),
-                    1.0,
-                    roles().coral,
-                );
-            }
-            continue;
-        }
-        let y = rows.row_top(note);
-        let bar = columns
-            .span(from, to, y + 1.0, y + 1.0 + CELL_HEIGHT)
-            .shrink2(Vec2::new(1.0, 0.0));
-        let color = if head >= length {
-            roles().coral.gamma_multiply(0.45)
-        } else {
-            roles().coral
-        };
-        painter.rect_filled(bar, 3.0, color);
-        painter.rect_stroke(
-            bar,
-            3.0,
-            Stroke::new(1.0_f32, roles().coral.lerp_to_gamma(roles().legend, 0.4)),
-            egui::StrokeKind::Inside,
-        );
-        if step.accent {
-            painter.rect_filled(
-                Rect::from_min_size(bar.min, Vec2::new(bar.width(), 3.0)),
-                egui::CornerRadius {
-                    nw: 3,
-                    ne: 3,
-                    sw: 0,
-                    se: 0,
-                },
-                roles().legend,
-            );
-        }
-        if !state.scale.contains(state.root, note) && columns.contains(head) {
-            // An off-scale note keeps its cell, with a notched corner.
-            let corner = bar.right_top();
-            painter.add(egui::Shape::convex_polygon(
-                vec![
-                    corner + Vec2::new(-6.0, 1.0),
-                    corner + Vec2::new(-1.0, 1.0),
-                    corner + Vec2::new(-1.0, 6.0),
-                ],
-                roles().ink,
-                Stroke::NONE,
-            ));
-        }
-        if step.slide
-            && let Some(Step {
-                trig: Trig::Note(next),
-                ..
-            }) = state.steps.get(end + 1)
-            && columns.contains(end + 1)
-            && rows.contains(*next)
-        {
-            let from = Pos2::new(bar.right() - 4.0, y + 1.0 + CELL_HEIGHT / 2.0);
-            let to = Pos2::new(
-                columns.x(end + 1) + 4.0,
-                rows.row_top(*next) + 1.0 + CELL_HEIGHT / 2.0,
-            );
-            painter.line_segment([from, to], Stroke::new(2.5_f32, roles().legend));
-        }
-    }
     // Steps past the length are dimmed.
     if length < columns.end() {
         let from = length.max(columns.first);
@@ -510,11 +506,63 @@ fn paint_notes(
         let from = from.max(columns.first);
         let to = (to + 1).min(columns.end());
         if from < to {
+            let tint = if theme::hardware() {
+                theme::HARDWARE_LIT.gamma_multiply(0.14)
+            } else {
+                controls::Palette::Olive.accent().gamma_multiply(0.12)
+            };
             painter.rect_filled(
                 columns.span(from, to, content.top(), content.bottom()),
                 0.0,
-                controls::Palette::Olive.accent().gamma_multiply(0.12),
+                tint,
             );
         }
     }
+}
+
+/// Bar and beat lines, then the notes over the cells, the dimmed steps past
+/// the length, and the selection.
+fn paint_notes(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    content: Rect,
+    state: &StepSynthState,
+    rows: Rows,
+    columns: Columns,
+    editor: &Editor,
+) {
+    for step in (columns.first..=columns.end()).step_by(4) {
+        let x = columns.x(step);
+        painter.line_segment(
+            [Pos2::new(x, content.top()), Pos2::new(x, content.bottom())],
+            Stroke::new(
+                if step % BAR == 0 { 1.5 } else { 1.0_f32 },
+                roles().grid_line,
+            ),
+        );
+    }
+    for (head, step) in state.steps.iter().enumerate() {
+        let Trig::Note(note) = step.trig else {
+            continue;
+        };
+        let end = pattern::note_end(&state.steps, head);
+        if end < columns.first || head >= columns.end() {
+            continue;
+        }
+        if !rows.contains(note) {
+            paint_out_of_range_note(ui, painter, content, columns, head, note > rows.top_note);
+            continue;
+        }
+        let y = rows.row_top(note);
+        let bar = columns
+            .span(
+                head.max(columns.first),
+                (end + 1).min(columns.end()),
+                y + 1.0,
+                y + 1.0 + CELL_HEIGHT,
+            )
+            .shrink2(Vec2::new(1.0, 0.0));
+        paint_note_bar(painter, state, rows, columns, head, note, bar);
+    }
+    paint_note_overlays(painter, content, usize::from(state.length), columns, editor);
 }

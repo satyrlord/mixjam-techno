@@ -812,3 +812,216 @@ fn a_secondary_press_on_the_tempo_slider_keeps_the_tempo() {
         );
     }
 }
+
+#[test]
+fn transport_opts_in_to_hardware() {
+    each_theme(|theme| {
+        let (ctx, mut app) = fixture();
+        ctx.enable_accesskit();
+        let output = frame_at_size(
+            &ctx,
+            &mut app,
+            vec![],
+            egui::Modifiers::NONE,
+            Vec2::new(1440.0, 1000.0),
+        );
+        let top_grain = output.shapes.iter().any(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) => {
+                rect.fill_texture_id() != egui::TextureId::default()
+                    && rect.rect.bottom() <= TOP_BAR_HEIGHT + 1.0
+                    && rect.rect.width() > 300.0
+            }
+            _ => false,
+        });
+        let value_font = screen(&output).texts().any(|text| {
+            text.label() == "00 : 00"
+                && text
+                    .shape()
+                    .galley
+                    .job
+                    .sections
+                    .iter()
+                    .any(|s| s.format.font_id.family == theme::value_family())
+        });
+        assert_eq!(top_grain, theme == theme::Theme::Studio, "{theme:?}");
+        assert!(value_font, "{theme:?}");
+    });
+
+    // When Record is active in Studio hardware mode, its key lights coral.
+    let ctx = egui::Context::default();
+    configure_style(&ctx);
+    let rec_output = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            theme::with_hardware(|| {
+                transport_button(ui, 42.0, TransportIcon::Record, true, "Record");
+            });
+        });
+    });
+    let lit_coral = rec_output.shapes.iter().any(|shape| match &shape.shape {
+        egui::Shape::Rect(filled) => {
+            let [r, g, b, _] = filled.fill.to_array();
+            r > g.saturating_add(60) && b >= g.saturating_sub(15)
+        }
+        _ => false,
+    });
+    assert!(lit_coral, "Active Record key must light coral in Studio.");
+}
+
+#[test]
+fn the_active_record_ring_keeps_its_size_outside_hardware() {
+    each_theme(|theme| {
+        for hardware in [false, theme == theme::Theme::Studio] {
+            let ctx = egui::Context::default();
+            configure_style(&ctx);
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut show = || {
+                        transport_button(ui, 42.0, TransportIcon::Record, true, "Record");
+                    };
+                    if hardware {
+                        theme::with_hardware(show);
+                    } else {
+                        show();
+                    }
+                });
+            });
+            let (radius, width) = if hardware { (12.5, 1.2) } else { (13.0, 1.0) };
+            assert!(
+                output.shapes.iter().any(|shape| matches!(
+                    &shape.shape,
+                    egui::Shape::Circle(circle)
+                        if circle.radius == radius && circle.stroke.width == width
+                )),
+                "{theme:?} hardware={hardware}"
+            );
+        }
+    });
+}
+
+#[test]
+fn transport_controls_do_not_overlap() {
+    each_theme(|theme| {
+        for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {
+            let (ctx, mut app) = fixture();
+            ctx.enable_accesskit();
+            for _ in 0..2 {
+                frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            }
+            let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            let bar = Rect::from_min_max(Pos2::ZERO, Pos2::new(size.x, TOP_BAR_HEIGHT)).expand(0.5);
+            let mut rects: Vec<(&str, Rect)> = TRANSPORT_BUTTONS
+                .into_iter()
+                .chain(["Recording track", "Project BPM", "Undo", "Redo", "Help"])
+                .map(|name| (name, screen(&output).node(name).rect()))
+                .collect();
+            rects.push(("00 : 00", accessible_label(&output, "00 : 00")));
+            for (name, rect) in &rects {
+                assert!(
+                    bar.contains_rect(*rect),
+                    "{theme:?} {size:?} {name}: {rect:?}"
+                );
+            }
+            rects.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+            for pair in rects.windows(2) {
+                assert!(
+                    pair[0].1.right() <= pair[1].1.left() + 0.5,
+                    "{theme:?} {size:?}: {} overlaps {}",
+                    pair[0].0,
+                    pair[1].0
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn transport_readouts_fit_long_songs() {
+    each_theme(|theme| {
+        let (ctx, mut app) = fixture();
+        app.session.edit(EditCommand::SetTempo(120.0)).unwrap();
+        app.session.seek(3000 * TICKS_PER_BAR);
+        let compact = frame_at_size(
+            &ctx,
+            &mut app,
+            vec![],
+            egui::Modifiers::NONE,
+            Vec2::new(960.0, 720.0),
+        );
+        let time = screen(&compact).text("100 : 00");
+        assert!(
+            time.clip()
+                .contains_rect(time.shape().visual_bounding_rect()),
+            "{theme:?}: compact time must show every digit"
+        );
+
+        app.session.seek(4096 * TICKS_PER_BAR - 1);
+        let wide = frame_at_size(
+            &ctx,
+            &mut app,
+            vec![],
+            egui::Modifiers::NONE,
+            Vec2::new(1440.0, 1000.0),
+        );
+        let position = screen(&wide).text("4096 . 4");
+        assert!(
+            position
+                .clip()
+                .contains_rect(position.shape().visual_bounding_rect())
+                && position.shape().visual_bounding_rect().right() <= position.rect().left() + 44.0,
+            "{theme:?}: bar and beat must fit in their slot"
+        );
+    });
+}
+
+#[test]
+fn the_wide_header_divider_reserves_the_same_space_in_every_theme() {
+    let mut gap = None;
+    each_theme(|theme| {
+        let (ctx, mut app) = fixture();
+        let title = app.session.project().title.clone();
+        let output = frame_at_size(
+            &ctx,
+            &mut app,
+            vec![],
+            egui::Modifiers::NONE,
+            Vec2::new(1440.0, 1000.0),
+        );
+        let brand_right = text_rect(&output, "MIXJAM")
+            .right()
+            .max(text_rect(&output, "TECHNO").right());
+        let (song, _) = song_name_text(&output, &title);
+        let current = song.left() - brand_right;
+        let expected = *gap.get_or_insert(current);
+        assert!(
+            (current - expected).abs() <= 0.5,
+            "{theme:?}: gap {current} differs from {expected}"
+        );
+    });
+}
+
+#[test]
+fn header_actions_remain_accessible_without_artwork() {
+    each_theme(|theme| {
+        let (ctx, mut app) = fixture();
+        app.rail_icons = Some(Err("Fixture artwork missing".into()));
+        ctx.enable_accesskit();
+        let size = Vec2::new(960.0, 720.0);
+        let header = Rect::from_min_size(Pos2::ZERO, Vec2::new(size.x, TOP_BAR_HEIGHT));
+        let frame =
+            |app: &mut MixJamApp| frame_at_size(&ctx, app, vec![], egui::Modifiers::NONE, size);
+        let _ = frame(&mut app);
+        let output = frame(&mut app);
+        for (name, enabled) in [("Undo", false), ("Redo", false), ("Help", true)] {
+            let control = screen(&output).node(name);
+            let caption = screen(&output).within(header).text(name);
+            assert!(header.contains_rect(control.rect()), "{theme:?} {name}");
+            assert!(caption.whole() && !caption.shape().galley.elided);
+            assert_eq!(accessible_node(&output, name).1.is_disabled(), !enabled);
+        }
+
+        app.session.edit(EditCommand::SetTempo(160.0)).unwrap();
+        let output = frame(&mut app);
+        assert!(!accessible_node(&output, "Undo").1.is_disabled());
+        assert!(accessible_node(&output, "Redo").1.is_disabled());
+    });
+}

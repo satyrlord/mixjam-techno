@@ -80,3 +80,11 @@ fn texel(x: usize, y: usize, shade: &impl Fn(Pos2) -> [f32; 4]) -> Color32 {
     });
     Color32::from_rgba_premultiplied(red, green, blue, alpha)
 }
+
+/// Lay `shade` over `color` with `alpha`. Both are premultiplied levels.
+pub(super) fn over(color: &mut [f32; 4], shade: [f32; 3], alpha: f32) {
+    for (level, paint) in color.iter_mut().zip(shade) {
+        *level = *level * (1.0 - alpha) + paint * alpha;
+    }
+    color[3] = color[3] * (1.0 - alpha) + 255.0 * alpha;
+}

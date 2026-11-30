@@ -239,6 +239,7 @@ fn draw_single_dial(
                 decimals: spec.decimals,
                 logarithmic: spec.logarithmic,
                 choices: &[],
+                size: controls::DialSize::Legacy,
             },
         );
         controls::reveal_focus(ui, &knob);

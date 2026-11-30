@@ -4,7 +4,7 @@ use super::ScopeState;
 use super::{
     Align2, Color32, FontId, Material, Pos2, Rect, Stroke, Vec2, draw_glow_trace,
     draw_horiz_fractions, draw_scope_chrome, draw_scope_status, egui, hover_access_label,
-    reduction_text, roles,
+    reduction_text, roles, scope_value_font, theme,
 };
 
 fn draw_reduction_grid(
@@ -26,7 +26,7 @@ fn draw_reduction_grid(
             Pos2::new(plot.left() + 2.0, y),
             Align2::LEFT_BOTTOM,
             format!("-{db}"),
-            FontId::proportional(8.0),
+            scope_value_font(8.0),
             legend.gamma_multiply(0.55),
         );
     }
@@ -66,7 +66,11 @@ fn draw_gr_labels(
         _ => tag.clone(),
     };
     let color = if state.active && current_db >= 0.05 {
-        trace
+        if theme::hardware() {
+            theme::HARDWARE_AMBER
+        } else {
+            trace
+        }
     } else {
         roles()
             .legend
@@ -76,7 +80,7 @@ fn draw_gr_labels(
         Pos2::new(rect.right() - 8.0, rect.top() + 9.0),
         Align2::RIGHT_CENTER,
         &header_tag,
-        FontId::proportional(9.5),
+        scope_value_font(9.5),
         color,
     );
     (tag, header_tag)
@@ -185,7 +189,7 @@ pub(in super::super::super) fn multiband_gr_scope_state(
             Pos2::new(cx, rect.bottom() - 9.0),
             Align2::CENTER_CENTER,
             format!("{label}  {}", reduction_text(*db)),
-            FontId::proportional(9.0),
+            scope_value_font(9.0),
             r.legend
                 .gamma_multiply(if state.active { 1.0 } else { 0.72 }),
         );
@@ -227,6 +231,58 @@ pub(in super::super::super) fn eq_response_scope(
     );
 }
 
+/// Log-frequency grid columns and tick labels for `rect`/`plot`.
+pub(in super::super::super) fn draw_eq_freq_grid(
+    painter: &egui::Painter,
+    plot: Rect,
+    grid_color: Color32,
+    label_y: f32,
+    font: FontId,
+    label_color: Color32,
+) {
+    let log_span = 1000.0_f32.ln();
+    for (hz, label) in [
+        (50.0_f32, "50"),
+        (200.0, "200"),
+        (1000.0, "1k"),
+        (4000.0, "4k"),
+        (12_000.0, "12k"),
+    ] {
+        let x = plot.left() + ((hz / 20.0).ln() / log_span) * plot.width();
+        painter.line_segment(
+            [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
+            Stroke::new(1.0_f32, grid_color),
+        );
+        painter.text(
+            Pos2::new(x, label_y),
+            Align2::CENTER_CENTER,
+            label,
+            font.clone(),
+            label_color,
+        );
+    }
+}
+
+/// Polyline points for an EQ magnitude curve `curve_db` over `plot`.
+pub(in super::super::super) fn eq_curve_points(
+    plot: Rect,
+    curve_db: &[f32],
+    max_db: f32,
+) -> Vec<Pos2> {
+    let denom = (curve_db.len().saturating_sub(1)).max(1) as f32;
+    curve_db
+        .iter()
+        .enumerate()
+        .map(|(i, &db)| {
+            let frac = (db / max_db).clamp(-1.0, 1.0);
+            Pos2::new(
+                plot.left() + (i as f32 / denom) * plot.width(),
+                plot.center().y - frac * (plot.height() * 0.5),
+            )
+        })
+        .collect()
+}
+
 /// EQ response scope with explicit active/status state.
 pub(in super::super::super) fn eq_response_scope_state(
     ui: &egui::Ui,
@@ -245,40 +301,16 @@ pub(in super::super::super) fn eq_response_scope_state(
         [plot.left_center(), plot.right_center()],
         Stroke::new(1.0_f32, grid.gamma_multiply(1.35)),
     );
-    let log_span = 1000.0_f32.ln();
-    for (hz, label) in [
-        (50.0_f32, "50"),
-        (200.0, "200"),
-        (1000.0, "1k"),
-        (4000.0, "4k"),
-        (12_000.0, "12k"),
-    ] {
-        let x = plot.left() + ((hz / 20.0).ln() / log_span) * plot.width();
-        painter.line_segment(
-            [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
-            Stroke::new(1.0_f32, grid.gamma_multiply(0.7)),
-        );
-        painter.text(
-            Pos2::new(x, rect.bottom() - 8.5),
-            Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(8.5),
-            r.legend,
-        );
-    }
+    draw_eq_freq_grid(
+        painter,
+        plot,
+        grid.gamma_multiply(0.7),
+        rect.bottom() - 8.5,
+        scope_value_font(8.5),
+        r.legend,
+    );
     if curve_db.len() >= 2 {
-        let denom = (curve_db.len() - 1) as f32;
-        let poly: Vec<Pos2> = curve_db
-            .iter()
-            .enumerate()
-            .map(|(i, &db)| {
-                let frac = (db / max_db).clamp(-1.0, 1.0);
-                Pos2::new(
-                    plot.left() + (i as f32 / denom) * plot.width(),
-                    plot.center().y - frac * (plot.height() * 0.5),
-                )
-            })
-            .collect();
+        let poly = eq_curve_points(plot, curve_db, max_db);
         let line_color = if state.active {
             trace
         } else {
@@ -295,20 +327,29 @@ pub(in super::super::super) fn eq_response_scope_state(
     hover_access_label(ui, rect, title, summary);
 }
 
+/// Summary text for an EQ response curve (`+lo to +hi dB`, plus `· status` when off).
+pub(in super::super::super) fn eq_summary_text(
+    curve_db: &[f32],
+    active: bool,
+    status: Option<&str>,
+) -> String {
+    let (lo, hi) = curve_db
+        .iter()
+        .fold((0.0_f32, 0.0_f32), |(a, b), &v| (a.min(v), b.max(v)));
+    let range_text = format!("{lo:+.1} to {hi:+.1} dB");
+    match status {
+        Some(tag) if !active => format!("{range_text} · {tag}"),
+        _ => range_text,
+    }
+}
+
 fn paint_eq_summary(
     painter: &egui::Painter,
     rect: Rect,
     curve_db: &[f32],
     state: ScopeState,
 ) -> String {
-    let (lo, hi) = curve_db
-        .iter()
-        .fold((0.0_f32, 0.0_f32), |(a, b), &v| (a.min(v), b.max(v)));
-    let range_text = format!("{lo:+.1} to {hi:+.1} dB");
-    let summary = match state.status {
-        Some(tag) if !state.active => format!("{range_text} · {tag}"),
-        _ => range_text,
-    };
+    let summary = eq_summary_text(curve_db, state.active, state.status);
     let color = if state.active {
         roles().legend
     } else {
@@ -318,7 +359,7 @@ fn paint_eq_summary(
         Pos2::new(rect.right() - 8.0, rect.top() + 9.0),
         Align2::RIGHT_CENTER,
         &summary,
-        FontId::proportional(9.0),
+        scope_value_font(9.0),
         color,
     );
     summary
@@ -426,7 +467,7 @@ fn draw_correlation_bar(
         Pos2::new(row.right(), row.center().y),
         Align2::RIGHT_CENTER,
         format!("{clamped:+.2}"),
-        FontId::proportional(9.0),
+        scope_value_font(9.0),
         if clamped < 0.0 { warn } else { legend },
     );
 }
@@ -448,7 +489,7 @@ pub(in super::super::super) fn stereo_vectorscope(
         Pos2::new(rect.right() - 8.0, rect.top() + 9.0),
         Align2::RIGHT_CENTER,
         format!("Mono < {mono_below_hz:.0} Hz"),
-        FontId::proportional(9.0),
+        scope_value_font(9.0),
         r.legend.gamma_multiply(0.85),
     );
     let meter_row = Rect::from_min_max(

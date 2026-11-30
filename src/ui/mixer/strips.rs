@@ -1,8 +1,20 @@
 //! The strips: the track strip, the return strip, the row that lays them out,
 //! and the state text each announces.
+use super::super::hardware;
 use super::*;
 
 pub(crate) fn show(
+    ui: &mut egui::Ui,
+    project: &Project,
+    summaries: &[(String, String)],
+    master: &mut f32,
+    fx: &mut FxBuses,
+    state: MasterState<'_>,
+) -> Changes {
+    theme::with_hardware(|| show_mixer(ui, project, summaries, master, fx, state))
+}
+
+fn show_mixer(
     ui: &mut egui::Ui,
     project: &Project,
     summaries: &[(String, String)],
@@ -165,12 +177,14 @@ fn return_strips(
 fn strip_frame(ui: &mut egui::Ui, scale: f32, height: f32, is_return: bool) -> Rect {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(108.0 * scale, height), Sense::hover());
     strip_body(ui.painter(), rect, is_return);
-    ui.painter().rect_stroke(
-        rect.shrink(0.5 * scale),
-        roles().corner(3.0),
-        Stroke::new(1.0 * scale, roles().strip_edge),
-        egui::StrokeKind::Inside,
-    );
+    if !theme::hardware() {
+        ui.painter().rect_stroke(
+            rect.shrink(0.5 * scale),
+            roles().corner(3.0),
+            Stroke::new(1.0 * scale, roles().strip_edge),
+            egui::StrokeKind::Inside,
+        );
+    }
     rect
 }
 
@@ -218,20 +232,22 @@ struct TrackControls<'a> {
     open_eq: &'a mut bool,
 }
 
-fn strip(
+fn strip_header(
     ui: &mut egui::Ui,
+    rect: Rect,
     scale: f32,
-    height: f32,
     identity: (&str, &str, &str),
+    master: bool,
     gain: &mut f32,
-    controls: Controls<'_>,
 ) -> bool {
-    let (name, summary, detail) = identity;
-    let rect = strip_frame(ui, scale, height, false);
+    if theme::hardware() {
+        return strip_header_display(ui, rect, scale, identity, master, gain);
+    }
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
+    let (name, summary, detail) = identity;
     // Master ends the signal chain: its name takes the heading face at the
     // section size, which holds its rank even in Aero's light, wide face.
-    if matches!(controls, Controls::Master { .. }) {
+    if master {
         ui.painter().text(
             at(54.0, 14.0),
             Align2::CENTER_CENTER,
@@ -254,12 +270,439 @@ fn strip(
     )
     .hover_hint(detail);
     let value_rect = Rect::from_min_size(at(8.0, 42.0), Vec2::new(92.0, 22.0) * scale);
-    let mut changed = gain_value(ui, value_rect, scale, name, gain);
+    gain_value(ui, value_rect, scale, name, gain)
+}
+
+fn strip_header_display(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    scale: f32,
+    identity: (&str, &str, &str),
+    master: bool,
+    gain: &mut f32,
+) -> bool {
+    let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
+    let (name, summary, detail) = identity;
+    let (title, title_x, title_size, value_x, value_w) = if master {
+        (name, 11.5, 9.5 * scale, 47.0, 50.0)
+    } else {
+        (
+            name.strip_prefix("Track ").unwrap_or(name),
+            13.0,
+            11.0 * scale,
+            34.0,
+            63.0,
+        )
+    };
+    let display = open_strip_display(ui, rect, scale, title, title_x, title_size);
+    let value_rect = Rect::from_min_size(at(value_x, 8.5), Vec2::new(value_w, 17.0) * scale);
+    let changed = gain_value(ui, value_rect, scale, name, gain);
+    let summary_color = if master && summary == "Bypassed" {
+        theme::HARDWARE_AMBER
+    } else {
+        theme::HARDWARE_VALUE
+    };
+    paint_display_subtitle(ui, rect, [scale, 9.0], summary_color, summary, Some(detail));
+    hardware::display::glass(ui, display, hardware::display::WELL_RADIUS * scale);
+    changed
+}
+
+fn open_strip_display(
+    ui: &egui::Ui,
+    rect: Rect,
+    scale: f32,
+    title: &str,
+    title_x: f32,
+    title_size: f32,
+) -> Rect {
+    let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
+    let display = Rect::from_min_size(at(8.0, 8.0), Vec2::new(92.0, 36.0) * scale);
+    hardware::display::recess(
+        ui.painter(),
+        display,
+        hardware::display::WELL_RADIUS * scale,
+    );
+    ui.painter().text(
+        at(title_x, 17.0),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::new(title_size, theme::value_family()),
+        theme::HARDWARE_LIT,
+    );
+    display
+}
+
+fn paint_display_subtitle(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    [scale, size]: [f32; 2],
+    color: Color32,
+    text: &str,
+    hint: Option<&str>,
+) {
+    let subtitle_rect = Rect::from_min_size(
+        rect.min + Vec2::new(11.0, 26.0) * scale,
+        Vec2::new(88.0, 15.0) * scale,
+    );
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(subtitle_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            let response = ui.add(
+                egui::Label::new(
+                    egui::RichText::new(text)
+                        .font(FontId::new(size * scale, theme::value_family()))
+                        .color(color),
+                )
+                .truncate(),
+            );
+            if let Some(hint) = hint {
+                response.hover_hint(hint);
+            }
+        },
+    );
+}
+
+fn panel_groove(ui: &egui::Ui, rect: Rect, y: f32, scale: f32) {
+    hardware::panel::groove_h(
+        ui.painter(),
+        (rect.left() + 8.0 * scale)..=(rect.right() - 8.0 * scale),
+        rect.top() + y * scale,
+    );
+}
+
+fn strip(
+    ui: &mut egui::Ui,
+    scale: f32,
+    height: f32,
+    identity: (&str, &str, &str),
+    gain: &mut f32,
+    controls: Controls<'_>,
+) -> bool {
+    let name = identity.0;
+    let rect = strip_frame(ui, scale, height, false);
+    let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
+    let master = matches!(controls, Controls::Master { .. });
+    let mut changed = strip_header(ui, rect, scale, identity, master, gain);
+    let hardware = theme::hardware();
     // Leave room for the cap at silence above the send knobs.
-    let bottom = height / scale - 152.0;
-    let rail = Rect::from_min_max(at(18.0, 84.0), at(50.0, bottom));
+    let top = if hardware { 68.0 } else { 84.0 };
+    let bottom = height / scale - if hardware { 160.0 } else { 152.0 };
+    let [left, right] = if hardware { [26.0, 54.0] } else { [18.0, 50.0] };
+    let rail = Rect::from_min_max(at(left, top), at(right, bottom));
     changed |= gain_rail(ui, scale, rail, name, gain);
     let zero_y = egui::lerp(rail.bottom()..=rail.top(), gain_fraction(1.0));
+    paint_fader_scale(ui, rail, zero_y, scale);
+    let unity_rect = unity_button_rect(rect, zero_y, scale, hardware);
+    if unity_button(ui, unity_rect, scale, name) {
+        changed |= *gain != 1.0;
+        *gain = 1.0;
+    }
+    match controls {
+        Controls::Master { state, bypassed } => {
+            master_footer(ui, rect, scale, height / scale, state, bypassed);
+            changed
+        }
+        Controls::Track(track) => track_controls(ui, scale, height, rect, name, track) || changed,
+    }
+}
+
+fn unity_button_rect(rect: Rect, zero_y: f32, scale: f32, hardware: bool) -> Rect {
+    let (x, size) = if hardware {
+        (91.0, Vec2::new(18.0, 14.0))
+    } else {
+        (79.0, Vec2::new(44.0, 16.0))
+    };
+    Rect::from_center_size(Pos2::new(rect.left() + x * scale, zero_y), size * scale)
+}
+
+fn master_footer(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    scale: f32,
+    foot: f32,
+    state: MasterState<'_>,
+    bypassed: &mut bool,
+) {
+    let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
+    if theme::hardware() {
+        panel_groove(ui, rect, foot - 136.0, scale);
+    }
+    // Where a track has its sends, pan, and state, Master meters the output:
+    // the true-peak bar, the highest peak, and the OVER lamp.
+    super::super::master::strip_meter(
+        ui,
+        [
+            Rect::from_min_size(at(8.0, foot - 124.0), Vec2::new(92.0, 10.0) * scale),
+            Rect::from_min_size(at(8.0, foot - 106.0), Vec2::new(92.0, 16.0) * scale),
+            Rect::from_center_size(at(54.0, foot - 74.0), Vec2::new(54.0, 22.0) * scale),
+        ],
+        state.metering,
+        roles().strip_text,
+    );
+    // In line with the Edit buttons of the return strips beside it.
+    *bypassed = bypass_button(
+        ui,
+        Rect::from_min_size(at(14.0, foot - 40.0), Vec2::new(80.0, 24.0) * scale),
+        scale,
+        state.bypass,
+    );
+}
+
+/// A track strip's sends, pan, state, and switches under its fader. Returns
+/// whether the track's mix changed.
+fn track_controls(
+    ui: &mut egui::Ui,
+    scale: f32,
+    height: f32,
+    rect: Rect,
+    name: &str,
+    controls: TrackControls<'_>,
+) -> bool {
+    let mut changed = false;
+    let foot = height / scale;
+    let TrackControls {
+        mix,
+        automated,
+        pan_automated,
+        any_solo,
+        eq_on,
+        open_eq,
+    } = controls;
+    changed |= track_sends(ui, rect, scale, foot, name, mix, automated);
+    changed |= track_pan(ui, rect, scale, foot, name, mix, pan_automated);
+    let silence = mix.silence(any_solo);
+    let status_y = if theme::hardware() {
+        foot - 69.0
+    } else {
+        foot - 72.0
+    };
+    paint_status_display(
+        ui,
+        rect,
+        scale,
+        status_y,
+        &track_state(silence, pan_automated, mix.pan),
+        silence.is_some(),
+    );
+    changed | track_switches(ui, rect, [scale, foot], name, mix, eq_on, open_eq)
+}
+
+fn track_switches(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    [scale, foot]: [f32; 2],
+    name: &str,
+    mix: &mut TrackMix,
+    eq_on: bool,
+    open_eq: &mut bool,
+) -> bool {
+    let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
+    let (side_w, key_h, row1_y, row2_y) = if theme::hardware() {
+        (28.0, 18.0, foot - 48.0, foot - 25.0)
+    } else {
+        (26.0, 24.0, foot - 56.0, foot - 28.0)
+    };
+    let mut changed = false;
+    // The EQ button completes the row of Mute and Solo, above polarity.
+    if eq_button(
+        ui,
+        Rect::from_min_size(at(8.0, row1_y), Vec2::new(side_w, key_h) * scale),
+        scale,
+        name,
+        eq_on,
+    ) {
+        *open_eq = true;
+    }
+    for (switch, x, on) in [
+        (TrackSwitch::Mute, 40.0, &mut mix.muted),
+        (TrackSwitch::Solo, 72.0, &mut mix.solo),
+    ] {
+        changed |= switch_button(
+            ui,
+            Rect::from_min_size(at(x, row1_y), Vec2::new(28.0, key_h) * scale),
+            scale,
+            name,
+            switch,
+            on,
+        );
+    }
+    changed |= polarity_button(
+        ui,
+        Rect::from_min_size(at(8.0, row2_y), Vec2::new(side_w, key_h) * scale),
+        scale,
+        name,
+        &mut mix.polarity_inverted,
+    );
+    for (switch, x, on) in [
+        (TrackSwitch::Left, 40.0, &mut mix.left_enabled),
+        (TrackSwitch::Right, 72.0, &mut mix.right_enabled),
+    ] {
+        changed |= switch_button(
+            ui,
+            Rect::from_min_size(at(x, row2_y), Vec2::new(28.0, key_h) * scale),
+            scale,
+            name,
+            switch,
+            on,
+        );
+    }
+    changed
+}
+
+/// The return of one FX bus: its effect, return level, input and limiter
+/// switches, and a button that opens it on the FX returns board. An
+/// `automated` return has a return lane, which sets the level while the
+/// song plays; its knob is ringed. Returns whether the bus changed and
+/// whether Edit was pressed.
+fn return_strip(
+    ui: &mut egui::Ui,
+    scale: f32,
+    height: f32,
+    index: usize,
+    bus: &mut FxBus,
+    automated: bool,
+) -> (bool, bool) {
+    let name = format!("FX {}", index + 1);
+    let rect = strip_frame(ui, scale, height, true);
+    let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
+    let hardware = theme::hardware();
+    if hardware {
+        return_header_display(ui, rect, scale, &name, bus, automated);
+    } else {
+        text(ui, at(54.0, 14.0), &name, 13.0 * scale, roles().legend);
+        text(
+            ui,
+            at(54.0, 31.0),
+            bus.module.label(),
+            11.0 * scale,
+            roles().legend,
+        );
+    }
+    let before = *bus;
+    let mut level = bus.return_level;
+    let dial_size = controls::DialSize::Large(44.0).diameter() * scale;
+    send_knob(
+        ui,
+        Rect::from_center_size(at(54.0, 82.0), Vec2::splat(dial_size)),
+        scale,
+        &format!("{name} return level"),
+        &mut level,
+        automated,
+    );
+    bus.return_level = level;
+    if hardware {
+        paint_status_display(ui, rect, scale, 125.0, &return_state(bus, automated), false);
+        panel_groove(ui, rect, 144.0, scale);
+    } else {
+        text(
+            ui,
+            at(54.0, 116.0),
+            &return_state(bus, automated),
+            11.0 * scale,
+            roles().legend,
+        );
+    }
+    let [y1, y2] = if hardware {
+        [156.0, 186.0]
+    } else {
+        [136.0, 164.0]
+    };
+    bus_switches(
+        ui,
+        [
+            Rect::from_min_size(at(14.0, y1), Vec2::new(80.0, 22.0) * scale),
+            Rect::from_min_size(at(14.0, y2), Vec2::new(80.0, 22.0) * scale),
+        ],
+        Look::Strip(scale),
+        &name,
+        bus,
+    );
+    let edit = edit_button(
+        ui,
+        Rect::from_min_size(
+            at(14.0, height / scale - 40.0),
+            Vec2::new(80.0, 24.0) * scale,
+        ),
+        scale,
+        &name,
+    );
+    (*bus != before, edit)
+}
+
+fn return_header_display(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    scale: f32,
+    name: &str,
+    bus: &FxBus,
+    automated: bool,
+) {
+    let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
+    let display = open_strip_display(ui, rect, scale, name, 13.0, 11.0 * scale);
+    let level = if automated {
+        "Auto".to_owned()
+    } else {
+        format!("{:.0}%", bus.return_level * 100.0)
+    };
+    ui.painter().text(
+        at(95.0, 17.0),
+        Align2::RIGHT_CENTER,
+        &level,
+        FontId::new(10.5 * scale, theme::value_family()),
+        theme::HARDWARE_VALUE,
+    );
+    paint_display_subtitle(
+        ui,
+        rect,
+        [scale, 9.0],
+        theme::HARDWARE_VALUE,
+        bus.module.label(),
+        None,
+    );
+    hardware::display::glass(ui, display, hardware::display::WELL_RADIUS * scale);
+}
+
+fn paint_status_display(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    scale: f32,
+    y: f32,
+    message: &str,
+    silent: bool,
+) {
+    let center = rect.min + Vec2::new(54.0, y) * scale;
+    if !theme::hardware() {
+        text(ui, center, message, 11.0 * scale, roles().strip_text);
+        return;
+    }
+    let display = Rect::from_center_size(center, Vec2::new(92.0, 15.0) * scale);
+    hardware::display::recess(
+        ui.painter(),
+        display,
+        hardware::display::WELL_RADIUS * scale,
+    );
+    let ink = if silent {
+        theme::HARDWARE_AMBER
+    } else {
+        theme::HARDWARE_VALUE
+    };
+    ui.painter().text(
+        display.center(),
+        Align2::CENTER_CENTER,
+        message,
+        FontId::new(9.0 * scale, theme::value_family()),
+        ink,
+    );
+    hardware::display::glass(ui, display, hardware::display::WELL_RADIUS * scale);
+}
+
+fn paint_fader_scale(ui: &egui::Ui, rail: Rect, zero_y: f32, scale: f32) {
+    if theme::hardware() {
+        paint_hardware_fader_scale(ui, rail, scale);
+        return;
+    }
     // Each label is centred on its level. The labels carry no ticks: a tick
     // before a minus sign read as a second minus.
     for (db, label) in [(12.0, "+12"), (-12.0, "−12"), (-24.0, "−24")] {
@@ -289,218 +732,130 @@ fn strip(
         FontId::proportional(10.0 * scale),
         roles().strip_text,
     );
-    if unity_button(
-        ui,
-        Rect::from_center_size(
-            Pos2::new(rect.left() + 79.0 * scale, zero_y),
-            Vec2::new(44.0, 16.0) * scale,
-        ),
-        scale,
-        name,
-    ) {
-        changed |= *gain != 1.0;
-        *gain = 1.0;
-    }
-    let (state, bypassed) = match controls {
-        Controls::Master { state, bypassed } => (state, bypassed),
-        Controls::Track(track) => {
-            return track_controls(ui, scale, height, rect, name, track) || changed;
-        }
-    };
-    // Where a track has its sends, pan, and state, Master meters the output:
-    // the true-peak bar, the highest peak, and the OVER lamp.
-    let foot = height / scale;
-    super::super::master::strip_meter(
-        ui,
-        [
-            Rect::from_min_size(at(8.0, foot - 124.0), Vec2::new(92.0, 10.0) * scale),
-            Rect::from_min_size(at(8.0, foot - 106.0), Vec2::new(92.0, 16.0) * scale),
-            Rect::from_center_size(at(54.0, foot - 74.0), Vec2::new(54.0, 22.0) * scale),
-        ],
-        state.metering,
-        roles().strip_text,
-    );
-    // In line with the Edit buttons of the return strips beside it.
-    *bypassed = bypass_button(
-        ui,
-        Rect::from_min_size(at(14.0, foot - 40.0), Vec2::new(80.0, 24.0) * scale),
-        scale,
-        state.bypass,
-    );
-    changed
 }
 
-/// A track strip's sends, pan, state, and switches under its fader. Returns
-/// whether the track's mix changed.
-fn track_controls(
+/// The labelled gains of the fader scale, as rail fractions from its bottom.
+fn fader_marks() -> [(f32, &'static str); 5] {
+    [
+        (gain_fraction(db_to_amplitude(12.0)), "+12"),
+        (gain_fraction(1.0), "0"),
+        (gain_fraction(db_to_amplitude(-12.0)), "−12"),
+        (gain_fraction(db_to_amplitude(-24.0)), "−24"),
+        (0.0, "−inf"),
+    ]
+}
+
+fn paint_hardware_fader_scale(ui: &egui::Ui, rail: Rect, scale: f32) {
+    let painter = ui.painter();
+    let fx = rail.center().x;
+    let marks = fader_marks();
+    for step in 0..=20 {
+        let even = step as f32 / 20.0;
+        let mark = marks.iter().find(|(at, _)| (even - at).abs() < 0.025);
+        let major = mark.is_some();
+        // A labelled tick moves to its label's exact gain.
+        let fraction = mark.map_or(even, |(at, _)| *at);
+        let y = egui::lerp(rail.bottom()..=rail.top(), fraction);
+        let outer = if major { 18.0 } else { 15.0 } * scale;
+        let inner = 9.0 * scale;
+        let alpha = if major { 0.60 } else { 0.25 };
+        let stroke = Stroke::new(1.0 * scale, theme::HARDWARE_LEGEND.gamma_multiply(alpha));
+        painter.hline((fx - outer)..=(fx - inner), y, stroke);
+        painter.hline((fx + inner)..=(fx + outer), y, stroke);
+    }
+    let label_x = fx + 21.0 * scale;
+    for (fraction, label) in marks {
+        let y = egui::lerp(rail.bottom()..=rail.top(), fraction);
+        painter.text(
+            Pos2::new(label_x, y),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::new(10.0 * scale, theme::print_family()),
+            theme::HARDWARE_LEGEND,
+        );
+    }
+}
+
+fn track_sends(
     ui: &mut egui::Ui,
-    scale: f32,
-    height: f32,
     rect: Rect,
+    scale: f32,
+    foot: f32,
     name: &str,
-    controls: TrackControls<'_>,
+    mix: &mut TrackMix,
+    automated: [bool; BUSES],
 ) -> bool {
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
     let mut changed = false;
-    let TrackControls {
-        mix,
-        automated,
-        pan_automated,
-        any_solo,
-        eq_on,
-        open_eq,
-    } = controls;
-    // The sends to FX 1 to 4, from left to right, in the gap between the
-    // rail and the pan.
+    if !theme::hardware() {
+        for (bus, send) in mix.sends.iter_mut().enumerate() {
+            let x = 15.0 + bus as f32 * 26.0;
+            changed |= send_knob(
+                ui,
+                Rect::from_center_size(at(x, foot - 123.0), Vec2::splat(13.0 * scale)),
+                scale,
+                &format!("{name} send FX {}", bus + 1),
+                send,
+                automated[bus],
+            );
+        }
+        return changed;
+    }
+    panel_groove(ui, rect, foot - 136.0, scale);
+    let side = controls::DialSize::Small(16.0).diameter() * scale;
     for (bus, send) in mix.sends.iter_mut().enumerate() {
-        let x = 15.0 + bus as f32 * 26.0;
+        let x = 18.0 + bus as f32 * 24.0;
         changed |= send_knob(
             ui,
-            Rect::from_center_size(at(x, height / scale - 123.0), Vec2::splat(13.0 * scale)),
+            Rect::from_center_size(at(x, foot - 122.0), Vec2::splat(side)),
             scale,
             &format!("{name} send FX {}", bus + 1),
             send,
             automated[bus],
         );
-    }
-    let pan_rect = Rect::from_min_size(
-        at(8.0, height / scale - 116.0),
-        Vec2::new(92.0, 16.0) * scale,
-    );
-    changed |= pan_slider(ui, pan_rect, scale, name, &mut mix.pan, pan_automated);
-    if center_button(
-        ui,
-        Rect::from_center_size(
-            at(54.0, height / scale - 90.0),
-            Vec2::new(40.0, 14.0) * scale,
-        ),
-        scale,
-        name,
-    ) {
-        changed |= mix.pan != 0.0;
-        mix.pan = 0.0;
-    }
-    text(
-        ui,
-        at(54.0, height / scale - 72.0),
-        &track_state(mix.silence(any_solo), pan_automated, mix.pan),
-        11.0 * scale,
-        roles().strip_text,
-    );
-    // The EQ button completes the row of Mute and Solo, above polarity.
-    if eq_button(
-        ui,
-        Rect::from_min_size(
-            at(8.0, height / scale - 56.0),
-            Vec2::new(26.0, 24.0) * scale,
-        ),
-        scale,
-        name,
-        eq_on,
-    ) {
-        *open_eq = true;
-    }
-    for (switch, x, on) in [
-        (TrackSwitch::Mute, 40.0, &mut mix.muted),
-        (TrackSwitch::Solo, 72.0, &mut mix.solo),
-    ] {
-        changed |= switch_button(
-            ui,
-            Rect::from_min_size(at(x, height / scale - 56.0), Vec2::new(28.0, 24.0) * scale),
-            scale,
-            name,
-            switch,
-            on,
-        );
-    }
-    changed |= polarity_button(
-        ui,
-        Rect::from_min_size(
-            at(8.0, height / scale - 28.0),
-            Vec2::new(26.0, 24.0) * scale,
-        ),
-        scale,
-        name,
-        &mut mix.polarity_inverted,
-    );
-    for (switch, x, on) in [
-        (TrackSwitch::Left, 40.0, &mut mix.left_enabled),
-        (TrackSwitch::Right, 72.0, &mut mix.right_enabled),
-    ] {
-        changed |= switch_button(
-            ui,
-            Rect::from_min_size(at(x, height / scale - 28.0), Vec2::new(28.0, 24.0) * scale),
-            scale,
-            name,
-            switch,
-            on,
+        let color = if *send > 0.0 {
+            theme::HARDWARE_LEGEND
+        } else {
+            theme::HARDWARE_LEGEND_DIM
+        };
+        ui.painter().text(
+            at(x, foot - 107.0),
+            Align2::CENTER_CENTER,
+            format!("{}", bus + 1),
+            FontId::new(10.0 * scale, theme::print_family()),
+            color,
         );
     }
     changed
 }
 
-/// The return of one FX bus: its effect, return level, input and limiter
-/// switches, and a button that opens it on the FX returns board. An
-/// `automated` return has a return lane, which sets the level while the
-/// song plays; its knob is ringed. Returns whether the bus changed and
-/// whether Edit was pressed.
-fn return_strip(
+fn track_pan(
     ui: &mut egui::Ui,
+    rect: Rect,
     scale: f32,
-    height: f32,
-    index: usize,
-    bus: &mut FxBus,
-    automated: bool,
-) -> (bool, bool) {
-    let name = format!("FX {}", index + 1);
-    let rect = strip_frame(ui, scale, height, true);
+    foot: f32,
+    name: &str,
+    mix: &mut TrackMix,
+    pan_automated: bool,
+) -> bool {
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
-    text(ui, at(54.0, 14.0), &name, 13.0 * scale, roles().legend);
-    text(
-        ui,
-        at(54.0, 31.0),
-        bus.module.label(),
-        11.0 * scale,
-        roles().legend,
-    );
-    let before = *bus;
-    let mut level = bus.return_level;
-    send_knob(
-        ui,
-        Rect::from_center_size(at(54.0, 82.0), Vec2::splat(44.0 * scale)),
-        scale,
-        &format!("{name} return level"),
-        &mut level,
-        automated,
-    );
-    bus.return_level = level;
-    text(
-        ui,
-        at(54.0, 116.0),
-        &return_state(bus, automated),
-        11.0 * scale,
-        roles().legend,
-    );
-    bus_switches(
-        ui,
-        [
-            Rect::from_min_size(at(14.0, 136.0), Vec2::new(80.0, 22.0) * scale),
-            Rect::from_min_size(at(14.0, 164.0), Vec2::new(80.0, 22.0) * scale),
-        ],
-        Look::Strip(scale),
-        &name,
-        bus,
-    );
-    let edit = edit_button(
-        ui,
-        Rect::from_min_size(
-            at(14.0, height / scale - 40.0),
-            Vec2::new(80.0, 24.0) * scale,
-        ),
-        scale,
-        &name,
-    );
-    (*bus != before, edit)
+    let (pan_rect, center_rect) = if theme::hardware() {
+        (
+            Rect::from_min_size(at(8.0, foot - 100.0), Vec2::new(70.0, 16.0) * scale),
+            Rect::from_center_size(at(91.0, foot - 92.0), Vec2::new(18.0, 14.0) * scale),
+        )
+    } else {
+        (
+            Rect::from_min_size(at(8.0, foot - 116.0), Vec2::new(92.0, 16.0) * scale),
+            Rect::from_center_size(at(54.0, foot - 90.0), Vec2::new(40.0, 14.0) * scale),
+        )
+    };
+    let mut changed = pan_slider(ui, pan_rect, scale, name, &mut mix.pan, pan_automated);
+    if center_button(ui, center_rect, scale, name) {
+        changed |= mix.pan != 0.0;
+        mix.pan = 0.0;
+    }
+    changed
 }
 
 /// A return's state: "Return automated" while its lane sets the level, else

@@ -804,6 +804,7 @@ fn draw_deep_knob(
             range: knob.range(),
             format,
             choices: &[],
+            size: controls::DialSize::Legacy,
         },
         true,
         deep_well(cell_w),

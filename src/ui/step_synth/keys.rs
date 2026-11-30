@@ -1,5 +1,6 @@
 //! The board's keys: the shared hardware key with the board's glyphs and
 //! selected state, and Listen, which every pane shows.
+use super::super::hardware;
 use super::*;
 
 /// What a board key shows before its text.
@@ -100,7 +101,36 @@ impl<'a> Key<'a> {
     }
 }
 
-pub(super) fn key(ui: &mut egui::Ui, rect: Rect, spec: Key<'_>) -> Response {
+fn paint_hardware_key_face(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    spec: &Key<'_>,
+) -> (Response, Rect, Color32) {
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(("hardware-button", spec.id))
+            .max_rect(rect),
+    );
+    if !spec.enabled {
+        child.disable();
+    }
+    let response = child.interact(rect, child.id().with(spec.id), Sense::click());
+    let lit = (spec.selected == Some(true) || (spec.primary && spec.enabled))
+        .then_some(hardware::key::Lit::Lime);
+    let painted = hardware::key::paint_control(child.painter(), rect.shrink(1.5), &response, lit);
+    let color = if !response.enabled() {
+        theme::HARDWARE_LEGEND_DIM.gamma_multiply(0.55)
+    } else {
+        painted.ink
+    };
+    (response, painted.face, color)
+}
+
+fn paint_themed_key_face(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    spec: &Key<'_>,
+) -> (Response, Rect, Color32) {
     let role = if spec.primary {
         controls::ButtonRole::Primary
     } else {
@@ -130,8 +160,18 @@ pub(super) fn key(ui: &mut egui::Ui, rect: Rect, spec: Key<'_>) -> Response {
     } else {
         roles().legend
     };
-    let galley = (!spec.text.is_empty())
-        .then(|| painter.layout_no_wrap(spec.text.to_owned(), FontId::proportional(13.0), color));
+    (response, face, color)
+}
+
+fn paint_key_contents(ui: &egui::Ui, rect: Rect, face: Rect, color: Color32, spec: &Key<'_>) {
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let font = if theme::hardware() {
+        FontId::new(11.5, theme::print_family())
+    } else {
+        FontId::proportional(13.0)
+    };
+    let galley =
+        (!spec.text.is_empty()).then(|| painter.layout_no_wrap(spec.text.to_owned(), font, color));
     let glyph_width = spec.glyph.width(ui.ctx());
     let text_width = galley.as_ref().map_or(0.0, |galley| galley.size().x);
     let gap = if glyph_width > 0.0 && text_width > 0.0 {
@@ -152,6 +192,15 @@ pub(super) fn key(ui: &mut egui::Ui, rect: Rect, spec: Key<'_>) -> Response {
         ));
         painter.galley(at, galley, color);
     }
+}
+
+pub(super) fn key(ui: &mut egui::Ui, rect: Rect, spec: Key<'_>) -> Response {
+    let (response, face, color) = if theme::hardware() {
+        paint_hardware_key_face(ui, rect, &spec)
+    } else {
+        paint_themed_key_face(ui, rect, &spec)
+    };
+    paint_key_contents(ui, rect, face, color, &spec);
     let (name, enabled) = (spec.name, response.enabled());
     response.widget_info(|| match spec.selected {
         Some(selected) => {
@@ -196,6 +245,7 @@ pub(super) fn listen_key(
             id: "listen",
             glyph,
             enabled: available || listening,
+            primary: theme::hardware() && listening,
             ..Key::new(name, if with_text { text } else { "" })
         },
     );

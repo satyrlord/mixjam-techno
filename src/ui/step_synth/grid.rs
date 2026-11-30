@@ -1,5 +1,6 @@
 //! The grid column: the bar strip, the step ruler with the octave keys, the
 //! pitch grid, and the value lanes, from the top.
+use super::super::hardware;
 use super::*;
 
 pub(super) fn grid_column(
@@ -53,15 +54,23 @@ pub(super) fn grid_column(
     if columns.bars() > 1 {
         // The viewed bar's mark over the ruler, for Copy bar and Clear bar.
         let first = *view_bar * BAR;
+        let mark_color = if theme::hardware() {
+            theme::HARDWARE_LIT
+        } else {
+            controls::Palette::Olive.accent()
+        };
         ui.painter().rect_filled(
             columns
                 .span(first, first + BAR, ruler.top() - 4.0, ruler.top() - 1.0)
                 .shrink2(Vec2::new(1.0, 0.0)),
             1.0,
-            controls::Palette::Olive.accent(),
+            mark_color,
         );
     }
     octave_keys(ui, rect.left(), ruler.center().y, editor);
+    if theme::hardware() {
+        hardware::display::recess(ui.painter(), grid, hardware::display::WELL_RADIUS);
+    }
     note_grid(ui, grid, state, view_bar, columns, editor);
     value_lanes(ui, lanes, state, columns, editor);
     action
@@ -98,6 +107,115 @@ fn octave_keys(ui: &mut egui::Ui, left: f32, y: f32, editor: &mut Editor) {
     );
 }
 
+fn read_ruler_keys(
+    ui: &mut egui::Ui,
+    response: &Response,
+    columns: Columns,
+    length: usize,
+    editor: &mut Editor,
+) {
+    if !response.has_focus() {
+        return;
+    }
+    step_keys(ui, response, columns, length, &mut editor.step);
+    let step = editor.step;
+    ui.input_mut(|input| {
+        if input.consume_key(egui::Modifiers::NONE, egui::Key::Space)
+            || input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+        {
+            editor.selection = Some((step, step));
+        }
+        for (key, next) in [
+            (
+                egui::Key::ArrowLeft,
+                step.saturating_sub(1).max(columns.first),
+            ),
+            (egui::Key::ArrowRight, (step + 1).min(columns.last())),
+        ] {
+            if input.consume_key(egui::Modifiers::SHIFT, key) {
+                let anchor = editor
+                    .selection
+                    .map_or(step, |(from, to)| if step == from { to } else { from });
+                editor.step = next;
+                editor.selection = Some((anchor.min(next), anchor.max(next)));
+            }
+        }
+    });
+}
+
+fn clear_ruler_selection(ui: &egui::Ui, response: &Response, dragging: bool, editor: &mut Editor) {
+    if !dragging
+        && controls::primary_clicked(ui, response)
+        && response.interact_pointer_pos().is_some()
+    {
+        editor.selection = None;
+    }
+    if ui.input(|input| input.key_pressed(egui::Key::Escape)) && editor.selection.is_some() {
+        editor.selection = None;
+    }
+}
+
+fn drag_ruler(ui: &egui::Ui, response: &Response, columns: Columns, editor: &mut Editor) {
+    let start = controls::primary_drag_start(ui, response);
+    if response.clicked() || start.is_some() {
+        response.request_focus();
+    }
+    let anchor_id = response.id.with("anchor");
+    if let Some(origin) = start {
+        let step = columns.at(origin.x);
+        editor.step = step;
+        ui.ctx().data_mut(|data| data.insert_temp(anchor_id, step));
+        editor.selection = Some((step, step));
+    }
+    let dragging = controls::primary_drag_or_stop(ui, response);
+    if dragging
+        && let Some(pointer) = controls::drag_position(ui, response)
+        && let Some(anchor) = ui.ctx().data(|data| data.get_temp::<usize>(anchor_id))
+    {
+        let step = columns.at(pointer.x);
+        editor.step = step;
+        editor.selection = Some((anchor.min(step), anchor.max(step)));
+    }
+    clear_ruler_selection(ui, response, dragging, editor);
+}
+
+fn paint_length_end(
+    ui: &egui::Ui,
+    rect: Rect,
+    state: &mut StepSynthState,
+    columns: Columns,
+    editor: &mut Editor,
+) {
+    let length = usize::from(state.length);
+    if !(columns.first..=columns.end()).contains(&length) {
+        return;
+    }
+    let x = columns.x(length);
+    let handle = Rect::from_center_size(
+        Pos2::new(x, rect.center().y),
+        Vec2::new(10.0, rect.height()),
+    );
+    let marker = ui.interact(handle, ui.id().with("length-end"), Sense::DRAG);
+    let dragged = controls::primary_drag_or_stop(ui, &marker);
+    if dragged && let Some(pointer) = controls::drag_position(ui, &marker) {
+        editor.edit("the length change");
+        state.length = pattern::clamp_length(columns.boundary(pointer.x) as i64);
+    }
+    let color = if marker.hovered() || dragged {
+        roles().legend
+    } else {
+        roles().coral
+    };
+    ui.painter().rect_filled(
+        Rect::from_center_size(Pos2::new(x, rect.center().y), Vec2::new(4.0, rect.height())),
+        2.0,
+        color,
+    );
+    marker
+        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+        .hover_hint("Drag to set the pattern length.");
+}
+
 /// The step ruler: step numbers, the end marker, the playing step, and the
 /// selected range, which a drag along it sets.
 fn step_ruler(
@@ -114,120 +232,66 @@ fn step_ruler(
         Pos2::new(columns.x(columns.end()), rect.bottom()),
     );
     let response = ui.interact(area, ui.id().with("step-ruler"), Sense::click_and_drag());
-    let start = controls::primary_drag_start(ui, &response);
-    if response.clicked() || start.is_some() {
-        response.request_focus();
-    }
-    if response.has_focus() {
-        step_keys(
-            ui,
-            &response,
-            columns,
-            usize::from(state.length),
-            &mut editor.step,
-        );
-        let step = editor.step;
-        ui.input_mut(|input| {
-            if input.consume_key(egui::Modifiers::NONE, egui::Key::Space)
-                || input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
-            {
-                editor.selection = Some((step, step));
-            }
-            for (key, next) in [
-                (
-                    egui::Key::ArrowLeft,
-                    step.saturating_sub(1).max(columns.first),
-                ),
-                (egui::Key::ArrowRight, (step + 1).min(columns.last())),
-            ] {
-                if input.consume_key(egui::Modifiers::SHIFT, key) {
-                    let anchor = editor
-                        .selection
-                        .map_or(step, |(from, to)| if step == from { to } else { from });
-                    editor.step = next;
-                    editor.selection = Some((anchor.min(next), anchor.max(next)));
-                }
-            }
-        });
-    }
-    let anchor_id = response.id.with("anchor");
-    if let Some(origin) = start {
-        let step = columns.at(origin.x);
-        editor.step = step;
-        ui.ctx().data_mut(|data| data.insert_temp(anchor_id, step));
-        editor.selection = Some((step, step));
-    }
-    let dragging = controls::primary_drag_or_stop(ui, &response);
-    if dragging
-        && let Some(pointer) = controls::drag_position(ui, &response)
-        && let Some(anchor) = ui.ctx().data(|data| data.get_temp::<usize>(anchor_id))
-    {
-        let step = columns.at(pointer.x);
-        editor.step = step;
-        editor.selection = Some((anchor.min(step), anchor.max(step)));
-    }
-    if !dragging
-        && controls::primary_clicked(ui, &response)
-        && response.interact_pointer_pos().is_some()
-    {
-        editor.selection = None;
-    }
-    if ui.input(|input| input.key_pressed(egui::Key::Escape)) && editor.selection.is_some() {
-        editor.selection = None;
-    }
+    read_ruler_keys(ui, &response, columns, length, editor);
+    drag_ruler(ui, &response, columns, editor);
     name_region(response, "Step ruler").hover_hint(
         "Drag to select steps; lane edits then apply to all of them. Click to clear the selection.",
     );
+    paint_ruler_cells(ui, rect, length, columns, editor, playing);
+    paint_length_end(ui, rect, state, columns, editor);
+}
+
+fn paint_ruler_cells(
+    ui: &egui::Ui,
+    rect: Rect,
+    length: usize,
+    columns: Columns,
+    editor: &Editor,
+    playing: Option<usize>,
+) {
+    let hw = theme::hardware();
     for step in columns.first..columns.end() {
         let cell = columns
             .span(step, step + 1, rect.top(), rect.bottom())
             .shrink2(Vec2::new(1.0, 0.0));
         if editor.selected(step) {
-            ui.painter().rect_filled(
-                cell,
-                2.0,
-                controls::Palette::Olive.accent().gamma_multiply(0.45),
-            );
+            let sel = if hw {
+                theme::HARDWARE_LIT.gamma_multiply(0.35)
+            } else {
+                controls::Palette::Olive.accent().gamma_multiply(0.45)
+            };
+            ui.painter().rect_filled(cell, 2.0, sel);
         }
         if playing == Some(step) {
-            ui.painter().rect_filled(cell, 2.0, roles().coral);
+            let fill = if hw {
+                theme::HARDWARE_LIT
+            } else {
+                roles().coral
+            };
+            ui.painter().rect_filled(cell, 2.0, fill);
         }
-        let beat = step % 4 == 0;
-        let color = if step >= length {
-            roles().legend.gamma_multiply(0.35)
-        } else if beat {
-            roles().legend
-        } else {
-            roles().legend.gamma_multiply(0.7)
-        };
+        let color = ruler_step_color(hw, step >= length, step % 4 == 0, playing == Some(step));
         lettering(ui, cell.center(), &format!("{}", step + 1), 11.0, color);
     }
-    // The end marker sits on the boundary after the last step.
-    if (columns.first..=columns.end()).contains(&length) {
-        let x = columns.x(length);
-        let handle = Rect::from_center_size(
-            Pos2::new(x, rect.center().y),
-            Vec2::new(10.0, rect.height()),
-        );
-        let marker = ui.interact(handle, ui.id().with("length-end"), Sense::DRAG);
-        let dragged = controls::primary_drag_or_stop(ui, &marker);
-        if dragged && let Some(pointer) = controls::drag_position(ui, &marker) {
-            editor.edit("the length change");
-            state.length = pattern::clamp_length(columns.boundary(pointer.x) as i64);
-        }
-        let color = if marker.hovered() || dragged {
-            roles().legend
+}
+
+fn ruler_step_color(hw: bool, past_end: bool, beat: bool, playing: bool) -> Color32 {
+    if hw {
+        if playing {
+            theme::HARDWARE_KEY_INK
+        } else if past_end {
+            theme::HARDWARE_LEGEND_DIM.gamma_multiply(0.45)
+        } else if beat {
+            theme::HARDWARE_LEGEND
         } else {
-            roles().coral
-        };
-        ui.painter().rect_filled(
-            Rect::from_center_size(Pos2::new(x, rect.center().y), Vec2::new(4.0, rect.height())),
-            2.0,
-            color,
-        );
-        marker
-            .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
-            .hover_hint("Drag to set the pattern length.");
+            theme::HARDWARE_LEGEND_DIM
+        }
+    } else if past_end {
+        roles().legend.gamma_multiply(0.35)
+    } else if beat {
+        roles().legend
+    } else {
+        roles().legend.gamma_multiply(0.7)
     }
 }
 

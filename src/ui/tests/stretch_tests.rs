@@ -208,7 +208,7 @@ fn stretch_chassis_paints_procedurally_in_every_theme() {
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        assert_procedural_chassis(&output, "Marine");
+        assert_hardware_chassis(&output, "Marine");
     });
 }
 
@@ -545,13 +545,18 @@ fn stretch_actions_fit_supported_windows_and_require_an_available_source() {
             frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
         let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+        let studio = theme::current() == theme::Theme::Studio;
         for text in [
             "TIME STRETCHER",
-            "Original BPM",
-            "Target BPM",
+            if studio {
+                "ORIGINAL BPM"
+            } else {
+                "Original BPM"
+            },
+            if studio { "TARGET BPM" } else { "Target BPM" },
             "Listen",
             "Save stretched sound",
-            "Same tempo. Duration is unchanged.",
+            "No tempo change.",
         ] {
             let text_bounds = text_rect(&output, text);
             assert!(
@@ -733,11 +738,17 @@ fn stretch_target_notches_are_even_and_resets_use_140_and_source_tempo() {
             bounds.y0 as f32 + 10.0,
         );
         assert!(
-            output.shapes.iter().any(|shape| matches!(
-                &shape.shape,
-                egui::Shape::Circle(circle) if (circle.radius - 7.0).abs() < 0.01
-                    && circle.center.distance(expected) < 0.05
-            )),
+            output.shapes.iter().any(|shape| {
+                let (rect, texture_id) = match &shape.shape {
+                    egui::Shape::Mesh(mesh) => (mesh.calc_bounds(), mesh.texture_id),
+                    egui::Shape::Rect(rect) => (rect.rect, rect.fill_texture_id()),
+                    _ => return false,
+                };
+                texture_id != egui::TextureId::default()
+                    && (rect.width() - 20.0).abs() < 0.1
+                    && (rect.height() - 28.0).abs() < 0.1
+                    && rect.center().distance(expected) < 0.6
+            }),
             "No cap at {bpm} BPM"
         );
         let target = Rect::from_min_max(
@@ -941,4 +952,88 @@ fn stretch_listen_click_keeps_the_save_button_in_the_same_frame() {
         screen(&output).find_node("Save stretched sound").is_some(),
         "The Save button must stay on screen in the frame of a Listen click."
     );
+}
+
+#[test]
+fn stretch_opts_in_to_hardware() {
+    each_theme(|theme| {
+        let (ctx, mut app) = fixture();
+        ctx.enable_accesskit();
+        app.stretch.open = true;
+        app.selection.sample = Some(1);
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        assert_hardware_chassis(&output, "Marine");
+        let ratio_is_value = screen(&output).texts().any(|text| {
+            text.label().starts_with("Ratio ")
+                && text
+                    .shape()
+                    .galley
+                    .job
+                    .sections
+                    .iter()
+                    .any(|s| s.format.font_id.family == theme::value_family())
+        });
+        assert!(ratio_is_value, "{theme:?}");
+        if theme == theme::Theme::Studio {
+            let blue = Color32::from_rgb(56, 172, 216);
+            assert!(
+                !output.shapes.iter().any(|shape| match &shape.shape {
+                    egui::Shape::Circle(circle) => circle.fill == blue,
+                    _ => false,
+                }),
+                "Studio Time Stretcher drops its blue knob tint."
+            );
+        }
+    });
+}
+
+#[test]
+fn stretch_controls_do_not_overlap() {
+    each_theme(|theme| {
+        for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {
+            let (ctx, mut app) = fixture();
+            ctx.enable_accesskit();
+            app.stretch.open = true;
+            app.selection.sample = Some(1);
+            for _ in 0..3 {
+                frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            }
+            let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            let window = screen(&output).node("TIME STRETCHER").rect().expand(0.5);
+            let names = [
+                "Source sound",
+                "Original BPM knob",
+                "Original BPM",
+                "Target BPM",
+                "Listen to stretched sound",
+                "Save stretched sound",
+                "Time Stretcher status",
+            ];
+            let rects: Vec<_> = names
+                .into_iter()
+                .map(|name| (name, screen(&output).node(name).rect()))
+                .collect();
+            for (name, rect) in &rects {
+                assert!(
+                    window.contains_rect(*rect),
+                    "{theme:?} {size:?} {name}: {rect:?}"
+                );
+            }
+            for i in 0..rects.len() {
+                for j in (i + 1)..rects.len() {
+                    assert!(
+                        !rects[i].1.intersects(rects[j].1),
+                        "{theme:?} {size:?}: {} ({:?}) overlaps {} ({:?})",
+                        rects[i].0,
+                        rects[i].1,
+                        rects[j].0,
+                        rects[j].1
+                    );
+                }
+            }
+        }
+    });
 }

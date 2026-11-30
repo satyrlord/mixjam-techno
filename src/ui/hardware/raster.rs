@@ -31,7 +31,7 @@ pub(super) fn render(
 
 /// As `render`, for a painter that needs a `Ui`, with the fonts and style of
 /// Studio.
-pub(super) fn render_ui(
+pub(in super::super) fn render_ui(
     size: [usize; 2],
     background: Color32,
     mut paint: impl FnMut(&mut egui::Ui),

@@ -309,6 +309,46 @@ fn lane_pointer(
     }
 }
 
+fn paint_lane_step(
+    painter: &egui::Painter,
+    cell: Rect,
+    lane: Lane,
+    note: Step,
+    in_length: bool,
+    selected: bool,
+    accent: Color32,
+) {
+    if selected {
+        painter.rect_filled(
+            cell.expand2(Vec2::new(1.0, 1.0)),
+            1.0,
+            accent.gamma_multiply(0.3),
+        );
+    }
+    let is_note = pattern::is_note(&note);
+    let alpha = if in_length { 1.0 } else { 0.45 };
+    if lane.is_flag() {
+        if is_note && lane.value(&note) != 0 {
+            painter.circle_filled(cell.center(), 5.0, roles().coral.gamma_multiply(alpha));
+        } else if is_note {
+            painter.circle_stroke(
+                cell.center(),
+                4.5,
+                Stroke::new(1.0_f32, roles().legend.gamma_multiply(0.6 * alpha)),
+            );
+        } else {
+            painter.circle_filled(cell.center(), 1.5, roles().legend.gamma_multiply(0.25));
+        }
+    } else if is_note {
+        let level = f32::from(note.velocity) / 100.0;
+        let bar = Rect::from_min_max(
+            Pos2::new(cell.left() + 2.0, cell.bottom() - cell.height() * level),
+            Pos2::new(cell.right() - 2.0, cell.bottom()),
+        );
+        painter.rect_filled(bar, 1.0, accent.gamma_multiply(alpha));
+    }
+}
+
 /// Each step's dot or level bar, with the selection behind it.
 fn paint_lane(
     ui: &egui::Ui,
@@ -318,52 +358,31 @@ fn paint_lane(
     columns: Columns,
     editor: &Editor,
 ) {
+    let accent = if theme::hardware() {
+        theme::HARDWARE_LIT
+    } else {
+        controls::Palette::Olive.accent()
+    };
     let length = usize::from(state.length);
-    let shown = state
+    for (step, note) in state
         .steps
         .iter()
         .copied()
         .enumerate()
         .take(columns.end())
-        .skip(columns.first);
-    for (step, note) in shown {
+        .skip(columns.first)
+    {
         let cell = columns
             .span(step, step + 1, row.top(), row.bottom())
             .shrink2(Vec2::new(2.0, 2.0));
-        if editor.selected(step) {
-            ui.painter().rect_filled(
-                cell.expand2(Vec2::new(1.0, 1.0)),
-                1.0,
-                controls::Palette::Olive.accent().gamma_multiply(0.3),
-            );
-        }
-        let is_note = pattern::is_note(&note);
-        let alpha = if step >= length { 0.45 } else { 1.0 };
-        if lane.is_flag() {
-            if is_note && lane.value(&note) != 0 {
-                ui.painter()
-                    .circle_filled(cell.center(), 5.0, roles().coral.gamma_multiply(alpha));
-            } else if is_note {
-                ui.painter().circle_stroke(
-                    cell.center(),
-                    4.5,
-                    Stroke::new(1.0_f32, roles().legend.gamma_multiply(0.6 * alpha)),
-                );
-            } else {
-                ui.painter()
-                    .circle_filled(cell.center(), 1.5, roles().legend.gamma_multiply(0.25));
-            }
-        } else if is_note {
-            let level = f32::from(note.velocity) / 100.0;
-            let bar = Rect::from_min_max(
-                Pos2::new(cell.left() + 2.0, cell.bottom() - cell.height() * level),
-                Pos2::new(cell.right() - 2.0, cell.bottom()),
-            );
-            ui.painter().rect_filled(
-                bar,
-                1.0,
-                controls::Palette::Olive.accent().gamma_multiply(alpha),
-            );
-        }
+        paint_lane_step(
+            ui.painter(),
+            cell,
+            lane,
+            note,
+            step < length,
+            editor.selected(step),
+            accent,
+        );
     }
 }

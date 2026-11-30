@@ -110,7 +110,7 @@ fn step_synth_compact_layout_preserves_the_draft_and_keeps_both_panes_reachable(
         let viewport = Rect::from_min_size(Pos2::ZERO, size);
         let output = settle_at(&ctx, &mut app, 4, size);
         let window = step_synth_board_rect(&output);
-        assert_procedural_chassis(&output, "Olive");
+        assert_hardware_chassis(&output, "Olive");
         assert!(viewport.contains_rect(window));
         // The pane switch sits in the top row, above the board.
         let notes = step_synth_control_rect(&output, "Notes pane");
@@ -226,16 +226,38 @@ fn step_synth_compact_layout_preserves_the_draft_and_keeps_both_panes_reachable(
         );
         // Listen keeps its place over the effects.
         step_synth_control_rect(&output, "Listen");
-        text_rect(&output, "Echo");
-        let echo = step_synth_control_rect(&output, "Echo");
-        assert!(
-            output.shapes.iter().any(|shape| matches!(
-                &shape.shape,
-                egui::Shape::Rect(track) if echo.contains_rect(track.rect)
-                    && track.fill == controls::Palette::Olive.accent()
-            )),
-            "Enabled pattern effects must retain the board's olive accent."
+        text_rect(
+            &output,
+            if theme::current() == theme::Theme::Studio {
+                "ECHO"
+            } else {
+                "Echo"
+            },
         );
+        let echo = step_synth_control_rect(&output, "Echo");
+        if theme::current() == theme::Theme::Studio {
+            assert!(
+                output.shapes.iter().any(|shape| match &shape.shape {
+                    egui::Shape::Rect(filled) => {
+                        let [r, g, b, _] = filled.fill.to_array();
+                        echo.expand(2.0).contains_rect(filled.rect)
+                            && g > r.saturating_add(15)
+                            && g > b.saturating_add(40)
+                    }
+                    _ => false,
+                }),
+                "Enabled pattern effects must light lime in Studio hardware mode."
+            );
+        } else {
+            assert!(
+                output.shapes.iter().any(|shape| matches!(
+                    &shape.shape,
+                    egui::Shape::Rect(track) if echo.contains_rect(track.rect)
+                        && track.fill == controls::Palette::Olive.accent()
+                )),
+                "Enabled pattern effects must retain the board's olive accent."
+            );
+        }
         let row_y = step_synth_control_rect(&output, "Cutoff").center().y;
         for name in ["Cutoff", "Resonance", "Overdrive", "Filter volume"] {
             let dial = step_synth_control_rect(&output, name);
@@ -344,4 +366,112 @@ fn voice_envelope_controls_scroll_into_view_and_stay_valid() {
         );
     }
     assert!(app.step_synth.state.validate().is_ok());
+}
+
+#[test]
+fn step_synth_opts_in_to_hardware() {
+    let mut loop_source_rect = None;
+    each_theme(|theme| {
+        let (ctx, mut app) = board_fixture();
+        let output = settle(&ctx, &mut app, 3);
+        let board = step_synth_board_rect(&output);
+        let loop_source = step_synth_control_rect(&output, "Loop source");
+        assert_eq!(
+            loop_source,
+            *loop_source_rect.get_or_insert(loop_source),
+            "{theme:?} must keep the same Loop source hit area."
+        );
+        let has_grain = output.shapes.iter().any(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) => {
+                rect.fill_texture_id() != egui::TextureId::default()
+                    && board.expand(2.0).contains_rect(rect.rect)
+                    && rect.rect.width() > 300.0
+            }
+            _ => false,
+        });
+        let value_font = screen(&output).texts().any(|text| {
+            text.label() == "16"
+                && board.contains_rect(text.rect())
+                && text
+                    .shape()
+                    .galley
+                    .job
+                    .sections
+                    .iter()
+                    .any(|s| s.format.font_id.family == theme::value_family())
+        });
+        assert_eq!(has_grain, theme == theme::Theme::Studio, "{theme:?}");
+        assert!(value_font, "{theme:?}");
+    });
+}
+
+#[test]
+fn step_synth_controls_do_not_overlap() {
+    each_theme(|theme| {
+        for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {
+            let (ctx, mut app) = board_fixture();
+            no_animation(&ctx);
+            app.selection.sample = Some(1);
+            let output = settle_at(&ctx, &mut app, 4, size);
+            let viewport = Rect::from_min_size(Pos2::ZERO, size).expand(0.5);
+            let board = step_synth_board_rect(&output).expand(0.5);
+            let mut toolbar_rects: Vec<_> = [
+                "Notes pane",
+                "Effects pane",
+                "Undo pattern edit",
+                "Redo pattern edit",
+            ]
+            .into_iter()
+            .map(|name| (name, step_synth_control_rect(&output, name)))
+            .collect();
+            for (name, rect) in &toolbar_rects {
+                assert!(
+                    viewport.contains_rect(*rect),
+                    "{theme:?} {size:?} {name}: {rect:?}"
+                );
+            }
+            toolbar_rects.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+            for pair in toolbar_rects.windows(2) {
+                assert!(
+                    pair[0].1.right() <= pair[1].1.left() + 0.5,
+                    "{theme:?} {size:?}: {} overlaps {}",
+                    pair[0].0,
+                    pair[1].0
+                );
+            }
+            let mut strip_rects: Vec<_> = [
+                "Listen",
+                "View bar 1",
+                "View bar 2",
+                "View bar 3",
+                "View bar 4",
+                "Scale",
+                "Scale root",
+                "Randomise",
+                "Copy to 2",
+                "Fill",
+                "Clear bar",
+            ]
+            .into_iter()
+            .map(|name| (name, step_synth_control_rect(&output, name)))
+            .collect();
+            for (name, rect) in &strip_rects {
+                assert!(
+                    board.contains_rect(*rect),
+                    "{theme:?} {size:?} {name}: {rect:?}"
+                );
+            }
+            strip_rects.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+            for pair in strip_rects.windows(2) {
+                assert!(
+                    pair[0].1.right() <= pair[1].1.left() + 0.5,
+                    "{theme:?} {size:?}: {} ({:?}) overlaps {} ({:?})",
+                    pair[0].0,
+                    pair[0].1,
+                    pair[1].0,
+                    pair[1].1
+                );
+            }
+        }
+    });
 }

@@ -1,4 +1,5 @@
 use super::super::theme::{self, DialFace, KnobStyle, with_hardware, with_knob_style};
+use super::fader::{fader_cap_image_size, slider_cap_image_size};
 use super::knob::{
     Finish, body_image, cap_image, cap_radius, direction, finish, image_side, pointer, tick_count,
 };
@@ -188,13 +189,21 @@ fn hardware_textures_stay_below_their_budget() {
         .iter()
         .map(|diameter| image_side(*diameter, 1.0))
         .collect();
-    // A body and a cap for each finish and variant, at 4 bytes a texel, and
-    // the panel's grain tile.
+    // A body and a cap for each finish and variant, at 4 bytes a texel, plus
+    // the panel grain tile and the fader/slider caps.
+    let fader_caps = [
+        fader_cap_image_size(1.0, 1.0),
+        slider_cap_image_size(1.0, 1.0),
+    ]
+    .into_iter()
+    .map(|[width, height]| width * height * 4)
+    .sum::<usize>();
     let bytes: usize = sides
         .iter()
         .map(|side| side * side * 4 * (1 + 2 * usize::from(VARIANTS)))
         .sum::<usize>()
-        + TILE * TILE * 4;
+        + TILE * TILE * 4
+        + fader_caps;
     assert!(bytes < BUDGET, "hardware textures take {bytes} bytes");
     sides.dedup();
     assert_eq!(

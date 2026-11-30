@@ -5,7 +5,7 @@ use mixjam_techno::application::MAX_PITCH_CENTS;
 /// The editor's pitch range in semitones: the engine's pitch range.
 const PITCH_SEMITONES: std::ops::RangeInclusive<f64> =
     -(MAX_PITCH_CENTS as f64) / 100.0..=MAX_PITCH_CENTS as f64 / 100.0;
-const WINDOW_SIZE: Vec2 = Vec2::new(640.0, 368.0);
+const WINDOW_SIZE: Vec2 = Vec2::new(640.0, 364.0);
 const PAD_X: f32 = 12.0;
 const INNER_W: f32 = 616.0;
 const TRIM_ACCENT: Color32 = Color32::from_rgb(108, 198, 224);
@@ -37,18 +37,17 @@ pub(super) fn show(
     pitch: &mut f64,
 ) -> Action {
     let mut action = Action::None;
-    let response = dialog::tool(
-        ctx,
-        "Sample editor",
-        open,
-        WINDOW_SIZE,
-        controls::Palette::Granite,
-        true,
-        |ui| {
+    let mut help = false;
+    dialog::window("Sample editor")
+        .hardware()
+        .tool_body(WINDOW_SIZE)
+        .palette(controls::Palette::Granite)
+        .open(open)
+        .help(&mut help)
+        .show(ctx, |ui| {
             action = draw_body(ui, &source, start, end, pitch);
-        },
-    );
-    if response.help { Action::Help } else { action }
+        });
+    if help { Action::Help } else { action }
 }
 
 fn draw_body(
@@ -61,6 +60,13 @@ fn draw_body(
     let (bounds, mut panel) = super::tool_panel(ui, WINDOW_SIZE);
     draw_source_strip(&mut panel, bounds, source);
     draw_trim_bay(&mut panel, bounds, source, start, end);
+    if theme::hardware() {
+        hardware::panel::groove_h(
+            panel.painter(),
+            bounds.left() + PAD_X..=bounds.left() + PAD_X + INNER_W,
+            bounds.top() + 190.0,
+        );
+    }
     draw_pitch_bay(&mut panel, bounds, source, pitch);
     let reason = readiness_reason(source, *start, *end, *pitch);
     let action = draw_actions(&mut panel, bounds, reason.as_deref());
@@ -81,14 +87,23 @@ fn draw_body(
 fn draw_source_strip(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>) {
     let strip = rect_in(bounds, PAD_X, 6.0, INNER_W, 32.0);
     controls::well(ui, strip);
+    let hw = theme::hardware();
     let has_meta = source.available && source.frames > 0 && source.sample_rate > 0;
     let name_w = if has_meta { 456.0 } else { 596.0 };
+    let (name_font, name_color) = (
+        controls::value_font(12.0),
+        if hw {
+            theme::HARDWARE_VALUE
+        } else {
+            roles().legend
+        },
+    );
     let name = ui.put(
         rect_in(bounds, PAD_X + 10.0, 9.0, name_w, 26.0),
         egui::Label::new(
             egui::RichText::new(source.name)
-                .size(13.0)
-                .color(roles().legend),
+                .font(name_font)
+                .color(name_color),
         )
         .truncate(),
     );
@@ -99,12 +114,20 @@ fn draw_source_strip(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>) {
     if has_meta {
         let secs = source.frames as f64 / f64::from(source.sample_rate);
         let meta = format!("{secs:.2} s · {} Hz", source.sample_rate);
+        let (meta_font, meta_color) = (
+            controls::value_font(11.0),
+            if hw {
+                theme::HARDWARE_LEGEND_DIM
+            } else {
+                roles().legend.gamma_multiply(0.75)
+            },
+        );
         ui.painter().text(
             Pos2::new(strip.right() - 10.0, strip.center().y),
             Align2::RIGHT_CENTER,
             meta,
-            FontId::proportional(11.0),
-            roles().legend.gamma_multiply(0.75),
+            meta_font,
+            meta_color,
         );
     }
 }
@@ -146,7 +169,12 @@ fn draw_trim_bay(
 }
 
 fn paint_trim_bar(ui: &egui::Ui, rect: Rect, source: &Source<'_>, start: u64, end: u64) {
-    let (_, trace, grid, _) = controls::instrument::scope_well(ui, rect, TRIM_ACCENT);
+    let accent = if theme::hardware() {
+        theme::HARDWARE_LIT
+    } else {
+        TRIM_ACCENT
+    };
+    let (_, trace, grid, _) = controls::instrument::scope_well(ui, rect, accent);
     let plot = rect.shrink2(Vec2::new(6.0, 5.0));
     let painter = ui.painter();
     painter.line_segment(
@@ -157,39 +185,17 @@ fn paint_trim_bar(ui: &egui::Ui, rect: Rect, source: &Source<'_>, start: u64, en
     paint_trim_selection(painter, plot, source, start, end, trace);
 }
 
-fn paint_trim_selection(
-    painter: &egui::Painter,
-    plot: Rect,
-    source: &Source<'_>,
-    start: u64,
-    end: u64,
-    trace: Color32,
-) {
-    let legend = roles().legend;
-    if !source.available || source.missing || source.frames == 0 {
-        painter.text(
-            plot.center(),
-            Align2::CENTER_CENTER,
-            "No active audio",
-            FontId::proportional(11.0),
-            legend.gamma_multiply(0.65),
-        );
-        return;
-    }
-    if start >= end || end > source.frames {
-        painter.text(
-            plot.center(),
-            Align2::CENTER_CENTER,
-            "Invalid trim range",
-            FontId::proportional(11.0),
-            roles().coral,
-        );
-        return;
-    }
-    let f0 = (start as f32 / source.frames as f32).clamp(0.0, 1.0);
-    let f1 = (end as f32 / source.frames as f32).clamp(0.0, 1.0);
-    let x0 = plot.left() + f0 * plot.width();
-    let x1 = (plot.left() + f1 * plot.width()).max(x0 + 2.0);
+fn paint_trim_notice(painter: &egui::Painter, plot: Rect, message: &str, color: Color32) {
+    painter.text(
+        plot.center(),
+        Align2::CENTER_CENTER,
+        message,
+        FontId::proportional(11.0),
+        color,
+    );
+}
+
+fn paint_trim_outline(painter: &egui::Painter, plot: Rect, x0: f32, x1: f32, trace: Color32) {
     let active = Rect::from_min_max(Pos2::new(x0, plot.top()), Pos2::new(x1, plot.bottom()));
     painter.rect_filled(
         active,
@@ -208,37 +214,80 @@ fn paint_trim_selection(
             Stroke::new(2.0_f32, trace),
         );
     }
+}
+
+fn paint_trim_selection(
+    painter: &egui::Painter,
+    plot: Rect,
+    source: &Source<'_>,
+    start: u64,
+    end: u64,
+    trace: Color32,
+) {
+    let hw = theme::hardware();
+    let legend = if hw {
+        theme::HARDWARE_LEGEND
+    } else {
+        roles().legend
+    };
+    if !source.available || source.missing || source.frames == 0 {
+        paint_trim_notice(
+            painter,
+            plot,
+            "No active audio",
+            legend.gamma_multiply(0.65),
+        );
+        return;
+    }
+    if start >= end || end > source.frames {
+        let coral = if hw {
+            theme::HARDWARE_CORAL
+        } else {
+            roles().coral
+        };
+        paint_trim_notice(painter, plot, "Invalid trim range", coral);
+        return;
+    }
+    let f0 = (start as f32 / source.frames as f32).clamp(0.0, 1.0);
+    let f1 = (end as f32 / source.frames as f32).clamp(0.0, 1.0);
+    let x0 = plot.left() + f0 * plot.width();
+    let x1 = (plot.left() + f1 * plot.width()).max(x0 + 2.0);
+    paint_trim_outline(painter, plot, x0, x1, trace);
+    let (info_font, info_color) = (
+        controls::value_font(11.0),
+        if hw { theme::HARDWARE_VALUE } else { legend },
+    );
     painter.text(
         Pos2::new(plot.right() - 4.0, plot.center().y),
         Align2::RIGHT_CENTER,
         format!("{:.0}% · {} fr", (f1 - f0) * 100.0, end - start),
-        FontId::proportional(11.0),
-        legend,
+        info_font,
+        info_color,
     );
 }
 
-fn draw_pitch_bay(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>, pitch: &mut f64) {
-    let bay = rect_in(bounds, PAD_X, 196.0, INNER_W, 78.0);
-    controls::instrument::bay(ui, bay, "Pitch & Speed", PITCH_ACCENT, false);
-    label(
-        ui,
-        bounds.min + Vec2::new(26.0, 242.0),
-        "Pitch (semitones)",
-        13.0,
-    );
-    let rail_rect = rect_in(bounds, 148.0, 224.0, 250.0, 36.0);
-    ui.add_enabled_ui(source.available && source.frames > 0, |ui| {
-        pitch_rail(ui, rail_rect, pitch);
-        pitch_value(ui, rect_in(bounds, 412.0, 218.0, 114.0, 48.0), pitch);
-    });
+fn paint_pitch_scale(ui: &egui::Ui, bounds: Rect, rail_rect: Rect) {
     let mid_x = rail_rect.center().x;
+    let hw = theme::hardware();
     ui.painter().line_segment(
         [
             Pos2::new(mid_x, rail_rect.bottom() - 4.0),
             Pos2::new(mid_x, rail_rect.bottom() + 1.0),
         ],
-        Stroke::new(1.0_f32, roles().legend.gamma_multiply(0.45)),
+        Stroke::new(
+            1.0_f32,
+            if hw {
+                theme::HARDWARE_LEGEND_DIM
+            } else {
+                roles().legend.gamma_multiply(0.45)
+            },
+        ),
     );
+    let scale_color = if hw {
+        theme::HARDWARE_LEGEND_DIM
+    } else {
+        roles().legend.gamma_multiply(0.65)
+    };
     for (x, align, text) in [
         (
             rail_rect.left() + 4.0,
@@ -257,24 +306,46 @@ fn draw_pitch_bay(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>, pitch: &
             align,
             text,
             FontId::proportional(9.5),
-            roles().legend.gamma_multiply(0.65),
+            scale_color,
         );
     }
-    let ratio_well = rect_in(bounds, 536.0, 227.0, 78.0, 30.0);
+}
+
+fn paint_pitch_ratio(ui: &egui::Ui, ratio_well: Rect, pitch: f64) {
     controls::well(ui, ratio_well);
-    let speed = 2.0_f64.powf(*pitch / 12.0);
-    let ratio_color = if pitch.abs() > 0.05 {
-        PITCH_ACCENT
-    } else {
-        roles().legend
+    let speed = 2.0_f64.powf(pitch / 12.0);
+    let changed = pitch.abs() > 0.05;
+    let color = match (theme::hardware(), changed) {
+        (true, true) => theme::HARDWARE_AMBER,
+        (true, false) => theme::HARDWARE_VALUE,
+        (false, true) => PITCH_ACCENT,
+        (false, false) => roles().legend,
     };
     ui.painter().text(
         ratio_well.center(),
         Align2::CENTER_CENTER,
         format!("{speed:.2}x"),
-        FontId::proportional(12.5),
-        ratio_color,
+        controls::value_font(12.5),
+        color,
     );
+}
+
+fn draw_pitch_bay(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>, pitch: &mut f64) {
+    let bay = rect_in(bounds, PAD_X, 196.0, INNER_W, 78.0);
+    controls::instrument::bay(ui, bay, "Pitch & Speed", PITCH_ACCENT, false);
+    label(
+        ui,
+        bounds.min + Vec2::new(26.0, 242.0),
+        "Pitch (semitones)",
+        13.0,
+    );
+    let rail_rect = rect_in(bounds, 148.0, 224.0, 250.0, 36.0);
+    ui.add_enabled_ui(source.available && source.frames > 0, |ui| {
+        pitch_rail(ui, rail_rect, pitch);
+        pitch_value(ui, rect_in(bounds, 412.0, 218.0, 114.0, 48.0), pitch);
+    });
+    paint_pitch_scale(ui, bounds, rail_rect);
+    paint_pitch_ratio(ui, rect_in(bounds, 536.0, 227.0, 78.0, 30.0), *pitch);
 }
 
 fn readiness_reason(source: &Source<'_>, start: u64, end: u64, pitch: f64) -> Option<String> {
@@ -346,38 +417,38 @@ fn draw_footer(
         let selected = end - start;
         if source.sample_rate > 0 {
             format!(
-                "{selected} source frames selected · {:.3} s after pitch",
+                "Output {:.3} s",
                 (selected as f64 / 2.0_f64.powf(pitch / 12.0))
                     .round()
                     .max(1.0)
                     / f64::from(source.sample_rate)
             )
         } else {
-            format!("{selected} source frames selected")
+            format!("{selected} frames")
         }
     });
-    let footer_rect = rect_in(bounds, PAD_X, 328.0, INNER_W, 36.0);
+    let footer_rect = rect_in(bounds, PAD_X, 326.0, INNER_W, 32.0);
     controls::status_well(ui, footer_rect, reason.is_some());
-    let width = if source.missing { 464.0 } else { 596.0 };
-    let color = if reason.is_some() {
-        roles().coral
-    } else {
-        roles().legend
-    };
-    let status = ui.put(
-        rect_in(bounds, 22.0, 328.0, width, 36.0),
-        egui::Label::new(egui::RichText::new(&summary).size(12.5).color(color)).wrap(),
-    );
-    name_control(status.clone(), "Sample editor status");
-    ui.ctx().accesskit_node_builder(status.id, |node| {
+    let footer = ui.interact(footer_rect, ui.id().with("status"), Sense::hover());
+    named(&footer, egui::WidgetType::Panel, "Sample editor status");
+    ui.ctx().accesskit_node_builder(footer.id, |node| {
         node.set_value(summary.as_str());
-        node.set_live(egui::accesskit::Live::Polite);
     });
-    status.hover_hint(&summary);
+    let width = if source.missing { 464.0 } else { 596.0 };
+    let text_rect = rect_in(bounds, 22.0, 327.0, width, 30.0);
+    controls::status_text(
+        ui,
+        text_rect,
+        "sample-editor-status",
+        &summary,
+        12.0,
+        reason.is_some(),
+        &summary,
+    );
     source.missing
         && action_button(
             ui,
-            rect_in(bounds, 494.0, 332.0, 128.0, 28.0),
+            rect_in(bounds, 494.0, 328.0, 128.0, 28.0),
             "Import details",
             false,
             true,
@@ -386,12 +457,17 @@ fn draw_footer(
 }
 
 fn label(ui: &egui::Ui, at: Pos2, value: &str, size: f32) {
+    let color = if theme::hardware() {
+        theme::HARDWARE_LEGEND
+    } else {
+        roles().legend
+    };
     ui.painter().text(
         at,
         Align2::LEFT_CENTER,
         value,
         FontId::proportional(size),
-        roles().legend,
+        color,
     );
 }
 
