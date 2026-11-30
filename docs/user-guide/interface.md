@@ -50,7 +50,7 @@ window. To show the panels again, press **F** again. You can also select the
 
 ## Tool rail and lower panel
 
-The tool rail at the left has five groups. Each tool shows its name under its
+The tool rail at the left has six groups. Each tool shows its name under its
 icon.
 
 | Group | Tools |
@@ -60,6 +60,7 @@ icon.
 | Mix | Mixer, Mastering, FX returns, Step synth: the boards of the lower panel |
 | Sound | Edit, Stretch, Effects: the windows that make a new sample |
 | Library | Review (Album Review) |
+| View | Visualizer |
 
 To see the window and the shortcut of a tool, put the pointer on it. In a
 shorter window, the rail makes its tools smaller and uses lines, not headings,

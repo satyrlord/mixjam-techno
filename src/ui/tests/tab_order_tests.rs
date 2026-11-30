@@ -56,6 +56,7 @@ fn tab_walks_the_rail_top_to_bottom_and_reaches_the_panel_switches_last() {
         "Stretch",
         "Effects",
         "Album Review",
+        "Visualizer",
     ];
     let after = top_bar.len();
     assert_eq!(

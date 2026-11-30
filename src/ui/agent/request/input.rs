@@ -1,6 +1,7 @@
 //! Agent requests that become input steps: a screenshot, a click, a value, a
 //! key, text, a pointer gesture, a scroll, a wait, and Quit.
 use super::*;
+use mixjam_techno::application::options::VISUALIZER_PRESETS;
 
 impl MixJamApp {
     /// Turn an input request into the steps a person at the window takes.
@@ -9,18 +10,57 @@ impl MixJamApp {
         ctx: &egui::Context,
         request: Request,
     ) -> Result<Start, String> {
-        Ok(match request {
-            Request::Screenshot { path } => {
-                if !path.is_absolute() {
-                    return Err("Give the full path of the PNG file.".into());
-                }
-                // A minimized window has no framebuffer; the GL backend
-                // panics when it reads one.
-                if ctx.input(|input| input.viewport().minimized == Some(true)) {
-                    return Err("The window is minimized. Restore it before a screenshot.".into());
-                }
-                Start::run(vec![Step::Shoot(path)])
+        if let Some(res) = self.agent_window_input(ctx, &request) {
+            return res;
+        }
+        if let Some(res) = self.agent_control_input(ctx, &request) {
+            return res;
+        }
+        self.agent_raw_input(ctx, request)
+    }
+
+    fn agent_window_input(
+        &mut self,
+        ctx: &egui::Context,
+        request: &Request,
+    ) -> Option<Result<Start, String>> {
+        Some(match request {
+            Request::Screenshot { path, target } => {
+                self.agent_screenshot(ctx, path.clone(), target.as_deref())
             }
+            Request::Visualizer {
+                action,
+                mode,
+                fullscreen,
+                preset,
+            } => self.agent_visualizer(
+                ctx,
+                action.as_deref(),
+                mode.as_deref(),
+                *fullscreen,
+                *preset,
+            ),
+            Request::Wait {
+                ms,
+                idle,
+                timeout_ms,
+            } => agent_wait(*ms, *idle, *timeout_ms),
+            Request::Quit => {
+                self.request_action(PendingAction::Close, ctx);
+                // Unsaved work opens a modal instead. The loop replies at
+                // once when the window closes, and after the modal shows.
+                Ok(Start::run(settled(Vec::new())))
+            }
+            _ => return None,
+        })
+    }
+
+    fn agent_control_input(
+        &self,
+        ctx: &egui::Context,
+        request: &Request,
+    ) -> Option<Result<Start, String>> {
+        Some(match request {
             Request::Click {
                 target,
                 window,
@@ -31,28 +71,14 @@ impl MixJamApp {
                 pointer,
                 modifiers: held,
             } => {
-                let node = self.agent_target(ctx, &target, window, role, index)?;
-                let steps = if double || right || pointer || !held.is_empty() {
-                    let pos = visible(ctx, pointer_target(ctx, &node)?)?;
-                    click_steps(pos, right, double, modifiers(&held))
-                } else if node.clickable {
-                    // A click of a person takes focus from the control that
-                    // had it. The action does not, so the driver does it.
-                    vec![
-                        Step::Defocus(node.id.clone()),
-                        action(&node, accesskit::Action::Click, None),
-                    ]
-                } else {
-                    return Err(format!(
-                        "\"{}\" does not take a click. Add pointer=true to click at its position.",
-                        node.label
-                    ));
-                };
-                Start::Run {
-                    steps: settled(steps),
-                    clips: Vec::new(),
-                    control: Some(node.id),
-                }
+                let pointer =
+                    (*double || *right || *pointer || !held.is_empty()).then(|| PointerClick {
+                        right: *right,
+                        double: *double,
+                        held: modifiers(held),
+                    });
+                self.agent_target(ctx, target, window.clone(), role.clone(), *index)
+                    .and_then(|node| agent_click(ctx, node, pointer))
             }
             Request::Set {
                 target,
@@ -60,31 +86,39 @@ impl MixJamApp {
                 role,
                 index,
                 value,
-            } => {
-                let node = self.agent_target(ctx, &target, window, role, index)?;
-                let steps = self.set_steps(ctx, &node, &value)?;
-                Start::Run {
-                    steps: settled(steps),
-                    clips: Vec::new(),
-                    control: Some(node.id),
-                }
-            }
+            } => self.agent_set(ctx, target, window.clone(), role.clone(), *index, value),
+            _ => return None,
+        })
+    }
+
+    fn agent_set(
+        &self,
+        ctx: &egui::Context,
+        target: &str,
+        window: Option<String>,
+        role: Option<String>,
+        index: Option<usize>,
+        value: &Value,
+    ) -> Result<Start, String> {
+        let node = self.agent_target(ctx, target, window, role, index)?;
+        let steps = self.set_steps(ctx, &node, value)?;
+        Ok(Start::Run {
+            steps: settled(steps),
+            clips: Vec::new(),
+            control: Some(node.id),
+        })
+    }
+
+    fn agent_raw_input(&self, ctx: &egui::Context, request: Request) -> Result<Start, String> {
+        match request {
             Request::Key {
                 key,
                 modifiers: held,
-            } => {
-                let key = egui::Key::from_name(&key).ok_or_else(|| {
-                    format!(
-                        "\"{key}\" is not a key. Use a name such as Enter, Escape, Space, Delete, \
-                         Tab, ArrowLeft, A, or F5."
-                    )
-                })?;
-                Start::run(settled(key_steps(key, modifiers(&held)).into()))
-            }
-            Request::Type { text } => Start::run(settled(vec![Step::Input(
+            } => agent_key(&key, &held),
+            Request::Type { text } => Ok(Start::run(settled(vec![Step::Input(
                 vec![egui::Event::Text(text)],
                 egui::Modifiers::NONE,
-            )])),
+            )]))),
             Request::Pointer {
                 action,
                 x,
@@ -93,49 +127,74 @@ impl MixJamApp {
                 to_y,
                 right,
                 modifiers: held,
-            } => {
-                let held = modifiers(&held);
-                let pos = visible(ctx, Pos2::new(x, y))?;
-                let steps = pointer_steps(ctx, action, pos, (to_x, to_y), right, held)?;
-                Start::run(settled(steps))
+            } => agent_pointer(ctx, action, (x, y), (to_x, to_y), right, &held),
+            Request::Scroll { x, y, dx, dy } => agent_scroll(ctx, x, y, dx, dy),
+            _ => Err("That is not an input request.".into()),
+        }
+    }
+
+    fn agent_screenshot(
+        &self,
+        ctx: &egui::Context,
+        path: PathBuf,
+        target: Option<&str>,
+    ) -> Result<Start, String> {
+        if !path.is_absolute() {
+            return Err("Give the full path of the PNG file.".into());
+        }
+        match target {
+            None | Some("main") => {
+                // A minimized window has no framebuffer; the GL backend
+                // panics when it reads one.
+                if ctx.input(|input| input.viewport().minimized == Some(true)) {
+                    return Err("The window is minimized. Restore it before a screenshot.".into());
+                }
+                Ok(Start::run(vec![Step::Shoot {
+                    path,
+                    visualizer: false,
+                }]))
             }
-            Request::Scroll { x, y, dx, dy } => {
-                let pos = visible(ctx, Pos2::new(x, y))?;
-                Start::run(settled(vec![
-                    Step::Input(vec![egui::Event::PointerMoved(pos)], egui::Modifiers::NONE),
-                    Step::Input(
-                        vec![egui::Event::MouseWheel {
-                            unit: egui::MouseWheelUnit::Point,
-                            delta: Vec2::new(dx, dy),
-                            modifiers: egui::Modifiers::NONE,
-                        }],
-                        egui::Modifiers::NONE,
-                    ),
-                ]))
+            Some("visualizer") => {
+                if let Some(blocker) = self.visualizer_screenshot_blocker(ctx) {
+                    return Err(blocker.into());
+                }
+                Ok(Start::run(vec![Step::Shoot {
+                    path,
+                    visualizer: true,
+                }]))
             }
-            Request::Wait {
-                ms,
-                idle,
-                timeout_ms,
-            } => {
-                let wait = if idle {
-                    timeout_ms.unwrap_or(120_000)
-                } else {
-                    ms.unwrap_or(0)
-                };
-                Start::run(vec![Step::Until {
-                    at: wait_deadline(Instant::now(), wait)?,
-                    idle,
-                }])
-            }
-            Request::Quit => {
-                self.request_action(PendingAction::Close, ctx);
-                // Unsaved work opens a modal instead. The loop replies at
-                // once when the window closes, and after the modal shows.
-                Start::run(settled(Vec::new()))
-            }
-            _ => return Err("That is not an input request.".into()),
-        })
+            Some(other) => Err(format!(
+                "Unknown screenshot target \"{other}\". Use main or visualizer."
+            )),
+        }
+    }
+
+    fn agent_visualizer(
+        &mut self,
+        ctx: &egui::Context,
+        action: Option<&str>,
+        mode: Option<&str>,
+        fullscreen: Option<bool>,
+        preset: Option<usize>,
+    ) -> Result<Start, String> {
+        let parsed_mode = mode.map(parse_visualizer_mode).transpose()?;
+        if let Some(p) = preset
+            && p >= VISUALIZER_PRESETS
+        {
+            let last = VISUALIZER_PRESETS - 1;
+            return Err(format!("Unknown preset \"{p}\". Use 0 through {last}."));
+        }
+        if action.is_none_or(|a| a.eq_ignore_ascii_case("open")) {
+            self.open_visualizer_window(ctx, parsed_mode, fullscreen, preset)?;
+        } else if action.is_some_and(|a| a.eq_ignore_ascii_case("close")) {
+            self.close_visualizer_window();
+        } else {
+            let other = action.unwrap_or_default();
+            return Err(format!(
+                "Unknown visualizer action \"{other}\". Use open or close."
+            ));
+        }
+        Ok(Start::run(settled(Vec::new())))
     }
 
     /// The steps that give `node` the value of a `set` request.
@@ -318,6 +377,110 @@ fn pointer_steps(
             .collect()
         }
     })
+}
+
+fn agent_key(key: &str, held: &[Modifier]) -> Result<Start, String> {
+    let key = egui::Key::from_name(key).ok_or_else(|| {
+        format!(
+            "\"{key}\" is not a key. Use a name such as Enter, Escape, Space, Delete, \
+             Tab, ArrowLeft, A, or F5."
+        )
+    })?;
+    Ok(Start::run(settled(key_steps(key, modifiers(held)).into())))
+}
+
+fn agent_pointer(
+    ctx: &egui::Context,
+    action: PointerAction,
+    xy: (f32, f32),
+    to_xy: (Option<f32>, Option<f32>),
+    right: bool,
+    held: &[Modifier],
+) -> Result<Start, String> {
+    let pos = visible(ctx, Pos2::new(xy.0, xy.1))?;
+    let steps = pointer_steps(ctx, action, pos, to_xy, right, modifiers(held))?;
+    Ok(Start::run(settled(steps)))
+}
+
+fn agent_scroll(ctx: &egui::Context, x: f32, y: f32, dx: f32, dy: f32) -> Result<Start, String> {
+    let pos = visible(ctx, Pos2::new(x, y))?;
+    Ok(Start::run(settled(vec![
+        Step::Input(vec![egui::Event::PointerMoved(pos)], egui::Modifiers::NONE),
+        Step::Input(
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(dx, dy),
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        ),
+    ])))
+}
+
+/// How a pointer clicks a control. Without one, the control takes its own
+/// action.
+struct PointerClick {
+    right: bool,
+    double: bool,
+    held: egui::Modifiers,
+}
+
+fn agent_click(
+    ctx: &egui::Context,
+    node: UiNode,
+    pointer: Option<PointerClick>,
+) -> Result<Start, String> {
+    let steps = if let Some(click) = pointer {
+        let pos = visible(ctx, pointer_target(ctx, &node)?)?;
+        click_steps(pos, click.right, click.double, click.held)
+    } else if node.clickable {
+        // A click of a person takes focus from the control that
+        // had it. The action does not, so the driver does it.
+        vec![
+            Step::Defocus(node.id.clone()),
+            action(&node, accesskit::Action::Click, None),
+        ]
+    } else {
+        return Err(format!(
+            "\"{}\" does not take a click. Add pointer=true to click at its position.",
+            node.label
+        ));
+    };
+    Ok(Start::Run {
+        steps: settled(steps),
+        clips: Vec::new(),
+        control: Some(node.id),
+    })
+}
+
+fn agent_wait(ms: Option<u64>, idle: bool, timeout_ms: Option<u64>) -> Result<Start, String> {
+    let wait = if idle {
+        timeout_ms.unwrap_or(120_000)
+    } else {
+        ms.unwrap_or(0)
+    };
+    Ok(Start::run(vec![Step::Until {
+        at: wait_deadline(Instant::now(), wait)?,
+        idle,
+    }]))
+}
+
+fn parse_visualizer_mode(
+    mode: &str,
+) -> Result<mixjam_techno::application::options::VisualizerMode, String> {
+    use mixjam_techno::application::options::VisualizerMode;
+    const MODES: &[(&str, VisualizerMode)] = &[
+        ("analyzer", VisualizerMode::Analyzer),
+        ("sample", VisualizerMode::Sample),
+        ("party", VisualizerMode::Party),
+    ];
+    MODES
+        .iter()
+        .find(|(name, _)| mode.eq_ignore_ascii_case(name))
+        .map(|(_, val)| *val)
+        .ok_or_else(|| {
+            format!("Unknown visualizer mode \"{mode}\". Use analyzer, sample, or party.")
+        })
 }
 
 #[cfg(test)]

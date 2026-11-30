@@ -45,10 +45,11 @@ pub(crate) enum RailIcon {
     Help,
     AlbumReview,
     FxReturns,
+    Visualizer,
 }
 
 impl RailIcon {
-    pub(crate) const ALL: [Self; 21] = [
+    pub(crate) const ALL: [Self; 22] = [
         Self::Open,
         Self::Save,
         Self::SaveAs,
@@ -70,32 +71,11 @@ impl RailIcon {
         Self::Help,
         Self::AlbumReview,
         Self::FxReturns,
+        Self::Visualizer,
     ];
 
     pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Open => "Open",
-            Self::Save => "Save",
-            Self::SaveAs => "Save as",
-            Self::Export => "Export",
-            Self::Import => "Import",
-            Self::Options => "Options",
-            Self::New => "New",
-            Self::Mixer => "Mixer",
-            Self::Master => "Mastering",
-            Self::Erase => "Erase",
-            Self::Delete => "Delete",
-            Self::Effects => "Effects",
-            Self::StepSynth => "Step synth",
-            Self::Edit => "Edit",
-            Self::Stretch => "Stretch",
-            Self::Record => "Recording destination",
-            Self::Undo => "Undo",
-            Self::Redo => "Redo",
-            Self::Help => "Help",
-            Self::AlbumReview => "Album Review",
-            Self::FxReturns => "FX returns",
-        }
+        RAIL_ICON_META[self as usize].label
     }
 
     /// The name printed under the icon in the tool rail. Every name fits the
@@ -111,29 +91,7 @@ impl RailIcon {
     /// The tooltip: what the action does, with its window name or shortcut.
     /// `label` stays the short accessible name.
     pub(crate) fn hint(self) -> &'static str {
-        match self {
-            Self::Open => "Open a song (Ctrl+O)",
-            Self::Save => "Save the song (Ctrl+S)",
-            Self::SaveAs => "Save as a new song file (Ctrl+Shift+S)",
-            Self::Export => "Export the song as a stereo WAV",
-            Self::Import => "Import a WAV sound",
-            Self::Options => "Options: open or focus preferences (Ctrl+,)",
-            Self::New => "New song (Ctrl+N)",
-            Self::Mixer => "Mixer: show the track strips, or fold the lower panel",
-            Self::Master => "Mastering: show the master pedalboard, or fold the lower panel",
-            Self::Erase => "Erase: click clips to delete them (Esc ends)",
-            Self::Delete => "Delete the selected clips (Delete)",
-            Self::Effects => "Effects: show or close Effect Studio",
-            Self::StepSynth => "Step synth: show Step synth, or fold the lower panel",
-            Self::Edit => "Edit: show or close Sample Editor",
-            Self::Stretch => "Stretch: show or close Time Stretcher",
-            Self::Undo => "Undo (Ctrl+Z)",
-            Self::Redo => "Redo (Ctrl+Shift+Z or Ctrl+Y)",
-            Self::Help => "Help (F1)",
-            Self::AlbumReview => "Album Review: show or close the album analyses",
-            Self::FxReturns => "FX returns: show the four FX buses, or fold the lower panel",
-            other => other.label(),
-        }
+        RAIL_ICON_META[self as usize].hint
     }
 
     pub(crate) fn is_toggle(self) -> bool {
@@ -149,35 +107,133 @@ impl RailIcon {
                 | Self::Stretch
                 | Self::AlbumReview
                 | Self::FxReturns
+                | Self::Visualizer
         )
     }
 
     fn bytes(self) -> &'static [u8] {
-        match self {
-            Self::Open => rail_png!("open"),
-            Self::Save => rail_png!("save"),
-            Self::SaveAs => rail_png!("save-as"),
-            Self::Export => rail_png!("export"),
-            Self::Import => rail_png!("import"),
-            Self::Options => rail_png!("options"),
-            Self::New => rail_png!("new"),
-            Self::Mixer => rail_png!("mixer"),
-            Self::Master => rail_png!("master"),
-            Self::Erase => rail_png!("erase"),
-            Self::Delete => rail_png!("delete"),
-            Self::Effects => rail_png!("effects"),
-            Self::StepSynth => rail_png!("step-synth"),
-            Self::Edit => rail_png!("edit"),
-            Self::Stretch => rail_png!("stretch"),
-            Self::Record => rail_png!("record"),
-            Self::Undo => rail_png!("undo"),
-            Self::Redo => rail_png!("redo"),
-            Self::Help => rail_png!("help"),
-            Self::AlbumReview => rail_png!("album-review"),
-            Self::FxReturns => rail_png!("fx-returns"),
-        }
+        RAIL_ICON_META[self as usize].bytes
     }
 }
+
+struct RailIconMeta {
+    label: &'static str,
+    hint: &'static str,
+    bytes: &'static [u8],
+}
+
+const RAIL_ICON_META: [RailIconMeta; 22] = [
+    RailIconMeta {
+        label: "Open",
+        hint: "Open a song (Ctrl+O)",
+        bytes: rail_png!("open"),
+    },
+    RailIconMeta {
+        label: "Save",
+        hint: "Save the song (Ctrl+S)",
+        bytes: rail_png!("save"),
+    },
+    RailIconMeta {
+        label: "Save as",
+        hint: "Save as a new song file (Ctrl+Shift+S)",
+        bytes: rail_png!("save-as"),
+    },
+    RailIconMeta {
+        label: "Export",
+        hint: "Export the song as a stereo WAV",
+        bytes: rail_png!("export"),
+    },
+    RailIconMeta {
+        label: "Import",
+        hint: "Import a WAV sound",
+        bytes: rail_png!("import"),
+    },
+    RailIconMeta {
+        label: "Options",
+        hint: "Options: open or focus preferences (Ctrl+,)",
+        bytes: rail_png!("options"),
+    },
+    RailIconMeta {
+        label: "New",
+        hint: "New song (Ctrl+N)",
+        bytes: rail_png!("new"),
+    },
+    RailIconMeta {
+        label: "Mixer",
+        hint: "Mixer: show the track strips, or fold the lower panel",
+        bytes: rail_png!("mixer"),
+    },
+    RailIconMeta {
+        label: "Mastering",
+        hint: "Mastering: show the master pedalboard, or fold the lower panel",
+        bytes: rail_png!("master"),
+    },
+    RailIconMeta {
+        label: "Erase",
+        hint: "Erase: click clips to delete them (Esc ends)",
+        bytes: rail_png!("erase"),
+    },
+    RailIconMeta {
+        label: "Delete",
+        hint: "Delete the selected clips (Delete)",
+        bytes: rail_png!("delete"),
+    },
+    RailIconMeta {
+        label: "Effects",
+        hint: "Effects: show or close Effect Studio",
+        bytes: rail_png!("effects"),
+    },
+    RailIconMeta {
+        label: "Step synth",
+        hint: "Step synth: show Step synth, or fold the lower panel",
+        bytes: rail_png!("step-synth"),
+    },
+    RailIconMeta {
+        label: "Edit",
+        hint: "Edit: show or close Sample Editor",
+        bytes: rail_png!("edit"),
+    },
+    RailIconMeta {
+        label: "Stretch",
+        hint: "Stretch: show or close Time Stretcher",
+        bytes: rail_png!("stretch"),
+    },
+    RailIconMeta {
+        label: "Recording destination",
+        hint: "Recording destination",
+        bytes: rail_png!("record"),
+    },
+    RailIconMeta {
+        label: "Undo",
+        hint: "Undo (Ctrl+Z)",
+        bytes: rail_png!("undo"),
+    },
+    RailIconMeta {
+        label: "Redo",
+        hint: "Redo (Ctrl+Shift+Z or Ctrl+Y)",
+        bytes: rail_png!("redo"),
+    },
+    RailIconMeta {
+        label: "Help",
+        hint: "Help (F1)",
+        bytes: rail_png!("help"),
+    },
+    RailIconMeta {
+        label: "Album Review",
+        hint: "Album Review: show or close the album analyses",
+        bytes: rail_png!("album-review"),
+    },
+    RailIconMeta {
+        label: "FX returns",
+        hint: "FX returns: show the four FX buses, or fold the lower panel",
+        bytes: rail_png!("fx-returns"),
+    },
+    RailIconMeta {
+        label: "Visualizer",
+        hint: "Visualizer: open or close the Visualizer window (F9)",
+        bytes: rail_png!("visualizer"),
+    },
+];
 
 pub(crate) struct RailIcons {
     textures: Vec<TextureHandle>,
@@ -255,6 +311,26 @@ impl RailIcons {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_icon_has_its_own_row() {
+        let letters = |text: &str| text.replace(' ', "").to_lowercase();
+        for (row, icon) in RailIcon::ALL.into_iter().enumerate() {
+            assert_eq!(icon as usize, row);
+            let name = letters(&format!("{icon:?}"));
+            assert!(
+                letters(icon.label()).starts_with(&name),
+                "{icon:?} has the row of {}",
+                icon.label()
+            );
+            assert!(
+                RailIcon::ALL[..row]
+                    .iter()
+                    .all(|other| other.bytes() != icon.bytes()),
+                "{icon:?} has the artwork of another icon"
+            );
+        }
+    }
 
     #[test]
     fn every_bundled_rail_icon_has_visible_artwork_and_a_transparent_background() {

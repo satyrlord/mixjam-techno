@@ -7,7 +7,7 @@ pub mod effects {
     };
 }
 pub use crate::{
-    APP_VERSION, agent, album_review,
+    APP_VERSION, agent, album_review, analysis,
     audio::Pcm,
     compat::rejected_import_path,
     effects::EffectsState,
@@ -42,7 +42,7 @@ pub mod options {
     pub use crate::options::{
         AppOptions, DriveOversampling, LaneHeight, MeterDisplayRate, Oversampling,
         PlaybackBufferTarget, SampleQuality, SongFolderMode, StartingModule, Theme,
-        WorkspaceLayout,
+        VISUALIZER_PRESETS, VisualizerMode, VisualizerOptions, WorkspaceLayout,
     };
     /// The message when the active options changed after a draft was taken.
     pub const STALE_DRAFT: &str =
@@ -117,6 +117,7 @@ mod sources;
 #[cfg(test)]
 mod tests;
 mod transport;
+mod visualizer;
 mod wave_scan;
 pub use edit::{ClipSound, EditCommand, TrackSwitch};
 use files::Export;
@@ -125,6 +126,10 @@ pub use library::LibraryView;
 use render_worker::RenderWorker;
 use sources::StretchJob;
 pub use sources::StretchSettings;
+pub use visualizer::{
+    LiveBeatClock, LiveTrackPeaks, SampleClipTag, SampleTrackMap, clean_sample_display_name,
+    sample_category_code,
+};
 use wave_scan::WaveScan;
 pub use wave_scan::WaveScanStatus;
 
@@ -205,6 +210,7 @@ pub struct Session {
     /// The master pedalboard and FX bus settings that mix playback reads as it
     /// plays, with its Clear Tail requests and meter readings.
     master: Arc<MasterControl>,
+    visualizer: visualizer::VisualizerSession,
 }
 
 impl Session {
@@ -266,6 +272,7 @@ impl Session {
             return_gesture: None,
             gesture_gap: GESTURE_GAP,
             master,
+            visualizer: visualizer::VisualizerSession::default(),
         })
     }
     pub fn new(library: Arc<Library>, project: Project) -> Result<Self, String> {
@@ -410,6 +417,7 @@ impl Session {
         self.prepare_ahead();
         self.sync_transport_after_poll();
         self.poll_recording();
+        self.sync_visualizer_transport();
         self.report_priority_failure();
         let busy = self.render_worker.current_revision.is_some()
             || self.stretch_job.is_some()

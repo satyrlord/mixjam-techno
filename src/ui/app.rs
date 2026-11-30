@@ -107,6 +107,7 @@ pub struct MixJamApp {
     /// The mastering pedal open in Mastering Deep Edit, if any.
     pub(super) master_deep_edit: Option<PedalKind>,
     pub(super) album_review: AlbumReviewWindow,
+    pub(super) visualizer: visualizer::VisualizerWindow,
     /// The recording destination and the recorded take's discard.
     pub(super) recording: RecordingState,
     /// The unsaved-changes flow and the typed path prompt.
@@ -298,6 +299,7 @@ impl MixJamApp {
                 open: capture_view.starts_with("album-review"),
                 state: album_review::capture_state(&capture_view),
             },
+            visualizer: visualizer::VisualizerWindow::default(),
             recording: RecordingState {
                 track: capture_recording_track(&capture_view),
                 ..Default::default()
@@ -336,7 +338,7 @@ impl MixJamApp {
     pub(super) fn poll_application(&mut self, ctx: &egui::Context) {
         let recording = self.session.is_recording();
         if let Some(delay) = self.session.poll() {
-            ctx.request_repaint_after(Duration::from_millis(delay));
+            ctx.request_repaint_after(poll_repaint_delay(ctx, self.visualizer.open, delay));
         }
         self.poll_stretch();
         if self.session.take_wave_folder_adopted() {
@@ -454,6 +456,14 @@ impl MixJamApp {
             ctx.request_repaint_after(Duration::from_millis(20));
         }
     }
+}
+
+fn poll_repaint_delay(ctx: &egui::Context, visualizer_open: bool, delay_ms: u64) -> Duration {
+    if !visualizer_open {
+        return Duration::from_millis(delay_ms);
+    }
+    let predicted = ctx.input(|i| i.predicted_dt).clamp(0.0, 0.1);
+    Duration::from_millis(delay_ms.max(45)) + Duration::from_secs_f32(predicted)
 }
 
 fn screenshot_image(ctx: &egui::Context) -> Option<Arc<egui::ColorImage>> {
@@ -697,5 +707,12 @@ impl eframe::App for MixJamApp {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         self.agent_frame(ctx, raw_input);
+    }
+
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        self.commit_visualizer_window();
+        if let Some(gl) = gl {
+            self.visualizer.destroy_party_gl(gl);
+        }
     }
 }

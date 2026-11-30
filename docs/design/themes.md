@@ -7,11 +7,12 @@ theme never changes songs, history, audio, or renders.
 All three themes share one layout: the same control positions, sizes, ranges,
 keyboard order, accessible names, and features. A theme changes only color,
 material, silhouette, and type. Fixed slots, rows, strips, boards, and window
-geometry are the same in every theme. A control can have the size of its
-label, such as a toolbar button. Its width follows the label in the text face
-of the theme. Fira Sans is approximately 6% narrower than Inter, and Barlow
-approximately 9%. Thus such a control, and the controls after it in its row,
-can move a few points to the left.
+geometry are the same in every theme. Dials can have different sizes by
+importance, but each dial has one size in all themes. A control can have the
+size of its label, such as a toolbar button. Its width follows the label in the
+text face of the theme. Fira Sans is approximately 6% narrower than Inter, and
+Barlow approximately 9%. Thus such a control, and the controls after it in its
+row, can move a few points to the left.
 
 `src/ui/theme.rs` owns one set of theme roles:
 
@@ -31,7 +32,7 @@ same for every material.
 
 | Theme | Material | Workspace | Tools and boards | Accent |
 | --- | --- | --- | --- | --- |
-| Studio | Flat matte paint | Graphite `#15171a` / `#1c1f23` | Matte panels, tool accent stripe, and bespoke pedalboard motifs | Lime `#bee860` |
+| Studio | Flat workspace, graphite hardware | Graphite `#15171a` / `#1c1f23` | Graphite hardware panels and bespoke pedalboard motifs | Lime `#bee860` |
 | Aero | Y2K molded plastic, softer gloss | Cobalt `#144084` and navy `#0b2450` | Molded tool plastic and multi-tone stompbox shells | Lime `#96ec5a` |
 | Vintage | Modular anodized metal | Stark rack `#0b0d0c` / `#141815` | Brushed olive-sage plates, bespoke hardware stompboxes, and ivory Mixer | Orange `#f89e3e` |
 
@@ -43,6 +44,17 @@ They have a dark face, a pointer, and a 270-degree value arc in the tool accent
 Pedals and FX units use matte per-unit color motifs and scoped knob caps with
 crisp ink edges.
 Clips are tight tabs.
+
+The tool windows, the boards, the Mixer, and the transport of Studio can have a
+hardware material:
+
+- coated graphite metal panels with a fine grain,
+- spun or coated knobs with a pointer, machined faders, and backlit keys,
+- recessed displays with a bezel and faint glass.
+
+A surface without its hardware material stays flat, as this section describes.
+The arrangement, the Sounds panel, and the Inspector always stay flat, as a
+screen set into the hardware.
 
 **Aero.** Every raised surface is molded plastic:
 
@@ -106,7 +118,8 @@ details. Studio uses flat frames, and Aero uses translucent plastic frames with
 a blue scope. Vintage uses olive-sage anodized plates, slide-handle switches,
 and a phosphor green scope.
 
-**Code-only rendering.** All three themes render chassis, bays, buttons, and
-dials in bounded painter geometry without runtime texture loads for hardware
-skins. A theme change builds the style and fonts once. Only the PNG brand and
-rail icons stay on disk.
+**Code-only rendering.** All three themes paint chassis, bays, buttons, and
+dials in code, as bounded geometry or as textures. Code makes a texture from a
+seed, one time for each size and material, and keeps it. No hardware skin comes
+from a file. A theme change builds the style and fonts once. Only the PNG brand
+and rail icons stay on disk.

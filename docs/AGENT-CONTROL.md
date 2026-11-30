@@ -160,6 +160,18 @@ audio device, as F12 does. It writes `device.wav`, `source.wav`, and
 reply has the `folder` and the `state`. Without audio output, the request fails
 and gives the reason.
 
+## Visualizer
+
+- `visualizer [action=open|close] [mode=analyzer|sample|party]
+  [fullscreen=true|false] [preset=0..7]`: opens, closes, or configures the
+  separate **Visualizer** window and selects preset `0` through `7`.
+- `analyzer`: returns a JSON snapshot (`run`, `frames_analyzed`, `sample_rate`,
+  `frozen`, 1/6-octave `bands`, `max_hold_db`, `fitted_slope_db_per_oct`, and
+  spectral `hints`).
+- `screenshot path=FILE.png [target=main|visualizer]`: captures either the main
+  window (default) or the open **Visualizer** viewport. If the Visualizer is
+  closed or minimized, the request fails and gives the reason.
+
 ## File choices
 
 In agent mode, a file choice opens a **Choose path** modal in the window, instead

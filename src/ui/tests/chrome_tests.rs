@@ -454,6 +454,7 @@ fn every_help_page_has_text_and_every_tool_has_its_page() {
         "Effect Studio",
         "Sample editor",
         "Album Review",
+        "Visualizer",
     ] {
         assert!(
             help::Topic::ALL.iter().any(|topic| topic.name() == tool),

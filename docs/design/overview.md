@@ -24,7 +24,7 @@ In Vintage, every window and board sits on black rack rails with these details:
 - cream silk-screen legends and orange-amber indicators,
 - rotary dials with fluted dark skirts and silver caps.
 
-Studio paints flat matte panels with vivid stompbox colors, and Aero paints
+Studio paints graphite panels with vivid stompbox colors, and Aero paints
 molded plastic shells.
 
 Every theme keeps the tool palette identities, in its own shades:

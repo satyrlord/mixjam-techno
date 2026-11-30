@@ -261,6 +261,7 @@ impl MixJamApp {
             }
             PendingAction::Close => {
                 self.files.allow_close = true;
+                self.close_visualizer_window();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }

@@ -9,65 +9,114 @@ impl MixJamApp {
         ctx: &egui::Context,
         request: Request,
     ) -> Result<Start, String> {
-        Ok(match request {
-            Request::Help => Start::Reply(Body::Help { help: wire::HELP }),
-            Request::State => Start::Reply(Body::State(Box::new(self.agent_state(ctx)))),
+        if let Some(res) = self.agent_read_query(ctx, &request) {
+            return res;
+        }
+        self.agent_side_effect_query(ctx, request)
+    }
+
+    fn agent_read_query(
+        &self,
+        ctx: &egui::Context,
+        request: &Request,
+    ) -> Option<Result<Start, String>> {
+        Some(match request {
+            Request::Help => Ok(Start::Reply(Body::Help { help: wire::HELP })),
+            Request::State => Ok(Start::Reply(Body::State(Box::new(self.agent_state(ctx))))),
             Request::Samples {
                 search,
                 group,
                 library,
                 offset,
                 limit,
-            } => self.agent_samples(&search, group.as_deref(), library, offset, limit)?,
+            } => self.agent_samples(search, group.as_deref(), library.clone(), *offset, *limit),
             Request::Ui {
                 all,
                 window,
                 contains,
-            } => self.agent_ui(ctx, all, window.as_deref(), contains),
-            Request::Libraries => Start::Reply(Body::Libraries {
-                folders: self.session.library().wav_roots().to_vec(),
-                unloaded: wire::unloaded_views(&self.session),
-                max_folders: MAX_LIBRARY_FOLDERS,
-                fallback_bpm: self.libraries.fallback_bpm,
-                scan: wire::busy(&self.session).scan,
-            }),
+            } => Ok(self.agent_ui(ctx, *all, window.as_deref(), contains.clone())),
+            Request::Libraries => Ok(self.agent_libraries_query()),
+            Request::Analyzer => Ok(self.agent_analyzer()),
+            _ => return None,
+        })
+    }
+
+    fn agent_side_effect_query(
+        &mut self,
+        ctx: &egui::Context,
+        request: Request,
+    ) -> Result<Start, String> {
+        match request {
             Request::SetLibraries {
                 folders,
                 fallback_bpm,
-            } => {
-                if let Some(modal) = self.blocking_modal(ctx) {
-                    return Err(format!(
-                        "The library folders cannot change while the {modal} modal is open."
-                    ));
-                }
-                if fallback_bpm
-                    .is_some_and(|bpm| !bpm.is_finite() || !libraries::FALLBACK_BPM.contains(&bpm))
-                {
-                    return Err("The fallback BPM is 1 to 999.".into());
-                }
-                self.try_scan_library_folders(
-                    folders,
-                    fallback_bpm.unwrap_or(self.libraries.fallback_bpm),
-                )?;
-                Start::run(vec![Step::Idle])
-            }
+            } => self.agent_set_libraries(ctx, folders, fallback_bpm),
             // The reviews do not depend on the window, its modal, or the song.
             request @ (Request::Reviews { .. }
             | Request::Review { .. }
             | Request::ReviewTracks { .. }
             | Request::AddReview { .. }
-            | Request::UpdateReview { .. }) => {
-                match wire::album_reply(self.album_review.state.shelf(), &request) {
-                    Some(reply) => Start::Reply(reply?),
-                    None => return Err("That is not an Album Review request.".into()),
-                }
-            }
+            | Request::UpdateReview { .. }) => self.agent_album_query(&request),
             Request::Capture { reason } => {
                 let reason = reason.unwrap_or_else(|| "Saved by an agent".to_owned());
                 let (folder, state) = self.session.save_playback_capture(&reason)?;
-                Start::Reply(Body::Capture { folder, state })
+                Ok(Start::Reply(Body::Capture { folder, state }))
             }
-            _ => return Err("That is not a query request.".into()),
+            _ => Err("That is not a query request.".into()),
+        }
+    }
+
+    fn agent_libraries_query(&self) -> Start {
+        Start::Reply(Body::Libraries {
+            folders: self.session.library().wav_roots().to_vec(),
+            unloaded: wire::unloaded_views(&self.session),
+            max_folders: MAX_LIBRARY_FOLDERS,
+            fallback_bpm: self.libraries.fallback_bpm,
+            scan: wire::busy(&self.session).scan,
+        })
+    }
+
+    fn agent_set_libraries(
+        &mut self,
+        ctx: &egui::Context,
+        folders: Vec<PathBuf>,
+        fallback_bpm: Option<f64>,
+    ) -> Result<Start, String> {
+        if let Some(modal) = self.blocking_modal(ctx) {
+            return Err(format!(
+                "The library folders cannot change while the {modal} modal is open."
+            ));
+        }
+        if fallback_bpm
+            .is_some_and(|bpm| !bpm.is_finite() || !libraries::FALLBACK_BPM.contains(&bpm))
+        {
+            return Err("The fallback BPM is 1 to 999.".into());
+        }
+        self.try_scan_library_folders(
+            folders,
+            fallback_bpm.unwrap_or(self.libraries.fallback_bpm),
+        )?;
+        Ok(Start::run(vec![Step::Idle]))
+    }
+
+    fn agent_album_query(&mut self, request: &Request) -> Result<Start, String> {
+        match wire::album_reply(self.album_review.state.shelf(), request) {
+            Some(reply) => Ok(Start::Reply(reply?)),
+            None => Err("That is not an Album Review request.".into()),
+        }
+    }
+
+    fn agent_analyzer(&self) -> Start {
+        let snap = self.session.visualizer_snapshot();
+        Start::Reply(Body::Analyzer {
+            run: snap.run,
+            frames_analyzed: snap.frames_analyzed,
+            sample_rate: snap.sample_rate,
+            frozen: snap.frozen,
+            bands: snap.bands_sixth_oct.clone(),
+            max_hold_db: snap.max_hold_sixth_oct_db.clone(),
+            fitted_slope_db_per_oct: snap.fitted_slope_db_per_oct,
+            hints: snap.hints.clone(),
         })
     }
 

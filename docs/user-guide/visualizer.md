@@ -1,0 +1,50 @@
+# Visualizer
+
+To open the **Visualizer**, select its button in the **View** group of the tool
+rail, or press `F9`. It has its own window, and it analyzes the live master
+output while playback runs. To close it, press `F9` again in either window.
+
+## Modes and controls
+
+To change the mode, use the top bar or press `1`, `2`, or `3`:
+
+- **1 Analyzer**: a log spectrum (`20 Hz` to `20 kHz`) with a **Live** trace, a
+  filled **Average**, a **Max hold** trace, and a reference line (**Ref**). You
+  can choose `Mid` or `Side`, the smoothing (`1/3`, `1/6`, or `1/12` octave),
+  and the display tilt (`0`, `+3`, or `+4.5 dB/oct`).
+- **2 Sample**: the eight visuals and the controls of Party, with the names of
+  the sounds. A name fades in when its track outputs sound, and fades out when
+  the track is silent. A muted track shows no name.
+- **3 Party**: eight visuals that move with the music (`Orbital Warp` through
+  `Faceted Crystal`). **Auto-advance** changes the visual at a bar line, after
+  8, 16, or 32 bars. **Flash limit** permits a maximum of three full-screen
+  flashes in a second. It is on by default.
+
+**Reset on Play** clears the average and Max hold when playback starts. It is on
+by default. A seek keeps them. When playback stops, the last picture stays.
+
+## Keyboard shortcuts inside Visualizer
+
+- `1`, `2`, `3`: Analyzer, Sample, and Party
+- `Space`: play or pause, if no control has focus
+- `R`: clear the average and Max hold
+- `F`: freeze or unfreeze the Analyzer plot and its advice
+- `[` and `]`: change the visual in Sample and Party. The left and right arrows
+  do the same if no control has focus.
+- `F11` or double-click: fullscreen on or off
+- `Esc`: exit fullscreen. In a window, close the Visualizer.
+- `F9`: close the Visualizer
+
+## Reading spectral advice hints
+
+The **MIX ADVICE** panel shows a maximum of five hints. They compare the measured
+average with the reference line, which falls 4.5 dB in each octave. The smoothing
+and the display tilt do not change them.
+
+- **Resonance**: a narrow peak that stays above the spectrum around it.
+- **Spiky**: a narrow high peak that short hits cause.
+- **Tilt**: the full balance is brighter or darker than the reference.
+- **Buildup**: a range of one octave or more is louder than the rest.
+
+Hints are measurements to help your ear. The Visualizer never changes a fader or
+an EQ.

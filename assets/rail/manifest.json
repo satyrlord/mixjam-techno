@@ -485,6 +485,29 @@
         "size": 20,
         "png_sha256": "fa586b2bae773b88cc9f7505b26a8d0fd3d093990d00e1eff0fe07020c6f3ca8"
       }
+    },
+    {
+      "name": "visualizer",
+      "png_sha256": "641dca9021d46217f992fce23d1ff2165726b9905f031545e21c2ba5dd2691b1",
+      "size": [
+        96,
+        96
+      ],
+      "mode": "RGBA",
+      "visible_pixels": 2526,
+      "opaque_pixels": 1011,
+      "transparent_pixels": 6690,
+      "antialiased_pixels": 1515,
+      "alpha_bounds": [
+        8,
+        8,
+        88,
+        88
+      ],
+      "display": {
+        "size": 20,
+        "png_sha256": "685400fcd43374d45eb0bab719b78af63b0e9daa174f7257c89788d65e672d06"
+      }
     }
   ]
 }

@@ -42,7 +42,8 @@ Read
   ui [all=true window= contains=]   Controls on screen. all=true adds text and
                          disabled controls. window= takes a window or modal title.
                          The reply names the control that has keyboard focus.
-  screenshot path=FILE.png   The reply has pixels_per_point for positions.
+  screenshot path=FILE.png [target=main|visualizer]
+                         The reply has pixels_per_point for positions.
   wait [ms=N | idle=true timeout_ms=N]   idle waits for a scan or export.
 
 Use controls (target is a label from `ui`, or an id such as \"#123\")
@@ -130,6 +131,10 @@ Album Review (reviews of albums and of your own songs, without opening the Album
                          that id, under the same rules.
 
 Other
+  visualizer [action=open|close] [mode=analyzer|sample|party] [fullscreen=true|false] [preset=0..7]
+                         Open, close, or configure the Visualizer window.
+  analyzer               Live master spectrum average (1/6-oct bands), max hold,
+                         fitted tilt, and spectral advice hints.
   capture [reason=]      Save the last 30 seconds that playback sent to the
                          audio device, as F12 does: device.wav, source.wav,
                          and state.json in a new diagnostics/<local time>

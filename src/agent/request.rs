@@ -93,6 +93,8 @@ pub enum Request {
     },
     Screenshot {
         path: PathBuf,
+        #[serde(default, deserialize_with = "optional_text")]
+        target: Option<String>,
     },
     Click {
         #[serde(deserialize_with = "text")]
@@ -275,5 +277,16 @@ pub enum Request {
         #[serde(default, deserialize_with = "optional_text")]
         reason: Option<String>,
     },
+    /// Open, close, switch mode, or toggle fullscreen on the Visualizer window.
+    Visualizer {
+        #[serde(default, deserialize_with = "optional_text")]
+        action: Option<String>,
+        #[serde(default, deserialize_with = "optional_text")]
+        mode: Option<String>,
+        fullscreen: Option<bool>,
+        preset: Option<usize>,
+    },
+    /// Live master spectrum analyzer snapshot and advice hints.
+    Analyzer,
     Quit,
 }

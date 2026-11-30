@@ -6,6 +6,8 @@ mod view;
 use view::*;
 #[path = "ui/actions.rs"]
 mod actions;
+#[path = "ui/visualizer.rs"]
+mod visualizer;
 use actions::*;
 #[path = "ui/agent.rs"]
 mod agent;

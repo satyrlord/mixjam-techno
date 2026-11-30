@@ -163,8 +163,8 @@ fn rail_form(ui: &egui::Ui, names: bool, height: f32) -> RailForm {
 /// leave a 6-point gutter to the chassis edge.
 pub(in super::super) fn rail_button_size(form: RailForm) -> Vec2 {
     match form {
-        RailForm::Names => Vec2::new(68.0, 44.0),
-        RailForm::Compact => Vec2::new(68.0, 36.0),
+        RailForm::Names => Vec2::new(68.0, 42.0),
+        RailForm::Compact => Vec2::new(68.0, 34.0),
         RailForm::Icons => Vec2::new(48.0, 30.0),
     }
 }
@@ -174,14 +174,14 @@ pub(in super::super) fn rail_button_size(form: RailForm) -> Vec2 {
 /// the icon and the name's capitals, the full form five.
 fn rail_name_layout(form: RailForm) -> (f32, f32) {
     if form == RailForm::Compact {
-        (12.0, 2.0)
+        (11.0, 1.5)
     } else {
-        (15.0, 5.0)
+        (14.0, 4.0)
     }
 }
 
 /// The space a compact group's separator takes, the line centred in it.
-const RAIL_COMPACT_GAP: f32 = 12.0;
+const RAIL_COMPACT_GAP: f32 = 10.0;
 /// The height `controls::rail_separator` takes.
 const RAIL_SEPARATOR: f32 = 8.0;
 /// Every tool name's size. A long name is shortened, never shrunk.
@@ -363,7 +363,7 @@ fn rail_heading_galley(ui: &egui::Ui, title: &str) -> Arc<egui::Galley> {
 
 /// More space above a heading than below it: it belongs to its group.
 fn rail_heading_above(first: bool) -> f32 {
-    if first { 4.0 } else { 14.0 }
+    if first { 4.0 } else { 12.0 }
 }
 
 /// The space between a heading and its group's first tool.

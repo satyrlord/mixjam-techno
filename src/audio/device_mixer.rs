@@ -43,12 +43,29 @@ struct Shared {
     ended: AtomicBool,
 }
 
+/// Lock-free read-only cursor into a voice's played sample counter.
+#[derive(Clone)]
+pub(crate) struct PlaybackCursor(Arc<Shared>);
+
+impl PlaybackCursor {
+    pub(crate) fn is_playing(&self) -> bool {
+        !self.0.ended.load(Ordering::Acquire) && !self.0.paused.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn played_frames(&self) -> u64 {
+        self.0.played.load(Ordering::Relaxed)
+    }
+}
+
 /// The window's handle on a playback. Dropping it stops the playback.
 pub(super) struct Playback {
     shared: Arc<Shared>,
 }
 
 impl Playback {
+    pub(super) fn cursor(&self) -> PlaybackCursor {
+        PlaybackCursor(Arc::clone(&self.shared))
+    }
     /// Set the gain, which the callback takes at its next buffer.
     pub(super) fn set_volume(&self, volume: f32) {
         self.shared

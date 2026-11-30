@@ -135,6 +135,7 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 3] {
         lane_height,
         song_folder_mode,
         fixed_song_folder,
+        visualizer: _,
     } = draft;
     let count = |changes: &[bool]| changes.iter().filter(|changed| **changed).count();
     [

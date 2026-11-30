@@ -4,11 +4,11 @@
 //! columns are read from the sound's peak tables once per clip and zoom; each
 //! frame draws only the columns on screen.
 use super::*;
+use mixjam_techno::application::analysis::{
+    ClipEnvelopeKey, WAVE_FLOOR, clip_fade_gain, clip_scaled_peak_range, clip_sound_span,
+};
 use mixjam_techno::application::{Fades, Peaks};
 
-/// The quietest peak a clip's waveform scales up to its full height; quieter
-/// sounds stay small rather than show their noise floor.
-const WAVE_FLOOR: f32 = 0.05;
 /// The shortest band below a clip's name that holds its waveform. A shorter
 /// clip draws the waveform behind the name in a lighter tone instead.
 const WAVE_BAND: f32 = 6.0;
@@ -74,57 +74,33 @@ impl ClipWave {
                 columns: Vec::new(),
             };
         }
-        let length = f64::from(key.length_ticks);
-        let offset = f64::from(key.offset_frames);
-        // The sound runs out before a long clip ends. Reversed, the clip
-        // ends with the sound, so the silence comes first.
-        let sound = ((peaks.frames as f64 - offset).max(0.0) / frames_per_tick).min(length);
-        let (start, end) = if key.reverse {
-            (length - sound, length)
-        } else {
-            (0.0, sound)
+        let env_key = ClipEnvelopeKey {
+            offset_frames: key.offset_frames,
+            length_ticks: key.length_ticks,
+            reverse: key.reverse,
+            fades: key.fades,
         };
+        let (start, end) = clip_sound_span(env_key, peaks.frames, frames_per_tick);
         let first = (start * tick_width).floor() as usize;
         let last = (end * tick_width).ceil() as usize;
         let frames_per_point = frames_per_tick / tick_width;
         let scale = 1.0 / peaks.loudest().max(WAVE_FLOOR);
-        let fade_in = key.fades.fade_in;
-        let fade_out = key.fades.fade_out;
         let columns = (first..last)
             .map(|column| {
                 let from = (column as f64 / tick_width).max(start);
                 let to = ((column + 1) as f64 / tick_width).min(end);
-                let (a, b) = if key.reverse {
-                    (length - to, length - from)
-                } else {
-                    (from, to)
-                };
-                let (low, high) = peaks.range(
-                    offset + a * frames_per_tick,
-                    offset + b * frames_per_tick,
-                    frames_per_point,
-                );
                 // The fade gains at the column's middle, as playback applies
                 // them: the fade in from the clip's start, the fade out to the
                 // sound's end.
-                let middle = (from + to) / 2.0;
-                let mut gain = 1.0;
-                if fade_in.ticks > 0 && middle < f64::from(fade_in.ticks) {
-                    gain *= fade_in
-                        .curve
-                        .gain((middle / f64::from(fade_in.ticks)) as f32);
-                }
-                let out_start = end - f64::from(fade_out.ticks);
-                if fade_out.ticks > 0 && middle > out_start {
-                    gain *= fade_out
-                        .curve
-                        .gain(((end - middle) / f64::from(fade_out.ticks)) as f32);
-                }
-                let gain = gain * scale;
-                [
-                    (low * gain).clamp(-1.0, 1.0),
-                    (high * gain).clamp(-1.0, 1.0),
-                ]
+                let gain = clip_fade_gain(key.fades, end, (from + to) / 2.0) * scale;
+                clip_scaled_peak_range(
+                    env_key,
+                    peaks,
+                    (from, to),
+                    gain,
+                    frames_per_tick,
+                    frames_per_point,
+                )
             })
             .collect();
         Self {

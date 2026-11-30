@@ -17,6 +17,7 @@ impl MixJamApp {
     ) -> Result<Start, String> {
         match request {
             Request::Screenshot { .. }
+            | Request::Visualizer { .. }
             | Request::Click { .. }
             | Request::Set { .. }
             | Request::Key { .. }
@@ -52,6 +53,7 @@ impl MixJamApp {
             | Request::ReviewTracks { .. }
             | Request::AddReview { .. }
             | Request::UpdateReview { .. }
+            | Request::Analyzer
             | Request::Capture { .. } => self.agent_query(ctx, request),
         }
     }

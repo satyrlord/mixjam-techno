@@ -44,8 +44,8 @@ Vintage.
 The rail has two widths:
 
 - With names (the default), it is 84 points wide. Each tool is a 68 by
-  44-point target. The center of its 20-point icon is 15 points below the top.
-  A 10.5-point name under the icon ends 5 points above the bottom.
+  42-point target. The center of its 20-point icon is 14 points below the top.
+  A 10.5-point name under the icon ends 4 points above the bottom.
 - With icons only, it is 64 points wide, with 48 by 30-point targets.
 
 Every name prints at the same size. If a name is too long for that size, the
@@ -65,7 +65,7 @@ target. A key has the bar 2 points inside its border. An accent outline means
 keyboard focus only. The icon of an active tool also takes the accent. Its
 name brightens to Text, as it does under the pointer.
 
-Five groups run from top to bottom:
+Six groups run from top to bottom:
 
 | Group | Tools |
 | --- | --- |
@@ -74,18 +74,19 @@ Five groups run from top to bottom:
 | Mix | Mixer, Mastering, FX returns, Step synth: the boards of the lower panel |
 | Sound | Edit, Stretch, Effects: the windows that write a new sample |
 | Library | Album Review |
+| View | Visualizer |
 
 Edit opens the Sample Editor, Stretch opens the Time Stretcher, and Effects
 opens Effect Studio. With names, each group has an uppercase 10-point muted
-heading with 0.6-point letter spacing. A heading has 14 points of space above
+heading with 0.6-point letter spacing. A heading has 12 points of space above
 it (4 above the first heading) and 6 points below it. With icons only,
 recessed separators divide the groups. The rail holds only the tools. Options
 and All commands start the status bar.
 
 If the window is too short for every tool under its heading, the rail becomes
-compact. The names stay. The targets shrink to 68 by 36 points. The icon
-center is 12 points below the top, and the name is 2 points above the bottom.
-Separators replace the headings, each centered in a 12-point gap. This form
+compact. The names stay. The targets shrink to 68 by 34 points. The icon
+center is 11 points below the top, and the name is 1.5 points above the bottom.
+Separators replace the headings, each centered in a 10-point gap. This form
 fits every tool in a 768-point window. In a shorter window, the rail scrolls
 with the mouse wheel, or to keep the tool with keyboard focus visible. An
 engraved line marks each edge past which more tools lie. The rail icons paint

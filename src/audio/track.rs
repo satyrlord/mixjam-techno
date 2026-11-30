@@ -66,87 +66,141 @@ impl Voice {
     }
 
     /// Add the voice at `level` to `out`, stereo frames from `first_frame`,
-    /// and to `sends` when given.
+    /// and to `sends` when given, returning peak absolute sample amplitude added.
     pub(super) fn add(
         &self,
         first_frame: u64,
         out: &mut [f32],
         mut sends: Option<&mut [f32]>,
         level: &Ramp,
-    ) {
+    ) -> f32 {
         let block_end = first_frame + (out.len() / 2) as u64;
         let from = self.start.max(first_frame);
         let to = self.end.min(block_end);
         if from >= to {
-            return;
+            return 0.0;
         }
-        let source = &*self.source;
-        let source_frames = source.frames() as usize;
-        let source_channels = source.channels as usize;
+        let mut peak = 0.0_f32;
+        let source_channels = self.source.channels as usize;
         let sending = sends.is_some() && self.sends.iter().any(|send| *send > 0.0);
         let fixed_scale = resample::scale(self.step);
         // The band-limited read hears only the clip's slice of its source,
         // as the straight-line read does: a trim cuts the sound before it.
-        let slice = &source.samples
-            [(self.offset_frames as usize * source_channels).min(source.samples.len())..];
+        let slice = &self.source.samples
+            [(self.offset_frames as usize * source_channels).min(self.source.samples.len())..];
         // Under a Pitch lane, the read moves by the lane's clock instead of
         // the frames. Reversed, it reaches the clip's offset at its end.
-        let origin = self.varispeed.as_ref().map(|clock| {
-            if self.reverse {
-                clock.at(self.end - 1)
-            } else {
-                clock.at(self.start)
-            }
-        });
+        let origin = self.varispeed_origin();
         for frame in from..to {
-            let along = match (&self.varispeed, origin) {
-                (Some(clock), Some(origin)) if self.reverse => origin - clock.at(frame),
-                (Some(clock), Some(origin)) => clock.at(frame) - origin,
-                _ if self.reverse => (self.end - 1 - frame) as f64,
-                _ => (frame - self.start) as f64,
-            };
-            let pos = self.offset_frames as f64 + along * self.step;
-            let index = pos.floor() as usize;
-            if index >= source_frames {
+            let Some(read) = self.read_frame_sample(frame, origin, slice, fixed_scale) else {
                 // Reversed, the frames past the source's end come first.
                 if self.reverse {
                     continue;
                 }
                 break;
-            }
-            let read = if self.band_limited {
-                let scale = match &self.varispeed {
-                    Some(clock) => Self::scale_at(clock, self.step, frame),
-                    None => fixed_scale,
-                };
-                resample::read(slice, source_channels, along * self.step, scale)
-            } else {
-                let next = (index + 1).min(source_frames - 1);
-                let fraction = (pos - index as f64) as f32;
-                std::array::from_fn(|ch| {
-                    let ch = ch.min(source_channels - 1);
-                    let a = source.samples[index * source_channels + ch];
-                    let b = source.samples[next * source_channels + ch];
-                    a + (b - a) * fraction
-                })
             };
             let at = (frame - first_frame) as usize;
-            let fade = self.fade(frame);
-            for (channel, channel_gain) in self.channel_gains.iter().enumerate() {
-                let Some(channel_gain) = channel_gain else {
-                    continue;
-                };
-                let ch = if source_channels == 1 { 0 } else { channel };
-                let value = read[ch] * channel_gain * fade * level.at(frame, channel);
-                out[at * 2 + channel] += value;
-                if sending && let Some(sends) = sends.as_deref_mut() {
-                    // A bus at zero gets nothing: its sum stays as it is.
-                    for (bus, send) in self.sends.iter().enumerate() {
-                        if *send > 0.0 {
-                            sends[at * 2 * BUSES + bus * 2 + channel] += value * send;
-                        }
-                    }
-                }
+            let frame_sends = if sending { sends.as_deref_mut() } else { None };
+            let frame_peak = self.mix_frame(frame, at, read, out, frame_sends, level);
+            peak = peak.max(frame_peak);
+        }
+        peak
+    }
+
+    #[inline]
+    fn varispeed_origin(&self) -> Option<f64> {
+        self.varispeed.as_ref().map(|clock| {
+            if self.reverse {
+                clock.at(self.end - 1)
+            } else {
+                clock.at(self.start)
+            }
+        })
+    }
+
+    #[inline]
+    fn frame_along(&self, frame: u64, origin: Option<f64>) -> f64 {
+        match (&self.varispeed, origin) {
+            (Some(clock), Some(origin)) if self.reverse => origin - clock.at(frame),
+            (Some(clock), Some(origin)) => clock.at(frame) - origin,
+            _ if self.reverse => (self.end - 1 - frame) as f64,
+            _ => (frame - self.start) as f64,
+        }
+    }
+
+    #[inline]
+    fn read_frame_sample(
+        &self,
+        frame: u64,
+        origin: Option<f64>,
+        slice: &[f32],
+        fixed_scale: f32,
+    ) -> Option<[f32; 2]> {
+        let source = &*self.source;
+        let source_frames = source.frames() as usize;
+        let source_channels = source.channels as usize;
+        let along = self.frame_along(frame, origin);
+        let pos = self.offset_frames as f64 + along * self.step;
+        let index = pos.floor() as usize;
+        if index >= source_frames {
+            return None;
+        }
+        if self.band_limited {
+            let scale = match &self.varispeed {
+                Some(clock) => Self::scale_at(clock, self.step, frame),
+                None => fixed_scale,
+            };
+            return Some(resample::read(
+                slice,
+                source_channels,
+                along * self.step,
+                scale,
+            ));
+        }
+        let next = (index + 1).min(source_frames - 1);
+        let fraction = (pos - index as f64) as f32;
+        Some(std::array::from_fn(|ch| {
+            let ch = ch.min(source_channels - 1);
+            let a = source.samples[index * source_channels + ch];
+            let b = source.samples[next * source_channels + ch];
+            a + (b - a) * fraction
+        }))
+    }
+
+    #[inline]
+    fn mix_frame(
+        &self,
+        frame: u64,
+        at: usize,
+        read: [f32; 2],
+        out: &mut [f32],
+        mut sends: Option<&mut [f32]>,
+        level: &Ramp,
+    ) -> f32 {
+        let source_channels = self.source.channels as usize;
+        let fade = self.fade(frame);
+        let mut peak = 0.0_f32;
+        for (channel, channel_gain) in self.channel_gains.iter().enumerate() {
+            let Some(channel_gain) = channel_gain else {
+                continue;
+            };
+            let ch = if source_channels == 1 { 0 } else { channel };
+            let value = read[ch] * channel_gain * fade * level.at(frame, channel);
+            peak = peak.max(value.abs());
+            out[at * 2 + channel] += value;
+            if let Some(sends) = sends.as_deref_mut() {
+                self.add_channel_sends(sends, at, channel, value);
+            }
+        }
+        peak
+    }
+
+    #[inline]
+    fn add_channel_sends(&self, sends: &mut [f32], at: usize, channel: usize, value: f32) {
+        // A bus at zero gets nothing: its sum stays as it is.
+        for (bus, send) in self.sends.iter().enumerate() {
+            if *send > 0.0 {
+                sends[at * 2 * BUSES + bus * 2 + channel] += value * send;
             }
         }
     }
@@ -509,8 +563,8 @@ impl TrackChain {
     }
 
     /// Add `count` frames of the track, from `span.start`, to `out` and `sends` at
-    /// frame `offset` of the block. Runs on the audio thread: the buffer is
-    /// on the stack.
+    /// frame `offset` of the block, returning peak absolute sample amplitude added.
+    /// Runs on the audio thread: the buffer is on the stack.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn add(
         &self,
@@ -523,19 +577,21 @@ impl TrackChain {
         drives: &mut [crate::drive::State],
         level: &Ramp,
         duck: Option<(&[f32], &mut crate::ducker::State)>,
-    ) {
+    ) -> f32 {
         let at = span.start;
         let mut buffer = [0.0_f32; Self::CHUNK * 2];
         let buffer = &mut buffer[..count * 2];
         self.shape(span, buffer, level, duck, state, drives);
+        let mut peak = 0.0_f32;
         for (sum, value) in out[offset * 2..(offset + count) * 2]
             .iter_mut()
             .zip(buffer.iter())
         {
+            peak = peak.max(value.abs());
             *sum += value;
         }
         let Some(sends) = sends else {
-            return;
+            return peak;
         };
         // A bus that the track never sends to gets nothing: its sum stays.
         for (bus, send) in self
@@ -552,6 +608,7 @@ impl TrackChain {
                 }
             }
         }
+        peak
     }
 }
 

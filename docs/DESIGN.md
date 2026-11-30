@@ -99,6 +99,16 @@ typography:
     fontSize: "10px"
     fontWeight: 500
     lineHeight: 1.21
+  print:
+    fontFamily: "Barlow Condensed"
+    fontSize: "12px"
+    fontWeight: 600
+    lineHeight: 1.0
+  value:
+    fontFamily: "Cascadia Mono"
+    fontSize: "11px"
+    fontWeight: 400
+    lineHeight: 1.21
 rounded:
   mixer-strip: "1.5px"
   clip: "2px"
@@ -205,13 +215,26 @@ rectangle, accessible name, or control behavior.
 
 Each theme gives the studio a distinct material:
 
-- **Studio** (default) uses flat matte graphite and bright lime accents.
+- **Studio** (default) uses a flat graphite workspace, graphite hardware, and
+  bright lime accents.
 - **Aero** paints molded plastic shells in Y2K style over deep cobalt and navy.
 - **Vintage** pairs dark rack cabinets with brushed olive-sage plates, slotted
   corner screws, amber indicators, and custom 3D stompboxes.
 
 Code painters draw every chassis, dial, and unit motif, plus the ivory and
 graphite Vintage Mixer strips. The brand mark and rail masks use PNGs.
+
+**Studio hardware direction.** The owner approved a hardware look for Studio
+on 2026-11-30. The tool windows, boards, Mixer, and transport become graphite
+instrument panels:
+
+- one lamp at the upper left, with contact shadows under raised parts,
+- spun knobs in three sizes by importance, machined faders, backlit keys,
+- recessed displays with a bezel and faint glass for scopes and values,
+- neutral printed legends, and color only on lit parts.
+
+The arrangement, the Sounds panel, and the Inspector stay flat. The code
+changes one tool at a time, so some Studio surfaces still show the flat style.
 
 **Key Characteristics:**
 
@@ -294,9 +317,15 @@ bypassed states.
 Sounds browser and the Arrangement. Always pair color with a visible name or
 category label.
 
-**The Theme Material Isolation Rule.** Keep Studio flat matte, Aero molded
-plastic, and Vintage brushed metal separate. Tool bodies must ask for theme
-roles or shared painters instead of a theme enum.
+**The Theme Material Isolation Rule.** Keep the three materials separate.
+Studio hardware is coated graphite metal, Aero is molded plastic, and Vintage
+is brushed metal. The Studio workspace stays flat. Tool bodies must ask for
+theme roles or shared painters instead of a theme enum.
+
+**The Lit Color Rule.** On Studio hardware, printed legends and dials are
+neutral. Only a lit part has color: lime for on or active, amber for a warning
+or gain reduction, and coral for record and errors. Do not give a section, a
+group, or a bay its own color.
 
 **The Five-to-One Enamel Contrast Rule.** Every custom pedal face and FX deck
 must keep at least 5:1 text contrast across all silk-screen zones. This rule
@@ -312,6 +341,13 @@ theme.
 
 **Body Font:** Inter Medium (Studio), Fira Sans Medium (Aero), or Barlow Medium
 (Vintage). Inter Medium supplies shared fallback symbols.
+
+**Print Font:** Barlow Condensed SemiBold, uppercase and slightly tracked, for
+legends printed on Studio hardware panels and keys.
+
+**Value Font:** Cascadia Mono Regular for values and names on the dark displays
+of Studio hardware. Bundle it with its license (SIL Open Font License 1.1)
+before code uses it.
 
 Heading faces pin every uppercase title row to a uniform 1.041 em line box.
 Measured rise offsets (`0.1555 em`, `0.176 em`, `0.2162 em`) keep panel
@@ -331,6 +367,8 @@ geometry identical across themes.
 - **Clip / Small / Metadata** (500, 12px / 11px / 10px): Arrangement clip
   names, compact resets, and pedal eyebrows (`8.5px`). Clip names shrink to
   10px below 28pt height.
+- **Print / Value** (600, 12px / 400, 11px): Studio hardware legends and display
+  readouts.
 
 ### Typography rules
 
@@ -393,9 +431,25 @@ bevels.
 ### Depth rules
 
 **The Code-Only Hardware Rule.** Paint every chassis bevel, screw, rotary dial,
-meter, pedal face, and Mixer strip with procedural geometry in `egui`. Use
-prepared artwork only for the brand mark and rail alpha masks. Apply state
-changes immediately.
+meter, pedal face, and Mixer strip in code. Use `egui` geometry, or textures
+that code makes from a seed and keeps. Use prepared artwork only for the brand
+mark and rail alpha masks. Apply state changes immediately.
+
+**The One Lamp Rule.** One lamp at the upper left lights all hardware of a
+theme. Bevels, highlights, and shadows agree with it. A raised control has a
+contact shadow. Parts of one kind can have small seeded differences in gloss,
+but never dust, fingerprints, or scratches in Studio.
+
+**The Display Rule.** A scope or a value readout can be a recessed display with
+a bezel and faint glass. The glass must not decrease the contrast of the text
+below the limits in this document. Several scopes of one tool share one
+display, and the values of one row of dials share one readout strip.
+
+**The Print Rule.** Group hardware controls with printed brackets, engraved
+grooves, and shared displays, not with a box around each group. Do not add
+accent stripes. Do not repeat a word that a group title or a unit already
+gives: the dials under MID are HZ, GAIN, and Q, and a value shows its unit
+once.
 
 ## Shapes
 
@@ -495,8 +549,9 @@ wells accept typed keyboard entry with optional units.
 
 Arrangement lanes support 20pt, 30pt, and 40pt row heights with lane M/S
 switches and a small pan knob. The 108pt-wide Mixer board uses piecewise dB
-faders and compact `Unity`, `Center`, and routing switches. The 512pt-high Step
-synth board displays 1, 2, or 4 bars of 16 steps by 25 visible pitch rows.
+faders, compact `U` (Unity) and `C` (Center) keys, and routing switches. The
+512pt-high Step synth board displays 1, 2, or 4 bars of 16 steps by 25 visible
+pitch rows.
 
 ## Detailed design pages
 
@@ -532,6 +587,8 @@ These pages hold the per-panel chapters and state matrices.
   hardware racks of the lower panel and their Deep Edit windows.
 - [Sound tools and Album Review](design/components-tools.md): Time Stretcher,
   Effect Studio, Sample Editor, Album Review.
+- [Visualizer](design/components-visualizer.md): Analyzer, Sample, and Party
+  window layouts and rules.
 - [Step synth](design/components-step-synth.md): the Step synth board.
 - [Step synth grid, tempo, and actions](design/components-step-synth-controls.md):
   the pitch grid, scale, tempo, voice, and actions.
@@ -549,7 +606,8 @@ These pages hold the per-panel chapters and state matrices.
 - **Do** bound pedal and FX motif borders below the header divider
   (`HEADER + 4pt`, `y = 72`) without a redundant top stripe.
 - **Do** preserve these five owner-accepted compact exceptions:
-  - Mixer `Unity`, `Center`, and rail controls below 24pt.
+  - Mixer `U` (Unity) and `C` (Center) keys, and rail controls below 24pt.
+    The accessible names and tooltips keep the full words.
   - Step synth `14pt` cells on a `16pt` row pitch.
   - Icon-only collapsible rail mode (names stay in tooltips).
   - Both the category menu and the chip row in Sounds.
@@ -557,9 +615,13 @@ These pages hold the per-panel chapters and state matrices.
 
 ### Do not
 
-- **Do not** mix materials across themes. Use no metal bevels or ivory strips in
-  Studio or Aero, and no plastic gloss in Studio.
-- **Do not** resize controls for a single theme.
+- **Do not** mix materials across themes. Use no ivory strips in Studio or Aero,
+  no metal bevels in Aero, and no plastic gloss in Studio.
+- **Do not** resize controls for a single theme. A size by importance (large
+  dials for main values, small dials for trims) applies to all three themes.
+- **Do not** put hardware materials on the arrangement, the Sounds panel, or the
+  Inspector in Studio.
+- **Do not** add dust, fingerprints, scratches, or wear to Studio hardware.
 - **Do not** branch on a theme inside tool bodies or interaction logic. Add
   semantic roles to the theme registry or extend shared painters instead.
 - **Do not** use color as the sole cue for state, selection, or sound category.

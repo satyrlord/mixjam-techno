@@ -54,10 +54,14 @@ enum Step {
     /// Take the keyboard focus from the focused control, unless it is the
     /// control with this id, as a pointer click on another control does.
     Defocus(String),
-    Shoot(PathBuf),
+    Shoot {
+        path: PathBuf,
+        visualizer: bool,
+    },
     Shot {
         path: PathBuf,
         deadline: Instant,
+        visualizer: bool,
     },
     Until {
         at: Instant,
@@ -84,17 +88,25 @@ impl Start {
     }
 }
 
-/// Copies each frame's accessibility tree for the driver.
-struct TreeTap(Tree);
+/// Copies each ROOT frame's accessibility tree for the driver.
+struct TreeTap {
+    tree: Tree,
+    capture: bool,
+}
 
 impl egui::Plugin for TreeTap {
     fn debug_name(&self) -> &'static str {
         "mixjam-agent-tree"
     }
 
+    fn on_end_pass(&mut self, ctx: &egui::Context) {
+        self.capture = ctx.viewport_id() == egui::ViewportId::ROOT;
+    }
+
     fn output_hook(&mut self, output: &mut egui::FullOutput) {
-        if let Some(update) = &output.platform_output.accesskit_update
-            && let Ok(mut tree) = self.0.lock()
+        if self.capture
+            && let Some(update) = &output.platform_output.accesskit_update
+            && let Ok(mut tree) = self.tree.lock()
         {
             *tree = nodes(update);
         }
@@ -226,196 +238,320 @@ impl MixJamApp {
     /// Run before each frame: take requests, and add the input of the request
     /// in progress to the frame.
     pub(super) fn agent_frame(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if input.viewport_id != egui::ViewportId::ROOT {
+            return;
+        }
         let Some(driver) = self.agent.as_mut() else {
             return;
         };
         if !driver.tapped {
-            ctx.add_plugin(TreeTap(driver.tree.clone()));
+            ctx.add_plugin(TreeTap {
+                tree: driver.tree.clone(),
+                capture: true,
+            });
             driver.tapped = true;
         }
         // The platform adapter turns the tree off when no screen reader runs.
         ctx.enable_accesskit();
         let mut job = driver.job.take();
-        loop {
-            let Some(current) = job.as_mut() else {
-                let Some((request, respond)) =
-                    self.agent.as_ref().and_then(|driver| driver.server.next())
-                else {
-                    break;
-                };
-                match self.agent_start(ctx, request) {
-                    Ok(Start::Reply(body)) => respond.send(Ok(body)),
-                    Ok(Start::Run {
-                        steps,
-                        clips,
-                        control,
-                    }) => {
-                        job = Some(Job {
-                            respond,
-                            steps: steps.into(),
-                            clips,
-                            control,
-                        });
-                    }
-                    Err(error) => respond.send(Err(error)),
-                }
-                continue;
-            };
-            // The window closes after this frame. Reply while one still runs.
-            if self.files.allow_close {
-                current.steps.clear();
-            }
-            let Some(step) = current.steps.pop_front() else {
-                if let Some(job) = job.take() {
-                    let outcome = self.agent_outcome(ctx, job.clips, job.control);
-                    job.respond.send(Ok(Body::Done(Box::new(outcome))));
-                }
-                continue;
-            };
-            // Text fields ignore keys while the window is in the background.
-            input.focused = true;
-            let failure = match step {
-                Step::Input(events, held) => {
-                    input.events.extend(events);
-                    if held != egui::Modifiers::NONE {
-                        input.modifiers = held;
-                    }
-                    ctx.request_repaint();
-                    break;
-                }
-                Step::Idle => {
-                    ctx.request_repaint();
-                    break;
-                }
-                Step::Pick { value, known } => {
-                    let options: Vec<UiNode> = self
-                        .agent_nodes(ctx)
-                        .into_iter()
-                        .filter(|node| {
-                            node.clickable && !node.label.is_empty() && !known.contains(&node.id)
-                        })
-                        .collect();
-                    // "160" also selects a choice shown as "160 BPM", when
-                    // only one choice has that word.
-                    let worded = || {
-                        let mut found = options.iter().filter(|node| {
-                            node.label
-                                .split_whitespace()
-                                .any(|word| word.eq_ignore_ascii_case(&value))
-                        });
-                        found.next().filter(|_| found.next().is_none())
-                    };
-                    match options
-                        .iter()
-                        .find(|node| node.label == value)
-                        .or_else(|| {
-                            options
-                                .iter()
-                                .find(|node| node.label.eq_ignore_ascii_case(&value))
-                        })
-                        .or_else(worded)
-                    {
-                        Some(option) => {
-                            current.steps.push_front(action(
-                                option,
-                                accesskit::Action::Click,
-                                None,
-                            ));
-                            continue;
-                        }
-                        None => {
-                            egui::Popup::close_all(ctx);
-                            ctx.request_repaint();
-                            format!(
-                                "This control has no choice \"{value}\". Its choices are: {}.",
-                                options
-                                    .iter()
-                                    .map(|node| node.label.as_str())
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            )
-                        }
-                    }
-                }
-                Step::ClosePopups => {
-                    egui::Popup::close_all(ctx);
-                    continue;
-                }
-                Step::Defocus(keep) => {
-                    ctx.memory_mut(|memory| {
-                        if let Some(focused) = memory.focused()
-                            && format!("#{}", focused.value()) != keep
-                        {
-                            memory.surrender_focus(focused);
-                        }
-                    });
-                    continue;
-                }
-                Step::Shoot(path) => {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
-                        egui::UserData::default(),
-                    ));
-                    current.steps.push_front(Step::Shot {
-                        path,
-                        deadline: Instant::now() + Duration::from_secs(10),
-                    });
-                    ctx.request_repaint();
-                    break;
-                }
-                Step::Shot { path, deadline } => {
-                    let image = input.events.iter().find_map(|event| match event {
-                        egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                        _ => None,
-                    });
-                    let result = match image {
-                        Some(image) => {
-                            capture::write_png(&path, &image).map(|()| Body::Screenshot {
-                                width: image.width(),
-                                height: image.height(),
-                                pixels_per_point: ctx.pixels_per_point(),
-                                path,
-                            })
-                        }
-                        None if Instant::now() > deadline => {
-                            Err("The window did not return a screenshot.".into())
-                        }
-                        None => {
-                            current.steps.push_front(Step::Shot { path, deadline });
-                            ctx.request_repaint();
-                            break;
-                        }
-                    };
-                    if let Some(job) = job.take() {
-                        job.respond.send(result);
-                    }
-                    continue;
-                }
-                Step::Until { at, idle } => {
-                    let busy = self.session.wave_scan().is_some() || self.session.is_exporting();
-                    let now = Instant::now();
-                    if idle && !busy || !idle && now >= at {
-                        ctx.request_repaint();
-                        continue;
-                    }
-                    if idle && now >= at {
-                        "The scan or export did not finish in time. Send wait again.".to_string()
-                    } else {
-                        current.steps.push_front(Step::Until { at, idle });
-                        ctx.request_repaint_after(if idle {
-                            Duration::from_millis(50)
-                        } else {
-                            at - now
-                        });
-                        break;
-                    }
-                }
-            };
-            if let Some(job) = job.take() {
-                job.respond.send(Err(failure));
-            }
-        }
+        while self.run_next_agent_iteration(ctx, input, &mut job) {}
         if let Some(driver) = self.agent.as_mut() {
             driver.job = job;
+        }
+    }
+
+    pub(super) fn agent_keep_alive(&self, ctx: &egui::Context) {
+        if self
+            .agent
+            .as_ref()
+            .is_some_and(|driver| driver.job.is_some())
+        {
+            let predicted = ctx.input(|i| i.predicted_dt).clamp(0.0, 0.1);
+            ctx.request_repaint_after_for(
+                Duration::from_secs_f32(predicted + 0.016),
+                egui::ViewportId::ROOT,
+            );
+        }
+    }
+
+    fn run_next_agent_iteration(
+        &mut self,
+        ctx: &egui::Context,
+        input: &mut egui::RawInput,
+        job: &mut Option<Job>,
+    ) -> bool {
+        let Some(mut current) = job.take() else {
+            *job = self.start_next_agent_job(ctx);
+            return job.is_some();
+        };
+        // The window closes after this frame. Reply while one still runs.
+        if self.files.allow_close {
+            current.steps.clear();
+        }
+        let Some(step) = current.steps.pop_front() else {
+            let outcome = self.agent_outcome(ctx, current.clips, current.control);
+            current.respond.send(Ok(Body::Done(Box::new(outcome))));
+            return true;
+        };
+        // Text fields ignore keys while the window is in the background.
+        input.focused = true;
+        match self.advance_agent_step(ctx, input, &mut current.steps, step) {
+            StepFlow::Continue => {
+                *job = Some(current);
+                true
+            }
+            StepFlow::Break => {
+                *job = Some(current);
+                false
+            }
+            StepFlow::Reply(result) => {
+                current.respond.send(*result);
+                true
+            }
+        }
+    }
+
+    fn start_next_agent_job(&mut self, ctx: &egui::Context) -> Option<Job> {
+        loop {
+            let (request, respond) = self.agent.as_ref()?.server.next()?;
+            match self.agent_start(ctx, request) {
+                Ok(Start::Reply(body)) => respond.send(Ok(body)),
+                Ok(Start::Run {
+                    steps,
+                    clips,
+                    control,
+                }) => {
+                    return Some(Job {
+                        respond,
+                        steps: steps.into(),
+                        clips,
+                        control,
+                    });
+                }
+                Err(error) => respond.send(Err(error)),
+            }
+        }
+    }
+
+    fn advance_agent_step(
+        &mut self,
+        ctx: &egui::Context,
+        input: &mut egui::RawInput,
+        steps: &mut VecDeque<Step>,
+        step: Step,
+    ) -> StepFlow {
+        match step {
+            Step::Input(events, held) => {
+                input.events.extend(events);
+                if held != egui::Modifiers::NONE {
+                    input.modifiers = held;
+                }
+                ctx.request_repaint();
+                StepFlow::Break
+            }
+            Step::Idle => {
+                ctx.request_repaint();
+                StepFlow::Break
+            }
+            Step::Pick { value, known } => self.step_pick(ctx, &value, &known, steps),
+            Step::ClosePopups | Step::Defocus(..) => self.advance_simple_step(ctx, step),
+            Step::Shoot { path, visualizer } => {
+                self.begin_shot_step(ctx, path, visualizer, steps);
+                StepFlow::Break
+            }
+            Step::Shot {
+                path,
+                deadline,
+                visualizer,
+            } => self.complete_shot_step(ctx, input, &path, deadline, visualizer, steps),
+            Step::Until { at, idle } => self.step_until(ctx, at, idle, steps),
+        }
+    }
+
+    fn advance_simple_step(&self, ctx: &egui::Context, step: Step) -> StepFlow {
+        match step {
+            Step::ClosePopups => egui::Popup::close_all(ctx),
+            Step::Defocus(keep) => defocus_other(ctx, &keep),
+            _ => {}
+        }
+        StepFlow::Continue
+    }
+
+    fn step_pick(
+        &self,
+        ctx: &egui::Context,
+        value: &str,
+        known: &BTreeSet<String>,
+        steps: &mut VecDeque<Step>,
+    ) -> StepFlow {
+        let options: Vec<UiNode> = self
+            .agent_nodes(ctx)
+            .into_iter()
+            .filter(|node| node.clickable && !node.label.is_empty() && !known.contains(&node.id))
+            .collect();
+        match find_pick_option(&options, value) {
+            Some(option) => {
+                steps.push_front(action(option, accesskit::Action::Click, None));
+                StepFlow::Continue
+            }
+            None => {
+                egui::Popup::close_all(ctx);
+                ctx.request_repaint();
+                let choices = options
+                    .iter()
+                    .map(|node| node.label.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                StepFlow::Reply(Box::new(Err(format!(
+                    "This control has no choice \"{value}\". Its choices are: {choices}."
+                ))))
+            }
+        }
+    }
+
+    fn begin_shot_step(
+        &mut self,
+        ctx: &egui::Context,
+        path: PathBuf,
+        visualizer: bool,
+        steps: &mut VecDeque<Step>,
+    ) {
+        if visualizer {
+            self.request_visualizer_screenshot(ctx);
+        } else {
+            ctx.send_viewport_cmd_to(
+                egui::ViewportId::ROOT,
+                egui::ViewportCommand::Screenshot(egui::UserData::default()),
+            );
+        }
+        steps.push_front(Step::Shot {
+            path,
+            deadline: Instant::now() + Duration::from_secs(10),
+            visualizer,
+        });
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
+
+    fn complete_shot_step(
+        &self,
+        ctx: &egui::Context,
+        input: &egui::RawInput,
+        path: &Path,
+        deadline: Instant,
+        visualizer: bool,
+        steps: &mut VecDeque<Step>,
+    ) -> StepFlow {
+        let image = if visualizer {
+            self.take_visualizer_screenshot()
+        } else {
+            input.events.iter().find_map(|event| match event {
+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                _ => None,
+            })
+        };
+        if let Some(result) = finish_shot_step(
+            image,
+            path,
+            ctx.pixels_per_point(),
+            deadline,
+            visualizer,
+            steps,
+        ) {
+            return StepFlow::Reply(Box::new(result));
+        }
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        StepFlow::Break
+    }
+
+    fn step_until(
+        &self,
+        ctx: &egui::Context,
+        at: Instant,
+        idle: bool,
+        steps: &mut VecDeque<Step>,
+    ) -> StepFlow {
+        let busy = self.session.wave_scan().is_some() || self.session.is_exporting();
+        let now = Instant::now();
+        if (idle && !busy) || (!idle && now >= at) {
+            ctx.request_repaint();
+            return StepFlow::Continue;
+        }
+        if idle && now >= at {
+            return StepFlow::Reply(Box::new(Err(
+                "The scan or export did not finish in time. Send wait again.".to_string(),
+            )));
+        }
+        steps.push_front(Step::Until { at, idle });
+        ctx.request_repaint_after(if idle {
+            Duration::from_millis(50)
+        } else {
+            at - now
+        });
+        StepFlow::Break
+    }
+}
+
+enum StepFlow {
+    Continue,
+    Break,
+    Reply(Box<Result<Body, String>>),
+}
+
+fn defocus_other(ctx: &egui::Context, keep: &str) {
+    ctx.memory_mut(|memory| {
+        if let Some(focused) = memory.focused()
+            && format!("#{}", focused.value()) != keep
+        {
+            memory.surrender_focus(focused);
+        }
+    });
+}
+
+fn find_pick_option<'a>(options: &'a [UiNode], value: &str) -> Option<&'a UiNode> {
+    let worded = || {
+        let mut found = options.iter().filter(|node| {
+            node.label
+                .split_whitespace()
+                .any(|word| word.eq_ignore_ascii_case(value))
+        });
+        found.next().filter(|_| found.next().is_none())
+    };
+    options
+        .iter()
+        .find(|node| node.label == value)
+        .or_else(|| {
+            options
+                .iter()
+                .find(|node| node.label.eq_ignore_ascii_case(value))
+        })
+        .or_else(worded)
+}
+
+fn finish_shot_step(
+    image: Option<Arc<egui::ColorImage>>,
+    path: &Path,
+    pixels_per_point: f32,
+    deadline: Instant,
+    visualizer: bool,
+    steps: &mut VecDeque<Step>,
+) -> Option<Result<Body, String>> {
+    match image {
+        Some(image) => Some(capture::write_png(path, &image).map(|()| Body::Screenshot {
+            width: image.width(),
+            height: image.height(),
+            pixels_per_point,
+            path: path.to_path_buf(),
+        })),
+        None if Instant::now() > deadline => {
+            Some(Err("The window did not return a screenshot.".into()))
+        }
+        None => {
+            steps.push_front(Step::Shot {
+                path: path.to_path_buf(),
+                deadline,
+                visualizer,
+            });
+            None
         }
     }
 }

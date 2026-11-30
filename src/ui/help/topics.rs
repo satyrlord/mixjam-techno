@@ -2,7 +2,7 @@
 //! its palette, and its content.
 use super::content::{
     ALBUM_REVIEW, ARRANGE, AUTOMATION, Block, EFFECTS, FX_RETURNS, MASTERING, MIXER, RECORDING,
-    SAMPLE_EDITOR, SHORTCUTS, STEP_SYNTH, STRETCH, WORKSPACE,
+    SAMPLE_EDITOR, SHORTCUTS, STEP_SYNTH, STRETCH, VISUALIZER, WORKSPACE,
 };
 use super::*;
 
@@ -23,41 +23,41 @@ pub(in super::super) enum Topic {
     StepSynth,
     SampleEditor,
     AlbumReview,
+    Visualizer,
 }
 
+/// Each page in the order of the list, with its name and its content.
+const PAGES: [(Topic, &str, &[Block]); 14] = [
+    (Topic::Shortcuts, "Shortcuts", SHORTCUTS),
+    (Topic::Arrange, "Arrange", ARRANGE),
+    (Topic::Automation, "Automation", AUTOMATION),
+    (Topic::Recording, "Recording", RECORDING),
+    (Topic::Mixer, "Mixer", MIXER),
+    (Topic::Mastering, "Mastering", MASTERING),
+    (Topic::FxReturns, "FX returns", FX_RETURNS),
+    (Topic::Workspace, "Workspace", WORKSPACE),
+    (Topic::Stretch, "Time Stretcher", STRETCH),
+    (Topic::Effects, "Effect Studio", EFFECTS),
+    (Topic::StepSynth, "Step synth", STEP_SYNTH),
+    (Topic::SampleEditor, "Sample editor", SAMPLE_EDITOR),
+    (Topic::AlbumReview, "Album Review", ALBUM_REVIEW),
+    (Topic::Visualizer, "Visualizer", VISUALIZER),
+];
+
 impl Topic {
-    pub(in super::super) const ALL: [Topic; 13] = [
-        Topic::Shortcuts,
-        Topic::Arrange,
-        Topic::Automation,
-        Topic::Recording,
-        Topic::Mixer,
-        Topic::Mastering,
-        Topic::FxReturns,
-        Topic::Workspace,
-        Topic::Stretch,
-        Topic::Effects,
-        Topic::StepSynth,
-        Topic::SampleEditor,
-        Topic::AlbumReview,
-    ];
+    pub(in super::super) const ALL: [Topic; PAGES.len()] = {
+        let mut all = [Topic::Shortcuts; PAGES.len()];
+        let mut row = 0;
+        while row < all.len() {
+            all[row] = PAGES[row].0;
+            assert!(all[row] as usize == row, "each page has its own row");
+            row += 1;
+        }
+        all
+    };
 
     pub(in super::super) fn name(self) -> &'static str {
-        match self {
-            Topic::Shortcuts => "Shortcuts",
-            Topic::Arrange => "Arrange",
-            Topic::Automation => "Automation",
-            Topic::Recording => "Recording",
-            Topic::Mixer => "Mixer",
-            Topic::Mastering => "Mastering",
-            Topic::FxReturns => "FX returns",
-            Topic::Workspace => "Workspace",
-            Topic::Stretch => "Time Stretcher",
-            Topic::Effects => "Effect Studio",
-            Topic::StepSynth => "Step synth",
-            Topic::SampleEditor => "Sample editor",
-            Topic::AlbumReview => "Album Review",
-        }
+        PAGES[self as usize].1
     }
 
     /// The page's own window, which the `?` of its tool or board opens.
@@ -97,21 +97,7 @@ impl Topic {
     }
 
     pub(super) fn blocks(self) -> &'static [Block] {
-        match self {
-            Topic::Shortcuts => SHORTCUTS,
-            Topic::Arrange => ARRANGE,
-            Topic::Automation => AUTOMATION,
-            Topic::Recording => RECORDING,
-            Topic::Mixer => MIXER,
-            Topic::Mastering => MASTERING,
-            Topic::FxReturns => FX_RETURNS,
-            Topic::Workspace => WORKSPACE,
-            Topic::Stretch => STRETCH,
-            Topic::Effects => EFFECTS,
-            Topic::StepSynth => STEP_SYNTH,
-            Topic::SampleEditor => SAMPLE_EDITOR,
-            Topic::AlbumReview => ALBUM_REVIEW,
-        }
+        PAGES[self as usize].2
     }
 
     /// Every line of the page, in order.

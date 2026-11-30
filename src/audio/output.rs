@@ -514,6 +514,10 @@ impl Output {
         self.fallback_reason.as_deref()
     }
 
+    pub(crate) fn flight(&self) -> Arc<flight::Flight> {
+        Arc::clone(&self.flight)
+    }
+
     pub(crate) fn status(&self) -> String {
         if self.failed() {
             return "The audio output was lost. Start playback again to reopen it.".into();

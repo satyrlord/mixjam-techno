@@ -73,6 +73,65 @@ fn track_reduction_meters_follow_the_playing_mix() {
 }
 
 #[test]
+fn live_track_peaks_measure_voices_and_chains_and_clear_on_reset() {
+    let mut editor = crate::engine::Editor::new(Project::default());
+    editor.place(1, 0, 0, 256).unwrap();
+    editor.place(2, 1, 0, 256).unwrap();
+    let mut project = editor.project().clone();
+    project.master_gain = 0.5;
+    // Track 0 uses a direct Voice (no chain processing); track 1 uses a TrackChain.
+    project.tracks[1].eq.on = true;
+    project.tracks[1].eq.low_db = 0.0;
+    let samples = HashMap::from([(1, steady(4096)), (2, tone(220.0))]);
+    let live = MasterControl::new(&project.master);
+    live.set_levels(&project);
+    let mix = mix_with_samples(&project, &samples).unwrap();
+    let mut output = vec![0.0; 2048];
+    let mut state = RenderState {
+        live: Some(live.clone()),
+        ..Default::default()
+    };
+    mix.read_block(0, &mut output, None, &mut state);
+    let peaks = live.track_peaks();
+    assert!((peaks[0] - 0.5).abs() < 0.05, "voice peak: {}", peaks[0]);
+    assert!(peaks[1] > 0.35, "chain peak: {}", peaks[1]);
+    assert_eq!(peaks[2], 0.0);
+
+    live.reset_compressors();
+    mix.read_block(1024, &mut output, None, &mut state);
+    assert_eq!(live.track_peaks(), [0.0; crate::engine::TRACK_COUNT]);
+}
+
+#[test]
+fn live_track_peaks_clear_when_the_playback_source_ends_the_song() {
+    let mut editor = crate::engine::Editor::new(Project::default());
+    editor.place(1, 0, 0, 256).unwrap();
+    let mut project = editor.project().clone();
+    project.master_gain = 0.5;
+    // The sound is longer than the clip, so it still plays in the last block.
+    let samples = HashMap::from([(1, steady(100_000))]);
+    let live = MasterControl::new(&project.master);
+    live.set_levels(&project);
+    let mix: Arc<dyn Frames> = Arc::new(mix_with_samples(&project, &samples).unwrap());
+    let total = mix.frames();
+    let mut playback = PlaybackSource::new(mix, 0, None, Some(live.clone()));
+    // No epoch change happens in this test: only the source can clear them.
+    let epoch = live.compressor_epoch();
+    assert_eq!(playback.state.compressor_epoch, Some(epoch));
+
+    while playback.frame < total {
+        assert!(playback.fill());
+    }
+    let peaks = live.track_peaks();
+    assert!(peaks[0] > 0.1, "peak of the last song block: {}", peaks[0]);
+
+    // The song has ended: the source reads on to its end and clears them.
+    while playback.fill() {}
+    assert_eq!(live.compressor_epoch(), epoch);
+    assert_eq!(live.track_peaks(), [0.0; crate::engine::TRACK_COUNT]);
+}
+
+#[test]
 fn a_track_whose_eq_is_off_renders_exactly_as_before() {
     let mut editor = crate::engine::Editor::new(Project::default());
     editor.place(1, 0, 0, 256).unwrap();

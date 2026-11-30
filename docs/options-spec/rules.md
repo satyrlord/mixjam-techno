@@ -143,6 +143,9 @@ Stored fields:
   `30px`.
 - `songFolderMode`
 - `fixedSongFolder`
+- `visualizer`: the modes, analysis choices, and window place of the
+  [Visualizer](../user-guide/visualizer.md). They change in its window, not in
+  an Options draft. A schema 1 file without it loads the defaults.
 
 Do not store transient drafts or the current playback state. Before a later
 change to this schema, add migration tests.

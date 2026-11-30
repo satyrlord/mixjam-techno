@@ -45,6 +45,22 @@ fn every_rail_tool_panel_switch_and_lane_is_a_command() {
     assert_eq!(names.len(), all.len(), "Each command has its own name");
 }
 
+/// The platform turns Ctrl+C, Ctrl+X and Ctrl+V into clipboard events, with
+/// Shift too, and the app gets no key press.
+#[test]
+fn no_command_has_a_clipboard_shortcut() {
+    for command in commands::Command::all() {
+        let Some(shortcut) = command.shortcut() else {
+            continue;
+        };
+        for key in ["C", "X", "V"] {
+            for clipboard in [format!("Ctrl+{key}"), format!("Ctrl+Shift+{key}")] {
+                assert_ne!(shortcut, clipboard, "{command:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn ctrl_k_lists_every_command_in_groups_filters_and_runs_on_enter() {
     use mixjam_techno::application::automation::Lane;

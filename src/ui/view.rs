@@ -378,6 +378,8 @@ impl MixJamApp {
         self.sample_conflicts_dialog(ctx);
         self.path_prompt_dialog(ctx);
         name_open_menus(ctx);
+        self.draw_visualizer(ctx);
+        self.agent_keep_alive(ctx);
         self.capture(ctx);
     }
 }

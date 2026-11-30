@@ -338,3 +338,108 @@ fn fixed_song_folder_falls_back_without_forgetting_configured_path() {
             .unwrap()
     );
 }
+
+#[test]
+fn visualizer_options_do_not_stale_or_clobber_options_dialog_apply() {
+    let root = manual_fixture_dir();
+    let mut session = fixture().with_settings_root(root.clone());
+    let expected_rev = session.options_revision();
+    let mut draft = session.options().clone();
+    draft.show_tooltips = !draft.show_tooltips;
+
+    let mut vis = session.options().visualizer.clone();
+    vis.mode = crate::options::VisualizerMode::Party;
+    vis.party_preset = 5;
+    session.remember_visualizer_options(vis).unwrap();
+    assert_eq!(session.options_revision(), expected_rev);
+
+    assert!(
+        session
+            .apply_options(draft.clone(), expected_rev, false)
+            .unwrap()
+    );
+    assert_eq!(session.options().show_tooltips, draft.show_tooltips);
+    assert_eq!(
+        session.options().visualizer.mode,
+        crate::options::VisualizerMode::Party
+    );
+    assert_eq!(session.options().visualizer.party_preset, 5);
+}
+
+#[test]
+fn visualizer_options_last_for_the_session_when_the_write_fails() {
+    let root = manual_fixture_dir();
+    let mut session = fixture().with_settings_root(root.clone());
+    // A folder in the place of the file makes the write fail.
+    std::fs::create_dir(root.join("options.json")).unwrap();
+    session.options_invalid = false;
+    let visualizer = crate::options::VisualizerOptions {
+        party_preset: 3,
+        ..Default::default()
+    };
+    let error = session
+        .remember_visualizer_options(visualizer.clone())
+        .unwrap_err();
+    assert!(error.starts_with("Cannot save options"), "{error}");
+    assert_eq!(session.options().visualizer, visualizer);
+
+    // The next change saves both.
+    std::fs::remove_dir(root.join("options.json")).unwrap();
+    let mut next = visualizer.clone();
+    next.flash_limit = false;
+    session.remember_visualizer_options(next.clone()).unwrap();
+    let saved = crate::options::load(&root);
+    assert_eq!(saved.values.visualizer, next);
+}
+
+#[test]
+fn a_seek_keeps_the_run_only_when_the_mix_was_playing() {
+    // This session has no audio output, so a seek that plays stops at the
+    // error and leaves the flag as the seek set it.
+    let mut session = fixture();
+    assert!(session.player.is_none());
+    session.visualizer.preserve_run = true;
+    session.wants_playback = false;
+    session.seek(10);
+    assert_eq!(session.cursor_tick, 10);
+    assert!(!session.visualizer.preserve_run);
+
+    session.visualizer.preserve_run = false;
+    session.wants_playback = true;
+    session.seek(20);
+    assert_eq!(session.cursor_tick, 20);
+    assert!(session.visualizer.preserve_run);
+}
+
+#[test]
+fn a_seek_that_does_not_play_does_not_keep_the_next_run() {
+    let mut session = fixture();
+    session.visualizer.preserve_run = true;
+    session.stop();
+    assert!(!session.visualizer.preserve_run);
+
+    session.visualizer.preserve_run = true;
+    session.pause();
+    assert!(!session.visualizer.preserve_run);
+
+    // The render that the seek waits for fails.
+    let (sender, _requests) = mpsc::channel();
+    let (results, receiver) = mpsc::channel();
+    session.render_worker = RenderWorker {
+        sender,
+        receiver,
+        deferred_error: None,
+        current_revision: Some(session.revision),
+        pending: None,
+    };
+    session.wants_playback = true;
+    session.visualizer.preserve_run = true;
+    results
+        .send(RenderResult {
+            revision: session.revision,
+            mix: Err("No audio.".into()),
+        })
+        .unwrap();
+    session.poll_render();
+    assert!(!session.visualizer.preserve_run && !session.wants_playback);
+}

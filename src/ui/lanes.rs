@@ -15,15 +15,7 @@ pub(super) const PAN_X: f32 = 178.0;
 
 /// A sound's family: its name without the number that tells it from its
 /// siblings, so "deep chord 3" and "deep chord 12" are both "deep chord".
-pub(super) fn sound_family(name: &str) -> &str {
-    let name = name.trim();
-    let family = name.trim_end_matches(|c: char| c.is_ascii_digit());
-    if family.len() == name.len() {
-        return name;
-    }
-    let family = family.trim_end_matches([' ', '-', '_', '.', '#']);
-    if family.is_empty() { name } else { family }
-}
+pub(super) use mixjam_techno::application::analysis::sound_family;
 
 /// The sound of each track's first clip, the earliest and then the oldest,
 /// in one pass over the song.

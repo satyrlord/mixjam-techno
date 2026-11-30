@@ -596,3 +596,53 @@ fn a_complete_key_line_has_one_deadline_and_keeps_buffered_request_bytes() {
     reader.read_line(&mut request).unwrap();
     assert_eq!(request, "request\n");
 }
+
+#[test]
+fn visualizer_analyzer_and_screenshot_target_requests_parse_and_encode() {
+    let parse =
+        |words: &[&str]| serde_json::from_str::<Request>(&request_line(&strings(words)).unwrap());
+    assert_eq!(
+        parse(&[
+            "visualizer",
+            "action=open",
+            "mode=analyzer",
+            "fullscreen=true",
+            "preset=3"
+        ])
+        .unwrap(),
+        Request::Visualizer {
+            action: Some("open".into()),
+            mode: Some("analyzer".into()),
+            fullscreen: Some(true),
+            preset: Some(3),
+        }
+    );
+    assert_eq!(parse(&["analyzer"]).unwrap(), Request::Analyzer);
+    assert_eq!(
+        parse(&["screenshot", "path=D:/shots/vis.png", "target=visualizer"]).unwrap(),
+        Request::Screenshot {
+            path: PathBuf::from("D:/shots/vis.png"),
+            target: Some("visualizer".into()),
+        }
+    );
+    assert!(HELP.contains("visualizer [action=open|close]"));
+    assert!(HELP.contains("screenshot path=FILE.png [target=main|visualizer]"));
+    let reply = serde_json::to_value(Body::Analyzer {
+        run: 3,
+        frames_analyzed: 12,
+        sample_rate: 44_100,
+        frozen: false,
+        bands: vec![crate::analysis::OctaveBand {
+            center_hz: 1000.0,
+            db: -24.0,
+        }],
+        max_hold_db: vec![-12.0; 6],
+        fitted_slope_db_per_oct: -4.5,
+        hints: Vec::new(),
+    })
+    .unwrap();
+    assert_eq!(reply["run"], 3);
+    assert_eq!(reply["frames_analyzed"], 12);
+    assert_eq!(reply["sample_rate"], 44_100);
+    assert_eq!(reply["fitted_slope_db_per_oct"], -4.5);
+}

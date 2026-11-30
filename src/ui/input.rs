@@ -216,6 +216,7 @@ impl MixJamApp {
         for (key, command) in [
             (egui::Key::S, save),
             (egui::Key::N, Command::New),
+            (egui::Key::O, Command::Open),
             (egui::Key::A, Command::SelectAll),
             (egui::Key::D, Command::Duplicate),
         ] {
@@ -234,12 +235,12 @@ impl MixJamApp {
                 self.run_command(commands::Command::Help, ctx);
             }
         }
+        if plain_key(ctx, egui::Key::F9) {
+            self.run_command(commands::Command::Visualizer, ctx);
+        }
         // F maximises the score or restores it; typing already returned.
         if plain_key(ctx, egui::Key::F) {
             self.run_command(commands::Command::Maximise, ctx);
-        }
-        if ctx.input(|i| i.modifiers.command) && pressed_once(ctx, egui::Key::O) {
-            self.run_command(commands::Command::Open, ctx);
         }
         self.cancel_score_gesture_on_escape(ctx, transport);
     }
@@ -307,7 +308,7 @@ fn history_key(ctx: &egui::Context) -> Option<bool> {
     })
 }
 
-fn plain_key(ctx: &egui::Context, key: egui::Key) -> bool {
+pub(super) fn plain_key(ctx: &egui::Context, key: egui::Key) -> bool {
     ctx.input(|i| i.modifiers.is_none()) && !egui::Popup::is_any_open(ctx) && pressed_once(ctx, key)
 }
 

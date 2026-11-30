@@ -99,6 +99,7 @@ impl MixJamApp {
             (self.sample_edit.open, "Sample editor"),
             (self.stretch.open, "Time Stretcher"),
             (self.album_review.open, album_review::TITLE),
+            (self.visualizer.open, "Visualizer"),
             (
                 self.session.has_recorded_take() && !self.session.is_recording(),
                 "Recorded take",

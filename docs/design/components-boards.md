@@ -93,12 +93,12 @@ interpolate in dB. Thus 72% of the travel serves -24 through +12 dB. The scale
 marks useful values and does not spread very quiet settings over most of the
 rail. Its labels are +12, 0, −12, −24, and −inf, with the minus sign U+2212
 and no tick marks. A tick before a minus sign reads as a second minus. The 0
-label sits left of the rail, beside the Unity button. These knots record the
+label sits left of the rail, beside the Unity key. These knots record the
 current implementation, not a universal DAW taper.
 
 ### Strip controls
 
-The small Unity button is at the 0 dB gain mark. The small Center button
+The small Unity key (`U`) is at the 0 dB gain mark. The small Center key (`C`)
 resets pan at the midpoint of its rail. A separate slashed-circle button
 reverses the polarity of both channels. Amber means inverted, and its checked
 state has a name. Polarity stays independent of gain and pan, even at silence.
@@ -167,7 +167,12 @@ and shading of the material. Disabled controls tell why they are not available.
 Keep accessible names, numeric values, ranges, selected states, and keyboard
 actions.
 
-Rotaries share 150 logical points of drag travel for the full range.
+Dials have up to three sizes by importance: large (40 to 44 points) for the
+main values of a bay, medium (28 to 30 points), and small (16 points) for trims
+and Mixer sends. The sizes are the same in all themes.
+
+Rotaries share 150 logical points of drag travel for the full range, at every
+size.
 Accumulate the unrounded movement. Apply the Shift fine adjustment only to new
 movement. Stop the change of a value when the pointer stops. Use each wheel
 event once. Keep reset, exact entry, arrow keys, Home/End, and accessible

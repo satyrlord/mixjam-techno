@@ -51,3 +51,4 @@ mod stretch_status_tests;
 mod stretch_tests;
 mod tab_order_tests;
 mod transport_tests;
+mod visualizer_tests;

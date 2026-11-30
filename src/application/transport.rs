@@ -99,7 +99,7 @@ impl Session {
             if self.requested_revision != Some(self.revision)
                 && let Err(error) = self.request_render()
             {
-                self.wants_playback = false;
+                self.drop_playback_request();
                 self.error(error);
                 return;
             }
@@ -140,9 +140,16 @@ impl Session {
     }
 
     pub(super) fn cancel_playback_request(&mut self) {
-        self.wants_playback = false;
+        self.drop_playback_request();
         self.render_worker.cancel_pending();
         self.requested_revision = None;
+    }
+
+    /// Playback does not start. The next Play is a run of its own, also after
+    /// a seek that did not play.
+    fn drop_playback_request(&mut self) {
+        self.wants_playback = false;
+        self.visualizer.preserve_run = false;
     }
 
     fn apply_playback_buffer(&mut self) {
@@ -168,10 +175,11 @@ impl Session {
                 self.previewing = false;
                 self.preview_revision = self.preview_revision.wrapping_add(1);
                 self.seek_pending = false;
+                self.sync_visualizer_transport();
                 self.message("Playing mix.");
             }
             Err(error) => {
-                self.wants_playback = false;
+                self.drop_playback_request();
                 self.error(format!("Cannot start audio: {error}"));
             }
         }
@@ -207,7 +215,7 @@ impl Session {
             Err(error) => {
                 self.failed_revision = Some(result.revision);
                 if self.wants_playback {
-                    self.wants_playback = false;
+                    self.drop_playback_request();
                     self.error(format!("Cannot render this mix: {error}"));
                 }
             }
@@ -221,6 +229,7 @@ impl Session {
         }
         self.previewing = false;
         self.preview_revision = self.preview_revision.wrapping_add(1);
+        self.sync_visualizer_transport();
         self.message("Paused.");
     }
 
@@ -229,6 +238,7 @@ impl Session {
         let was_playing = self.wants_playback;
         self.cursor_tick = tick;
         self.seek_pending = true;
+        self.visualizer.preserve_run = was_playing;
         if was_playing {
             self.start_playback();
         }

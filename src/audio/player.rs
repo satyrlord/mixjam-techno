@@ -1,8 +1,49 @@
 //! The player: the transport over the device's output, and the playback
 //! that it plays.
-use super::{Frames, device_mixer::Playback, flight, output, source::PlaybackSource};
+use super::{
+    Frames,
+    device_mixer::{Playback, PlaybackCursor},
+    flight, output,
+    source::PlaybackSource,
+};
 use crate::master::MasterControl;
 use std::{path::Path, sync::Arc};
+
+/// Atomic playback position handle safe to poll off the main thread.
+#[derive(Clone, Default)]
+pub(crate) struct PlaybackClock {
+    cursor: Option<PlaybackCursor>,
+    start_frame: u64,
+    total_frames: u64,
+    loop_region: Option<[u64; 2]>,
+}
+
+impl PlaybackClock {
+    pub(crate) fn is_playing(&self) -> bool {
+        self.cursor.as_ref().is_some_and(PlaybackCursor::is_playing)
+    }
+
+    pub(crate) fn position_frames(&self) -> Option<u64> {
+        let cursor = self.cursor.as_ref()?;
+        if !cursor.is_playing() {
+            return None;
+        }
+        let pos = self.start_frame.saturating_add(cursor.played_frames());
+        Some(wrap_loop_frame(pos, self.total_frames, self.loop_region))
+    }
+}
+
+fn wrap_loop_frame(pos: u64, total_frames: u64, loop_region: Option<[u64; 2]>) -> u64 {
+    if let Some([a, b]) = loop_region {
+        if pos >= b && b > a {
+            a + (pos - b) % (b - a)
+        } else {
+            pos
+        }
+    } else {
+        pos.min(total_frames)
+    }
+}
 
 pub struct Player {
     output: output::Output,
@@ -30,6 +71,10 @@ impl Player {
     }
     pub fn output_status(&self) -> String {
         self.output.status()
+    }
+
+    pub(crate) fn flight(&self) -> Arc<flight::Flight> {
+        self.output.flight()
     }
 
     /// Save the last half minute that the device played, with `session`
@@ -154,14 +199,18 @@ impl Player {
     pub fn position_frames(&self) -> u64 {
         let elapsed = self.current.as_ref().map_or(0, Playback::played_frames);
         let pos = self.start_frame.saturating_add(elapsed);
-        if let Some([a, b]) = self.loop_region {
-            if pos >= b {
-                a + (pos - b) % (b - a)
-            } else {
-                pos
-            }
-        } else {
-            pos.min(self.total_frames)
+        wrap_loop_frame(pos, self.total_frames, self.loop_region)
+    }
+
+    pub(crate) fn clock(&self) -> PlaybackClock {
+        let cursor = (!self.previewing)
+            .then(|| self.current.as_ref().map(Playback::cursor))
+            .flatten();
+        PlaybackClock {
+            cursor,
+            start_frame: self.start_frame,
+            total_frames: self.total_frames,
+            loop_region: self.loop_region,
         }
     }
 }

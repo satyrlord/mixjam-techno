@@ -390,6 +390,17 @@ pub enum Body {
         folder: PathBuf,
         state: serde_json::Value,
     },
+    /// Live master spectrum analyzer snapshot and advice hints.
+    Analyzer {
+        run: u32,
+        frames_analyzed: u64,
+        sample_rate: u32,
+        frozen: bool,
+        bands: Vec<crate::analysis::OctaveBand>,
+        max_hold_db: Vec<f32>,
+        fitted_slope_db_per_oct: f32,
+        hints: Vec<crate::analysis::AnalysisHint>,
+    },
     Done(Box<Outcome>),
 }
 

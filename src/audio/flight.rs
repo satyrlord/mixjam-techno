@@ -70,6 +70,14 @@ fn atomics(len: usize) -> Box<[AtomicU32]> {
         .collect()
 }
 
+fn copy_ring_slice(ring: &[AtomicU32], start: u64, end: u64, len: u64, out: &mut Vec<f32>) {
+    out.clear();
+    out.extend(
+        (start..end)
+            .map(|index| f32::from_bits(ring[(index % len) as usize].load(Ordering::Relaxed))),
+    );
+}
+
 impl Ring {
     fn new(frames: usize, margin_frames: usize, channels: usize) -> Self {
         let len = (frames + margin_frames).max(1) * channels.max(1);
@@ -93,6 +101,16 @@ impl Ring {
         max: usize,
         channels: usize,
         device: &mut Vec<f32>,
+        source: Option<&mut Vec<f32>>,
+    ) -> u64 {
+        self.copy_range(max, channels, Some(device), source)
+    }
+
+    fn copy_range(
+        &self,
+        max: usize,
+        channels: usize,
+        mut device: Option<&mut Vec<f32>>,
         mut source: Option<&mut Vec<f32>>,
     ) -> u64 {
         let channels = channels.max(1) as u64;
@@ -101,15 +119,11 @@ impl Ring {
         let count = (max as u64).min(len - self.margin as u64).min(end);
         let count = count - count % channels;
         let start = end - count;
-        device.clear();
-        device.extend((start..end).map(|index| {
-            f32::from_bits(self.device[(index % len) as usize].load(Ordering::Relaxed))
-        }));
+        if let Some(device) = device.as_deref_mut() {
+            copy_ring_slice(&self.device, start, end, len, device);
+        }
         if let Some(source) = source.as_deref_mut() {
-            source.clear();
-            source.extend((start..end).map(|index| {
-                f32::from_bits(self.source[(index % len) as usize].load(Ordering::Relaxed))
-            }));
+            copy_ring_slice(&self.source, start, end, len, source);
         }
         // A callback that ran during the copy can have stored up to a
         // margin of samples past what it published, over the oldest ones.
@@ -117,7 +131,9 @@ impl Ring {
         let intact = (after + self.margin as u64).saturating_sub(len);
         if intact > start {
             let stale = ((intact - start).div_ceil(channels) * channels).min(count) as usize;
-            device.drain(..stale);
+            if let Some(device) = device {
+                device.drain(..stale);
+            }
             if let Some(source) = source {
                 source.drain(..stale);
             }
@@ -208,6 +224,19 @@ impl Flight {
 
     pub(crate) fn mixer_sources(&self) -> usize {
         self.sources.load(Ordering::Relaxed)
+    }
+
+    /// Copy up to `max_frames` newest interleaved frames from the mixer
+    /// source ring, oldest first. Returns the published sample position at
+    /// the end of the copy.
+    pub(crate) fn copy_source(&self, max_frames: usize, out: &mut Vec<f32>) -> u64 {
+        let channels = usize::from(self.channels.max(1));
+        self.ring.copy_range(
+            max_frames.saturating_mul(channels),
+            channels,
+            None,
+            Some(out),
+        )
     }
 
     fn counters(&self) -> Value {
@@ -313,24 +342,14 @@ impl Detector {
         let size = (sample_rate as usize / 24)
             .next_power_of_two()
             .clamp(256, 16_384);
-        let window = (0..size)
-            .map(|n| {
-                let phase = std::f64::consts::TAU * n as f64 / size as f64;
-                (0.5 - 0.5 * phase.cos()) as f32
-            })
-            .collect();
+        let window = crate::fft::hann_window(size);
         Self {
             sample_rate,
             channels: usize::from(channels.max(1)),
             window,
             real: vec![0.0; size],
             imaginary: vec![0.0; size],
-            twiddles: (0..size / 2)
-                .map(|k| {
-                    let (sin, cos) = (-std::f64::consts::TAU * k as f64 / size as f64).sin_cos();
-                    (cos as f32, sin as f32)
-                })
-                .collect(),
+            twiddles: crate::fft::twiddles(size),
             power: vec![0.0; size / 2 + 1],
         }
     }
@@ -349,19 +368,9 @@ impl Detector {
 
     fn read_channel(&mut self, interleaved: &[f32], channel: usize) -> Reading {
         let frames = interleaved.len() / self.channels;
-        let sample = |frame: usize| {
-            let value = interleaved[frame * self.channels + channel];
-            if value.is_finite() { value } else { 0.0 }
-        };
-        let energy: f64 = (0..frames)
-            .map(|frame| f64::from(sample(frame)).powi(2))
-            .sum();
-        let rms = (energy / frames.max(1) as f64).sqrt();
-        let rms_dbfs = if rms > 0.0 {
-            (20.0 * rms.log10()) as f32
-        } else {
-            f32::NEG_INFINITY
-        };
+        let channels = self.channels;
+        let sample = |frame: usize| clean_sample(interleaved[frame * channels + channel]);
+        let rms_dbfs = channel_rms_dbfs(frames, sample);
         let size = self.window.len();
         let mut segments = 0;
         self.power.fill(0.0);
@@ -371,7 +380,7 @@ impl Detector {
                 self.real[n] = sample(start + n) * self.window[n];
                 self.imaginary[n] = 0.0;
             }
-            fft(&mut self.real, &mut self.imaginary, &self.twiddles);
+            crate::fft::fft(&mut self.real, &mut self.imaginary, &self.twiddles);
             for (bin, power) in self.power.iter_mut().enumerate() {
                 *power +=
                     f64::from(self.real[bin]).powi(2) + f64::from(self.imaginary[bin]).powi(2);
@@ -379,66 +388,46 @@ impl Detector {
             segments += 1;
             start += size / 2;
         }
-        let hertz_per_bin = f64::from(self.sample_rate) / size as f64;
-        let low = ((FLAT_LOW_HZ / hertz_per_bin).ceil() as usize).max(1);
-        let high = ((FLAT_HIGH_HZ.min(0.45 * f64::from(self.sample_rate)) / hertz_per_bin)
-            as usize)
-            .min(size / 2);
-        let flatness = if segments == 0 || high <= low {
-            0.0
-        } else {
-            let bins = &self.power[low..=high];
-            let mean = bins.iter().sum::<f64>() / bins.len() as f64;
-            if mean <= 1e-30 {
-                0.0
-            } else {
-                let log_mean = bins
-                    .iter()
-                    .map(|power| (power + mean * 1e-12).ln())
-                    .sum::<f64>()
-                    / bins.len() as f64;
-                (log_mean.exp() / mean) as f32
-            }
-        };
+        let flatness = channel_flatness(self.sample_rate, size, segments, &self.power);
         Reading { rms_dbfs, flatness }
     }
 }
 
-/// An in-place radix-2 transform of a power-of-two length, with the
-/// factors of that length.
-fn fft(real: &mut [f32], imaginary: &mut [f32], twiddles: &[(f32, f32)]) {
-    let size = real.len();
-    let mut j = 0;
-    for i in 1..size {
-        let mut bit = size >> 1;
-        while j & bit != 0 {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j |= bit;
-        if i < j {
-            real.swap(i, j);
-            imaginary.swap(i, j);
-        }
+fn clean_sample(value: f32) -> f32 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
+fn channel_rms_dbfs(frames: usize, sample: impl Fn(usize) -> f32) -> f32 {
+    let energy: f64 = (0..frames)
+        .map(|frame| f64::from(sample(frame)).powi(2))
+        .sum();
+    let rms = (energy / frames.max(1) as f64).sqrt();
+    if rms > 0.0 {
+        (20.0 * rms.log10()) as f32
+    } else {
+        f32::NEG_INFINITY
     }
-    let mut length = 2;
-    while length <= size {
-        let half = length / 2;
-        let stride = size / length;
-        for start in (0..size).step_by(length) {
-            for k in 0..half {
-                let (cos, sin) = twiddles[k * stride];
-                let (a, b) = (start + k, start + k + half);
-                let t_real = real[b] * cos - imaginary[b] * sin;
-                let t_imaginary = real[b] * sin + imaginary[b] * cos;
-                real[b] = real[a] - t_real;
-                imaginary[b] = imaginary[a] - t_imaginary;
-                real[a] += t_real;
-                imaginary[a] += t_imaginary;
-            }
-        }
-        length <<= 1;
+}
+
+fn channel_flatness(sample_rate: u32, size: usize, segments: usize, power: &[f64]) -> f32 {
+    let hertz_per_bin = f64::from(sample_rate) / size as f64;
+    let low = ((FLAT_LOW_HZ / hertz_per_bin).ceil() as usize).max(1);
+    let high =
+        ((FLAT_HIGH_HZ.min(0.45 * f64::from(sample_rate)) / hertz_per_bin) as usize).min(size / 2);
+    if segments == 0 || high <= low {
+        return 0.0;
     }
+    let bins = &power[low..=high];
+    let mean = bins.iter().sum::<f64>() / bins.len() as f64;
+    if mean <= 1e-30 {
+        return 0.0;
+    }
+    let log_mean = bins
+        .iter()
+        .map(|power| (power + mean * 1e-12).ln())
+        .sum::<f64>()
+        / bins.len() as f64;
+    (log_mean.exp() / mean) as f32
 }
 
 /// One entry of the audio event log.

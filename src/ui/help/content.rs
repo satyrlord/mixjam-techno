@@ -100,6 +100,7 @@ pub(super) const SHORTCUTS: &[Block] = &[
             "hides the side and lower panels; F restores them",
         ),
         ("Help", &["F1"], "opens and closes this window"),
+        ("Visualizer", &["F9"], "opens and closes its window"),
     ]),
     Facts(&[
         "Ctrl shortcuts work from any control except a value being typed.",
@@ -596,5 +597,55 @@ pub(super) const ALBUM_REVIEW: &[Block] = &[
     Facts(&[
         "Display cover art downloads the covers into the cover cache of the data folder, up to 256 MB. Clear cover cache removes them.",
         "Reload reviews reads the reviews folder again after its files change.",
+    ]),
+];
+
+pub(super) const VISUALIZER: &[Block] = &[
+    Facts(&[
+        "The Visualizer is a window of its own. It shows the live output of the master while the song plays. It never changes the song.",
+    ]),
+    Heading("Modes"),
+    Terms(&[
+        (
+            "Analyzer",
+            "The spectrum: the live trace, the average, the highest level (Max hold), and advice about the mix.",
+        ),
+        (
+            "Sample",
+            "The visuals of Party, with the name of the sound that each track plays.",
+        ),
+        ("Party", "Eight visuals that move with the music."),
+    ]),
+    Heading("Keys"),
+    Keys(&[
+        ("Choose a mode", &["1", "2", "3"], ""),
+        ("Full screen", &["F11"], "or double-click the window"),
+        ("Leave", &["Esc"], "full screen first, then the window"),
+        ("Close", &["F9"], ""),
+        ("Play / pause", &["Space"], ""),
+        ("Reset", &["R"], "clears the average and Max hold"),
+        ("Freeze", &["F"], "holds the Analyzer picture"),
+        ("Change visual", &["[", "]"], "or the left and right arrows"),
+    ]),
+    Heading("Analyzer"),
+    Facts(&[
+        "Reset on Play clears the average and Max hold when playback starts. A seek keeps them. After Stop, the last picture stays.",
+        "The slope control only tilts the picture. The advice always compares the measured average with the reference line.",
+    ]),
+    Terms(&[
+        (
+            "Resonance",
+            "A narrow peak that stays above the sound around it.",
+        ),
+        ("Spiky", "A narrow high peak that short hits cause."),
+        (
+            "Tilt",
+            "The full balance is brighter or darker than the reference.",
+        ),
+        ("Buildup", "A wide range is louder than the rest."),
+    ]),
+    Heading("Sample and Party"),
+    Facts(&[
+        "Auto-advance changes the visual after the number of bars that you choose. Flash limit keeps full-screen flashes at three in a second or less.",
     ]),
 ];

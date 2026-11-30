@@ -32,6 +32,8 @@ audio engine, the frontend, and the checks that keep them apart.
 - [Tool windows and missing
   audio](architecture/tools.md#tool-windows-and-missing-audio): the Sample
   Editor, Time Stretcher, Effect Studio, and missing audio
+- [Visualizer](architecture/visualizer.md#visualizer): live spectrum worker,
+  beat clock, secondary window, and Party shaders
 - [Lower-panel boards](architecture/boards.md#lower-panel-boards): the Mixer, FX
   returns, and the lower panel
 - [Mastering board](architecture/mastering-board.md#mastering-board): the

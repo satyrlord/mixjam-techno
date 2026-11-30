@@ -28,6 +28,7 @@ pub struct RenderState {
     /// after its end is a loop pass.
     pub(super) loop_region: Option<[u64; 2]>,
     pub(super) compressor_epoch: Option<u64>,
+    pub(super) track_peaks: [f32; crate::engine::TRACK_COUNT],
     /// The drives' histories, in the order of the mix's drive slots.
     /// Playback allocates them before the device reads the mix.
     pub(super) drives: Vec<crate::drive::State>,
@@ -163,6 +164,7 @@ impl Default for RenderState {
             live: None,
             loop_region: None,
             compressor_epoch: None,
+            track_peaks: [0.0; crate::engine::TRACK_COUNT],
             drives: Vec::new(),
         }
     }

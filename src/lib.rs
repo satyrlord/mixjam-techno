@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod album_review;
+pub mod analysis;
 pub mod application;
 mod atomic_file;
 pub mod audio;
@@ -12,6 +13,7 @@ pub mod ducker;
 pub mod effects;
 pub mod engine;
 pub mod eq;
+mod fft;
 pub mod fx;
 pub mod legacy_mix;
 pub mod library;

@@ -102,6 +102,7 @@ impl Session {
         if let Some(error) = self.options_error.clone() {
             self.error(error);
         }
+        self.set_visualizer_config(self.options.visualizer.analyzer_config());
     }
 
     pub fn options(&self) -> &crate::options::AppOptions {
@@ -146,51 +147,41 @@ impl Session {
     /// A no-op neither writes settings nor invalidates playback preparation.
     pub fn apply_options(
         &mut self,
-        draft: crate::options::AppOptions,
+        mut draft: crate::options::AppOptions,
         expected_revision: u64,
         restore_invalid: bool,
     ) -> Result<bool, String> {
-        if expected_revision != self.options_revision {
-            return Err(super::options::STALE_DRAFT.into());
-        }
-        draft.validate()?;
-        if self.options_future && (draft != self.options || restore_invalid) {
-            return Err(
-                "This options file needs a newer application. Persistent writes are blocked."
-                    .into(),
-            );
-        }
-        if draft == self.options && !(self.options_invalid && restore_invalid) {
+        draft.visualizer = self.options.visualizer.clone();
+        if !self.validate_options_draft(&draft, expected_revision, restore_invalid)? {
             return Ok(false);
         }
-        if self.options_invalid && !restore_invalid {
-            return Err(
-                "The options file is invalid. Select Restore all defaults before Apply.".into(),
-            );
-        }
-        // An already accepted folder can disappear after Apply. Keep its
-        // fallback usable for unrelated preferences, including Sections.
-        if draft.song_folder_mode != self.options.song_folder_mode
-            || draft.fixed_song_folder != self.options.fixed_song_folder
-        {
-            draft.validate_apply()?;
-        }
-        if self.options.audio_changed(&draft)
-            && let Some(reason) = self.audio_options_blocked_reason()
-        {
-            return Err(reason.into());
-        }
-        let replacement = if self.options.playback_buffer_target != draft.playback_buffer_target {
-            Some(
-                self.player
-                    .as_ref()
-                    .ok_or("Audio output is unavailable. The buffer target was not changed.")?
-                    .prepare_output(draft.playback_buffer_target)?,
-            )
-        } else {
-            None
-        };
+        let replacement = self.prepare_buffer_replacement(&draft)?;
         crate::options::save(&self.settings_root, &draft)?;
+        self.commit_options(draft, replacement);
+        Ok(true)
+    }
+
+    fn prepare_buffer_replacement(
+        &self,
+        draft: &crate::options::AppOptions,
+    ) -> Result<Option<crate::audio::PlaybackOutput>, String> {
+        if self.options.playback_buffer_target == draft.playback_buffer_target {
+            return Ok(None);
+        }
+        let player = self
+            .player
+            .as_ref()
+            .ok_or("Audio output is unavailable. The buffer target was not changed.")?;
+        player
+            .prepare_output(draft.playback_buffer_target)
+            .map(Some)
+    }
+
+    fn commit_options(
+        &mut self,
+        draft: crate::options::AppOptions,
+        replacement: Option<crate::audio::PlaybackOutput>,
+    ) {
         let quality_changed = self.options.playback_quality() != draft.playback_quality();
         self.options = draft;
         self.options_revision = self.options_revision.wrapping_add(1);
@@ -202,22 +193,108 @@ impl Session {
         if let Some(player) = &mut self.player {
             player.set_preview_gain(self.options.preview_gain());
         }
+        self.sync_visualizer_transport();
+        self.set_visualizer_config(self.options.visualizer.analyzer_config());
+        self.set_visualizer_reduced_rate(
+            self.options.meter_display_rate == crate::options::MeterDisplayRate::Reduced,
+        );
         if quality_changed {
-            // The render revision also rejects an old job which completes after Apply.
-            let revision = self.revision.wrapping_add(1);
-            // The song did not change, so a song that waits for a scan still opens.
-            if let Some((_, queued, _)) = &mut self.pending_open
-                && *queued == self.revision
-            {
-                *queued = revision;
-            }
-            self.revision = revision;
-            self.render_dirty = true;
-            self.render = None;
-            self.failed_revision = None;
-            self.cancel_playback_request();
-            self.prepare_ahead();
+            self.invalidate_quality_render();
+        }
+    }
+
+    /// Keep Visualizer preferences, and save them in `options.json` without
+    /// affecting audio playback. When the write fails, they last for this
+    /// session. An invalid or newer options file stays as it is.
+    pub fn remember_visualizer_options(
+        &mut self,
+        visualizer: crate::options::VisualizerOptions,
+    ) -> Result<(), String> {
+        visualizer.validate()?;
+        if visualizer == self.options.visualizer {
+            return Ok(());
+        }
+        self.set_visualizer_config(visualizer.analyzer_config());
+        self.options.visualizer = visualizer;
+        if self.options_invalid || self.options_future {
+            return Ok(());
+        }
+        crate::options::save(&self.settings_root, &self.options)
+    }
+
+    fn validate_options_draft(
+        &self,
+        draft: &crate::options::AppOptions,
+        expected_revision: u64,
+        restore_invalid: bool,
+    ) -> Result<bool, String> {
+        if !self.validate_options_state(draft, expected_revision, restore_invalid)? {
+            return Ok(false);
+        }
+        // An already accepted folder can disappear after Apply. Keep its
+        // fallback usable for unrelated preferences, including Sections.
+        let folder_changed = draft.song_folder_mode != self.options.song_folder_mode
+            || draft.fixed_song_folder != self.options.fixed_song_folder;
+        if folder_changed {
+            draft.validate_apply()?;
+        }
+        if self.options.audio_changed(draft)
+            && let Some(reason) = self.audio_options_blocked_reason()
+        {
+            return Err(reason.into());
         }
         Ok(true)
+    }
+
+    fn validate_options_state(
+        &self,
+        draft: &crate::options::AppOptions,
+        expected_revision: u64,
+        restore_invalid: bool,
+    ) -> Result<bool, String> {
+        if expected_revision != self.options_revision {
+            return Err(super::options::STALE_DRAFT.into());
+        }
+        draft.validate()?;
+        self.validate_options_version_and_changes(*draft != self.options, restore_invalid)
+    }
+
+    fn validate_options_version_and_changes(
+        &self,
+        changed: bool,
+        restore_invalid: bool,
+    ) -> Result<bool, String> {
+        if self.options_future && (changed || restore_invalid) {
+            return Err(
+                "This options file needs a newer application. Persistent writes are blocked."
+                    .into(),
+            );
+        }
+        if !changed && !(self.options_invalid && restore_invalid) {
+            return Ok(false);
+        }
+        if self.options_invalid && !restore_invalid {
+            return Err(
+                "The options file is invalid. Select Restore all defaults before Apply.".into(),
+            );
+        }
+        Ok(true)
+    }
+
+    fn invalidate_quality_render(&mut self) {
+        // The render revision also rejects an old job which completes after Apply.
+        let revision = self.revision.wrapping_add(1);
+        // The song did not change, so a song that waits for a scan still opens.
+        if let Some((_, queued, _)) = &mut self.pending_open
+            && *queued == self.revision
+        {
+            *queued = revision;
+        }
+        self.revision = revision;
+        self.render_dirty = true;
+        self.render = None;
+        self.failed_revision = None;
+        self.cancel_playback_request();
+        self.prepare_ahead();
     }
 }

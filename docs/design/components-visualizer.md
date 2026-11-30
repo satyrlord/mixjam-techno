@@ -1,0 +1,43 @@
+# Components: Visualizer
+
+## Overview
+
+The Visualizer is a secondary OS window (`Visualizer`). The `View` rail group
+and `F9` open and close it. It has three modes, which toolbar tabs and the keys
+`1`, `2`, and `3` select. It stores its settings and its window place in
+`options.json`, but never the fullscreen state. It restores the place only if a
+monitor shows it.
+
+## Analyzer mode
+
+Analyzer mode adopts the active theme (`Studio`, `Aero`, or `Vintage`). It has a
+slim toolbar, the plot, and the advice panel. The panel is at the right, 240 to
+296 points wide. If the two have less than 760 points of width, the panel is
+below the plot.
+
+- **Plot**: `20 Hz–20 kHz` log frequency axis, dB grid, filled average, labeled
+  `Live` and `Max hold` traces, reference line, and hint markers below the
+  legend. Hovering reads the frequency, musical note, and levels.
+- **Mix advice panel**: wrapped cards for resonances, spiky peaks, tilt, and
+  broad buildups, a maximum of five. They never alter a mix control.
+
+## Sample mode
+
+Sample mode shares the OpenGL stage, 8 presets, bar-aligned auto-advance, and
+toolbar controls of Party mode. It adds only live floating sample labels:
+
+- Left and right slots show a compact white two-letter category chip beside the
+  sample name. The name is bare and white, with the case of the library. There
+  are no cards and no HUD chrome.
+- Labels fade smoothly in when a track outputs sound, stay steady across short
+  rhythmic gaps, fade out once silent, and honor Mute and Solo.
+
+## Party mode
+
+Party mode renders audio-reactive GPU visuals through 8 original shaders
+(`Orbital Warp`, `Starfield Tunnel`, `Harmonic Ring`, `Particle Drift`, `Prism
+Kaleidoscope`, `Solar Plasma`, `Deep Nebula`, `Faceted Crystal`). Its toolbar
+has preset selection, bar-aligned auto-advance (`8`/`16`/`32` bars), and the
+rolling 3-flashes-per-second limiter (on by default). Fullscreen (`F11` or
+double-click) hides the toolbar so visuals fill the screen; `Esc` exits
+fullscreen or closes the window.

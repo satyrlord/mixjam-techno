@@ -80,6 +80,111 @@ impl LaneHeight {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum VisualizerMode {
+    #[default]
+    Analyzer,
+    Sample,
+    Party,
+}
+
+impl VisualizerMode {
+    pub const ALL: [Self; 3] = [Self::Analyzer, Self::Sample, Self::Party];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Analyzer => "Analyzer",
+            Self::Sample => "Sample",
+            Self::Party => "Party",
+        }
+    }
+}
+
+/// The shaders that Sample and Party modes can show.
+pub const VISUALIZER_PRESETS: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VisualizerOptions {
+    pub mode: VisualizerMode,
+    pub window_rect: Option<[f32; 4]>,
+    pub smoothing: crate::analysis::SpectrumSmoothing,
+    pub tilt: crate::analysis::DisplayTilt,
+    pub reference_slope_db_per_oct: f32,
+    pub channel_mode: crate::analysis::ChannelMode,
+    pub reset_on_play: bool,
+    pub party_preset: usize,
+    pub party_auto_advance: bool,
+    pub party_auto_advance_bars: u32,
+    pub flash_limit: bool,
+}
+
+impl Default for VisualizerOptions {
+    fn default() -> Self {
+        let analyzer = crate::analysis::AnalyzerConfig::default();
+        Self {
+            mode: VisualizerMode::Analyzer,
+            window_rect: None,
+            smoothing: analyzer.smoothing,
+            tilt: analyzer.tilt,
+            reference_slope_db_per_oct: analyzer.reference_slope_db_per_oct,
+            channel_mode: analyzer.channel_mode,
+            reset_on_play: analyzer.reset_on_play,
+            party_preset: 0,
+            party_auto_advance: false,
+            party_auto_advance_bars: 16,
+            flash_limit: true,
+        }
+    }
+}
+
+impl VisualizerOptions {
+    pub fn analyzer_config(&self) -> crate::analysis::AnalyzerConfig {
+        crate::analysis::AnalyzerConfig {
+            smoothing: self.smoothing,
+            tilt: self.tilt,
+            reference_slope_db_per_oct: self.reference_slope_db_per_oct,
+            channel_mode: self.channel_mode,
+            reset_on_play: self.reset_on_play,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        validate_window_rect(self.window_rect)?;
+        if !self.reference_slope_db_per_oct.is_finite()
+            || !(-12.0..=6.0).contains(&self.reference_slope_db_per_oct)
+        {
+            return Err("Reference slope must be from -12 to +6 dB/oct.".into());
+        }
+        if !(1..=256).contains(&self.party_auto_advance_bars) {
+            return Err("Party auto-advance bars must be from 1 to 256.".into());
+        }
+        validate_preset(self.party_preset)?;
+        Ok(())
+    }
+}
+
+fn validate_window_rect(rect: Option<[f32; 4]>) -> Result<(), String> {
+    if let Some(rect) = rect {
+        let valid = rect.into_iter().all(f32::is_finite) && rect[2] >= 480.0 && rect[3] >= 320.0;
+        if !valid {
+            return Err("Visualizer window geometry must be finite and at least 480x320.".into());
+        }
+    }
+    Ok(())
+}
+
+fn validate_preset(preset: usize) -> Result<(), String> {
+    if preset >= VISUALIZER_PRESETS {
+        return Err(format!(
+            "The Visualizer preset must be from 0 to {}.",
+            VISUALIZER_PRESETS - 1
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum SongFolderMode {
     #[default]
     LastUsed,
@@ -111,6 +216,9 @@ pub struct AppOptions {
     pub lane_height: LaneHeight,
     pub song_folder_mode: SongFolderMode,
     pub fixed_song_folder: Option<PathBuf>,
+    /// Added after schema 1 was released, so an older file loads Visualizer defaults.
+    #[serde(default)]
+    pub visualizer: VisualizerOptions,
 }
 
 impl Default for AppOptions {
@@ -132,6 +240,7 @@ impl Default for AppOptions {
             lane_height: LaneHeight::Px30,
             song_folder_mode: SongFolderMode::LastUsed,
             fixed_song_folder: None,
+            visualizer: VisualizerOptions::default(),
         }
     }
 }
@@ -182,6 +291,7 @@ impl AppOptions {
         if self.song_folder_mode == SongFolderMode::Fixed && self.fixed_song_folder.is_none() {
             return Err("Select a fixed song folder.".into());
         }
+        self.visualizer.validate()?;
         Ok(())
     }
 
@@ -560,5 +670,71 @@ mod tests {
         );
         fs::write(root.join(LAYOUT_FILE), b"not json").unwrap();
         assert_eq!(load_layout(&root), WorkspaceLayout::default());
+    }
+
+    #[test]
+    fn visualizer_options_persist_and_older_files_load_defaults() {
+        let root = root();
+        let mut raw = serde_json::to_value(AppOptions::default()).unwrap();
+        raw.as_object_mut().unwrap().remove("visualizer").unwrap();
+        fs::write(root.join("options.json"), serde_json::to_vec(&raw).unwrap()).unwrap();
+        let loaded = load(&root);
+        assert!(loaded.error.is_none() && !loaded.invalid);
+        assert_eq!(loaded.values.visualizer, VisualizerOptions::default());
+
+        let custom = AppOptions {
+            visualizer: VisualizerOptions {
+                mode: VisualizerMode::Party,
+                window_rect: Some([120.0, 80.0, 960.0, 640.0]),
+                smoothing: crate::analysis::SpectrumSmoothing::Twelfth,
+                tilt: crate::analysis::DisplayTilt::Three,
+                reference_slope_db_per_oct: -3.0,
+                channel_mode: crate::analysis::ChannelMode::Side,
+                reset_on_play: false,
+                party_preset: 3,
+                party_auto_advance: true,
+                party_auto_advance_bars: 32,
+                flash_limit: false,
+            },
+            ..AppOptions::default()
+        };
+        assert!(!AppOptions::default().audio_changed(&custom));
+        save(&root, &custom).unwrap();
+        let reloaded = load(&root);
+        assert_eq!(reloaded.values, custom);
+
+        let mut legacy_val = serde_json::to_value(&custom).unwrap();
+        legacy_val["visualizer"]["samplePreset"] = serde_json::json!(7);
+        fs::write(
+            root.join("options.json"),
+            serde_json::to_vec(&legacy_val).unwrap(),
+        )
+        .unwrap();
+        let legacy_loaded = load(&root);
+        assert!(legacy_loaded.error.is_none() && !legacy_loaded.invalid);
+        assert_eq!(legacy_loaded.values, custom);
+
+        let mut bad = custom.clone();
+        bad.visualizer.window_rect = Some([0.0, 0.0, 100.0, 100.0]);
+        assert!(bad.validate().is_err());
+        bad.visualizer.window_rect = None;
+        bad.visualizer.party_auto_advance_bars = 0;
+        assert!(bad.validate().is_err());
+        bad.visualizer.party_auto_advance_bars = 16;
+        bad.visualizer.party_preset = VISUALIZER_PRESETS;
+        assert!(bad.validate().is_err());
+
+        // A value that is not valid is an invalid file, as for other options.
+        for (key, value) in [
+            ("mode", serde_json::json!("unknown")),
+            ("partyPreset", serde_json::json!(VISUALIZER_PRESETS)),
+        ] {
+            let mut raw = serde_json::to_value(&custom).unwrap();
+            raw["visualizer"][key] = value;
+            fs::write(root.join("options.json"), serde_json::to_vec(&raw).unwrap()).unwrap();
+            let loaded = load(&root);
+            assert!(loaded.invalid && loaded.error.is_some());
+            assert_eq!(loaded.values, AppOptions::default());
+        }
     }
 }

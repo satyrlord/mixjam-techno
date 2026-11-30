@@ -105,6 +105,8 @@ pub struct MasterControl {
     fx_meters: [FxBusMeterAtomics; crate::fx::BUSES],
     track_meters: [AtomicU64; crate::engine::TRACK_COUNT],
     track_meter_epoch: AtomicU64,
+    track_peaks: [AtomicU32; crate::engine::TRACK_COUNT],
+    track_peak_epoch: AtomicU64,
     fx_solo_mask: AtomicU8,
     tail_clears: [AtomicU64; crate::fx::BUSES],
     /// Each track's signed gain (including master gain) and pan knob packed
@@ -139,6 +141,8 @@ impl MasterControl {
             fx_meters: std::array::from_fn(|_| FxBusMeterAtomics::new()),
             track_meters: std::array::from_fn(|_| AtomicU64::new(0)),
             track_meter_epoch: AtomicU64::new(0),
+            track_peaks: std::array::from_fn(|_| AtomicU32::new(0)),
+            track_peak_epoch: AtomicU64::new(0),
             fx_solo_mask: AtomicU8::new(0),
             tail_clears: std::array::from_fn(|_| AtomicU64::new(0)),
             gain_and_pan: std::array::from_fn(|_| {
@@ -325,6 +329,31 @@ impl MasterControl {
             compressor_gr_db: f32::from_bits(reading as u32),
             ducker_gr_db: f32::from_bits((reading >> 32) as u32),
         }
+    }
+    /// Publish per-track output peak amplitudes (normalized before master gain).
+    pub(crate) fn publish_track_peaks(
+        &self,
+        peaks: &[f32; crate::engine::TRACK_COUNT],
+        source_epoch: u64,
+    ) {
+        if source_epoch < self.compressor_reset.load(Ordering::Acquire) {
+            return;
+        }
+        for (stored, &peak) in self.track_peaks.iter().zip(peaks) {
+            stored.store(peak.to_bits(), Ordering::Relaxed);
+        }
+        self.track_peak_epoch.store(source_epoch, Ordering::Release);
+    }
+    /// Latest live per-track output peak amplitudes across all 64 tracks.
+    pub fn track_peaks(&self) -> [f32; crate::engine::TRACK_COUNT] {
+        let epoch = self.track_peak_epoch.load(Ordering::Acquire);
+        let peaks = std::array::from_fn(|track| {
+            f32::from_bits(self.track_peaks[track].load(Ordering::Relaxed))
+        });
+        if epoch < self.compressor_reset.load(Ordering::Acquire) {
+            return [0.0; crate::engine::TRACK_COUNT];
+        }
+        peaks
     }
     /// Set monitoring solo for one FX bus (runtime only, never saved).
     pub fn set_fx_solo(&self, bus: usize, solo: bool) {

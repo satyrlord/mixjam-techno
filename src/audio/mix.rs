@@ -123,6 +123,7 @@ impl Mix {
         side: bool,
     ) {
         self.begin_block(first_frame, state);
+        state.track_peaks.fill(0.0);
         out.fill(0.0);
         if let Some(sends) = sends.as_deref_mut() {
             sends.fill(0.0);
@@ -132,12 +133,13 @@ impl Mix {
             .iter()
             .filter(|voice| includes_track(only, voice.track))
         {
-            voice.add(
+            let peak = voice.add(
                 first_frame,
                 out,
                 sends.as_deref_mut(),
                 &state.levels[voice.track],
             );
+            state.track_peaks[voice.track] = state.track_peaks[voice.track].max(peak);
         }
         let side = self.side && (side || only.is_none());
         let key_samples = out.len() * self.keys.len();
@@ -265,7 +267,7 @@ impl Mix {
                     let duck = chain
                         .ducker
                         .map(|(_, slot)| (&keys[slot][..count], &mut *ducker));
-                    chain.add(
+                    let peak = chain.add(
                         at..end,
                         offset,
                         count,
@@ -276,6 +278,7 @@ impl Mix {
                         &state.levels[chain.track],
                         duck,
                     );
+                    state.track_peaks[chain.track] = state.track_peaks[chain.track].max(peak);
                 }
             }
         }
@@ -347,6 +350,7 @@ impl Mix {
         }
         if only.is_none() {
             live.publish_track_meters(&self.track_meter_readings(state), epoch);
+            live.publish_track_peaks(&normalized_track_peaks(state), epoch);
         }
     }
 
@@ -383,6 +387,14 @@ impl Mix {
         }
         silence.fill(0.0);
     }
+}
+
+fn normalized_track_peaks(state: &RenderState) -> [f32; crate::engine::TRACK_COUNT] {
+    let master = state.master_gain.to[0].abs();
+    if master <= 0.001 {
+        return [0.0; crate::engine::TRACK_COUNT];
+    }
+    state.track_peaks.map(|peak| peak / master)
 }
 
 fn includes_track(only: Option<usize>, track: usize) -> bool {

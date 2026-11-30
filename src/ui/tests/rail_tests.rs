@@ -37,6 +37,7 @@ fn check_rail_state(names: bool, size: Vec2) {
         RailIcon::Stretch,
         RailIcon::Effects,
         RailIcon::AlbumReview,
+        RailIcon::Visualizer,
     ];
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
@@ -122,6 +123,7 @@ fn check_rail_state(names: bool, size: Vec2) {
         (7, 8, "Mix"),
         (11, 12, "Sound"),
         (14, 15, "Library"),
+        (15, 16, "View"),
     ] {
         let gap = Rect::from_min_max(
             Pos2::new(bounds[before].left(), bounds[before].bottom()),
@@ -196,7 +198,7 @@ fn check_rail_state(names: bool, size: Vec2) {
             );
         }
         output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        let label = RailIcon::AlbumReview.label();
+        let label = RailIcon::Visualizer.label();
         let rect = screen(&output).node(label).rect();
         assert!(
             fits(rect),
@@ -413,7 +415,7 @@ fn a_short_rail_marks_each_edge_that_hides_tools() {
         let (ctx, mut app, output) = draw(size);
         // The rail ends at the 30-point status bar.
         let foot = size.y - 30.0;
-        let hidden = screen(&output).node(RailIcon::AlbumReview.label()).rect();
+        let hidden = screen(&output).node(RailIcon::Visualizer.label()).rect();
         let marks = edges(&output);
         assert!(
             marks.len() == 1

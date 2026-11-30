@@ -25,6 +25,7 @@ pub(super) enum Command {
     Edit,
     Stretch,
     AlbumReview,
+    Visualizer,
     Options,
     Help,
     PlayPause,
@@ -46,7 +47,7 @@ pub(super) enum Command {
 /// The rail's groups and their tools, top to bottom: Mix holds the boards,
 /// Sound the windows that make a new sample. Options and All
 /// commands lead the status bar.
-pub(super) const RAIL: [(&str, &[Command]); 5] = [
+pub(super) const RAIL: [(&str, &[Command]); 6] = [
     (
         "File",
         &[
@@ -73,6 +74,7 @@ pub(super) const RAIL: [(&str, &[Command]); 5] = [
         &[Command::Edit, Command::Stretch, Command::Effects],
     ),
     ("Library", &[Command::AlbumReview]),
+    ("View", &[Command::Visualizer]),
 ];
 
 /// The status bar's panel switches, left to right.
@@ -107,6 +109,10 @@ const DESCRIPTIONS: &[(Command, &str)] = &[
     (Command::Edit, "Trim a sound and change its pitch"),
     (Command::Stretch, "Fit a sound to the tempo"),
     (Command::AlbumReview, "Listening notes on an album"),
+    (
+        Command::Visualizer,
+        "Live spectrum analyzer, beat-synced view, and music visualizer",
+    ),
     (Command::Options, "Audio, theme, workspace and folders"),
     (Command::Help, "Manual and shortcuts"),
     (Command::PlayPause, "Play or pause the song"),
@@ -191,31 +197,67 @@ impl Command {
         all
     }
 
+    const ICONS: &'static [(Self, RailIcon)] = &[
+        (Self::New, RailIcon::New),
+        (Self::Open, RailIcon::Open),
+        (Self::Save, RailIcon::Save),
+        (Self::SaveAs, RailIcon::SaveAs),
+        (Self::Import, RailIcon::Import),
+        (Self::Export, RailIcon::Export),
+        (Self::Erase, RailIcon::Erase),
+        (Self::Delete, RailIcon::Delete),
+        (Self::Mixer, RailIcon::Mixer),
+        (Self::Mastering, RailIcon::Master),
+        (Self::FxReturns, RailIcon::FxReturns),
+        (Self::Effects, RailIcon::Effects),
+        (Self::StepSynth, RailIcon::StepSynth),
+        (Self::Edit, RailIcon::Edit),
+        (Self::Stretch, RailIcon::Stretch),
+        (Self::AlbumReview, RailIcon::AlbumReview),
+        (Self::Visualizer, RailIcon::Visualizer),
+        (Self::Options, RailIcon::Options),
+        (Self::Help, RailIcon::Help),
+        (Self::Undo, RailIcon::Undo),
+        (Self::Redo, RailIcon::Redo),
+    ];
+
+    const PANEL_NAMES: &'static [(Self, &'static str)] = &[
+        (Self::PlayPause, "Play or pause"),
+        (Self::StepSynthListen, "Listen to the Step synth pattern"),
+        (Self::Duplicate, "Duplicate selection"),
+        (Self::SelectAll, "Select every clip"),
+        (Self::Maximise, "Maximise the score"),
+        (Self::ToolNames, "Tool names in the rail"),
+        (Self::Boards, "Lower panel"),
+        (Self::Sounds, "Sounds panel"),
+        (Self::Overview, "Song overview"),
+        (Self::Inspector, "Inspector"),
+    ];
+
+    const SHORTCUTS: &'static [(Self, &'static str)] = &[
+        (Self::New, "Ctrl+N"),
+        (Self::Open, "Ctrl+O"),
+        (Self::Save, "Ctrl+S"),
+        (Self::SaveAs, "Ctrl+Shift+S"),
+        (Self::Visualizer, "F9"),
+        (Self::Delete, "Delete"),
+        (Self::Options, "Ctrl+,"),
+        (Self::Help, "F1"),
+        (Self::PlayPause, "Space"),
+        (Self::StepSynthListen, "L"),
+        (Self::Undo, "Ctrl+Z"),
+        (Self::Redo, "Ctrl+Y"),
+        (Self::Duplicate, "Ctrl+D"),
+        (Self::SelectAll, "Ctrl+A"),
+        (Self::Maximise, "F"),
+    ];
+
     /// The rail icon, for commands the rail or the top bar shows.
     pub(super) fn icon(self) -> Option<RailIcon> {
-        Some(match self {
-            Self::New => RailIcon::New,
-            Self::Open => RailIcon::Open,
-            Self::Save => RailIcon::Save,
-            Self::SaveAs => RailIcon::SaveAs,
-            Self::Import => RailIcon::Import,
-            Self::Export => RailIcon::Export,
-            Self::Erase => RailIcon::Erase,
-            Self::Delete => RailIcon::Delete,
-            Self::Mixer => RailIcon::Mixer,
-            Self::Mastering => RailIcon::Master,
-            Self::FxReturns => RailIcon::FxReturns,
-            Self::Effects => RailIcon::Effects,
-            Self::StepSynth => RailIcon::StepSynth,
-            Self::Edit => RailIcon::Edit,
-            Self::Stretch => RailIcon::Stretch,
-            Self::AlbumReview => RailIcon::AlbumReview,
-            Self::Options => RailIcon::Options,
-            Self::Help => RailIcon::Help,
-            Self::Undo => RailIcon::Undo,
-            Self::Redo => RailIcon::Redo,
-            _ => return None,
-        })
+        Self::ICONS
+            .iter()
+            .find(|(command, _)| *command == self)
+            .map(|(_, icon)| *icon)
     }
 
     /// The group the list shows the command under.
@@ -234,42 +276,20 @@ impl Command {
 
     /// The command's name in the list. A rail tool keeps its rail name.
     pub(super) fn name(self) -> String {
+        if let Some(icon) = self.icon() {
+            return icon.label().to_owned();
+        }
+        if let Some((_, name)) = Self::PANEL_NAMES
+            .iter()
+            .find(|(command, _)| *command == self)
+        {
+            return (*name).to_owned();
+        }
         match self {
-            Self::New
-            | Self::Open
-            | Self::Save
-            | Self::SaveAs
-            | Self::Import
-            | Self::Export
-            | Self::Erase
-            | Self::Delete
-            | Self::Mixer
-            | Self::Mastering
-            | Self::FxReturns
-            | Self::Effects
-            | Self::StepSynth
-            | Self::Edit
-            | Self::Stretch
-            | Self::AlbumReview
-            | Self::Options
-            | Self::Help
-            | Self::Undo
-            | Self::Redo => self
-                .icon()
-                .map_or_else(String::new, |icon| icon.label().to_owned()),
-            Self::PlayPause => "Play or pause".into(),
-            Self::StepSynthListen => "Listen to the Step synth pattern".into(),
-            Self::Duplicate => "Duplicate selection".into(),
-            Self::SelectAll => "Select every clip".into(),
-            Self::Maximise => "Maximise the score".into(),
-            Self::ToolNames => "Tool names in the rail".into(),
-            Self::Boards => "Lower panel".into(),
-            Self::Sounds => "Sounds panel".into(),
-            Self::Overview => "Song overview".into(),
-            Self::Inspector => "Inspector".into(),
             Self::Lane(None, None) => "Off: edit clips".into(),
             Self::Lane(Some(lane), _) => format!("{} lane", lane.label()),
             Self::Lane(None, Some(bus)) => format!("{} lane", view::return_lane_label(bus)),
+            _ => String::new(),
         }
     }
 
@@ -291,23 +311,10 @@ impl Command {
 
     /// The command's shortcut, as the list prints it.
     pub(super) fn shortcut(self) -> Option<&'static str> {
-        Some(match self {
-            Self::New => "Ctrl+N",
-            Self::Open => "Ctrl+O",
-            Self::Save => "Ctrl+S",
-            Self::SaveAs => "Ctrl+Shift+S",
-            Self::Delete => "Delete",
-            Self::Options => "Ctrl+,",
-            Self::Help => "F1",
-            Self::PlayPause => "Space",
-            Self::StepSynthListen => "L",
-            Self::Undo => "Ctrl+Z",
-            Self::Redo => "Ctrl+Y",
-            Self::Duplicate => "Ctrl+D",
-            Self::SelectAll => "Ctrl+A",
-            Self::Maximise => "F",
-            _ => return None,
-        })
+        Self::SHORTCUTS
+            .iter()
+            .find(|(command, _)| *command == self)
+            .map(|(_, shortcut)| *shortcut)
     }
 }
 
@@ -402,6 +409,7 @@ impl MixJamApp {
             Command::Edit => self.toggle_sample_edit_command(),
             Command::Stretch => self.toggle_stretch_command(),
             Command::AlbumReview => self.album_review.open = !self.album_review.open,
+            Command::Visualizer => self.toggle_visualizer_window(ctx),
             Command::Options => self.open_options(ctx),
             Command::Help => self.help.main = true,
             _ => return false,
@@ -505,34 +513,61 @@ impl MixJamApp {
 
     /// True while the command's tool, panel or lane is on.
     pub(super) fn command_active(&self, command: Command) -> bool {
+        self.board_command_active(command)
+            .or_else(|| self.tool_window_command_active(command))
+            .unwrap_or_else(|| self.panel_command_active(command))
+    }
+
+    fn panel_command_active(&self, command: Command) -> bool {
         match command {
+            Command::Maximise => self.session.layout().maximised,
+            Command::Boards => self.panels.room.boards,
+            Command::Sounds => self.sounds_panel_open(),
+            Command::Overview => self.session.layout().overview,
+            Command::Inspector => self.panels.room.inspector,
+            other => self.extra_panel_command_active(other),
+        }
+    }
+
+    fn extra_panel_command_active(&self, command: Command) -> bool {
+        match command {
+            Command::ToolNames => {
+                let layout = self.session.layout();
+                !layout.maximised && layout.tool_names
+            }
+            Command::Lane(lane, bus) => self.lane_command_active(lane, bus),
+            _ => false,
+        }
+    }
+
+    fn lane_command_active(&self, lane: Option<Lane>, bus: Option<usize>) -> bool {
+        (
+            self.score_tools.automation_lane,
+            self.score_tools.return_lane,
+        ) == (lane, bus)
+    }
+
+    fn board_command_active(&self, command: Command) -> Option<bool> {
+        Some(match command {
             Command::Erase => self.score_tools.erase,
             Command::Mixer => self.board_shown(BottomModule::Mixer),
             Command::Mastering => self.board_shown(BottomModule::Mastering),
             Command::FxReturns => self.board_shown(BottomModule::FxReturns),
             Command::StepSynth => self.board_shown(BottomModule::StepSynth),
+            _ => return None,
+        })
+    }
+
+    fn tool_window_command_active(&self, command: Command) -> Option<bool> {
+        Some(match command {
             Command::Effects => self.effects.open,
             Command::Edit => self.sample_edit.open,
             Command::Stretch => self.stretch.open,
             Command::AlbumReview => self.album_review.open,
+            Command::Visualizer => self.visualizer.open,
             Command::Options => self.options.is_some(),
-            Command::Maximise => self.session.layout().maximised,
-            Command::ToolNames => {
-                let layout = self.session.layout();
-                !layout.maximised && layout.tool_names
-            }
-            Command::Boards => self.panels.room.boards,
-            Command::Sounds => self.sounds_panel_open(),
-            Command::Overview => self.session.layout().overview,
-            Command::Inspector => self.panels.room.inspector,
-            Command::Lane(lane, bus) => {
-                (
-                    self.score_tools.automation_lane,
-                    self.score_tools.return_lane,
-                ) == (lane, bus)
-            }
-            _ => false,
-        }
+            _ => return None,
+        })
     }
 
     /// Show the command list over the window: every command in its groups,

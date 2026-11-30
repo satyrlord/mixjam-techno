@@ -2,7 +2,8 @@
 
 ## Elevation & Depth
 
-Flat color layers and thin borders separate the Studio work area. Vintage adds
+Flat color layers and thin borders separate the Studio work area. The hardware
+of a theme follows the One Lamp Rule in [DESIGN.md](../DESIGN.md). Vintage adds
 these hardware details:
 
 - olive-sage anodized panels with dark recessed seams and machined top bevels,
@@ -50,6 +51,7 @@ panel, and 14 points on Aero molded plastic. Native windows and popups use a
 10-point base radius, and menus a 6-point base radius. `Roles::corner` gives
 each its shape in the theme.
 
-All panels, bevels, and rotary dials render in bounded native geometry without
-chassis bitmap tiles. Edges stay smooth at any window size. Live text and
-header symbols scale cleanly inside their bounds.
+Code paints all panels, bevels, and rotary dials, as bounded native geometry or
+as seeded textures. A texture has one texel for each physical pixel, and code
+makes one for each size. Do not stretch it. Edges stay smooth at any window
+size. Live text and header symbols scale cleanly inside their bounds.

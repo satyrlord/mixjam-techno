@@ -49,6 +49,7 @@ the straight strokes on pixel boundaries of the 20-pixel display size.
 | `master` | Level gauge for Mastering |
 | `album-review` | Record with its tonearm, for Album Review |
 | `fx-returns` | Square-cornered loop that leaves a baseline and returns into it, the return to the mix |
+| `visualizer` | Four spectrum bars over a baseline |
 
 ## Update and check
 
