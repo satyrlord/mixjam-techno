@@ -523,6 +523,20 @@ fn draw_dial(
     well_size: Vec2,
     label_size: f32,
 ) {
+    controls::well(ui, Rect::from_center_size(positions[1], well_size));
+    dial_in_readout(ui, positions, value, spec, enabled, well_size, label_size);
+}
+
+/// Paint a dial and its editable value over a display already drawn by the caller.
+pub(crate) fn dial_in_readout(
+    ui: &mut egui::Ui,
+    positions: [Pos2; 3],
+    value: &mut f64,
+    spec: Dial<'_>,
+    enabled: bool,
+    well_size: Vec2,
+    label_size: f32,
+) {
     let [center, well, label] = positions;
     let label_color = dial_label_color(ui, enabled);
     ui.painter().text(
@@ -532,7 +546,6 @@ fn draw_dial(
         FontId::proportional(label_size),
         label_color,
     );
-    controls::well(ui, Rect::from_center_size(well, well_size));
     let hint = dial_hint(&spec);
     ui.add_enabled_ui(enabled, |ui| {
         dial_rotary(ui, center, value, &spec, &hint);
@@ -666,9 +679,12 @@ pub(super) fn value_window(
     }
 }
 
-/// Selects compact font overrides for narrow wells outside hardware displays.
+/// Selects compact font overrides for narrow wells and tight values.
 fn override_well_font(ui: &mut egui::Ui, well: Rect, formatted: &str) {
     if theme::hardware() {
+        if well.width() < WELL.x {
+            ui.style_mut().override_font_id = Some(controls::value_font(10.0));
+        }
         return;
     }
     if well.width() < WELL.x {

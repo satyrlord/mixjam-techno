@@ -368,6 +368,12 @@ pub(crate) fn paint_motif_enclosure(
     let ([zone_a, _], _) = spec.zones(on);
     let painter = ui.painter();
     match roles().material {
+        theme::Material::Flat if theme::hardware() => {
+            let recessed = spec.style == MotifStyle::EmptyBay;
+            super::super::hardware::panel::enamel_body(painter, rect, 5.0, zone_a, recessed);
+            super::motifs::paint_motif_art(ui, rect, spec, on, seed);
+            super::super::hardware::panel::enamel_rim(painter, rect, 5.0, recessed);
+        }
         theme::Material::Flat => {
             painter.rect_filled(rect, 4.0, zone_a);
             super::motifs::paint_motif_art(ui, rect, spec, on, seed);

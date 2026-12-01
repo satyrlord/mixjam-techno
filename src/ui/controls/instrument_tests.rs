@@ -3,6 +3,50 @@ use super::super::contrast;
 use super::roles;
 use mixjam_techno::application::options::Theme;
 
+fn studio_meter_shapes(peak_l: f32, tail_active: bool) -> (super::Rect, super::egui::FullOutput) {
+    use super::{FxBusMeterReading, Pos2, Rect, Vec2, egui, meter_bar};
+
+    theme::paint_as(Theme::Studio);
+    let ctx = egui::Context::default();
+    theme::configure_fonts(&ctx);
+    let rect = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::new(110.0, 26.0));
+    let output = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let reading = FxBusMeterReading {
+                peak_l,
+                tail_active,
+                ..Default::default()
+            };
+            theme::with_hardware(|| meter_bar(ui, rect, "Return meter", reading, false));
+        });
+    });
+    (rect, output)
+}
+
+#[test]
+fn studio_return_meter_warns_in_amber_before_full_scale() {
+    let (_, output) = studio_meter_shapes(0.9, false);
+    assert!(output.shapes.iter().any(|shape| {
+        matches!(&shape.shape, super::egui::Shape::Rect(rect)
+            if rect.fill == theme::HARDWARE_AMBER)
+    }));
+}
+
+#[test]
+fn studio_return_meter_keeps_the_tail_lamp_under_glass() {
+    let (face, output) = studio_meter_shapes(0.0, true);
+    let tint = theme::HARDWARE_LIT.gamma_multiply(0.24);
+    let glow = output.shapes.iter().find(|shape| {
+        matches!(&shape.shape, super::egui::Shape::Mesh(mesh)
+            if mesh.vertices.first().is_some_and(|center| center.color == tint))
+    });
+    let glow = glow.expect("an active tail lights the lamp");
+    assert!(
+        face.contains_rect(glow.clip_rect),
+        "glow leaks past the display"
+    );
+}
+
 #[test]
 fn transfer_scope_reference_matches_an_identity_curve() {
     use super::{Color32, Pos2, Rect, Vec2, egui, scope_frame};

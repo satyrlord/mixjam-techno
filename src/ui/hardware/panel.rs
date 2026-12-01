@@ -14,8 +14,11 @@ use eframe::egui::epaint::{PathShape, PathStroke, RectShape};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rangef, Rect, Stroke};
 use std::f32::consts::FRAC_PI_2;
 
-/// The corner radius of a tool panel.
+/// Corner radius of a tool panel.
 pub(in super::super) const PANEL_RADIUS: f32 = 6.0;
+/// Subtle upper-left lamp brightening and lower-right shading across hardware enamel.
+pub(in super::super) const ENAMEL_LIGHT: f32 = 0.04;
+pub(in super::super) const ENAMEL_SHADE: f32 = 0.08;
 /// The side of the grain tile, in pixels. It repeats without a seam.
 pub(super) const TILE: usize = 128;
 const GRAIN_SEED: u64 = 0x7061_6e6c;
@@ -54,6 +57,70 @@ const INSET_EDGE: Edge = Edge {
     toward: Color32::from_black_alpha(115),
     away: Color32::from_rgba_premultiplied(26, 26, 26, 26),
 };
+
+/// A raised enamel unit bevel: bright edge toward the upper-left lamp, shaded away.
+const ENAMEL_EDGE: Edge = Edge {
+    toward: Color32::from_rgba_premultiplied(58, 58, 58, 58),
+    away: Color32::from_black_alpha(145),
+};
+
+/// Paint a shaded enamel body in `rect`: raised cards cast an upper-left-lamp shadow;
+/// recessed slots reverse the vertical gradient with no drop shadow.
+pub(in super::super) fn enamel_body(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    fill: Color32,
+    recessed: bool,
+) {
+    let rect = snap(painter, rect);
+    if !rect.is_positive() || !painter.clip_rect().intersects(rect.expand(12.0)) {
+        return;
+    }
+    let light = fill.lerp_to_gamma(Color32::WHITE, ENAMEL_LIGHT);
+    let shade = fill.lerp_to_gamma(Color32::BLACK, ENAMEL_SHADE);
+    if recessed {
+        paint_shaded_rect(painter, rect, radius, [shade, light]);
+        return;
+    }
+    let cr = egui::CornerRadius::same(radius.round() as u8);
+    for (offset, blur, alpha) in [([3, 5], 8, 125), ([1, 2], 3, 145)] {
+        painter.add(
+            egui::epaint::Shadow {
+                offset,
+                blur,
+                spread: 0,
+                color: Color32::from_black_alpha(alpha),
+            }
+            .as_shape(rect, cr),
+        );
+    }
+    paint_shaded_rect(painter, rect, radius, [light, shade]);
+}
+
+/// Paint the outer seam and One-Lamp inner bevel rim over an enamel enclosure.
+pub(in super::super) fn enamel_rim(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    recessed: bool,
+) {
+    let rect = snap(painter, rect);
+    painter.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0_f32, Color32::from_rgb(12, 14, 13)),
+        egui::StrokeKind::Inside,
+    );
+    let edge = if recessed { INSET_EDGE } else { ENAMEL_EDGE };
+    paint_edge_width(
+        painter,
+        rect.shrink(1.0),
+        (radius - 1.0).max(0.0),
+        1.2,
+        edge,
+    );
+}
 
 /// Paint a hardware panel in `rect`.
 pub(in super::super) fn panel(painter: &egui::Painter, rect: Rect, radius: f32) {
@@ -97,6 +164,53 @@ fn groove_dark() -> Color32 {
 
 fn groove_lit() -> Color32 {
     Color32::from_white_alpha(15)
+}
+
+/// Paint a recessed hardware mounting rail across `rect`, lit from above-left.
+pub(in super::super) fn rack_rail(painter: &egui::Painter, rect: Rect) {
+    let rect = snap(painter, rect);
+    if !rect.is_positive() || !painter.clip_rect().intersects(rect) {
+        return;
+    }
+    let left = pixel_center(painter, rect.left());
+    let right = pixel_center(painter, rect.right() - 1.0);
+    let top = pixel_center(painter, rect.top());
+    let bottom = pixel_center(painter, rect.bottom() - 1.0);
+    painter.rect_filled(rect, 0.0, Color32::from_rgb(22, 24, 28));
+    painter.hline(
+        left..=right,
+        top,
+        Stroke::new(1.0_f32, Color32::from_black_alpha(145)),
+    );
+    painter.vline(
+        left,
+        top..=bottom,
+        Stroke::new(1.0_f32, Color32::from_black_alpha(115)),
+    );
+    painter.hline(
+        left..=right,
+        bottom,
+        Stroke::new(1.0_f32, Color32::from_white_alpha(26)),
+    );
+    painter.vline(
+        right,
+        top..=bottom,
+        Stroke::new(1.0_f32, Color32::from_white_alpha(20)),
+    );
+    if rect.height() >= 5.0 && right - left >= 4.0 {
+        let mid = pixel_center(painter, rect.center().y);
+        let span = (left + 2.0)..=(right - 2.0);
+        painter.hline(
+            span.clone(),
+            mid,
+            Stroke::new(1.0_f32, Color32::from_rgb(72, 76, 82)),
+        );
+        painter.hline(
+            span,
+            mid + 1.0,
+            Stroke::new(1.0_f32, Color32::from_black_alpha(120)),
+        );
+    }
 }
 
 /// A printed bracket over a group of controls: a dim label at the middle of a

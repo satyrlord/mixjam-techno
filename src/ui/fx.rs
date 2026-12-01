@@ -185,15 +185,72 @@ fn board_action(pressed: CardAction, index: usize) -> Option<Action> {
     }
 }
 
-/// Show the compact 4-card FX rack in `ui`. `reveal` scrolls bus `index` into view if narrowed.
-pub(super) fn show(
+/// Paint the recessed Studio hardware mounting rails and vertical slot grooves
+/// framing the four FX return cards.
+fn paint_rack_frame(painter: &egui::Painter, bounds: Rect, card_w: f32) {
+    if !theme::hardware() {
+        return;
+    }
+    let left = bounds.left() + MARGIN;
+    let span = BUSES as f32 * card_w + (BUSES - 1) as f32 * GAP;
+    let top_rail = Rect::from_min_size(Pos2::new(left, bounds.top() + 2.0), Vec2::new(span, 5.0));
+    let bottom_rail = Rect::from_min_size(
+        Pos2::new(left, bounds.top() + UNIT_TOP + UNIT_HEIGHT + 3.0),
+        Vec2::new(span, 5.0),
+    );
+    hardware::panel::rack_rail(painter, top_rail);
+    hardware::panel::rack_rail(painter, bottom_rail);
+    let groove_y = (bounds.top() + UNIT_TOP + 6.0)..=(bounds.top() + UNIT_TOP + UNIT_HEIGHT - 6.0);
+    for index in 1..BUSES {
+        let gap_center = left + index as f32 * card_w + (index as f32 - 0.5) * GAP;
+        hardware::panel::groove_v(painter, gap_center - 0.5, groove_y.clone());
+    }
+}
+
+fn show_rack_units(
     ui: &mut egui::Ui,
-    buses: &FxBuses,
+    bounds: Rect,
+    card_w: f32,
+    draft: &mut FxBuses,
+    meters: &[FxBusMeterReading; BUSES],
+    solos: [bool; BUSES],
+) -> Action {
+    let mut action = Action::None;
+    for index in 0..BUSES {
+        let left = MARGIN + index as f32 * (card_w + GAP);
+        let rect = Rect::from_min_size(
+            Pos2::new(bounds.left() + left, bounds.top() + UNIT_TOP),
+            Vec2::new(card_w, UNIT_HEIGHT),
+        );
+        // A child Ui, unlike a scope, leaves the row's height alone, so
+        // the scroll area holds exactly the row.
+        let mut card = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("fx-unit", index))
+                .max_rect(rect),
+        );
+        let pressed = unit(
+            &mut card,
+            rect,
+            index,
+            &mut draft.buses[index],
+            meters[index],
+            solos[index],
+        );
+        if let Some(pressed) = board_action(pressed, index) {
+            action = pressed;
+        }
+    }
+    action
+}
+
+fn show_board(
+    ui: &mut egui::Ui,
+    draft: &mut FxBuses,
     reveal: Option<usize>,
     meters: &[FxBusMeterReading; BUSES],
     solos: [bool; BUSES],
 ) -> Action {
-    let mut draft = *buses;
     let mut action = Action::None;
     let area = ui.available_rect_before_wrap();
     ui.advance_cursor_after_rect(area);
@@ -228,33 +285,23 @@ pub(super) fn show(
     scroll.show(&mut content, |ui| {
         let size = Vec2::new(ui.available_width().max(natural), ROW_HEIGHT);
         let (bounds, _) = ui.allocate_exact_size(size, Sense::hover());
-        for index in 0..BUSES {
-            let left = MARGIN + index as f32 * (card_w + GAP);
-            let rect = Rect::from_min_size(
-                Pos2::new(bounds.left() + left, bounds.top() + UNIT_TOP),
-                Vec2::new(card_w, UNIT_HEIGHT),
-            );
-            // A child Ui, unlike a scope, leaves the row's height alone, so
-            // the scroll area holds exactly the row.
-            let mut card = ui.new_child(
-                egui::UiBuilder::new()
-                    .id_salt(("fx-unit", index))
-                    .max_rect(rect),
-            );
-            let pressed = unit(
-                &mut card,
-                rect,
-                index,
-                &mut draft.buses[index],
-                meters[index],
-                solos[index],
-            );
-            if let Some(pressed) = board_action(pressed, index) {
-                action = pressed;
-            }
-        }
+        paint_rack_frame(ui.painter(), bounds, card_w);
+        action = show_rack_units(ui, bounds, card_w, draft, meters, solos);
     });
     view::name_scroll_area(&content, "effects-scroll", "Effects");
+    action
+}
+
+/// Show the compact 4-card FX rack in `ui`. `reveal` scrolls bus `index` into view if narrowed.
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    buses: &FxBuses,
+    reveal: Option<usize>,
+    meters: &[FxBusMeterReading; BUSES],
+    solos: [bool; BUSES],
+) -> Action {
+    let mut draft = *buses;
+    let action = theme::with_hardware(|| show_board(ui, &mut draft, reveal, meters, solos));
     match action {
         Action::None if draft != *buses => Action::Change(Box::new(draft)),
         other => other,
@@ -274,8 +321,7 @@ mod tests {
             Module::AetherformReverb(Default::default()),
             Module::EmberformDrive(Default::default()),
         ];
-        for theme_kind in theme::Theme::ALL {
-            theme::paint_as(theme_kind);
+        let check_current = |label: &str| {
             for module in &modules {
                 let (motif, _) = fx_motif(module);
                 for on in [true, false] {
@@ -288,13 +334,18 @@ mod tests {
                         let ratio = worst_zone_contrast(zone, roles().legend, motif.light_face, on);
                         assert!(
                             ratio >= 5.0,
-                            "{theme_kind:?} FX zone {idx} (on={on}) gives {ratio:.2}:1"
+                            "{label} FX zone {idx} (on={on}) gives {ratio:.2}:1"
                         );
                     }
                 }
             }
+        };
+        for theme_kind in theme::Theme::ALL {
+            theme::paint_as(theme_kind);
+            check_current(&format!("{theme_kind:?}"));
         }
         theme::paint_as(theme::Theme::Studio);
+        theme::with_hardware(|| check_current("Studio hardware"));
     }
 
     #[test]

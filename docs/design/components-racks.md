@@ -31,10 +31,14 @@ and controls.
 
 ## FX returns board and Deep Edit
 
-Four compact cards, each 228 points high, fit side by side on a Marine board in
-a 960-point window. At the lower panel's default height the cards fit the
-board's height, with no vertical scroll bar. If other panels reduce the room,
-the row scrolls horizontally. From top to bottom, each card has these rows:
+Four compact cards, each 228 points high, fit side by side in a 960-point
+window. In Studio, the cards sit between horizontal rails and vertical grooves
+on a graphite hardware panel. Populated Studio cards have upper-left light,
+cast shadows, spun knobs with their unit cap colors, frosted keys, and recessed
+glass displays. Empty slots sink into the panel. Aero and Vintage keep the
+Marine board. At the lower panel's default height the cards fit with no
+vertical scroll bar. If other panels reduce the room, the row scrolls
+horizontally. From top to bottom, each card has these rows:
 
 1. The header places the bus name and In at the left, and S, Lim, and Edit at
    the right. In, S, and Lim are the quiet bus switches, with the same labels,
@@ -42,18 +46,19 @@ the row scrolls horizontally. From top to bottom, each card has these rows:
    window. Its width follows its label, so the full word shows.
 2. The effect and preset selectors, at about 34% and 66% of the width. The
    effect shows its short name, such as Delay.
-3. Up to four main dials in equal columns, at most 76 points each. Each value
-   window keeps 4 points from its neighbors. When a value does not fit its
-   window, kilohertz shortens to "k", such as "7.80k". If it still overflows,
-   the window drops the space before the unit, such as "12.0dB". In Sync mode,
-   the delay's time dial steps through the note lengths, and the note length
-   sits in the value row.
+3. Up to four main dials in equal columns, at most 76 points each. Studio puts
+   the whole value row under one glass strip. Each value control keeps 4 points
+   from its neighbors. If a value does not fit, kilohertz shortens to "k",
+   such as "7.80k". If it still overflows, the control drops the space before
+   the unit, such as "12.0dB". In Sync mode, the delay's time dial steps
+   through the note lengths and the value row includes a note-length selector.
 4. The return meters and Clear tail, 26 points high. The meter has lanes with
    8.5-point letters. L and R show peaks from -48 to 0 dBFS, with breaks at
    -24 and -12 dB. D shows the ducker's gain reduction. The D lane shows only
    while the bus's duck amount is above zero. A silent lane still shows its
    track. The right end shows the limiter's gain reduction, or a dot that
-   lights while the tail rings.
+   lights while the tail rings. In Studio, near-full peaks and gain reduction
+   show in amber. The tail lamp stays under the meter's glass.
 
 The board toolbar also provides Clear all FX tails. Each effect paints its own
 procedural motif and scoped knob caps (see

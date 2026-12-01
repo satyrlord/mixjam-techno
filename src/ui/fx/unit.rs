@@ -1,7 +1,7 @@
 //! Layer 1 compact FX bus card and shared selector/switch helpers for Layer 2.
 use super::super::mixer::{Look, bus_solo, bus_switches};
-use super::faces::{Slot, dial_slot, macro_slots};
-use super::master::{COMPACT_WELL, paint_motif_enclosure};
+use super::faces::{DialPlacement, Slot, dial_slot, macro_slots};
+use super::master::{COMPACT_WELL, WELL, paint_motif_enclosure};
 use super::*;
 use mixjam_techno::application::FxBusMeterReading;
 use mixjam_techno::application::fx::{
@@ -54,6 +54,7 @@ struct ComboMeta<'a> {
     name: &'a str,
     current: &'a str,
     hint: &'a str,
+    readout: bool,
 }
 
 fn show_styled_combo<T: Copy + PartialEq>(
@@ -64,22 +65,48 @@ fn show_styled_combo<T: Copy + PartialEq>(
     options: &[(T, &str)],
     selected: egui::RichText,
 ) {
-    let response = egui::ComboBox::from_id_salt(meta.name)
+    let mut combo = egui::ComboBox::from_id_salt(meta.name)
         .selected_text(selected)
         .width(rect.width())
         .height(320.0)
-        .truncate()
+        .truncate();
+    if meta.readout {
+        combo = readout_combo_style(ui, combo);
+    }
+    let response = combo
         .show_ui(ui, |ui| {
-            for (option, label) in options {
-                if ui.selectable_label(option == value, *label).clicked() {
-                    *value = *option;
-                    ui.close();
+            theme::without_hardware(|| {
+                for (option, label) in options {
+                    if ui.selectable_label(option == value, *label).clicked() {
+                        *value = *option;
+                        ui.close();
+                    }
                 }
-            }
+            });
         })
         .response;
     form::choice_named(&response, meta.name, meta.current);
     response.hover_hint(meta.hint).disabled_hint(meta.hint);
+}
+
+fn readout_combo_style(ui: &mut egui::Ui, combo: egui::ComboBox) -> egui::ComboBox {
+    let widgets = &mut ui.visuals_mut().widgets;
+    let menu_widgets = widgets.clone();
+    for face in [
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+        &mut widgets.open,
+    ] {
+        face.weak_bg_fill = Color32::TRANSPARENT;
+        face.bg_stroke = Stroke::NONE;
+        face.fg_stroke.color = theme::HARDWARE_VALUE;
+        face.expansion = 0.0;
+    }
+    widgets.active.bg_stroke = Stroke::new(2.0_f32, theme::HARDWARE_LIT);
+    combo.popup_style(egui::style::StyleModifier::new(move |style| {
+        style.visuals.widgets = menu_widgets.clone();
+    }))
 }
 
 fn choice_with_label<T: Copy + PartialEq>(
@@ -104,6 +131,7 @@ fn choice_with_label<T: Copy + PartialEq>(
                 name,
                 current,
                 hint,
+                readout: false,
             },
             value,
             options,
@@ -112,19 +140,28 @@ fn choice_with_label<T: Copy + PartialEq>(
     });
 }
 
-fn fit_division_font(ui: &egui::Ui, label: &str, max_width: f32) -> f32 {
-    for size in [13.0_f32, 12.0, 11.5, 11.0, 10.0] {
+fn fit_division_font(ui: &egui::Ui, label: &str, max_width: f32) -> FontId {
+    let (sizes, family): (&[f32], _) = if theme::hardware() {
+        (&[11.0, 10.0], theme::value_family())
+    } else {
+        (
+            &[13.0, 12.0, 11.5, 11.0, 10.0],
+            egui::FontFamily::Proportional,
+        )
+    };
+    for &size in sizes {
+        let font = FontId::new(size, family.clone());
         let w = ui.fonts_mut(|fonts| {
             fonts
-                .layout_no_wrap(label.into(), FontId::proportional(size), Color32::WHITE)
+                .layout_no_wrap(label.into(), font.clone(), Color32::WHITE)
                 .size()
                 .x
         });
         if w <= max_width {
-            return size;
+            return font;
         }
     }
-    10.0
+    FontId::new(10.0, family)
 }
 
 fn division_choice_style(ui: &mut egui::Ui, rect: Rect, label: &str) -> egui::RichText {
@@ -144,11 +181,11 @@ fn division_choice_style(ui: &mut egui::Ui, rect: Rect, label: &str) -> egui::Ri
     spacing.icon_width = icon_w;
     spacing.icon_spacing = icon_spacing;
     let avail = (rect.width() - 2.0 * pad_x - icon_w - icon_spacing - 2.0).max(16.0);
-    let size = fit_division_font(ui, label, avail);
+    let font = fit_division_font(ui, label, avail);
     if !ui.is_enabled() {
         ui.style_mut().visuals.override_text_color = Some(roles().legend.gamma_multiply(0.66));
     }
-    egui::RichText::new(label).size(size)
+    egui::RichText::new(label).font(font)
 }
 
 /// Fits a choice's combo to `rect`: it keeps the height it is given, so it
@@ -351,6 +388,17 @@ fn paint_effect_tile(
         .lerp_to_gamma(r.strip_slot, 0.30)
         .lerp_to_gamma(trim, lift);
     let radius = 6.0_f32;
+    if theme::hardware() {
+        p.add(
+            egui::epaint::Shadow {
+                offset: [1, 2],
+                blur: 3,
+                spread: 0,
+                color: Color32::from_black_alpha(120),
+            }
+            .as_shape(rect, egui::CornerRadius::same(radius as u8)),
+        );
+    }
     p.rect_filled(rect, radius, bg);
     let bar = if style.wide {
         Rect::from_min_size(
@@ -480,6 +528,7 @@ fn note_division(ui: &mut egui::Ui, rect: Rect, name: &str, division: &mut Divis
                 name,
                 current,
                 hint: "Delay time as a note length at the song tempo.",
+                readout: theme::hardware(),
             },
             division,
             &options,
@@ -575,13 +624,21 @@ fn card_header(
     {
         action = CardAction::OpenDeepEdit;
     }
-    ui.painter().line_segment(
-        [
-            at(rect, 10.0, super::HEADER + 1.0),
-            at(rect, rect.width() - 10.0, super::HEADER + 1.0),
-        ],
-        Stroke::new(1.0_f32, roles().legend.gamma_multiply(0.26)),
-    );
+    if theme::hardware() {
+        hardware::panel::groove_h(
+            ui.painter(),
+            (rect.left() + 10.0)..=(rect.right() - 10.0),
+            rect.top() + super::HEADER + 1.0,
+        );
+    } else {
+        ui.painter().line_segment(
+            [
+                at(rect, 10.0, super::HEADER + 1.0),
+                at(rect, rect.width() - 10.0, super::HEADER + 1.0),
+            ],
+            Stroke::new(1.0_f32, roles().legend.gamma_multiply(0.26)),
+        );
+    }
     action
 }
 
@@ -691,16 +748,26 @@ fn paint_macro_dials(
     let cell = (dial_span / slots.len() as f32).min(MAX_CELL);
     let full = cell >= 62.0;
     let well = if full {
-        (2.0 * cell - 8.0 - super::master::WELL.x).clamp(super::master::WELL.x, 64.0)
+        (2.0 * cell - 8.0 - WELL.x).clamp(WELL.x, 64.0)
     } else {
         (cell - 2.0).min(COMPACT_WELL)
     };
     let compact = (!full).then_some(well);
     let left = (rect.width() - slots.len() as f32 * cell) / 2.0;
+    let y = DIALS_Y + 26.0;
+    if theme::hardware() {
+        let width = (slots.len() - 1) as f32 * cell + well;
+        controls::well(
+            ui,
+            Rect::from_center_size(
+                at(rect, rect.width() / 2.0, y + 40.0),
+                Vec2::new(width, WELL.y),
+            ),
+        );
+    }
     theme::with_knob_style(knob, || {
         for (i, slot) in slots.iter().enumerate() {
             let x = left + (i as f32 + 0.5) * cell;
-            let y = DIALS_Y + 26.0;
             let positions = [at(rect, x, y), at(rect, x, y + 40.0), at(rect, x, y + 61.0)];
             if let (Slot::Delay(DelayParam::TimeL), Module::EchoformDelay(delay)) =
                 (slot, &mut bus.module)
@@ -713,6 +780,7 @@ fn paint_macro_dials(
                         positions,
                         well,
                         full,
+                        size: controls::DialSize::Medium(32.0),
                         side: Side::Left,
                         label,
                     },
@@ -720,7 +788,14 @@ fn paint_macro_dials(
                     delay,
                 );
             } else {
-                dial_slot(ui, positions, bus_name, bus, slot, compact);
+                dial_slot(
+                    ui,
+                    positions,
+                    bus_name,
+                    bus,
+                    slot,
+                    DialPlacement::Rack { compact },
+                );
             }
         }
     });
@@ -747,6 +822,7 @@ pub(super) struct SyncedTime<'a> {
     pub(super) positions: [Pos2; 3],
     pub(super) well: f32,
     pub(super) full: bool,
+    pub(super) size: controls::DialSize,
     pub(super) side: Side,
     pub(super) label: &'a str,
 }
@@ -780,6 +856,7 @@ pub(super) fn synced_time_dial(
         positions,
         well,
         full,
+        size,
         side,
         label: text,
     } = at;
@@ -797,7 +874,7 @@ pub(super) fn synced_time_dial(
     let name = format!("{bus} {} division dial", side.word());
     let response = controls::rotary(
         ui,
-        Rect::from_center_size(center, Vec2::splat(44.0)),
+        Rect::from_center_size(center, Vec2::splat(size.hit_side())),
         &mut step,
         controls::RotarySpec {
             name: &name,
@@ -808,7 +885,7 @@ pub(super) fn synced_time_dial(
             decimals: 0,
             logarithmic: false,
             choices: &steps,
-            size: controls::DialSize::Legacy,
+            size,
         },
     );
     let hint = "Turn to step the note length. Double-click to reset.";

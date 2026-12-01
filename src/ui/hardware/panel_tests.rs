@@ -159,6 +159,61 @@ fn a_hardware_bay_has_no_box() {
     );
 }
 
+#[test]
+fn rack_rail_is_lit_from_the_upper_left() {
+    let rect = Rect::from_min_size(Pos2::new(10.0, 7.0), Vec2::new(100.0, 5.0));
+    let image = render([120, 20], PANEL, |painter| panel::rack_rail(painter, rect));
+    let luma = |x: usize, y: usize| -> u16 {
+        let px = image[(x, y)];
+        u16::from(px.r()) + u16::from(px.g()) + u16::from(px.b())
+    };
+    assert!(
+        luma(60, 7) < luma(60, 11),
+        "top channel wall must be darker than bottom catch-light"
+    );
+    assert!(
+        luma(10, 9) < luma(109, 9),
+        "left end-wall must be darker than right end-wall"
+    );
+    assert!(
+        luma(60, 9) > luma(60, 8) && luma(60, 9) > luma(60, 10),
+        "center machined ridge must be brighter than channel floor above and shadow below"
+    );
+}
+
+#[test]
+fn enamel_hardware_enclosure_casts_shadow_and_lights_upper_left() {
+    let rect = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::new(80.0, 60.0));
+    let fill = Color32::from_rgb(80, 110, 140);
+    let luma = |image: &egui::ColorImage, x: usize, y: usize| -> u16 {
+        let px = image[(x, y)];
+        u16::from(px.r()) + u16::from(px.g()) + u16::from(px.b())
+    };
+    let raised = render([120, 100], PANEL, |painter| {
+        panel::enamel_body(painter, rect, 5.0, fill, false);
+        panel::enamel_rim(painter, rect, 5.0, false);
+    });
+    assert!(
+        luma(&raised, 25, 25) > luma(&raised, 94, 74),
+        "raised enamel face must be lighter toward the upper-left lamp"
+    );
+    assert!(
+        luma(&raised, 103, 83) < luma(&raised, 16, 16),
+        "raised enamel must cast shadow below-right while leaving above-left clear"
+    );
+    assert_eq!(raised[(16, 16)], PANEL);
+
+    let recessed = render([120, 100], PANEL, |painter| {
+        panel::enamel_body(painter, rect, 5.0, fill, true);
+        panel::enamel_rim(painter, rect, 5.0, true);
+    });
+    assert!(
+        luma(&recessed, 60, 21) < luma(&recessed, 60, 78),
+        "recessed bay top wall must be darker than bottom catch-light"
+    );
+    assert_eq!(recessed[(103, 83)], PANEL);
+}
+
 /// Draws a panel with its grooves, brackets, sections, an inset, and knobs
 /// into one image to look at. Run it by name; it writes `MIXJAM_PANEL_SHEET`
 /// or `panel-sheet.bmp` in the temp folder.

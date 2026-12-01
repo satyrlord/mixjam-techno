@@ -34,7 +34,7 @@ pub(super) use board::{bypass_switch, preset_selector, show, status};
 pub(super) use deep_edit::{DEEP_EDIT_TITLE, show_deep_edit};
 pub(super) use dial_row::{DialCell, DialRow, dial_group, dial_row};
 use dials::*;
-pub(super) use dials::{COMPACT_WELL, Dial, Format, compact_dial, decimal, dial};
+pub(super) use dials::{COMPACT_WELL, Dial, Format, compact_dial, decimal, dial, dial_in_readout};
 use enclosure::*;
 pub(super) use enclosure::{paint_deep_edit_bay, paint_motif_enclosure};
 use layout::*;

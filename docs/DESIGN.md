@@ -507,10 +507,12 @@ unit-accented scopes with `Booster EQ` response and `?` help. Off and
 chain-bypassed faces dim but stay editable.
 
 **FX Returns Rack.** Four `228pt`-tall cards (`198pt+` wide) sit side by side
-on the Marine bay over `y = +72 .. -48` motif decks. Each card exposes `In`,
-`S`, `Lim`, `Edit`, effect and preset pickers, up to 4 macro dials, return
-meters, and `Clear tail`. Macro dials use `56x20` wells when wide and compact
-faces at minimum width. The `816x544` / `816x624` `FX deep edit` window adds
+with `y = +72 .. -48` motif decks. Studio uses a graphite panel and mounting
+rails. Aero and Vintage use the Marine bay. Each card exposes `In`, `S`,
+`Lim`, `Edit`, effect and preset pickers, up to 4 macro dials, return meters,
+and `Clear tail`. Macro values share a glass strip in Studio. Aero and
+Vintage use `56x20` wells when wide and compact wells at minimum width.
+The `816x544` / `816x624` `FX deep edit` window adds
 `FX 1`–`FX 4` color-coded tabs, one `Active` switch, and pinned
 `Output`/`Return` dials. It also includes a collapsible `Post-Limiter Ducker`,
 module-scoped knob caps and scopes, `Reset`, and contextual `?` help.

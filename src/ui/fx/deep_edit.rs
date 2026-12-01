@@ -6,7 +6,7 @@ use super::super::controls::instrument::{
 };
 use super::super::master::deep_cell;
 use super::super::*;
-use super::faces::{Slot, dial_slot};
+use super::faces::{DialPlacement, Slot, dial_slot};
 use super::unit::{
     Side, SyncedTime, bus_switch, choice, effect_keys, module_and_preset_combos, synced_time_dial,
 };
@@ -77,7 +77,7 @@ impl DialGrid {
 fn draw_dial_grid(ui: &mut egui::Ui, rect: Rect, grid: DialGrid, bus: &mut FxBus, slots: &[Slot]) {
     for (i, slot) in slots.iter().enumerate() {
         let positions = grid_positions(rect, grid, i, slots.len());
-        dial_slot(ui, positions, PREFIX, bus, slot, None);
+        dial_slot(ui, positions, PREFIX, bus, slot, DialPlacement::DeepEdit);
     }
 }
 
@@ -1005,7 +1005,7 @@ fn time_dial_entry(ui: &mut egui::Ui, positions: [Pos2; 3], slot: &Slot, bus: &m
         (Some(side), Module::EchoformDelay(delay)) if delay.mode == TimeMode::Sync => {
             synced_time_slot(ui, positions, side, delay);
         }
-        _ => dial_slot(ui, positions, PREFIX, bus, slot, None),
+        _ => dial_slot(ui, positions, PREFIX, bus, slot, DialPlacement::DeepEdit),
     }
 }
 
@@ -1024,6 +1024,7 @@ fn synced_time_slot(ui: &mut egui::Ui, positions: [Pos2; 3], side: Side, delay: 
         positions,
         well: 68.0,
         full: true,
+        size: controls::DialSize::Legacy,
         side,
         label: if side == Side::Left {
             "Time L"

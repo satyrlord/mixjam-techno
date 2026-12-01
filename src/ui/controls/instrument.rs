@@ -817,18 +817,67 @@ fn paint_meter_bar(
 
     let r = roles();
     let painter = ui.painter();
-    let (radius, well_bg) = strip_well(r.material, r.strip_slot);
-    painter.rect_filled(rect, radius, well_bg);
-    painter.rect_stroke(
-        rect,
-        radius,
-        Stroke::new(1.0_f32, r.well_edge.gamma_multiply(0.7)),
-        egui::StrokeKind::Inside,
-    );
+    let hw = theme::hardware();
+    let well_bg = if hw {
+        super::super::hardware::display::recess(
+            painter,
+            rect,
+            super::super::hardware::display::WELL_RADIUS,
+        );
+        theme::HARDWARE_DISPLAY
+    } else {
+        let (radius, bg) = strip_well(r.material, r.strip_slot);
+        painter.rect_filled(rect, radius, bg);
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0_f32, r.well_edge.gamma_multiply(0.7)),
+            egui::StrokeKind::Inside,
+        );
+        bg
+    };
 
     let inner = rect.shrink(2.5);
     meter_lanes(painter, inner, reading, well_bg, ducks);
-    meter_end(painter, inner, reading, show_tail_dot);
+    meter_end(&painter.with_clip_rect(rect), inner, reading, show_tail_dot);
+    if hw {
+        super::super::hardware::display::glass(
+            ui,
+            rect,
+            super::super::hardware::display::WELL_RADIUS,
+        );
+    }
+}
+
+struct MeterPalette {
+    good: Color32,
+    peak: Color32,
+    warn: Color32,
+    track: Color32,
+    letter_font: FontId,
+    letter_color: Color32,
+}
+
+fn meter_palette(r: &theme::Roles) -> MeterPalette {
+    if theme::hardware() {
+        MeterPalette {
+            good: theme::HARDWARE_LIT,
+            peak: theme::HARDWARE_AMBER,
+            warn: theme::HARDWARE_AMBER,
+            track: Color32::from_white_alpha(20),
+            letter_font: FontId::new(8.5, theme::value_family()),
+            letter_color: theme::HARDWARE_VALUE.gamma_multiply(0.9),
+        }
+    } else {
+        MeterPalette {
+            good: r.lamp_good,
+            peak: r.lamp_peak,
+            warn: r.lamp_warn,
+            track: r.well_edge.gamma_multiply(0.35),
+            letter_font: FontId::proportional(8.5),
+            letter_color: r.legend.gamma_multiply(0.85),
+        }
+    }
 }
 
 /// How far a peak of amplitude `amp` fills its lane, from -48 to 0 dBFS.
@@ -854,6 +903,7 @@ fn meter_lanes(
     ducks: bool,
 ) {
     let r = roles();
+    let palette = meter_palette(r);
     let lanes = Rect::from_min_max(Pos2::new(inner.left() + 10.0, inner.top()), inner.max);
     let count = if ducks { 3 } else { 2 };
     let lane_h = ((lanes.height() - 2.0 * (count - 1) as f32) / count as f32).max(2.5);
@@ -863,9 +913,9 @@ fn meter_lanes(
         (
             fill,
             if fill > 0.92 {
-                r.lamp_peak
+                palette.peak
             } else {
-                r.lamp_good
+                palette.good
             },
         )
     };
@@ -873,7 +923,7 @@ fn meter_lanes(
     let levels = [
         ("L", l, l_color),
         ("R", r_fill, r_color),
-        ("D", reduction_fraction(reading.ducker_gr_db), r.lamp_warn),
+        ("D", reduction_fraction(reading.ducker_gr_db), palette.warn),
     ];
     let track_at = |row: usize| {
         let y0 = lanes.top() + row as f32 * (lane_h + 2.0);
@@ -885,13 +935,13 @@ fn meter_lanes(
     for (row, (letter, fill_frac, color)) in levels.into_iter().take(count).enumerate() {
         let track = track_at(row);
         // A silent lane still shows its track, so the meter reads as one.
-        painter.rect_filled(track, 1.0, r.well_edge.gamma_multiply(0.35));
+        painter.rect_filled(track, 1.0, palette.track);
         painter.text(
             Pos2::new(inner.left() + 4.5, track.center().y),
             Align2::CENTER_CENTER,
             letter,
-            FontId::proportional(8.5),
-            r.legend.gamma_multiply(0.85),
+            palette.letter_font.clone(),
+            palette.letter_color,
         );
         if fill_frac > 0.0 {
             let fill = Rect::from_min_max(
@@ -921,6 +971,7 @@ fn meter_end(
     show_tail_dot: bool,
 ) {
     let r = roles();
+    let hw = theme::hardware();
     if reading.limiter_gr_db > 0.1 {
         let lim_frac = reduction_fraction(reading.limiter_gr_db);
         let lim_rect = Rect::from_min_max(
@@ -930,8 +981,23 @@ fn meter_end(
             ),
             Pos2::new(inner.right(), inner.bottom()),
         );
-        painter.rect_filled(lim_rect, 1.0, r.lamp_peak);
+        let color = if hw {
+            theme::HARDWARE_AMBER
+        } else {
+            r.lamp_peak
+        };
+        painter.rect_filled(lim_rect, 1.0, color);
     } else if show_tail_dot {
+        if hw {
+            super::super::hardware::key::led(
+                painter,
+                Pos2::new(inner.right() - 3.0, inner.center().y),
+                2.2,
+                super::super::hardware::key::Lit::Lime,
+                reading.tail_active,
+            );
+            return;
+        }
         let dot_color = if reading.tail_active {
             r.lamp_on
         } else {

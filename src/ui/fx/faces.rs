@@ -1,6 +1,6 @@
 //! The parameter lettering of the FX returns units: which dials a unit
 //! shows, and each dial's printed label, name, hint, and format.
-use super::master::{Dial, Format, compact_dial, dial};
+use super::master::{Dial, Format, WELL, compact_dial, dial, dial_in_readout};
 use super::*;
 use mixjam_techno::application::KnobRange;
 use mixjam_techno::application::fx::{
@@ -33,22 +33,48 @@ pub(super) fn macro_slots(module: &Module) -> &'static [Slot] {
     }
 }
 
-/// Shared dial painter and setter for any `Slot` (used by both Layer 1 and
-/// Deep Edit). `compact` is the value well's width of a compact dial; none
-/// draws the full dial.
+/// Dial diameter by parameter importance on the FX rack, across all themes.
+fn macro_dial_size(slot: &Slot) -> controls::DialSize {
+    match slot {
+        Slot::Return
+        | Slot::Delay(DelayParam::TimeL | DelayParam::Feedback)
+        | Slot::Reverb(ReverbParam::Decay)
+        | Slot::Drive(DistortionParam::Drive) => controls::DialSize::Medium(32.0),
+        _ => controls::DialSize::Medium(28.0),
+    }
+}
+
+/// The FX view that holds a dial. A compact rack column gives its readout width.
+#[derive(Clone, Copy)]
+pub(super) enum DialPlacement {
+    Rack { compact: Option<f32> },
+    DeepEdit,
+}
+
+impl DialPlacement {
+    fn size(self, slot: &Slot) -> controls::DialSize {
+        match self {
+            Self::Rack { .. } => macro_dial_size(slot),
+            Self::DeepEdit => controls::DialSize::Legacy,
+        }
+    }
+}
+
+/// Shared dial painter and setter for any `Slot`.
 pub(super) fn dial_slot(
     ui: &mut egui::Ui,
     positions: [Pos2; 3],
     prefix: &str,
     bus: &mut FxBus,
     slot: &Slot,
-    compact: Option<f32>,
+    placement: DialPlacement,
 ) {
     let draw = Draw {
-        compact,
+        placement,
         ui,
         positions,
         prefix,
+        size: placement.size(slot),
     };
     match (slot, &mut bus.module) {
         (Slot::Return, _) => return_dial(draw, &mut bus.return_level),
@@ -104,25 +130,34 @@ fn drive_dial_enabled(param: DistortionParam, drive: &Emberform) -> bool {
 
 /// Where and how a slot's dial is drawn.
 struct Draw<'a, 'b> {
-    /// The compact value well's width; none draws the full dial.
-    compact: Option<f32>,
+    placement: DialPlacement,
     ui: &'a mut egui::Ui,
     positions: [Pos2; 3],
     /// The bus's name, which starts each dial's name.
     prefix: &'b str,
+    size: controls::DialSize,
 }
 
-/// Draws `spec` as `draw` says, compact or full.
+/// Draw the dial with the readout of its view.
 fn draw_spec(draw: Draw<'_, '_>, value: &mut f64, spec: Dial<'_>, enabled: bool) {
     let Draw {
-        compact,
+        placement,
         ui,
         positions,
         ..
     } = draw;
-    match compact {
-        Some(well) => compact_dial(ui, positions, value, spec, enabled, well),
-        None => dial(ui, positions, value, spec, enabled),
+    match placement {
+        DialPlacement::Rack { compact } if theme::hardware() => {
+            let well = Vec2::new(compact.unwrap_or(WELL.x), WELL.y);
+            let label_size = if compact.is_some() { 10.0 } else { 11.5 };
+            dial_in_readout(ui, positions, value, spec, enabled, well, label_size);
+        }
+        DialPlacement::Rack {
+            compact: Some(well),
+        } => {
+            compact_dial(ui, positions, value, spec, enabled, well);
+        }
+        _ => dial(ui, positions, value, spec, enabled),
     }
 }
 
@@ -131,6 +166,7 @@ fn return_dial(draw: Draw<'_, '_>, level: &mut f32) {
     let mut value = f64::from((*level * 100.0).round());
     let before = value;
     let prefix = draw.prefix;
+    let size = draw.size;
     draw_spec(
         draw,
         &mut value,
@@ -147,7 +183,7 @@ fn return_dial(draw: Draw<'_, '_>, level: &mut f32) {
             },
             format: Format::whole("%"),
             choices: &[],
-            size: controls::DialSize::Legacy,
+            size,
         },
         true,
     );
@@ -165,6 +201,7 @@ fn draw_face_dial(
     let mut value = f64::from(current);
     let before = value;
     let prefix = draw.prefix;
+    let size = draw.size;
     draw_spec(
         draw,
         &mut value,
@@ -175,7 +212,7 @@ fn draw_face_dial(
             range: knob(range),
             format: face.format,
             choices: &[],
-            size: controls::DialSize::Legacy,
+            size,
         },
         enabled,
     );

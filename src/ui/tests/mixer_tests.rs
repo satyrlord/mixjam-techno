@@ -985,6 +985,9 @@ fn fx_delay_deep_edit_controls_and_scope_cover_all_bays() {
     let output = click_named(&ctx, &mut app, "Deep edit FX 1");
     assert!(screen(&output).shows("Tap & Decay"));
     assert!(screen(&output).shows("L/R PING"));
+    for dial in ["Deep edit left division dial", "Deep edit feedback"] {
+        assert_eq!(screen(&output).node(dial).rect().width(), 44.0, "{dial}");
+    }
 
     let (target, _) = accessible_node(&output, "Deep edit ping-pong");
     let output = frame(
@@ -1839,17 +1842,14 @@ fn fx_delay_division_matches_value_font_and_empty_slot_tiles_lay_out() {
 
     click_named(&ctx, &mut app, "Deep edit FX 1");
     let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, large);
-    for label in ["1/4", "1/16T"] {
-        let shape = output
-            .shapes
-            .iter()
-            .find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.job.text == label => Some(text),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("Missing division label {label}"));
-        assert!(!shape.galley.elided, "{label} must not elide");
-        let font_size = shape.galley.job.sections[0].format.font_id.size;
+    let s = screen(&output);
+    for (name, label) in [
+        ("Deep edit left division", "1/4"),
+        ("Deep edit right division", "1/16T"),
+    ] {
+        let text = s.within(s.node(name).rect()).text(label);
+        assert!(!text.shape().galley.elided, "{label} must not elide");
+        let font_size = text.format().font_id.size;
         assert!(
             font_size >= 12.5,
             "{label} should match value font size (>= 12.5), got {font_size}"
@@ -2232,4 +2232,229 @@ fn mixer_keys_follow_the_lit_color_rule() {
     ] {
         assert_ne!(key_hue(&output, name), KeyHue::Coral, "{name}");
     }
+}
+
+fn fx_rack_test_frame(size: Vec2) -> (egui::Context, MixJamApp, egui::FullOutput) {
+    use mixjam_techno::application::fx::{Aetherform, Echoform, Emberform, Module};
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    app.boards.module = BottomModule::FxReturns;
+    let mut buses = app.session.project().fx;
+    buses.buses[0].module = Module::EchoformDelay(Echoform::default());
+    buses.buses[1].module = Module::AetherformReverb(Aetherform::default());
+    buses.buses[2].module = Module::EmberformDrive(Emberform::default());
+    app.session.edit(EditCommand::SetEffects(buses)).unwrap();
+    ctx.data_mut(|data| {
+        data.remove::<egui::containers::panel::PanelState>(egui::Id::new("sounds"));
+    });
+    let mut output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+    for _ in 0..3 {
+        output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+    }
+    (ctx, app, output)
+}
+
+fn count_fx_rack_rails(output: &egui::FullOutput, board_rect: Rect) -> usize {
+    let channel_fill = Color32::from_rgb(22, 24, 28);
+    output
+        .shapes
+        .iter()
+        .filter(|s| {
+            matches!(
+                &s.shape,
+                egui::Shape::Rect(rect)
+                    if rect.fill == channel_fill
+                        && board_rect.contains_rect(rect.rect)
+                        && rect.rect.width() > 500.0
+                        && (4.0..=6.0).contains(&rect.rect.height())
+            )
+        })
+        .count()
+}
+
+fn has_marine_flat_frame(output: &egui::FullOutput, board_rect: Rect) -> bool {
+    let body = controls::Palette::Marine.body();
+    let accent = controls::Palette::Marine.accent();
+    output.shapes.iter().any(|s| match &s.shape {
+        egui::Shape::Rect(rect) => {
+            rect.fill == body && rect.rect.width() > 500.0 && board_rect.contains_rect(rect.rect)
+        }
+        egui::Shape::LineSegment { points, stroke } => {
+            stroke.color == accent
+                && (points[1].x - points[0].x).abs() > 500.0
+                && board_rect.contains(points[0])
+                && board_rect.contains(points[1])
+        }
+        _ => false,
+    })
+}
+
+fn fx_rack_board_control_rects(output: &egui::FullOutput, board_rect: Rect) -> Vec<(String, Rect)> {
+    use egui::accesskit::Role;
+    screen(output)
+        .nodes()
+        .filter_map(|node| {
+            let label = node.node().label()?;
+            if label == "FX returns board"
+                || matches!(
+                    node.role(),
+                    Role::GenericContainer | Role::ScrollBar | Role::Label
+                )
+            {
+                return None;
+            }
+            let rect = node.rect();
+            board_rect
+                .expand(1.0)
+                .intersects(rect)
+                .then(|| (label.to_owned(), rect))
+        })
+        .collect()
+}
+
+fn fx_hardware_shape_counts(output: &egui::FullOutput, board_rect: Rect) -> (usize, usize, usize) {
+    let mut displays_in_board = 0;
+    let mut knobs_in_board = 0;
+    let mut textured_outside_board = 0;
+    for shape in &output.shapes {
+        let egui::Shape::Rect(rect) = &shape.shape else {
+            continue;
+        };
+        if board_rect.contains_rect(rect.rect) {
+            if rect.fill == theme::HARDWARE_DISPLAY {
+                displays_in_board += 1;
+            }
+            if rect.fill_texture_id() != egui::TextureId::default()
+                && rect.rect.width() < 100.0
+                && rect.rect.height() < 100.0
+            {
+                knobs_in_board += 1;
+            }
+        } else if rect.fill_texture_id() != egui::TextureId::default() {
+            textured_outside_board += 1;
+        }
+    }
+    (displays_in_board, knobs_in_board, textured_outside_board)
+}
+
+#[test]
+fn studio_fx_macro_values_share_one_recess_per_card() {
+    theme::paint_as(theme::Theme::Studio);
+    for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {
+        let (_, _, output) = fx_rack_test_frame(size);
+        let s = screen(&output);
+        let division = s.node("FX 1 left division");
+        let return_level = s.node("FX 1 return level value");
+        let shared = output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Rect(face)
+                if face.fill == theme::HARDWARE_DISPLAY
+                    && face.rect.contains(division.rect().center())
+                    && face.rect.contains(return_level.rect().center()))
+        });
+        assert!(
+            shared,
+            "{size:?}: Sync and numeric values share one display"
+        );
+        let division_text = s
+            .within(division.rect())
+            .text(division.node().value().unwrap());
+        assert_eq!(division_text.format().font_id.family, theme::value_family());
+        assert!(!division_text.shape().galley.elided);
+    }
+}
+
+#[test]
+fn fx_rack_opts_in_to_hardware() {
+    each_theme(|theme| {
+        let (ctx, mut app, output) = fx_rack_test_frame(Vec2::new(1440.0, 1000.0));
+        assert!(!theme::hardware(), "{theme:?} hardware scope leaked");
+        assert_hardware_chassis(&output, "Marine");
+        let board_rect = screen(&output).node("FX returns board").rect();
+        let (displays, knobs, outside_before) = fx_hardware_shape_counts(&output, board_rect);
+        if theme == theme::Theme::Studio {
+            assert!(
+                !has_marine_flat_frame(&output, board_rect),
+                "Studio FX rack frame must replace flat Marine panel and accent stripe"
+            );
+            assert!(
+                count_fx_rack_rails(&output, board_rect) >= 2,
+                "Studio FX rack must draw top and bottom hardware rails"
+            );
+            assert_eq!(
+                displays, 6,
+                "Each populated Studio FX unit has two displays"
+            );
+            assert!(
+                knobs >= 12,
+                "Studio FX units must render spun hardware knob textures, got {knobs}"
+            );
+            focus_control(&ctx, &mut app, &output, "FX 1 effect");
+            frame(
+                &ctx,
+                &mut app,
+                vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
+                egui::Modifiers::NONE,
+            );
+            let popup = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            assert!(
+                screen(&popup).find_node("Emberform Drive").is_some(),
+                "FX effect menu must open"
+            );
+            let (_, _, outside_after) = fx_hardware_shape_counts(&popup, board_rect);
+            assert_eq!(outside_after, outside_before, "FX combo popup stays flat");
+        } else {
+            assert_eq!(
+                count_fx_rack_rails(&output, board_rect),
+                0,
+                "{theme:?} keeps its original Marine board without Studio rails"
+            );
+            assert_eq!(
+                displays, 0,
+                "{theme:?} keeps its original unit wells without Studio displays"
+            );
+        }
+    });
+}
+
+#[test]
+fn fx_rack_controls_do_not_overlap() {
+    each_theme(|theme| {
+        for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {
+            let (_, _, output) = fx_rack_test_frame(size);
+            let board_rect = screen(&output).node("FX returns board").rect();
+            let controls = fx_rack_board_control_rects(&output, board_rect);
+            assert!(
+                controls.len() >= 20,
+                "{theme:?} {size:?}: expected FX rack controls, found {}",
+                controls.len()
+            );
+            let outer = board_rect.expand(1.0);
+            for (name, rect) in &controls {
+                assert!(
+                    outer.contains_rect(*rect),
+                    "{theme:?} {size:?} {name}: {rect:?}"
+                );
+            }
+            for i in 0..controls.len() {
+                for j in (i + 1)..controls.len() {
+                    assert!(
+                        !controls[i]
+                            .1
+                            .shrink(0.5)
+                            .intersects(controls[j].1.shrink(0.5)),
+                        "{theme:?} {size:?}: {} ({:?}) overlaps {} ({:?})",
+                        controls[i].0,
+                        controls[i].1,
+                        controls[j].0,
+                        controls[j].1,
+                    );
+                }
+            }
+            let clear_all = screen(&output).node("Clear all FX tails").rect();
+            assert!(
+                !clear_all.shrink(0.5).intersects(board_rect.shrink(0.5)),
+                "{theme:?} {size:?}: toolbar button Clear all FX tails overlaps board"
+            );
+        }
+    });
 }

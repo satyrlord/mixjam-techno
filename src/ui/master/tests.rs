@@ -24,7 +24,17 @@ pub(in super::super) fn worst_zone_contrast(
                 top.blend(Color32::from_white_alpha(theme::PLASTIC_GLOSS))
             }
         }
-        theme::Material::Flat => fill,
+        theme::Material::Flat => {
+            if theme::hardware() {
+                if light_face {
+                    fill.lerp_to_gamma(Color32::BLACK, super::super::hardware::panel::ENAMEL_SHADE)
+                } else {
+                    fill.lerp_to_gamma(Color32::WHITE, super::super::hardware::panel::ENAMEL_LIGHT)
+                }
+            } else {
+                fill
+            }
+        }
     };
     controls::contrast(worst_bg, ink)
 }
