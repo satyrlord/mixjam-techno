@@ -66,12 +66,7 @@ fn paint_cell_label(
 ) {
     let at = Pos2::new(x, y);
     if theme::hardware() {
-        let color = if enabled {
-            theme::HARDWARE_LEGEND
-        } else {
-            theme::HARDWARE_LEGEND_DIM.gamma_multiply(0.6)
-        };
-        hardware::panel::print(ui.painter(), at, Align2::CENTER_CENTER, spec.label, color);
+        hardware::panel::print_legend(ui.painter(), at, spec.label, enabled);
         return;
     }
     ui.painter().text(

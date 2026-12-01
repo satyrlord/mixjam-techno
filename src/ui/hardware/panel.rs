@@ -4,8 +4,8 @@
 //! section titles, and a shallow inset.
 use super::super::grain;
 use super::super::theme::{
-    HARDWARE_GRAIN, HARDWARE_LEGEND_DIM, HARDWARE_PANEL_BOTTOM, HARDWARE_PANEL_POOL,
-    HARDWARE_PANEL_TOP, print_family,
+    HARDWARE_GRAIN, HARDWARE_LEGEND, HARDWARE_LEGEND_DIM, HARDWARE_PANEL_BOTTOM,
+    HARDWARE_PANEL_POOL, HARDWARE_PANEL_TOP, print_family,
 };
 use super::lamp::{box_normal, facing};
 use super::texture::{self, Key};
@@ -28,6 +28,8 @@ const EDGE_WIDTH: f32 = 1.2;
 /// The size and tracking of print.
 const PRINT_SIZE: f32 = 10.0;
 const TRACKING: f32 = 0.5;
+/// Disabled print stays legible in the brightest part of the panel.
+const DISABLED_PRINT: Color32 = Color32::from_rgb(151, 155, 158);
 /// The pool of the lamp is a smooth bump: these many columns and middle rows
 /// of a mesh follow it, and these many rows follow each rounded corner.
 const POOL_COLUMNS: u32 = 16;
@@ -143,7 +145,7 @@ pub(in super::super) fn bay_title(painter: &egui::Painter, rect: Rect, title: &s
     let color = if active {
         HARDWARE_LEGEND_DIM
     } else {
-        HARDWARE_LEGEND_DIM.gamma_multiply(0.6)
+        DISABLED_PRINT
     };
     let at = Pos2::new(rect.left() + 14.0, rect.top() + 11.0);
     print(painter, at, Align2::LEFT_CENTER, title, color);
@@ -173,6 +175,21 @@ pub(in super::super) fn print(
     let rect = align.anchor_size(anchor, galley.size());
     painter.galley(rect.min, galley, color);
     rect
+}
+
+/// Center-aligned control legend printed directly on a hardware panel, dimmed when disabled.
+pub(in super::super) fn print_legend(
+    painter: &egui::Painter,
+    anchor: Pos2,
+    text: &str,
+    enabled: bool,
+) -> Rect {
+    let color = if enabled {
+        HARDWARE_LEGEND
+    } else {
+        DISABLED_PRINT
+    };
+    print(painter, anchor, Align2::CENTER_CENTER, text, color)
 }
 
 /// `rect` with its corners on pixel edges, so each grain texel is one pixel.

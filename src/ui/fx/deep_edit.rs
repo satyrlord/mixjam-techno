@@ -1,7 +1,7 @@
 //! Layer 2 floating FX deep edit window (`816x544 pt` compact / `816x624 pt`
 //! expanded) with unified bays, collapsible ducker, live scopes, and meters.
 use super::super::controls::instrument::{
-    KeyStrip, ScopeState, delay_scope_frame_state, key_strip, meter_bar_no_tail_dot,
+    KeyStrip, ScopeState, ScopeSurface, delay_scope_frame_state, key_strip, meter_bar_no_tail_dot,
     reverb_scope_frame_state, scope_frame_state,
 };
 use super::super::master::deep_cell;
@@ -165,6 +165,7 @@ impl BaySkin {
             active: self.active,
             status: self.status_tag(),
             accent: self.accent,
+            surface: ScopeSurface::Recessed,
         }
     }
 }

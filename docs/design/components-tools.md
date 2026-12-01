@@ -44,22 +44,26 @@ does not process audio or write files.
 
 ## Effect Studio
 
-Effect Studio and Step synth share the six-bay hardware rack and `Filter Curve`
-/ `Drive Curve` response scopes in `src/ui/effects_rack.rs`. Effect Studio also
-shows a preset selector (`Effect preset`) and tail controls (`Trim`, `Wrap`,
-`Ring`).
+`src/ui/effects.rs` supplies the `880x522` tool body, preset selector (`Effect
+preset`), tail controls (`Trim`, `Wrap`, `Ring`), and status line inside the
+common shell. It shares the six-bay hardware rack, `Filter Curve`, and `Drive
+Curve` scopes in `src/ui/effects_rack.rs` with Step synth. In Studio, the shell
+paints a coated hardware panel with grooves between the bays, shared Value font
+readout strips under spun knobs sized by importance, one scope display with
+lime and amber traces, frosted backlit keys, and a flat preset menu.
 
 | Section | Controls |
 | --- | --- |
-| Filter | Switch, LP12/LP24/BP12/HP12, Cutoff, Resonance, Overdrive, Filter volume |
+| Filter | Switch, LP12/LP24/BP12/HP12, Cutoff, Resonance, Overdrive, Wet |
 | Modulation | Switch, Chorus or Phaser, Rate, Depth, Regen, Wet |
-| Echo | Switch, Ping-pong, Delay (beats), Feedback, Tone, Echo volume |
-| Robotize | Switch, Ring or Shift, Color, Robotize volume |
+| Echo | Switch, Ping-pong, Beats, Feedback, Tone, Wet |
+| Robotize | Switch, Ring or Shift, Color, Wet |
 | Reverb | Switch, Room/Hall/Plate, Decay, Damp, Wet |
-| Distortion / output | Warm/Acid/Fuzz/Crush, Dirty distortion, Noise distortion, Output volume |
+| Distortion / output | Warm/Acid/Fuzz/Crush, Dirty, Noise, Volume |
 
 Use the same control geometry and interaction as the other windows. Keep dial
 marks, values, and labels in separate regions with measured clearance.
+The Echo dial marked `Beats` has the accessible name `Delay (beats)`.
 
 An optional section pairs a named switch with a visible state. A disabled
 section dims its controls and keeps its settings. Reset restores the default

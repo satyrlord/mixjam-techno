@@ -412,11 +412,7 @@ fn hardware_utility_short_and_tall_dialogs_fit_and_keep_content_reachable_in_eve
 #[test]
 fn resized_musical_content_keeps_nested_grid_effects_and_status_inside_the_chassis() {
     for (tool, title, status) in [
-        (
-            "effects",
-            "EFFECT STUDIO",
-            "Listen before saving. Save sound adds a new WAV to Effect.",
-        ),
+        ("effects", "EFFECT STUDIO", "Listen before saving."),
         ("stretch", "TIME STRETCHER", "No tempo change."),
     ] {
         let (ctx, mut app) = fixture();

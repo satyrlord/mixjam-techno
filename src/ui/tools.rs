@@ -658,14 +658,20 @@ impl MixJamApp {
             return;
         }
         dialog::window("Recorded take")
+            .hardware()
             .default_width(400.0)
             .default_height(92.0)
             .fit(true)
             .show(ctx, |ui| {
                 ui.label("Unsaved take: stored in memory.");
                 if self.recording.discard_armed {
+                    let coral = if theme::hardware() {
+                        theme::HARDWARE_CORAL
+                    } else {
+                        roles().coral
+                    };
                     ui.colored_label(
-                        roles().coral,
+                        coral,
                         "Discarding erases this recording. It cannot be undone.",
                     );
                 }

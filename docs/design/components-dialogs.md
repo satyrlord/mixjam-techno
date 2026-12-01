@@ -118,8 +118,10 @@ this system.
 Every window can resize and collapse. Recorded take keeps its audio in memory
 while collapsed. Save take and Discard take are the explicit actions that
 resolve it. Discard take asks once more in place: Confirm discard erases the
-recording, and Keep take returns. Import details offers Resolve manually for
-each missing sound.
+recording, and Keep take returns. In Studio, Recorded take paints the coated
+hardware panel with frosted action keys (`Save take` in lime, `Discard take` and
+`Confirm discard` in coral). Import details offers Resolve manually for each
+missing sound.
 
 The collapse of a confirmation releases workspace and agent input and pauses its
 pending action. Expansion blocks again when a decision is still necessary.

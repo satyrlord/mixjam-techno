@@ -992,47 +992,6 @@ impl<'a> Window<'a> {
         }
     }
 }
-pub(super) struct ToolResponse {
-    pub help: bool,
-}
-pub(super) fn tool<R>(
-    ctx: &egui::Context,
-    identity: &str,
-    open: &mut bool,
-    size: Vec2,
-    palette: controls::Palette,
-    has_help: bool,
-    contents: impl FnOnce(&mut egui::Ui) -> R,
-) -> ToolResponse {
-    if !*open {
-        return ToolResponse { help: false };
-    }
-    let result = show_shell(
-        ctx,
-        Shell {
-            identity,
-            title: identity,
-            size: size + Vec2::new(24.0, HEADER + 24.0),
-            viewport: ctx.content_rect().shrink(8.0),
-            help: has_help,
-            close: true,
-            blocking: false,
-            palette,
-            inset_body: false,
-            fit: false,
-            scroll: true,
-            fixed: false,
-            focus_controls: None,
-            anchor: None,
-            hardware: false,
-        },
-        contents,
-    );
-    if result.close {
-        *open = false;
-    }
-    ToolResponse { help: result.help }
-}
 pub(super) struct ModalResponse {
     close: bool,
 }

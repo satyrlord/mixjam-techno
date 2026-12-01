@@ -747,12 +747,20 @@ fn paint_key_seam(painter: &egui::Painter, key: Rect, vertical: bool, edge: Colo
     painter.line_segment(seam, Stroke::new(1.0_f32, edge.gamma_multiply(0.6)));
 }
 
-/// Active and bypass/off status passed to state-aware oscilloscope views.
+/// Whether a scope paints a recess or uses a shared hardware display.
+#[derive(Clone, Copy)]
+pub(in super::super) enum ScopeSurface {
+    Recessed,
+    SharedDisplay,
+}
+
+/// State and presentation of an oscilloscope view.
 #[derive(Clone, Copy)]
 pub(in super::super) struct ScopeState<'a> {
     pub active: bool,
     pub status: Option<&'a str>,
     pub accent: Color32,
+    pub surface: ScopeSurface,
 }
 
 impl<'a> ScopeState<'a> {
@@ -761,6 +769,7 @@ impl<'a> ScopeState<'a> {
             active: true,
             status: None,
             accent,
+            surface: ScopeSurface::Recessed,
         }
     }
 }
@@ -1037,6 +1046,10 @@ fn hardware_scope_well(
     use super::super::hardware::display;
     display::recess(ui.painter(), rect, display::SCOPE_RADIUS);
     display::glass(ui, rect, display::SCOPE_RADIUS);
+    hardware_scope_colors(trace)
+}
+
+fn hardware_scope_colors(trace: Color32) -> (Color32, Color32, Color32, Color32) {
     let grid = Color32::from_rgba_unmultiplied(150, 170, 160, 40);
     let second = if trace.r() > trace.b().saturating_add(24) {
         Color32::from_rgb(104, 196, 236)
@@ -1050,10 +1063,13 @@ fn draw_scope_chrome(
     ui: &egui::Ui,
     rect: Rect,
     title: &str,
-    accent: Color32,
+    state: ScopeState<'_>,
 ) -> (Rect, Color32, Color32, Color32) {
     let r = roles();
-    let (_, trace, grid, right_color) = scope_well(ui, rect, accent);
+    let (_, trace, grid, right_color) = match state.surface {
+        ScopeSurface::Recessed => scope_well(ui, rect, state.accent),
+        ScopeSurface::SharedDisplay => hardware_scope_colors(state.accent),
+    };
     let plot = rect.shrink2(Vec2::new(8.0, 18.0));
     ui.painter().text(
         Pos2::new(rect.left() + 8.0, rect.top() + 9.0),
@@ -1098,7 +1114,7 @@ pub(in super::super) fn scope_frame_state(
 ) {
     let r = roles();
     let painter = ui.painter();
-    let (plot, trace, grid, _) = draw_scope_chrome(ui, rect, title, state.accent);
+    let (plot, trace, grid, _) = draw_scope_chrome(ui, rect, title, state);
     draw_scope_status(painter, rect, state);
     let y = |val: f32| plot.center().y - val.clamp(-1.2, 1.2) * (plot.height() * 0.4);
     // Center axes & linear reference line y = x.
@@ -1241,7 +1257,7 @@ pub(in super::super) fn delay_scope_frame_state(
 ) {
     let r = roles();
     let painter = ui.painter();
-    let (plot, raw_left, grid, raw_right) = draw_scope_chrome(ui, rect, title, state.accent);
+    let (plot, raw_left, grid, raw_right) = draw_scope_chrome(ui, rect, title, state);
     let dim = if state.active { 1.0 } else { 0.45 };
     let left_color = raw_left.gamma_multiply(dim);
     let right_color = raw_right.gamma_multiply(dim);
@@ -1396,7 +1412,7 @@ pub(in super::super) fn reverb_scope_frame_state(
 ) {
     let r = roles();
     let painter = ui.painter();
-    let (mut plot, raw_mid, grid, raw_low) = draw_scope_chrome(ui, rect, title, state.accent);
+    let (mut plot, raw_mid, grid, raw_low) = draw_scope_chrome(ui, rect, title, state);
     let dim = if state.active { 1.0 } else { 0.45 };
     let low_color = raw_low.gamma_multiply(dim);
     let mid_color = raw_mid.gamma_multiply(dim);

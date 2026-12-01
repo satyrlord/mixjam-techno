@@ -1,11 +1,11 @@
 //! Master Deep Edit oscilloscope views: GR history, 3-band GR, log-frequency EQ response,
 //! and rotated M/S stereo vectorscope with phase correlation meter.
-use super::ScopeState;
 use super::{
     Align2, Color32, FontId, Material, Pos2, Rect, Stroke, Vec2, draw_glow_trace,
     draw_horiz_fractions, draw_scope_chrome, draw_scope_status, egui, hover_access_label,
     reduction_text, roles, scope_value_font, theme,
 };
+use super::{ScopeState, ScopeSurface};
 
 fn draw_reduction_grid(
     painter: &egui::Painter,
@@ -97,7 +97,7 @@ pub(in super::super::super) fn gr_history_scope_state(
     state: ScopeState<'_>,
 ) {
     let r = roles();
-    let (plot, trace, grid, _) = draw_scope_chrome(ui, rect, title, state.accent);
+    let (plot, trace, grid, _) = draw_scope_chrome(ui, rect, title, state);
     let painter = ui.painter();
     let (tag, header_tag) = draw_gr_labels(painter, rect, trace, current_db, state);
     let line_color = if state.active {
@@ -145,7 +145,7 @@ pub(in super::super::super) fn multiband_gr_scope_state(
     state: ScopeState<'_>,
 ) {
     let r = roles();
-    let (full_plot, mid_color, grid, low_color) = draw_scope_chrome(ui, rect, title, state.accent);
+    let (full_plot, mid_color, grid, low_color) = draw_scope_chrome(ui, rect, title, state);
     let plot = Rect::from_min_max(full_plot.min, full_plot.max - Vec2::new(0.0, 14.0));
     let painter = ui.painter();
     draw_scope_status(painter, rect, state);
@@ -227,6 +227,7 @@ pub(in super::super::super) fn eq_response_scope(
             active,
             status: (!active).then_some("OFF"),
             accent,
+            surface: ScopeSurface::Recessed,
         },
     );
 }
@@ -293,7 +294,7 @@ pub(in super::super::super) fn eq_response_scope_state(
     state: ScopeState<'_>,
 ) {
     let r = roles();
-    let (full_plot, trace, grid, _) = draw_scope_chrome(ui, rect, title, state.accent);
+    let (full_plot, trace, grid, _) = draw_scope_chrome(ui, rect, title, state);
     let plot = Rect::from_min_max(full_plot.min, full_plot.max - Vec2::new(0.0, 13.0));
     let painter = ui.painter();
     draw_horiz_fractions(painter, plot, &[0.25, 0.75], grid);
@@ -483,7 +484,8 @@ pub(in super::super::super) fn stereo_vectorscope(
     accent: Color32,
 ) {
     let r = roles();
-    let (full_plot, trace, grid, _) = draw_scope_chrome(ui, rect, title, accent);
+    let (full_plot, trace, grid, _) =
+        draw_scope_chrome(ui, rect, title, ScopeState::active(accent));
     let painter = ui.painter();
     painter.text(
         Pos2::new(rect.right() - 8.0, rect.top() + 9.0),

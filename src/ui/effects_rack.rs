@@ -1,6 +1,8 @@
 //! Unified 6-bay, 3-theme hardware rack shared by Effect Studio (`Palette::Red`)
 //! and Step Synth's Effects pane (`Palette::Olive`).
 use super::*;
+use controls::instrument::{ScopeState, ScopeSurface, eq_response_scope_state, scope_frame_state};
+use hardware::display;
 use mixjam_techno::application::effects::{
     DistortionShape, Echo, EffectsState, Filter, FilterMode, MIN_ECHO_BEATS, Modulation,
     ModulationMode, Reverb, ReverbSpace, Robotize, RobotizeMode, sample_drive_curve,
@@ -31,6 +33,7 @@ struct DialSpec<'a> {
     logarithmic: bool,
     suffix: &'a str,
     well_w: f32,
+    size: controls::DialSize,
 }
 
 /// Height consumed by `draw_rack_scrolling` at `width`.
@@ -38,6 +41,28 @@ pub(super) fn rack_height(width: f32, show_scopes: bool) -> f32 {
     let scopes = if show_scopes { SCOPES_H + GAP } else { 0.0 };
     let rows = if width >= WIDE_THRESHOLD { 2.0 } else { 3.0 };
     scopes + rows * BAY_H + (rows - 1.0) * GAP
+}
+
+fn paint_rack_grooves(painter: &egui::Painter, bays_rect: Rect, rects: &[Rect; 6]) {
+    let wide = bays_rect.width() >= WIDE_THRESHOLD;
+    let x_span = bays_rect.left() + 4.0..=bays_rect.right() - 4.0;
+    let h_indices: &[usize] = if wide { &[0] } else { &[0, 2] };
+    for &idx in h_indices {
+        hardware::panel::groove_h(painter, x_span.clone(), rects[idx].bottom() + GAP * 0.5);
+    }
+    let pairs: &[(usize, usize)] = if wide {
+        &[(0, 1), (1, 2), (3, 4), (4, 5)]
+    } else {
+        &[(0, 1), (2, 3), (4, 5)]
+    };
+    for &(left, _) in pairs {
+        let r = rects[left];
+        hardware::panel::groove_v(
+            painter,
+            r.right() + GAP * 0.5,
+            r.top() + 4.0..=r.bottom() - 4.0,
+        );
+    }
 }
 
 /// Render the full 6-bay effects rack into `rect`.
@@ -55,6 +80,9 @@ pub(super) fn draw_rack(
     }
     let bays_rect = Rect::from_min_max(Pos2::new(rect.left(), y), rect.max);
     let rects = layout_bays(bays_rect);
+    if theme::hardware() {
+        paint_rack_grooves(ui.painter(), bays_rect, &rects);
+    }
     draw_filter_bay(ui, rects[0], state);
     draw_mod_bay(ui, rects[1], state);
     draw_echo_bay(ui, rects[2], state);
@@ -73,35 +101,53 @@ pub(super) fn draw_rack_scrolling(ui: &mut egui::Ui, state: &mut EffectsState, s
 }
 
 fn draw_scopes(ui: &mut egui::Ui, rect: Rect, state: &EffectsState) {
-    let half_w = (rect.width() - GAP) * 0.5;
-    let left = Rect::from_min_size(rect.min, Vec2::new(half_w, rect.height()));
-    let right = Rect::from_min_size(
-        Pos2::new(left.right() + GAP, rect.top()),
-        Vec2::new(rect.right() - left.right() - GAP, rect.height()),
-    );
-    let filter_curve = sample_filter_curve(&state.filter, 64);
-    controls::instrument::eq_response_scope(
+    let hw = theme::hardware();
+    let mid_x = rect.center().x;
+    let left = Rect::from_min_max(rect.min, Pos2::new(mid_x - GAP / 2.0, rect.bottom()));
+    let right = Rect::from_min_max(Pos2::new(mid_x + GAP / 2.0, rect.top()), rect.max);
+    if hw {
+        display::recess(ui.painter(), rect, display::SCOPE_RADIUS);
+        ui.painter().line_segment(
+            [
+                Pos2::new(mid_x, rect.top() + 6.0),
+                Pos2::new(mid_x, rect.bottom() - 6.0),
+            ],
+            Stroke::new(1.0_f32, theme::HARDWARE_LEGEND_DIM.gamma_multiply(0.25)),
+        );
+    }
+    eq_response_scope_state(
         ui,
         left,
         "Filter Curve",
-        &filter_curve,
+        &sample_filter_curve(&state.filter, 64),
         24.0,
-        state.filter.enabled,
-        FILTER_ACCENT,
+        scope_state(state.filter.enabled, FILTER_ACCENT, theme::HARDWARE_LIT),
     );
-    let drive_curve = sample_drive_curve(state, 65);
     let drive_active = state.dirty > 0.0 || (state.volume - 1.0).abs() > 1e-4;
-    controls::instrument::scope_frame_state(
+    scope_frame_state(
         ui,
         right,
         "Drive Curve",
-        &drive_curve,
-        controls::instrument::ScopeState {
-            active: drive_active,
-            status: (!drive_active).then_some("OFF"),
-            accent: DISTORT_ACCENT,
-        },
+        &sample_drive_curve(state, 65),
+        scope_state(drive_active, DISTORT_ACCENT, theme::HARDWARE_AMBER),
     );
+    if hw {
+        display::glass(ui, rect, display::SCOPE_RADIUS);
+    }
+}
+
+fn scope_state(active: bool, accent: Color32, hardware_accent: Color32) -> ScopeState<'static> {
+    let (surface, accent) = if theme::hardware() {
+        (ScopeSurface::SharedDisplay, hardware_accent)
+    } else {
+        (ScopeSurface::Recessed, accent)
+    };
+    ScopeState {
+        active,
+        status: (!active).then_some("OFF"),
+        accent,
+        surface,
+    }
 }
 
 fn row_rects(top: f32, left: f32, total_w: f32, weights: &[f32]) -> Vec<Rect> {
@@ -182,6 +228,11 @@ fn draw_dial_row(
     let knob_y = bay.top() + 72.0;
     let well_y = bay.top() + 108.0;
     let label_y = bay.top() + 131.0;
+    let strip = Rect::from_center_size(Pos2::new(bay.center().x, well_y), Vec2::new(inner_w, 20.0));
+    let hw = theme::hardware();
+    if hw {
+        display::recess(ui.painter(), strip, display::WELL_RADIUS);
+    }
 
     for (i, (spec, value)) in items.iter_mut().enumerate() {
         let cx = inner_left + slot_w * (i as f32 + 0.5);
@@ -193,6 +244,23 @@ fn draw_dial_row(
             *spec,
             value,
             enabled,
+        );
+    }
+    if hw {
+        display::glass(ui, strip, display::WELL_RADIUS);
+    }
+}
+
+fn paint_dial_caption(ui: &egui::Ui, at: Pos2, caption: &str, enabled: bool) {
+    if theme::hardware() {
+        hardware::panel::print_legend(ui.painter(), at, caption, enabled);
+    } else {
+        ui.painter().text(
+            at,
+            Align2::CENTER_CENTER,
+            caption,
+            FontId::proportional(11.0),
+            roles().legend,
         );
     }
 }
@@ -212,23 +280,19 @@ fn draw_single_dial(
     let well_center = Pos2::new(cx, well_y);
     let label_pos = Pos2::new(cx, label_y);
 
-    ui.painter().text(
-        label_pos,
-        Align2::CENTER_CENTER,
-        spec.caption,
-        FontId::proportional(11.0),
-        roles().legend,
-    );
-    controls::well(
-        ui,
-        Rect::from_center_size(well_center, Vec2::new(well_w, 20.0)),
-    );
+    paint_dial_caption(ui, label_pos, spec.caption, enabled);
+    if !theme::hardware() {
+        controls::well(
+            ui,
+            Rect::from_center_size(well_center, Vec2::new(well_w, 20.0)),
+        );
+    }
     ui.add_enabled_ui(enabled, |ui| {
         let mut draft = f64::from(*value);
         let before = draft;
         let knob = controls::rotary(
             ui,
-            Rect::from_center_size(knob_center, Vec2::splat(40.0)),
+            Rect::from_center_size(knob_center, Vec2::splat(spec.size.diameter() + 12.0)),
             &mut draft,
             controls::RotarySpec {
                 name: spec.name,
@@ -239,7 +303,7 @@ fn draw_single_dial(
                 decimals: spec.decimals,
                 logarithmic: spec.logarithmic,
                 choices: &[],
-                size: controls::DialSize::Legacy,
+                size: spec.size,
             },
         );
         controls::reveal_focus(ui, &knob);
@@ -316,6 +380,7 @@ fn draw_filter_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: true,
                     suffix: " Hz",
                     well_w: 66.0,
+                    size: controls::DialSize::Medium(32.0),
                 },
                 &mut state.filter.cutoff_hz,
             ),
@@ -331,6 +396,7 @@ fn draw_filter_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 52.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.filter.resonance,
             ),
@@ -346,13 +412,14 @@ fn draw_filter_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 52.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.filter.drive,
             ),
             (
                 DialSpec {
                     name: "Filter volume",
-                    caption: "Filter volume",
+                    caption: "Wet",
                     low: 0.0,
                     high: 1.0,
                     reset: Filter::default().wet,
@@ -361,6 +428,7 @@ fn draw_filter_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 52.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.filter.wet,
             ),
@@ -418,6 +486,7 @@ fn draw_mod_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: true,
                     suffix: " Hz",
                     well_w: 56.0,
+                    size: controls::DialSize::Medium(32.0),
                 },
                 &mut state.modulation.rate_hz,
             ),
@@ -433,6 +502,7 @@ fn draw_mod_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 48.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.modulation.depth,
             ),
@@ -448,6 +518,7 @@ fn draw_mod_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 50.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.modulation.feedback,
             ),
@@ -463,6 +534,7 @@ fn draw_mod_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 48.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.modulation.wet,
             ),
@@ -505,7 +577,7 @@ fn draw_echo_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
             (
                 DialSpec {
                     name: "Delay (beats)",
-                    caption: "Delay (beats)",
+                    caption: "Beats",
                     low: MIN_ECHO_BEATS,
                     high: 2.0,
                     reset: Echo::default().delay_beats,
@@ -514,6 +586,7 @@ fn draw_echo_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 58.0,
+                    size: controls::DialSize::Medium(32.0),
                 },
                 &mut state.echo.delay_beats,
             ),
@@ -529,6 +602,7 @@ fn draw_echo_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 50.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.echo.feedback,
             ),
@@ -544,13 +618,14 @@ fn draw_echo_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 48.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.echo.tone,
             ),
             (
                 DialSpec {
                     name: "Echo volume",
-                    caption: "Echo volume",
+                    caption: "Wet",
                     low: 0.0,
                     high: 1.0,
                     reset: Echo::default().wet,
@@ -559,6 +634,7 @@ fn draw_echo_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 50.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.echo.wet,
             ),
@@ -616,13 +692,14 @@ fn draw_robotize_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: true,
                     suffix: " Hz",
                     well_w: 72.0,
+                    size: controls::DialSize::Medium(32.0),
                 },
                 &mut state.robotize.frequency_hz,
             ),
             (
                 DialSpec {
                     name: "Robotize volume",
-                    caption: "Robotize volume",
+                    caption: "Wet",
                     low: 0.0,
                     high: 1.0,
                     reset: Robotize::default().wet,
@@ -631,6 +708,7 @@ fn draw_robotize_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 58.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.robotize.wet,
             ),
@@ -685,6 +763,7 @@ fn draw_reverb_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: " s",
                     well_w: 58.0,
+                    size: controls::DialSize::Medium(32.0),
                 },
                 &mut state.reverb.decay_s,
             ),
@@ -700,6 +779,7 @@ fn draw_reverb_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 54.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.reverb.damping,
             ),
@@ -715,6 +795,7 @@ fn draw_reverb_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
                     logarithmic: false,
                     suffix: "",
                     well_w: 54.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.reverb.wet,
             ),
@@ -776,7 +857,7 @@ fn draw_distortion_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) 
             (
                 DialSpec {
                     name: "Dirty distortion",
-                    caption: "Dirty distortion",
+                    caption: "Dirty",
                     low: 0.0,
                     high: 1.0,
                     reset: EffectsState::default().dirty,
@@ -785,13 +866,14 @@ fn draw_distortion_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) 
                     logarithmic: false,
                     suffix: "",
                     well_w: 58.0,
+                    size: controls::DialSize::Medium(32.0),
                 },
                 &mut state.dirty,
             ),
             (
                 DialSpec {
                     name: "Noise distortion",
-                    caption: "Noise distortion",
+                    caption: "Noise",
                     low: 0.0,
                     high: 1.0,
                     reset: EffectsState::default().noise,
@@ -800,13 +882,14 @@ fn draw_distortion_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) 
                     logarithmic: false,
                     suffix: "",
                     well_w: 58.0,
+                    size: controls::DialSize::Medium(28.0),
                 },
                 &mut state.noise,
             ),
             (
                 DialSpec {
                     name: "Output volume",
-                    caption: "Output volume",
+                    caption: "Volume",
                     low: 0.0,
                     high: 2.0,
                     reset: EffectsState::default().volume,
@@ -815,6 +898,7 @@ fn draw_distortion_bay(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) 
                     logarithmic: false,
                     suffix: "",
                     well_w: 58.0,
+                    size: controls::DialSize::Medium(32.0),
                 },
                 &mut state.volume,
             ),

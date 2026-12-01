@@ -491,6 +491,7 @@ fn deep_scope_state(
         active,
         status,
         accent,
+        surface: controls::instrument::ScopeSurface::Recessed,
     }
 }
 

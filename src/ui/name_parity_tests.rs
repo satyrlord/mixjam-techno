@@ -41,7 +41,7 @@ const RENAMED: &[(&str, &str)] = &[
         "label\tCutoff, Modulation rate, and Color use logarithmic ranges. Echo delay is in \
          beats; Tail mode picks Trim, Wrap loop, or Ring out.",
     ),
-    // Sample Editor and Time Stretcher distilled idle status lines.
+    // Sample Editor, Time Stretcher, and Effect Studio distilled idle status lines.
     (
         "label\t75600 source frames selected · 1.714 s after pitch",
         "label\tOutput 1.714 s",
@@ -49,6 +49,10 @@ const RENAMED: &[(&str, &str)] = &[
     (
         "label\tSame tempo. Duration is unchanged.",
         "label\tNo tempo change.",
+    ),
+    (
+        "label\tListen before saving. Save sound adds a new WAV to Effect.",
+        "label\tListen before saving.",
     ),
     // Options describes the current Studio surfaces.
     (

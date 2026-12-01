@@ -2,6 +2,33 @@
 
 use super::*;
 
+fn activate_at_size(
+    ctx: &egui::Context,
+    app: &mut MixJamApp,
+    size: Vec2,
+    target: egui::accesskit::NodeId,
+) {
+    use egui::accesskit::{Action, ActionRequest};
+    frame_at_size(
+        ctx,
+        app,
+        vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target,
+            data: None,
+        })],
+        egui::Modifiers::NONE,
+        size,
+    );
+    frame_at_size(
+        ctx,
+        app,
+        vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
+        egui::Modifiers::NONE,
+        size,
+    );
+}
+
 #[test]
 fn effects_disabled_actions_explain_themselves_on_hover() {
     let (ctx, mut app) = fixture();
@@ -65,7 +92,7 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
         );
         let footer = screen(&output).node("Effect Studio status").rect();
         assert!(window.contains_rect(footer));
-        assert_procedural_chassis(&output, "Red");
+        assert_hardware_chassis(&output, "Red");
         assert_eq!(
             accessible_node(&output, "Source sound").1.value(),
             Some("warm pulse 2")
@@ -98,41 +125,50 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
                 "{name} must not overlap status."
             );
         }
-        for text in [
-            "Cutoff",
-            "Resonance",
-            "Overdrive",
-            "Filter volume",
-            "Delay (beats)",
-            "Feedback",
-            "Echo volume",
-            "Color",
-            "Robotize volume",
-            "Dirty distortion",
-            "Noise distortion",
-            "Output volume",
-            "Listen",
-            "Save sound",
-            "Reset",
-        ] {
-            assert!(
-                window.contains_rect(text_rect(&output, text)),
-                "{text} must remain readable."
-            );
-        }
+        let shown = |text: &str| {
+            if theme::current() == theme::Theme::Studio {
+                text.to_ascii_uppercase()
+            } else {
+                text.to_owned()
+            }
+        };
         for name in [
             "Cutoff",
             "Resonance",
             "Overdrive",
-            "Filter volume",
-            "Delay (beats)",
+            "Beats",
             "Feedback",
-            "Echo volume",
             "Color",
-            "Robotize volume",
-            "Dirty distortion",
-            "Noise distortion",
-            "Output volume",
+            "Dirty",
+            "Noise",
+            "Volume",
+            "Wet",
+        ] {
+            let text = shown(name);
+            assert!(
+                window.contains_rect(text_rect(&output, &text)),
+                "{text} must remain readable."
+            );
+        }
+        for button in ["Listen", "Save sound", "Reset"] {
+            assert!(
+                window.contains_rect(text_rect(&output, button)),
+                "{button} must remain readable."
+            );
+        }
+        for (name, cap) in [
+            ("Cutoff", "Cutoff"),
+            ("Resonance", "Resonance"),
+            ("Overdrive", "Overdrive"),
+            ("Filter volume", "Wet"),
+            ("Delay (beats)", "Beats"),
+            ("Feedback", "Feedback"),
+            ("Echo volume", "Wet"),
+            ("Color", "Color"),
+            ("Robotize volume", "Wet"),
+            ("Dirty distortion", "Dirty"),
+            ("Noise distortion", "Noise"),
+            ("Output volume", "Volume"),
         ] {
             let slot = screen(&output).node(&format!("{name} value")).rect();
             // Only the window's own text, painted from its title on: the
@@ -141,24 +177,20 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
                 screen(&output).shows("EFFECT STUDIO"),
                 "The window paints its title."
             );
-            let number = screen(&output)
-                .texts()
-                .skip_while(|text| text.label() != "EFFECT STUDIO")
-                .filter(|text| text.label().trim_end_matches(" Hz").parse::<f64>().is_ok())
-                .filter_map(|text| {
-                    let shape = text.shape();
-                    let bounds = shape.galley.mesh_bounds.translate(shape.pos.to_vec2());
-                    slot.contains(bounds.center()).then_some(bounds)
-                })
-                .reduce(|bounds, next| bounds.union(next))
-                .unwrap_or_else(|| panic!("Missing numeric glyphs for {name}."));
-            let caption = effects_text_mesh_bounds(&output, name);
+            let number = numeric_glyph_bounds_in(&output, slot, name);
+            let caption = caption_bounds_below(&output, slot, cap, name);
             let gap = caption.top() - number.bottom();
             assert!(
                 gap >= 4.0,
                 "{name} needs 4 logical pixels between number and caption glyphs; measured {gap:.3}, number={number:?}, caption={caption:?}."
             );
         }
+        let delay = text_rect(&output, &shown("Beats"));
+        let feedback = text_rect(&output, &shown("Feedback"));
+        assert!(
+            delay.right() < feedback.left(),
+            "Echo captions must stay separate."
+        );
         for (section, controls) in [
             ("Robotize", ["Color", "Robotize volume"].as_slice()),
             (
@@ -166,7 +198,7 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
                 ["Dirty distortion", "Noise distortion", "Output volume"].as_slice(),
             ),
         ] {
-            let heading = effects_text_mesh_bounds(&output, section);
+            let heading = effects_text_mesh_bounds(&output, &shown(section));
             for name in controls {
                 let knob = screen(&output).node(name).rect().expand(1.0);
                 // Aero and Vintage print tick marks; Studio draws a
@@ -199,17 +231,14 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
             }
         }
         assert!(!screen(&output).shows("Help"));
-        focus_control(&ctx, &mut app, &output, "Collapse Effect Studio");
-        frame(
-            &ctx,
-            &mut app,
-            vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
-            egui::Modifiers::NONE,
-        );
+        let activate = |app: &mut MixJamApp, output, name| {
+            activate_at_size(&ctx, app, size, screen(output).node(name).id());
+        };
+        activate(&mut app, &output, "Collapse Effect Studio");
         for _ in 0..3 {
-            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
-        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         let collapsed = screen(&output).node("EFFECT STUDIO").rect();
         assert_eq!(collapsed.min, window.min, "Collapse must stay in place.");
         assert!((collapsed.height() - 44.0).abs() < 0.1);
@@ -220,47 +249,23 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
                 "{hidden} must hide when collapsed."
             );
         }
-        focus_control(&ctx, &mut app, &output, "Expand Effect Studio");
-        frame(
-            &ctx,
-            &mut app,
-            vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
-            egui::Modifiers::NONE,
-        );
-        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        activate(&mut app, &output, "Expand Effect Studio");
+        let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         assert_eq!(screen(&output).node("EFFECT STUDIO").rect(), window);
         assert_eq!(
             app.effects.state, before,
             "Collapse must preserve processing settings."
         );
-        focus_control(&ctx, &mut app, &output, "Effect Studio help");
-        frame(
-            &ctx,
-            &mut app,
-            vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
-            egui::Modifiers::NONE,
-        );
+        activate(&mut app, &output, "Effect Studio help");
         assert!(
             app.help.effects,
             "The Help icon must support keyboard activation."
         );
         app.help.effects = false;
-        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        focus_control(&ctx, &mut app, &output, "Collapse Effect Studio");
-        frame(
-            &ctx,
-            &mut app,
-            vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
-            egui::Modifiers::NONE,
-        );
-        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        focus_control(&ctx, &mut app, &output, "Close Effect Studio");
-        frame(
-            &ctx,
-            &mut app,
-            vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
-            egui::Modifiers::NONE,
-        );
+        let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+        activate(&mut app, &output, "Collapse Effect Studio");
+        let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+        activate(&mut app, &output, "Close Effect Studio");
         assert!(!app.effects.open, "The collapsed module must still close.");
         assert_eq!(app.effects.state, before);
     });
@@ -600,6 +605,39 @@ fn scrolling_rack_ends_at_the_last_bay() {
 }
 
 #[test]
+fn echo_delay_unit_fits_in_both_rack_layouts() {
+    each_theme(|theme| {
+        for width in [520.0, 820.0] {
+            let ctx = egui::Context::default();
+            configure_style(&ctx);
+            let bounds = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 600.0));
+            let input = egui::RawInput {
+                screen_rect: Some(bounds),
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    theme::with_hardware(|| {
+                        effects_rack::draw_rack(ui, bounds, &mut EffectsState::default(), true);
+                    });
+                });
+            });
+            let shown = |name: &str| match theme {
+                theme::Theme::Studio => name.to_ascii_uppercase(),
+                _ => name.to_owned(),
+            };
+            let delay = screen(&output).text(&shown("Beats"));
+            let feedback = screen(&output).text(&shown("Feedback"));
+            assert!(delay.clip().contains_rect(delay.rect()));
+            assert!(
+                delay.rect().right() < feedback.rect().left(),
+                "{theme:?} {width}"
+            );
+        }
+    });
+}
+
+#[test]
 fn rack_retains_thousandth_steps_and_exact_value_readouts() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
@@ -695,47 +733,26 @@ fn effects_missing_audio_keeps_processing_disabled_and_details_reachable() {
     ctx.enable_accesskit();
     app.select_clip(1, false);
     app.effects.open = true;
+    let size = Vec2::new(960.0, 720.0);
     for _ in 0..3 {
-        frame_at_size(
-            &ctx,
-            &mut app,
-            vec![],
-            egui::Modifiers::NONE,
-            Vec2::new(960.0, 720.0),
-        );
+        frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
     }
-    let output = frame_at_size(
-        &ctx,
-        &mut app,
-        vec![],
-        egui::Modifiers::NONE,
-        Vec2::new(960.0, 720.0),
-    );
+    let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
     for name in ["Listen", "Save sound"] {
         assert!(accessible_node(&output, name).1.is_disabled());
     }
     // The status bar has its own Import details; Effect Studio's sits in
     // the window's status line.
     let status = screen(&output).node("Effect Studio status").rect();
-    assert!(
-        screen(&output)
-            .nodes()
-            .filter(|node| node.node().label() == Some("Import details"))
-            .filter_map(|node| node.bounds())
-            .any(|bounds| status.contains_rect(bounds))
-    );
-    assert_full_recovery_caption(&output);
-    text_rect(
-        &output,
-        "Missing audio. Open Import details to resolve the sound.",
-    );
-    focus_control(&ctx, &mut app, &output, "Import details");
-    frame(
-        &ctx,
-        &mut app,
-        vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
-        egui::Modifiers::NONE,
-    );
+    let footer = screen(&output).within(status);
+    let details = footer.node("Import details");
+    assert!(status.contains_rect(details.rect()));
+    let label = footer.text("Import details");
+    assert!(!label.shape().galley.elided);
+    assert!(details.rect().shrink(6.0).contains_rect(label.rect()));
+    assert!(label.clip().contains_rect(label.rect()));
+    assert!(footer.shows("Missing audio. Open Import details to resolve the sound."));
+    activate_at_size(&ctx, &mut app, size, details.id());
     assert!(app.sample_import.details_open);
 }
 
@@ -919,4 +936,338 @@ fn effects_presets_tail_mode_and_scopes_update_state() {
         accessible_node(&output, "Effect preset").1.value(),
         Some("Custom")
     );
+}
+
+fn numeric_glyph_bounds_in(output: &egui::FullOutput, slot: Rect, name: &str) -> Rect {
+    screen(output)
+        .texts()
+        .skip_while(|text| text.label() != "EFFECT STUDIO")
+        .filter(|text| text.label().trim_end_matches(" Hz").parse::<f64>().is_ok())
+        .filter_map(|text| {
+            let shape = text.shape();
+            let bounds = shape.galley.mesh_bounds.translate(shape.pos.to_vec2());
+            slot.contains(bounds.center()).then_some(bounds)
+        })
+        .reduce(|bounds, next| bounds.union(next))
+        .unwrap_or_else(|| panic!("Missing numeric glyphs for {name}."))
+}
+
+fn caption_bounds_below(output: &egui::FullOutput, slot: Rect, cap: &str, name: &str) -> Rect {
+    screen(output)
+        .texts()
+        .skip_while(|text| text.label() != "EFFECT STUDIO")
+        .filter(|text| text.label().eq_ignore_ascii_case(cap))
+        .filter_map(|text| {
+            let shape = text.shape();
+            let bounds = shape.galley.mesh_bounds.translate(shape.pos.to_vec2());
+            let near_x =
+                bounds.center().x >= slot.left() - 20.0 && bounds.center().x <= slot.right() + 20.0;
+            let below = bounds.top() >= slot.bottom() && bounds.top() <= slot.bottom() + 24.0;
+            (near_x && below).then_some(bounds)
+        })
+        .reduce(|bounds, next| bounds.union(next))
+        .unwrap_or_else(|| panic!("Missing caption glyphs {cap} under {name}."))
+}
+
+fn text_uses_value_font(output: &egui::FullOutput, label: &str) -> bool {
+    screen(output).texts().any(|text| {
+        text.label() == label
+            && text
+                .shape()
+                .galley
+                .job
+                .sections
+                .iter()
+                .any(|s| s.format.font_id.family == theme::value_family())
+    })
+}
+
+fn studio_hardware_counts(output: &egui::FullOutput, within: Rect) -> (usize, usize) {
+    let displays = output
+        .shapes
+        .iter()
+        .filter(|s| {
+            matches!(
+                &s.shape,
+                egui::Shape::Rect(rect)
+                    if rect.fill == theme::HARDWARE_DISPLAY && within.contains_rect(rect.rect)
+            )
+        })
+        .count();
+    let grains = output
+        .shapes
+        .iter()
+        .filter(|s| {
+            matches!(
+                &s.shape,
+                egui::Shape::Rect(rect) if rect.fill_texture_id() != egui::TextureId::default()
+            )
+        })
+        .count();
+    (displays, grains)
+}
+
+fn assert_rects_fit_without_overlap(container: Rect, items: &[(&str, Rect)], context: &str) {
+    let outer = container.expand(0.5);
+    for (name, rect) in items {
+        assert!(outer.contains_rect(*rect), "{context} {name}: {rect:?}");
+    }
+    for i in 0..items.len() {
+        for j in (i + 1)..items.len() {
+            assert!(
+                !items[i].1.shrink(0.5).intersects(items[j].1.shrink(0.5)),
+                "{context}: {} ({:?}) overlaps {} ({:?})",
+                items[i].0,
+                items[i].1,
+                items[j].0,
+                items[j].1,
+            );
+        }
+    }
+}
+
+#[test]
+fn effect_studio_opts_in_to_hardware() {
+    each_theme(|theme| {
+        let (ctx, mut app) = fixture();
+        ctx.enable_accesskit();
+        app.set_layout(|layout| layout.boards = false);
+        app.selection.sample = Some(1);
+        app.effects.open = true;
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        assert_hardware_chassis(&output, "Red");
+        assert!(text_uses_value_font(&output, "warm pulse 2"), "{theme:?}");
+        assert!(text_uses_value_font(&output, "2000 Hz"), "{theme:?}");
+        if theme == theme::Theme::Studio {
+            let window = screen(&output).node("EFFECT STUDIO").rect();
+            let before = studio_hardware_counts(&output, window);
+            assert_eq!(before.0, 8, "1 source + 1 scope display + 6 bay strips");
+            focus_control(&ctx, &mut app, &output, "Effect preset");
+            frame(
+                &ctx,
+                &mut app,
+                vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
+                egui::Modifiers::NONE,
+            );
+            let popup = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            assert!(
+                screen(&popup).find_node("Acid Squelch").is_some(),
+                "Effect preset list must open"
+            );
+            let after = studio_hardware_counts(&popup, ctx.content_rect());
+            assert_eq!(after.1, before.1, "Effect list menu stays flat");
+        }
+    });
+}
+
+#[test]
+fn effect_studio_controls_do_not_overlap() {
+    let names = [
+        "Source sound",
+        "Effect preset",
+        "Tail mode Trim",
+        "Tail mode Wrap",
+        "Tail mode Ring",
+        "Filter",
+        "Filter mode LP12",
+        "Filter mode LP24",
+        "Filter mode BP12",
+        "Filter mode HP12",
+        "Modulation",
+        "Modulation mode Chorus",
+        "Modulation mode Phaser",
+        "Echo",
+        "Echo ping-pong",
+        "Robotize",
+        "Robotize mode Ring",
+        "Robotize mode Shift",
+        "Reverb",
+        "Reverb space Room",
+        "Reverb space Hall",
+        "Reverb space Plate",
+        "Distortion shape Warm",
+        "Distortion shape Acid",
+        "Distortion shape Fuzz",
+        "Distortion shape Crush",
+        "Cutoff",
+        "Cutoff value",
+        "Resonance",
+        "Resonance value",
+        "Overdrive",
+        "Overdrive value",
+        "Filter volume",
+        "Filter volume value",
+        "Modulation rate",
+        "Modulation rate value",
+        "Modulation depth",
+        "Modulation depth value",
+        "Modulation feedback",
+        "Modulation feedback value",
+        "Modulation volume",
+        "Modulation volume value",
+        "Delay (beats)",
+        "Delay (beats) value",
+        "Feedback",
+        "Feedback value",
+        "Echo tone",
+        "Echo tone value",
+        "Echo volume",
+        "Echo volume value",
+        "Color",
+        "Color value",
+        "Robotize volume",
+        "Robotize volume value",
+        "Reverb decay",
+        "Reverb decay value",
+        "Reverb damping",
+        "Reverb damping value",
+        "Reverb volume",
+        "Reverb volume value",
+        "Dirty distortion",
+        "Dirty distortion value",
+        "Noise distortion",
+        "Noise distortion value",
+        "Output volume",
+        "Output volume value",
+        "Listen",
+        "Save sound",
+        "Reset",
+        "Effect Studio status",
+    ];
+    each_theme(|theme| {
+        for size in [
+            Vec2::new(960.0, 720.0),
+            Vec2::new(1024.0, 768.0),
+            Vec2::new(1440.0, 1000.0),
+        ] {
+            let (ctx, mut app) = fixture();
+            ctx.enable_accesskit();
+            app.selection.sample = Some(1);
+            app.effects.open = true;
+            app.effects.state.filter.enabled = true;
+            app.effects.state.modulation.enabled = true;
+            app.effects.state.echo.enabled = true;
+            app.effects.state.robotize.enabled = true;
+            app.effects.state.reverb.enabled = true;
+            for _ in 0..3 {
+                frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            }
+            let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            let window = screen(&output).node("EFFECT STUDIO").rect();
+            let rects: Vec<_> = names
+                .into_iter()
+                .map(|name| (name, screen(&output).node(name).rect()))
+                .collect();
+            assert_rects_fit_without_overlap(window, &rects, &format!("{theme:?} {size:?}"));
+        }
+    });
+}
+
+#[test]
+fn recorded_take_opts_in_to_hardware() {
+    each_theme(|theme| {
+        let (ctx, mut app) = fixture();
+        ctx.enable_accesskit();
+        app.session.start_recording_fixture();
+        app.session.stop();
+        assert!(app.session.has_recorded_take());
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        assert_hardware_chassis(&output, "Utility");
+        if theme == theme::Theme::Studio {
+            let save = screen(&output).node("Save take").rect().expand(2.0);
+            let discard = screen(&output).node("Discard take").rect().expand(2.0);
+            assert!(output.shapes.iter().any(|s| matches!(
+                &s.shape,
+                egui::Shape::Rect(r) if save.contains_rect(r.rect)
+                    && r.fill.g() > r.fill.r().saturating_add(15)
+                    && r.fill.g() > r.fill.b().saturating_add(40)
+            )));
+            assert!(output.shapes.iter().any(|s| matches!(
+                &s.shape,
+                egui::Shape::Rect(r) if discard.contains_rect(r.rect)
+                    && r.fill.r() > r.fill.g().saturating_add(30)
+                    && r.fill.r() > r.fill.b().saturating_add(30)
+            )));
+        }
+    });
+}
+
+#[test]
+fn recorded_take_controls_do_not_overlap() {
+    each_theme(|theme| {
+        for size in [
+            Vec2::new(960.0, 720.0),
+            Vec2::new(1024.0, 768.0),
+            Vec2::new(1440.0, 1000.0),
+        ] {
+            let (ctx, mut app) = fixture();
+            ctx.enable_accesskit();
+            app.session.start_recording_fixture();
+            app.session.stop();
+            for _ in 0..3 {
+                frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            }
+            let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            let window = screen(&output).node("RECORDED TAKE").rect();
+            let note = text_rect(&output, "Unsaved take: stored in memory.");
+            let items = [
+                ("Note", note),
+                ("Save take", screen(&output).node("Save take").rect()),
+                ("Listen", screen(&output).node("Listen").rect()),
+                ("Discard take", screen(&output).node("Discard take").rect()),
+            ];
+            assert_rects_fit_without_overlap(window, &items, &format!("idle {theme:?} {size:?}"));
+
+            let pos = items[3].1.center();
+            for pressed in [true, false] {
+                frame_at_size(
+                    &ctx,
+                    &mut app,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    egui::Modifiers::NONE,
+                    size,
+                );
+            }
+            assert!(app.recording.discard_armed);
+            assert!(app.session.has_recorded_take());
+            for _ in 0..3 {
+                frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            }
+            let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            let window = screen(&output).node("RECORDED TAKE").rect();
+            let armed = [
+                (
+                    "Note",
+                    text_rect(&output, "Unsaved take: stored in memory."),
+                ),
+                (
+                    "Warning",
+                    text_rect(
+                        &output,
+                        "Discarding erases this recording. It cannot be undone.",
+                    ),
+                ),
+                ("Keep take", screen(&output).node("Keep take").rect()),
+                (
+                    "Confirm discard",
+                    screen(&output).node("Confirm discard").rect(),
+                ),
+            ];
+            assert_rects_fit_without_overlap(window, &armed, &format!("armed {theme:?} {size:?}"));
+        }
+    });
 }

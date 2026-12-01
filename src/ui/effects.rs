@@ -1,4 +1,4 @@
-//! Effect Studio tool window (`880x542 pt`, `Palette::Red`): Source sound bar,
+//! Effect Studio tool window (`880x522 pt`, `Palette::Red`): Source sound bar,
 //! factory preset selector, tail mode selector, shared 6-bay hardware rack,
 //! transport/save actions, and live status footer.
 use super::*;
@@ -6,7 +6,7 @@ use mixjam_techno::application::effects::{
     EffectsState, TailMode, effect_presets, matching_effect_preset,
 };
 
-const WINDOW_SIZE: Vec2 = Vec2::new(880.0, 542.0);
+const WINDOW_SIZE: Vec2 = Vec2::new(880.0, 522.0);
 const PAD_X: f32 = 12.0;
 const INNER_W: f32 = 856.0;
 const HEADER_ACCENT: Color32 = Color32::from_rgb(232, 92, 92);
@@ -39,18 +39,17 @@ pub(super) fn show(
     state: &mut EffectsState,
 ) -> Action {
     let mut action = Action::None;
-    let response = dialog::tool(
-        ctx,
-        "Effect Studio",
-        open,
-        WINDOW_SIZE,
-        controls::Palette::Red,
-        true,
-        |ui| {
+    let mut help = false;
+    dialog::window("Effect Studio")
+        .hardware()
+        .tool_body(WINDOW_SIZE)
+        .palette(controls::Palette::Red)
+        .open(open)
+        .help(&mut help)
+        .show(ctx, |ui| {
             action = draw_body(ui, &source, &feedback, state);
-        },
-    );
-    if response.help { Action::Help } else { action }
+        });
+    if help { Action::Help } else { action }
 }
 
 fn draw_body(
@@ -109,10 +108,15 @@ fn draw_top_bar(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>, state: &mu
 
 fn draw_source_strip(ui: &mut egui::Ui, well_rect: Rect, source: &Source<'_>) {
     controls::well(ui, well_rect);
+    let color = if theme::hardware() {
+        theme::HARDWARE_VALUE
+    } else {
+        roles().legend
+    };
     ui.scope(|ui| {
         let text = egui::RichText::new(source.name)
-            .font(FontId::proportional(13.0))
-            .color(roles().legend);
+            .font(controls::value_font(12.0))
+            .color(color);
         let label_rect = well_rect.shrink2(Vec2::new(10.0, 3.0));
         let label = ui.put(label_rect, egui::Label::new(text).truncate());
         named(&label, egui::WidgetType::Label, "Source sound");
@@ -134,15 +138,17 @@ fn draw_preset_combo(ui: &mut egui::Ui, rect: Rect, state: &mut EffectsState) {
         .height(360.0);
     let response = view::tall_menu(&ctx, || {
         combo.show_ui(&mut preset_ui, |ui| {
-            for preset in effect_presets() {
-                if ui
-                    .selectable_label(preset.name == current, preset.name)
-                    .clicked()
-                {
-                    *state = preset.state.clone();
-                    ui.close();
+            theme::without_hardware(|| {
+                for preset in effect_presets() {
+                    if ui
+                        .selectable_label(preset.name == current, preset.name)
+                        .clicked()
+                    {
+                        *state = preset.state.clone();
+                        ui.close();
+                    }
                 }
-            }
+            });
         })
     })
     .response;
@@ -197,11 +203,9 @@ fn draw_footer(
     } else if !source.available {
         "Select a sound in the palette to begin."
     } else {
-        feedback
-            .message
-            .unwrap_or("Listen before saving. Save sound adds a new WAV to Effect.")
+        feedback.message.unwrap_or("Listen before saving.")
     };
-    let status_rect = rect_in(bounds, PAD_X, 484.0, INNER_W, 42.0);
+    let status_rect = rect_in(bounds, PAD_X, 484.0, INNER_W, 32.0);
     status_footer(
         ui,
         status_rect,
@@ -212,7 +216,7 @@ fn draw_footer(
     source.missing
         && controls::button_at(
             ui,
-            rect_in(bounds, 732.0, 490.0, 128.0, 30.0),
+            rect_in(bounds, 732.0, 486.0, 128.0, 28.0),
             "Import details",
             "Import details",
             controls::ButtonRole::Secondary,
@@ -226,8 +230,8 @@ fn status_footer(ui: &mut egui::Ui, rect: Rect, text: &str, error: bool, missing
     let response = ui.interact(rect, ui.id().with("status"), Sense::hover());
     named(&response, egui::WidgetType::Panel, "Effect Studio status");
     let text_rect = Rect::from_min_max(
-        rect.min + Vec2::new(10.0, 6.0),
-        rect.max - Vec2::new(if missing { 148.0 } else { 10.0 }, 6.0),
+        rect.min + Vec2::new(10.0, 1.0),
+        rect.max - Vec2::new(if missing { 148.0 } else { 10.0 }, 1.0),
     );
-    controls::status_text(ui, text_rect, "effects-status", text, 12.5, error, text);
+    controls::status_text(ui, text_rect, "effects-status", text, 12.0, error, text);
 }

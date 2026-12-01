@@ -81,8 +81,8 @@ Other Step synth controls:
   **Robotize**, **Reverb**, and **Distortion / output**), and **Notes** returns
   to the grid. In Effects view, the strip beside **Listen** lights the playing
   step. The pattern plays as a loop, so the echo and filter tails at its end
-  return at its start. **Delay (beats)** of the echo is from 1/16 to 2
-  beats. A shorter delay in an older pattern file opens at 1/16 beat.
+  return at its start. The Echo dial marked **Beats** sets the delay from
+  1/16 to 2 beats. A shorter delay in an older pattern file opens at 1/16 beat.
   **Cutoff** and **Color** show their values in Hz.
 
 ### Recording

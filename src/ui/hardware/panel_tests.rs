@@ -109,6 +109,23 @@ fn legends_keep_their_contrast_on_every_panel_texel() {
 }
 
 #[test]
+fn disabled_print_is_readable_on_a_lit_panel() {
+    let panel_color = Color32::from_rgb(68, 71, 76);
+    let image = render_ui([180, 90], panel_color, |ui| {
+        let bay = Rect::from_min_size(Pos2::ZERO, Vec2::new(180.0, 90.0));
+        panel::bay_title(ui.painter(), bay, "Modulation", false);
+        panel::print_legend(ui.painter(), Pos2::new(50.0, 50.0), "Rate", false);
+    });
+    for (name, rows) in [("bay title", 0..30), ("knob legend", 30..90)] {
+        let brightest = image.pixels[rows.start * image.width()..rows.end * image.width()]
+            .iter()
+            .map(|&pixel| contrast(pixel, panel_color))
+            .fold(0.0_f32, f32::max);
+        assert!(brightest >= 3.0, "{name}: {brightest:.2}:1");
+    }
+}
+
+#[test]
 fn a_hardware_bay_has_no_box() {
     let rect = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(200.0, 120.0));
     let draw = |hardware: bool| {
