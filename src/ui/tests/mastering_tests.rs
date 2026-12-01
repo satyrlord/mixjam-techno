@@ -44,7 +44,7 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
             Rect::from_min_size(Pos2::ZERO, size).contains_rect(window),
             "The board must fit the minimum window."
         );
-        assert_procedural_chassis(&output, "Indigo");
+        assert_hardware_chassis(&output, "Indigo");
         // The input and output units and the pedals stay in view however
         // far the row scrolls.
         for name in ["Trim", "Trim value", "Clear OVER"] {
@@ -1403,4 +1403,221 @@ fn mastering_deep_edit_reset_preset_value_and_transfer_scope_work() {
         egui::Modifiers::COMMAND,
     );
     assert_eq!(app.session.project().master.soft_clip.amount, max_amount);
+}
+
+fn master_board_frame(size: Vec2) -> (egui::Context, MixJamApp, egui::FullOutput) {
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    ctx.style_mut(|style| style.animation_time = 0.0);
+    app.boards.module = BottomModule::Mastering;
+    let mut output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+    for _ in 0..3 {
+        output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+    }
+    (ctx, app, output)
+}
+
+fn count_master_board_shapes(output: &egui::FullOutput, board_rect: Rect) -> (usize, usize, usize) {
+    let channel_fill = Color32::from_rgb(22, 24, 28);
+    let mut rails = 0;
+    let mut displays = 0;
+    let mut outside = 0;
+    for shape in &output.shapes {
+        let egui::Shape::Rect(rect) = &shape.shape else {
+            continue;
+        };
+        if board_rect.contains_rect(rect.rect) {
+            if rect.fill == channel_fill
+                && rect.rect.width() >= 200.0
+                && (4.0..=6.0).contains(&rect.rect.height())
+            {
+                rails += 1;
+            }
+            if rect.fill == theme::HARDWARE_DISPLAY {
+                displays += 1;
+            }
+        } else if rect.fill == theme::HARDWARE_DISPLAY
+            || rect.fill_texture_id() != egui::TextureId::default()
+        {
+            outside += 1;
+        }
+    }
+    (rails, displays, outside)
+}
+
+fn has_indigo_flat_frame(output: &egui::FullOutput, board_rect: Rect) -> bool {
+    let body = controls::Palette::Indigo.body();
+    let accent = controls::Palette::Indigo.accent();
+    output.shapes.iter().any(|s| match &s.shape {
+        egui::Shape::Rect(rect) => {
+            rect.fill == body && rect.rect.width() > 500.0 && board_rect.contains_rect(rect.rect)
+        }
+        egui::Shape::LineSegment { points, stroke } => {
+            stroke.color == accent
+                && (points[1].x - points[0].x).abs() > 500.0
+                && board_rect.contains(points[0])
+                && board_rect.contains(points[1])
+        }
+        _ => false,
+    })
+}
+
+fn is_fixed_master_control(label: &str) -> bool {
+    label.starts_with("Show ")
+        || label.starts_with("Input level:")
+        || label.starts_with("Output loudness:")
+        || matches!(label, "Trim" | "Trim value" | "Clear OVER")
+}
+
+fn mastering_board_control_rects(
+    output: &egui::FullOutput,
+    board_rect: Rect,
+) -> Vec<(String, Rect)> {
+    use egui::accesskit::Role;
+    let viewport = Rect::from_min_max(
+        Pos2::new(board_rect.left() + 146.0, board_rect.top()),
+        Pos2::new(board_rect.right() - 190.0, board_rect.bottom() - 32.0),
+    );
+    screen(output)
+        .nodes()
+        .filter_map(|node| {
+            let label = node.node().label()?;
+            if label == "Mastering board"
+                || matches!(
+                    node.role(),
+                    Role::GenericContainer | Role::ScrollBar | Role::Label | Role::Window
+                )
+            {
+                return None;
+            }
+            let rect = node.rect();
+            if !board_rect.expand(1.0).intersects(rect) {
+                return None;
+            }
+            if !is_fixed_master_control(label) && !viewport.contains_rect(rect) {
+                return None;
+            }
+            Some((label.to_owned(), rect))
+        })
+        .collect()
+}
+
+#[test]
+fn mastering_board_opts_in_to_hardware() {
+    each_theme(|theme| {
+        let size = Vec2::new(1440.0, 1000.0);
+        let (ctx, mut app, output) = master_board_frame(size);
+        assert!(!theme::hardware(), "{theme:?} hardware scope leaked");
+        assert_hardware_chassis(&output, "Indigo");
+        let board_rect = screen(&output).node("Mastering board").rect();
+        let (rails, displays, outside_before) = count_master_board_shapes(&output, board_rect);
+        if theme == theme::Theme::Studio {
+            assert!(
+                !has_indigo_flat_frame(&output, board_rect),
+                "Studio Mastering board must replace flat Indigo panel and accent stripe"
+            );
+            assert!(
+                rails >= 2,
+                "Studio Mastering board must paint horizontal rails"
+            );
+            assert_eq!(
+                displays, 1,
+                "Only the recessed signal-order strip well uses a hardware display in M25"
+            );
+            assert_eq!(
+                app.session.project().master.order.last(),
+                Some(&PedalKind::Limiter)
+            );
+            focus_control(&ctx, &mut app, &output, "Mastering preset");
+            frame_at_size(
+                &ctx,
+                &mut app,
+                vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
+                egui::Modifiers::NONE,
+                size,
+            );
+            let popup = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            assert!(
+                screen(&popup).find_node("Hard Techno").is_some(),
+                "Mastering preset menu must open"
+            );
+            let (_, _, outside_after) = count_master_board_shapes(&popup, board_rect);
+            assert_eq!(
+                outside_after, outside_before,
+                "Mastering preset popup must stay flat"
+            );
+        } else {
+            assert_eq!(
+                rails, 0,
+                "{theme:?} keeps its original Indigo board without Studio rails"
+            );
+            assert_eq!(
+                displays, 0,
+                "{theme:?} keeps its original signal-order strip without Studio displays"
+            );
+        }
+    });
+}
+
+#[test]
+fn mastering_board_controls_do_not_overlap() {
+    each_theme(|theme| {
+        for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {
+            let (ctx, mut app, output) = master_board_frame(size);
+            let board_rect = screen(&output).node("Mastering board").rect();
+            let controls = mastering_board_control_rects(&output, board_rect);
+            assert!(
+                controls.len() >= 16,
+                "{theme:?} {size:?}: too few mastering board controls ({})",
+                controls.len()
+            );
+            let outer = board_rect.expand(1.0);
+            for (name, rect) in &controls {
+                assert!(
+                    outer.contains_rect(*rect),
+                    "{theme:?} {size:?} {name}: {rect:?}"
+                );
+            }
+            for i in 0..controls.len() {
+                for j in (i + 1)..controls.len() {
+                    assert!(
+                        !controls[i]
+                            .1
+                            .shrink(0.5)
+                            .intersects(controls[j].1.shrink(0.5)),
+                        "{theme:?} {size:?}: {} ({:?}) overlaps {} ({:?})",
+                        controls[i].0,
+                        controls[i].1,
+                        controls[j].0,
+                        controls[j].1,
+                    );
+                }
+            }
+            let show_limiter_id = screen(&output).node("Show Limiter").id();
+            frame_at_size(
+                &ctx,
+                &mut app,
+                vec![egui::Event::AccessKitActionRequest(
+                    egui::accesskit::ActionRequest {
+                        action: egui::accesskit::Action::Click,
+                        target: show_limiter_id,
+                        data: None,
+                    },
+                )],
+                egui::Modifiers::NONE,
+                size,
+            );
+            let after = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            assert_eq!(
+                app.session.project().master.order.last(),
+                Some(&PedalKind::Limiter)
+            );
+            assert!(
+                screen(&after)
+                    .find_node("Limiter always runs last")
+                    .is_some(),
+                "{theme:?} {size:?}: Limiter grip missing after reveal"
+            );
+        }
+    });
 }

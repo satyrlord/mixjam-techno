@@ -121,6 +121,24 @@ pub(crate) fn show(
     reveal: Option<PedalKind>,
 ) -> Action {
     let mut draft = *chain;
+    let open_deep_edit =
+        theme::with_hardware(|| show_board(ui, chain, &mut draft, metering, reveal));
+    if draft != *chain {
+        Action::Change(draft)
+    } else if let Some(kind) = open_deep_edit {
+        Action::OpenDeepEdit(kind)
+    } else {
+        Action::None
+    }
+}
+
+fn show_board(
+    ui: &mut egui::Ui,
+    chain: &MasterChain,
+    draft: &mut MasterChain,
+    metering: &Metering,
+    reveal: Option<PedalKind>,
+) -> Option<PedalKind> {
     if metering.playing {
         ui.ctx().request_repaint_after(metering.repaint_delay());
     }
@@ -163,17 +181,33 @@ pub(crate) fn show(
     }
     let open_deep_edit = scroll
         .show(&mut content, |ui| {
-            board_content(ui, chain, &mut draft, metering, reveal)
+            board_content(ui, chain, draft, metering, reveal)
         })
         .inner;
     super::super::view::name_scroll_area(&content, "mastering-scroll", "Mastering");
-    if draft != *chain {
-        Action::Change(draft)
-    } else if let Some(kind) = open_deep_edit {
-        Action::OpenDeepEdit(kind)
-    } else {
-        Action::None
+    open_deep_edit
+}
+
+fn paint_board_frame(painter: &egui::Painter, bounds: Rect, input: Rect, output: Rect) {
+    if !theme::hardware() {
+        return;
     }
+    let left = bounds.left() + MARGIN;
+    let span = bounds.width() - 2.0 * MARGIN;
+    let top_rail = Rect::from_min_size(
+        Pos2::new(left, bounds.top() + RAIL_TOP),
+        Vec2::new(span, RAIL_HEIGHT),
+    );
+    let bottom_rail = Rect::from_min_size(
+        Pos2::new(left, bounds.top() + BOTTOM_RAIL_TOP),
+        Vec2::new(span, RAIL_HEIGHT),
+    );
+    hardware::panel::rack_rail(painter, top_rail);
+    hardware::panel::rack_rail(painter, bottom_rail);
+    let groove_y =
+        (bounds.top() + PEDAL_TOP + 6.0)..=(bounds.top() + PEDAL_TOP + PEDAL_HEIGHT - 6.0);
+    hardware::panel::groove_v(painter, input.right() + 0.5, groove_y.clone());
+    hardware::panel::groove_v(painter, output.left() - 1.5, groove_y);
 }
 
 fn board_content(
@@ -196,9 +230,12 @@ fn board_content(
         Pos2::new(bounds.right() - MARGIN - OUTPUT_WIDTH, top + PEDAL_TOP),
         Vec2::new(OUTPUT_WIDTH, PEDAL_HEIGHT),
     );
+    paint_board_frame(panel.painter(), bounds, input, output);
     let mut lamps = Lamps::load(panel.ctx());
-    input_unit(&mut panel, input, draft, metering, &mut lamps);
-    output_unit(&mut panel, output, metering, &mut lamps);
+    theme::without_hardware(|| {
+        input_unit(&mut panel, input, draft, metering, &mut lamps);
+        output_unit(&mut panel, output, metering, &mut lamps);
+    });
     lamps.store(panel.ctx());
 
     let viewport = Rect::from_min_max(
@@ -213,8 +250,22 @@ fn board_content(
     );
     let chosen = strip(&mut panel, strip_rect, draft, row.visible);
     let focus = chosen.map(|click| click.kind).or(reveal);
-    if let Some(index) = focus.and_then(|kind| chain.order.iter().position(|k| *k == kind))
-        && let Some(offset) = row.centres.get(index)
+    jump_to_pedal(&panel, jump_id, &chain.order, &row.centres, focus);
+    chosen
+        .filter(|click| click.open)
+        .map(|click| click.kind)
+        .or(row.open_deep_edit)
+}
+
+fn jump_to_pedal(
+    panel: &egui::Ui,
+    jump_id: egui::Id,
+    order: &[PedalKind],
+    centres: &[f32],
+    focus: Option<PedalKind>,
+) {
+    if let Some(index) = focus.and_then(|kind| order.iter().position(|k| *k == kind))
+        && let Some(offset) = centres.get(index)
     {
         panel.ctx().data_mut(|data| {
             data.insert_temp(jump_id, *offset);
@@ -222,10 +273,6 @@ fn board_content(
         });
         panel.ctx().request_repaint();
     }
-    chosen
-        .filter(|click| click.open)
-        .map(|click| click.kind)
-        .or(row.open_deep_edit)
 }
 
 /// The scrolling row of pedals between the two units.
@@ -260,7 +307,8 @@ fn pedal_row(
         let (content, _) = ui.allocate_exact_size(Vec2::new(row_width, ROW_HEIGHT), Sense::hover());
         let pedals = positioned_pedals(content, &chain.order, &lefts);
         draw_patch_cables(ui, content, &pedals);
-        let (open_deep_edit, drag) = draw_pedals(ui, draft, &pedals, metering);
+        let (open_deep_edit, drag) =
+            theme::without_hardware(|| draw_pedals(ui, draft, &pedals, metering));
         if let Some(drag) = drag {
             apply_pedal_drag(ui, viewport, &pedals, drag, draft);
         }
@@ -393,7 +441,11 @@ fn apply_pedal_drag(
     } else {
         others[to - 1].right() + CABLE / 2.0
     };
-    let accent = ui.visuals().selection.bg_fill;
+    let accent = if theme::hardware() {
+        theme::HARDWARE_LIT
+    } else {
+        ui.visuals().selection.bg_fill
+    };
     ui.painter().rect_stroke(
         dragged,
         6.0,
@@ -453,6 +505,32 @@ struct StripClick {
     open: bool,
 }
 
+fn strip_end_labels(ui: &egui::Ui, chips_top: f32, left: f32, total: f32) {
+    let (font, ink) = if theme::hardware() {
+        (
+            FontId::new(11.0, theme::print_family()),
+            theme::HARDWARE_LEGEND.gamma_multiply(0.82),
+        )
+    } else {
+        (
+            FontId::proportional(11.5),
+            roles().legend.gamma_multiply(0.8),
+        )
+    };
+    for (text, x, align) in [
+        ("Mixer", left - 8.0, Align2::RIGHT_CENTER),
+        ("Output", left + total + 8.0, Align2::LEFT_CENTER),
+    ] {
+        ui.painter().text(
+            Pos2::new(x, chips_top + 11.0),
+            align,
+            text,
+            font.clone(),
+            ink,
+        );
+    }
+}
+
 /// The strip under the board: every pedal in signal order between the mixer
 /// and the output, lit when on, with the part of the row in view outlined.
 /// A click reveals a pedal. A double click also opens its Deep Edit controls.
@@ -470,18 +548,7 @@ fn strip(
     let width = ((room - gap * 12.0) / 13.0).clamp(34.0, 70.0);
     let total = 13.0 * width + 12.0 * gap;
     let left = rect.center().x - total / 2.0;
-    for (text, x, align) in [
-        ("Mixer", left - 8.0, Align2::RIGHT_CENTER),
-        ("Output", left + total + 8.0, Align2::LEFT_CENTER),
-    ] {
-        ui.painter().text(
-            Pos2::new(x, chips_top + 11.0),
-            align,
-            text,
-            FontId::proportional(11.5),
-            roles().legend.gamma_multiply(0.8),
-        );
-    }
+    strip_end_labels(ui, chips_top, left, total);
     let (lefts, end) = row_layout(&chain.order);
     let mut chosen = None;
     let mut seen: Option<Rect> = None;
@@ -492,11 +559,12 @@ fn strip(
         );
         let on = chain.is_on(*kind);
         let label = format!("Show {}", name(*kind));
-        let response = signal_chip(ui, chip, *kind, on, false, &label).hover_hint(format!(
-            "{}: {}. Click to show the pedal. Double-click to open Mastering deep edit.",
-            name(*kind),
-            if on { "on" } else { "off" }
-        ));
+        let response = theme::without_hardware(|| signal_chip(ui, chip, *kind, on, false, &label))
+            .hover_hint(format!(
+                "{}: {}. Click to show the pedal. Double-click to open Mastering deep edit.",
+                name(*kind),
+                if on { "on" } else { "off" }
+            ));
         if response.clicked() {
             chosen = Some(StripClick {
                 kind: *kind,
@@ -510,10 +578,15 @@ fn strip(
         }
     }
     if let Some(seen) = seen {
+        let seen_color = if theme::hardware() {
+            theme::HARDWARE_LEGEND
+        } else {
+            roles().legend
+        };
         ui.painter().rect_stroke(
             seen.expand(3.0),
             6.0,
-            Stroke::new(1.5_f32, roles().legend),
+            Stroke::new(1.5_f32, seen_color),
             egui::StrokeKind::Outside,
         );
     }

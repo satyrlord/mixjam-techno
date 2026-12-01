@@ -7,7 +7,10 @@ pub(super) const INPUT_WIDTH: f32 = 136.0;
 pub(super) const OUTPUT_WIDTH: f32 = 180.0;
 pub(super) const CABLE: f32 = 22.0;
 pub(super) const PEDAL_TOP: f32 = 8.0;
+pub(super) const RAIL_TOP: f32 = 2.0;
+pub(super) const RAIL_HEIGHT: f32 = 5.0;
 pub(super) const PEDAL_HEIGHT: f32 = 228.0;
+pub(super) const BOTTOM_RAIL_TOP: f32 = PEDAL_TOP + PEDAL_HEIGHT + 2.0;
 pub(super) const HEADER: f32 = 36.0;
 pub(super) const FOOTER_TOP: f32 = 190.0;
 /// The height of the cables and sockets, through the middle of the pedals.

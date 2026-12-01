@@ -6,22 +6,25 @@ controls](components-boards.md#shared-shell-and-controls) of the Mixer page.
 ## Mastering board and Deep Edit
 
 The compact Mastering board docks Input at the left and Output at the right so
-it fits the minimum window size of 960 by 720. Its pedal cards scroll between
-those units. A card shows its main dials, power switch, live gain-reduction
-readout (including 3-band L/M/H bars on Multiband), and Edit. The signal-order
-strip scrolls to a card on click and opens its editor on double-click. The
-floating Mastering deep edit window uses the shared shell and gives each pedal
-access to its full set of controls. Both Deep Edit windows take the size of
-their controls, with no resize handles or scroll bars. On a small screen, they
-extend past its edge. Its dial grid uses compact dials, and the Tape speed dial
-there has the same compact face as its neighbors. To open Mastering deep edit,
-click `Edit` on a card, click the `Booster EQ` 10-band mini-curve, or
-double-click a signal-order chip. Press `Alt+Left` or `Alt+Right` to step
-between pedals. Each bay offers `Reset`, and a fixed `Master telemetry` column
-shows live meters. Help (`?`) opens beside the window. Curves show the current
-settings: saturation transfer curves and 20 Hz to 20 kHz EQ magnitude response
-curves (`Booster EQ`, `Trim EQ`, and `Lift EQ`). Live scopes show playback: GR
-history, 3-band GR, and a rotated M/S stereo vectorscope with phase correlation.
+it fits the minimum window size of 960 by 720. In Studio, the board sits on a
+graphite hardware panel with horizontal mounting rails, bay divider grooves,
+and a recessed signal-order strip. Aero and Vintage keep the Indigo board. Its
+pedal cards scroll between those units. A card shows its main dials, power
+switch, live gain-reduction readout (including 3-band L/M/H bars on
+Multiband), and Edit. The signal-order strip scrolls to a card on click and
+opens its editor on double-click. The floating Mastering deep edit window uses
+the shared shell and gives each pedal access to its full set of controls. Both
+Deep Edit windows take the size of their controls, with no resize handles or
+scroll bars. On a small screen, they extend past its edge. Its dial grid uses
+compact dials, and the Tape speed dial there has the same compact face as its
+neighbors. To open Mastering deep edit, click `Edit` on a card, click the
+`Booster EQ` 10-band mini-curve, or double-click a signal-order chip. Press
+`Alt+Left` or `Alt+Right` to step between pedals. Each bay offers `Reset`, and
+a fixed `Master telemetry` column shows live meters. Help (`?`) opens beside the
+window. Curves show the current settings: saturation transfer curves and 20 Hz
+to 20 kHz EQ magnitude response curves (`Booster EQ`, `Trim EQ`, and `Lift EQ`).
+Live scopes show playback: GR history, 3-band GR, and a rotated M/S stereo
+vectorscope with phase correlation.
 
 Each pedal paints its own procedural hardware motif and scoped knob caps.
 [Colors](colors.md#mastering-board-and-fx-rack) lists all 13 pedal motifs and
