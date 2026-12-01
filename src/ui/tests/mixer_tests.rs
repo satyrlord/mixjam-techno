@@ -986,7 +986,7 @@ fn fx_delay_deep_edit_controls_and_scope_cover_all_bays() {
     assert!(screen(&output).shows("Tap & Decay"));
     assert!(screen(&output).shows("L/R PING"));
     for dial in ["Deep edit left division dial", "Deep edit feedback"] {
-        assert_eq!(screen(&output).node(dial).rect().width(), 44.0, "{dial}");
+        assert_eq!(screen(&output).node(dial).rect().width(), 48.0, "{dial}");
     }
 
     let (target, _) = accessible_node(&output, "Deep edit ping-pong");
@@ -1169,10 +1169,7 @@ fn fx_deep_edit_at_960x720_clears_transport_and_toggles_ducker() {
         screen(&output).find_node("Deep edit duck key").is_none(),
         "Ducker dials must start folded on 960x720"
     );
-    let toggle = screen(&output)
-        .node("Deep edit toggle ducker")
-        .rect()
-        .center();
+    let toggle = assert_fx_ducker_disclosure(&output, false).center();
     frame_at_size(
         &ctx,
         &mut app,
@@ -1196,6 +1193,36 @@ fn fx_deep_edit_at_960x720_clears_transport_and_toggles_ducker() {
     );
     let expanded = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, small);
     accessible_node(&expanded, "Deep edit duck key");
+    assert_fx_ducker_disclosure(&expanded, true);
+}
+
+fn assert_fx_ducker_disclosure(output: &egui::FullOutput, expanded: bool) -> Rect {
+    let toggle = screen(output).node("Deep edit toggle ducker");
+    assert_eq!(toggle.node().is_expanded(), Some(expanded));
+    let header = toggle.rect();
+    assert!(
+        screen(output)
+            .within(header)
+            .text("Post-Limiter Ducker")
+            .whole()
+    );
+    let icon = Rect::from_center_size(
+        header.right_center() - Vec2::new(13.0, 0.0),
+        Vec2::splat(12.0),
+    );
+    let points = output.shapes.iter().find_map(|shape| match &shape.shape {
+        egui::Shape::Path(path) if path.closed && path.points.iter().all(|p| icon.contains(*p)) => {
+            <&[Pos2; 3]>::try_from(path.points.as_slice()).ok()
+        }
+        _ => None,
+    });
+    let [base_a, base_b, tip] = points.expect("Ducker header draws a disclosure triangle");
+    if expanded {
+        assert!(tip.y > base_a.y && tip.y > base_b.y);
+    } else {
+        assert!(tip.x > base_a.x && tip.x > base_b.x);
+    }
+    header
 }
 
 #[test]
@@ -1849,10 +1876,12 @@ fn fx_delay_division_matches_value_font_and_empty_slot_tiles_lay_out() {
     ] {
         let text = s.within(s.node(name).rect()).text(label);
         assert!(!text.shape().galley.elided, "{label} must not elide");
-        let font_size = text.format().font_id.size;
+        let font = &text.format().font_id;
+        assert_eq!(font.family, theme::value_family(), "{label}");
         assert!(
-            font_size >= 12.5,
-            "{label} should match value font size (>= 12.5), got {font_size}"
+            (font.size - 11.0).abs() < 0.1,
+            "{label} should match value font size (11.0), got {}",
+            font.size
         );
     }
 }
@@ -2234,21 +2263,42 @@ fn mixer_keys_follow_the_lit_color_rule() {
     }
 }
 
-fn fx_rack_test_frame(size: Vec2) -> (egui::Context, MixJamApp, egui::FullOutput) {
+fn seed_fx_demo_buses(app: &mut MixJamApp) {
     use mixjam_techno::application::fx::{Aetherform, Echoform, Emberform, Module};
-    let (ctx, mut app) = fixture();
-    ctx.enable_accesskit();
-    app.boards.module = BottomModule::FxReturns;
     let mut buses = app.session.project().fx;
     buses.buses[0].module = Module::EchoformDelay(Echoform::default());
     buses.buses[1].module = Module::AetherformReverb(Aetherform::default());
     buses.buses[2].module = Module::EmberformDrive(Emberform::default());
     app.session.edit(EditCommand::SetEffects(buses)).unwrap();
+}
+
+fn fx_rack_test_frame(size: Vec2) -> (egui::Context, MixJamApp, egui::FullOutput) {
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    app.boards.module = BottomModule::FxReturns;
+    seed_fx_demo_buses(&mut app);
     ctx.data_mut(|data| {
         data.remove::<egui::containers::panel::PanelState>(egui::Id::new("sounds"));
     });
     let mut output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
     for _ in 0..3 {
+        output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+    }
+    (ctx, app, output)
+}
+
+fn fx_deep_edit_test_frame(
+    size: Vec2,
+    bus_index: usize,
+) -> (egui::Context, MixJamApp, egui::FullOutput) {
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    ctx.style_mut(|style| style.animation_time = 0.0);
+    app.set_layout(|layout| layout.boards = false);
+    seed_fx_demo_buses(&mut app);
+    app.fx_deep_edit = Some(bus_index);
+    let mut output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+    for _ in 0..2 {
         output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
     }
     (ctx, app, output)
@@ -2289,25 +2339,79 @@ fn has_marine_flat_frame(output: &egui::FullOutput, board_rect: Rect) -> bool {
     })
 }
 
-fn fx_rack_board_control_rects(output: &egui::FullOutput, board_rect: Rect) -> Vec<(String, Rect)> {
+fn container_control_rects(
+    output: &egui::FullOutput,
+    container: Rect,
+    surface_name: &str,
+) -> Vec<(String, Rect)> {
     use egui::accesskit::Role;
     screen(output)
         .nodes()
         .filter_map(|node| {
             let label = node.node().label()?;
-            if label == "FX returns board"
+            if label == surface_name
                 || matches!(
                     node.role(),
-                    Role::GenericContainer | Role::ScrollBar | Role::Label
+                    Role::GenericContainer | Role::ScrollBar | Role::Label | Role::Window
                 )
             {
                 return None;
             }
             let rect = node.rect();
-            board_rect
+            container
                 .expand(1.0)
                 .intersects(rect)
                 .then(|| (label.to_owned(), rect))
+        })
+        .collect()
+}
+
+fn assert_controls_contained_and_disjoint(
+    container: Rect,
+    controls: &[(String, Rect)],
+    context: &str,
+) {
+    let outer = container.expand(1.0);
+    for (name, rect) in controls {
+        assert!(outer.contains_rect(*rect), "{context} {name}: {rect:?}");
+    }
+    for i in 0..controls.len() {
+        for j in (i + 1)..controls.len() {
+            assert!(
+                !controls[i]
+                    .1
+                    .shrink(0.5)
+                    .intersects(controls[j].1.shrink(0.5)),
+                "{context}: {} ({:?}) overlaps {} ({:?})",
+                controls[i].0,
+                controls[i].1,
+                controls[j].0,
+                controls[j].1,
+            );
+        }
+    }
+}
+
+fn fx_deep_edit_control_rects(output: &egui::FullOutput) -> Vec<(String, Rect)> {
+    use egui::accesskit::Role;
+    screen(output)
+        .nodes()
+        .filter_map(|node| {
+            let label = node.node().label()?;
+            let opener = label
+                .strip_prefix("Deep edit FX ")
+                .is_some_and(|bus| bus.parse::<usize>().is_ok());
+            if label == fx::DEEP_EDIT_TITLE
+                || opener
+                || matches!(
+                    node.role(),
+                    Role::GenericContainer | Role::ScrollBar | Role::Label | Role::Window
+                )
+                || (!label.starts_with("Deep edit") && !label.contains(fx::DEEP_EDIT_TITLE))
+            {
+                return None;
+            }
+            Some((label.to_owned(), node.rect()))
         })
         .collect()
 }
@@ -2317,20 +2421,22 @@ fn fx_hardware_shape_counts(output: &egui::FullOutput, board_rect: Rect) -> (usi
     let mut knobs_in_board = 0;
     let mut textured_outside_board = 0;
     for shape in &output.shapes {
-        let egui::Shape::Rect(rect) = &shape.shape else {
-            continue;
+        let (rect, texture_id, fill) = match &shape.shape {
+            egui::Shape::Rect(rect) => (rect.rect, rect.fill_texture_id(), Some(rect.fill)),
+            egui::Shape::Mesh(mesh) => (mesh.calc_bounds(), mesh.texture_id, None),
+            _ => continue,
         };
-        if board_rect.contains_rect(rect.rect) {
-            if rect.fill == theme::HARDWARE_DISPLAY {
+        if board_rect.contains_rect(rect) {
+            if fill == Some(theme::HARDWARE_DISPLAY) {
                 displays_in_board += 1;
             }
-            if rect.fill_texture_id() != egui::TextureId::default()
-                && rect.rect.width() < 100.0
-                && rect.rect.height() < 100.0
+            if texture_id != egui::TextureId::default()
+                && rect.width() < 100.0
+                && rect.height() < 100.0
             {
                 knobs_in_board += 1;
             }
-        } else if rect.fill_texture_id() != egui::TextureId::default() {
+        } else if texture_id != egui::TextureId::default() {
             textured_outside_board += 1;
         }
     }
@@ -2422,34 +2528,17 @@ fn fx_rack_controls_do_not_overlap() {
         for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {
             let (_, _, output) = fx_rack_test_frame(size);
             let board_rect = screen(&output).node("FX returns board").rect();
-            let controls = fx_rack_board_control_rects(&output, board_rect);
+            let controls = container_control_rects(&output, board_rect, "FX returns board");
             assert!(
                 controls.len() >= 20,
                 "{theme:?} {size:?}: expected FX rack controls, found {}",
                 controls.len()
             );
-            let outer = board_rect.expand(1.0);
-            for (name, rect) in &controls {
-                assert!(
-                    outer.contains_rect(*rect),
-                    "{theme:?} {size:?} {name}: {rect:?}"
-                );
-            }
-            for i in 0..controls.len() {
-                for j in (i + 1)..controls.len() {
-                    assert!(
-                        !controls[i]
-                            .1
-                            .shrink(0.5)
-                            .intersects(controls[j].1.shrink(0.5)),
-                        "{theme:?} {size:?}: {} ({:?}) overlaps {} ({:?})",
-                        controls[i].0,
-                        controls[i].1,
-                        controls[j].0,
-                        controls[j].1,
-                    );
-                }
-            }
+            assert_controls_contained_and_disjoint(
+                board_rect,
+                &controls,
+                &format!("{theme:?} {size:?}"),
+            );
             let clear_all = screen(&output).node("Clear all FX tails").rect();
             assert!(
                 !clear_all.shrink(0.5).intersects(board_rect.shrink(0.5)),
@@ -2457,4 +2546,209 @@ fn fx_rack_controls_do_not_overlap() {
             );
         }
     });
+}
+
+#[test]
+fn fx_deep_edit_opts_in_to_hardware() {
+    each_theme(|theme| {
+        let size = Vec2::new(1440.0, 1000.0);
+        let (ctx, mut app, output) = fx_deep_edit_test_frame(size, 2);
+        assert!(!theme::hardware(), "{theme:?} hardware scope leaked");
+        assert_hardware_chassis(&output, "Marine");
+        let win_rect = dialog::window_rect(&ctx, fx::DEEP_EDIT_TITLE).unwrap();
+        let (displays, knobs, outside_before) = fx_hardware_shape_counts(&output, win_rect);
+        if theme == theme::Theme::Studio {
+            assert!(
+                !has_marine_flat_frame(&output, win_rect),
+                "Studio FX Deep Edit must replace flat Marine panel and accent stripe"
+            );
+            assert_eq!(
+                displays, 5,
+                "Drive window uses 1 meter+tail display, 1 scope, and 3 row readout strips"
+            );
+            assert!(
+                knobs >= 12,
+                "Studio FX Deep Edit must paint spun hardware knob textures, got {knobs}"
+            );
+            click_named(&ctx, &mut app, "Deep edit bus 2");
+            let reverb = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            let reverb_win = dialog::window_rect(&ctx, fx::DEEP_EDIT_TITLE).unwrap();
+            let (rev_displays, _, _) = fx_hardware_shape_counts(&reverb, reverb_win);
+            assert_eq!(
+                rev_displays, 6,
+                "Reverb uses 1 shared meter+tail display, 1 shared Decay & Space scope, and 4 row strips"
+            );
+            focus_control(&ctx, &mut app, &reverb, "Deep edit effect");
+            frame_at_size(
+                &ctx,
+                &mut app,
+                vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
+                egui::Modifiers::NONE,
+                size,
+            );
+            let popup = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            assert!(
+                screen(&popup).find_node("Emberform Drive").is_some(),
+                "Deep edit effect menu must open"
+            );
+            let (_, _, outside_after) = fx_hardware_shape_counts(&popup, reverb_win);
+            assert_eq!(
+                outside_after, outside_before,
+                "Deep edit effect popup must stay flat"
+            );
+        } else {
+            assert_eq!(
+                displays, 0,
+                "{theme:?} keeps its original Deep Edit wells without Studio displays"
+            );
+        }
+    });
+}
+
+#[test]
+fn fx_deep_edit_controls_do_not_overlap() {
+    use mixjam_techno::application::fx::{
+        Aetherform, DistortionShape, Echoform, Emberform, Module,
+    };
+    each_theme(|theme| {
+        for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {
+            let (ctx, mut app, _) = fx_deep_edit_test_frame(size, 0);
+            for (bus_idx, module) in [
+                Module::Empty,
+                Module::EchoformDelay(Echoform::default()),
+                Module::AetherformReverb(Aetherform {
+                    shimmer_enabled: true,
+                    ..Aetherform::default()
+                }),
+                Module::EmberformDrive(Emberform {
+                    shape: DistortionShape::Bitcrush,
+                    ..Emberform::default()
+                }),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mut fx = app.session.project().fx;
+                fx.buses[bus_idx].module = module;
+                app.session.edit(EditCommand::SetEffects(fx)).unwrap();
+                app.fx_deep_edit = Some(bus_idx);
+                frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+                let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+                let win_rect = dialog::window_rect(&ctx, fx::DEEP_EDIT_TITLE).unwrap();
+                let controls = fx_deep_edit_control_rects(&output);
+                assert!(
+                    controls.len() >= 8,
+                    "{theme:?} {size:?} bus {bus_idx}: too few controls ({})",
+                    controls.len()
+                );
+                assert_controls_contained_and_disjoint(
+                    win_rect,
+                    &controls,
+                    &format!("{theme:?} {size:?} bus {bus_idx}"),
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn fx_deep_edit_tab_title_clears_bypass_and_solo_badges() {
+    use mixjam_techno::application::fx::{Aetherform, Module};
+
+    each_theme(|theme| {
+        let size = Vec2::new(960.0, 720.0);
+        let (ctx, mut app, _) = fx_deep_edit_test_frame(size, 1);
+        let mut fx = app.session.project().fx;
+        fx.buses[1].module = Module::AetherformReverb(Aetherform {
+            bypass: true,
+            ..Aetherform::default()
+        });
+        app.session.edit(EditCommand::SetEffects(fx)).unwrap();
+        app.session.toggle_fx_solo(1);
+        let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+        let screen = screen(&output);
+        let tab_rect = screen.node("Deep edit bus 2").rect();
+        let tab = screen.within(tab_rect);
+        let title = tab.text("FX 2 · Reverb");
+        assert!(title.whole() && !title.shape().galley.elided, "{theme:?}");
+        let badges = ["BYP", "S"].map(|badge| tab.text(badge));
+        for badge in badges {
+            assert!(
+                badge.whole() && title.bounds().right() + 2.0 <= badge.bounds().left(),
+                "{theme:?}: tab title overlaps {}",
+                badge.label(),
+            );
+        }
+        assert!(
+            !badges[0].bounds().intersects(badges[1].bounds()),
+            "{theme:?}"
+        );
+        if theme != theme::Theme::Studio {
+            for badge in badges {
+                let background = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.rect.width() <= 22.0
+                            && rect.rect.contains(badge.bounds().center()) =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                });
+                let background = background.expect("each badge has a background");
+                assert!(background.top() >= tab_rect.top() + 4.0, "{theme:?}");
+                assert!(background.bottom() <= tab_rect.bottom() - 1.8, "{theme:?}");
+            }
+        }
+    });
+}
+
+#[test]
+fn fx_deep_edit_delay_divisions_share_the_time_row_display() {
+    theme::paint_as(theme::Theme::Studio);
+    for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {
+        let (_, _, output) = fx_deep_edit_test_frame(size, 0);
+        let screen = screen(&output);
+        let [left, right, feedback] = [
+            "Deep edit left division",
+            "Deep edit right division",
+            "Deep edit feedback value",
+        ]
+        .map(|name| screen.node(name).rect());
+        // Numeric entry has a hit area that extends 2pt above and below its well.
+        let controls = [left, right, feedback.shrink2(Vec2::new(0.0, 2.0))];
+        assert!(
+            output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Rect(face)
+                    if face.fill == theme::HARDWARE_DISPLAY
+                        && controls.iter().all(|rect| face.rect.expand(0.5).contains_rect(*rect)))
+            }),
+            "{size:?}: no shared display covers {controls:?}"
+        );
+    }
+}
+
+#[test]
+fn fx_reverb_deep_edit_strip_labels_do_not_truncate_in_studio() {
+    theme::paint_as(theme::Theme::Studio);
+    let (ctx, _, output) = fx_deep_edit_test_frame(Vec2::new(1440.0, 900.0), 1);
+    let win_rect = dialog::window_rect(&ctx, fx::DEEP_EDIT_TITLE).unwrap();
+    let texts = screen(&output).within(win_rect);
+    for label in [
+        "Room", "Hall", "Plate", "Chamber", "Natural", "Vintage", "Bloom",
+    ] {
+        let rendered = texts.text(label).shape();
+        assert!(
+            !rendered.galley.elided,
+            "Studio FX Deep Edit Reverb strip label {label:?} truncated"
+        );
+        let has_ellipsis = rendered
+            .galley
+            .rows
+            .iter()
+            .any(|row| row.glyphs.iter().any(|glyph| glyph.chr == '…'));
+        assert!(
+            !has_ellipsis,
+            "Studio FX Deep Edit Reverb strip label {label:?} rendered ellipsis"
+        );
+    }
 }

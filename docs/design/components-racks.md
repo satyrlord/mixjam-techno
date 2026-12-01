@@ -76,13 +76,19 @@ An inactive or empty unit dims its enclosure. A choice of four options or fewer
 uses a strip of keys, with the chosen key lit in the pedal's accent. A longer
 list uses a menu.
 
-The `816x544` / `816x624` FX deep edit window uses the fixed shared shell with
-color-coded `FX 1`–`FX 4` tabs (`Alt+1`–`Alt+4`), a tail pill (`Tail: Active`,
-`Tail: Idle`, or `No tail`), a single `Active` switch, `Solo`, `Limiter`,
-`Reset`, `Clear tail`, a timed `"Ctrl+Z to undo"` cue, and `?` help. A
-collapsible `Post-Limiter Ducker` bay opens by default when viewport height is
-at least 760 points. Inactive or bypassed bays show `BYPASSED` or `INACTIVE`
-tags. Each effect shows its scope:
+The `816x544` / `816x624` FX deep edit window uses the fixed shared shell
+(graphite hardware panel in Studio) with `FX 1`–`FX 4` tabs (`Alt+1`–`Alt+4`),
+a tail indicator (`Tail: Active`, `Tail: Idle`, or `No tail`), a single
+`Active` switch, `Solo`, `Limiter`, `Reset`, `Clear tail`, a timed
+`"Ctrl+Z to undo"` cue, and `?` help. In Studio, frosted tabs without top
+stripes light lime on the open bus, the return meters and tail readout share
+one recessed glass display, and dial rows share readout strips. Studio also
+uses recessed glass for the scopes, a rule above the Reverb early reflections,
+and shadows under raised enamel bays. Aero and Vintage tabs keep color
+accents. Dials size by importance across all themes. A collapsible
+`Post-Limiter Ducker` bay opens by default when viewport height is at least 760
+points. Inactive or bypassed bays show `BYPASSED` or `INACTIVE` tags. Each
+effect shows its own scope:
 
 - Emberform Drive: transfer curve,
 - Echoform Delay: stereo repeat preview,

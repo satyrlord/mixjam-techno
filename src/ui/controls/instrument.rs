@@ -102,6 +102,14 @@ pub(in super::super) fn paint_bay_header(
         text_color,
     );
     let rule_y = rect.top() + 19.0;
+    if theme::hardware() && rule_color != Color32::TRANSPARENT {
+        super::super::hardware::panel::groove_h(
+            painter,
+            (rect.left() + 10.0)..=(rect.right() - 10.0),
+            rule_y,
+        );
+        return;
+    }
     painter.line_segment(
         [
             Pos2::new(rect.left() + 10.0, rule_y),
@@ -410,36 +418,41 @@ fn strip_arrow_delta(response: &egui::Response, vertical: bool) -> isize {
     })
 }
 
+const HARDWARE_STRIP_SHRINK_H: Vec2 = Vec2::new(1.5, 1.5);
+const HARDWARE_STRIP_SHRINK_V: Vec2 = Vec2::new(1.5, 2.0);
+const HARDWARE_STRIP_OVERHEAD_X: f32 = 2.0 * HARDWARE_STRIP_SHRINK_H.x + 6.0;
+
 struct StripKeyDraw {
     key: Rect,
     well_bg: Color32,
     radius: f32,
     index: usize,
     prev_selected: bool,
+    font_size: f32,
 }
 
 fn paint_hardware_strip_key(
     ui: &egui::Ui,
     painter: &egui::Painter,
     response: &egui::Response,
-    key_rect: Rect,
+    draw: &StripKeyDraw,
     vertical: bool,
     selected: bool,
     label: &str,
 ) {
     let shrink = if vertical {
-        Vec2::new(1.5, 2.0)
+        HARDWARE_STRIP_SHRINK_V
     } else {
-        Vec2::new(2.0, 1.5)
+        HARDWARE_STRIP_SHRINK_H
     };
-    let rect = Rect::from_min_max(key_rect.min + shrink, key_rect.max - shrink);
+    let rect = Rect::from_min_max(draw.key.min + shrink, draw.key.max - shrink);
     let painted = super::super::hardware::key::paint_control(
         painter,
         rect,
         response,
         selected.then_some(super::super::hardware::key::Lit::Lime),
     );
-    super::super::hardware::key::label(ui, painted.face, label, 11.0, painted.ink);
+    super::super::hardware::key::label(ui, painted.face, label, draw.font_size, painted.ink);
 }
 
 fn paint_strip_key_visual(
@@ -506,7 +519,7 @@ fn draw_strip_key<T: Copy + PartialEq>(
             ui,
             painter,
             &response,
-            draw.key,
+            &draw,
             strip.vertical,
             selected,
             label,
@@ -563,9 +576,8 @@ pub(in super::super) fn key_strip<T: Copy + PartialEq>(
 ) -> bool {
     let r = roles();
     let hardware = theme::hardware();
-    let font = FontId::proportional(11.0);
     let labels: Vec<&str> = options.iter().map(|(_, label, _)| *label).collect();
-    let keys = strip_keys(ui, &strip, &labels, &font);
+    let (keys, font_size) = layout_strip(ui, &strip, &labels, hardware);
     let (radius, well_bg) = strip_well(r.material, r.strip_slot);
     let painter = ui.painter().clone();
     if !hardware {
@@ -586,6 +598,7 @@ pub(in super::super) fn key_strip<T: Copy + PartialEq>(
                 radius,
                 index,
                 prev_selected,
+                font_size,
             },
             item,
             value,
@@ -610,44 +623,118 @@ pub(in super::super) fn key_strip<T: Copy + PartialEq>(
     changed
 }
 
+fn layout_strip(
+    ui: &egui::Ui,
+    strip: &KeyStrip<'_>,
+    labels: &[&str],
+    hardware: bool,
+) -> (Vec<Rect>, f32) {
+    let font = if hardware {
+        FontId::new(11.0, theme::print_family())
+    } else {
+        FontId::proportional(11.0)
+    };
+    let keys = strip_keys(ui, strip, labels, &font, hardware);
+    let font_size = if hardware {
+        strip_hardware_font_size(ui, &keys, labels, strip.vertical)
+    } else {
+        11.0
+    };
+    (keys, font_size)
+}
+
+fn measure_strip_label(ui: &egui::Ui, label: &str, font: &FontId) -> f32 {
+    ui.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE)
+            .size()
+            .x
+    })
+}
+
+fn horizontal_strip_widths(
+    ui: &egui::Ui,
+    total_w: f32,
+    labels: &[&str],
+    font: &FontId,
+    hardware: bool,
+) -> Vec<f32> {
+    let raw: Vec<f32> = labels
+        .iter()
+        .map(|label| measure_strip_label(ui, label, font))
+        .collect();
+    if hardware {
+        let overhead = HARDWARE_STRIP_OVERHEAD_X * labels.len() as f32;
+        let text_total: f32 = raw.iter().sum();
+        if total_w > overhead && text_total > 0.0 {
+            let free = total_w - overhead;
+            return raw
+                .into_iter()
+                .map(|w| HARDWARE_STRIP_OVERHEAD_X + free * (w / text_total))
+                .collect();
+        }
+        return vec![total_w / labels.len().max(1) as f32; labels.len()];
+    }
+    let padded: Vec<f32> = raw.into_iter().map(|w| w + 10.0).collect();
+    let total: f32 = padded.iter().sum();
+    padded
+        .into_iter()
+        .map(|w| total_w * w / total.max(f32::EPSILON))
+        .collect()
+}
+
+fn strip_hardware_font_size(ui: &egui::Ui, keys: &[Rect], labels: &[&str], vertical: bool) -> f32 {
+    let shrink_x = if vertical {
+        HARDWARE_STRIP_SHRINK_V.x
+    } else {
+        HARDWARE_STRIP_SHRINK_H.x
+    };
+    let margin = 2.0 * shrink_x + 6.0;
+    for size in [11.0_f32, 10.5, 10.0, 9.5, 9.0, 8.5] {
+        let font = FontId::new(size, theme::print_family());
+        let fits = keys.iter().zip(labels).all(|(key, label)| {
+            let avail = (key.width() - margin).max(0.0);
+            measure_strip_label(ui, label, &font) + 0.5 <= avail
+        });
+        if fits {
+            return size;
+        }
+    }
+    8.5
+}
+
 /// The rectangle of each key of a strip: equal heights in a vertical strip,
 /// widths in proportion to the labels in a horizontal one.
-fn strip_keys(ui: &egui::Ui, strip: &KeyStrip<'_>, labels: &[&str], font: &FontId) -> Vec<Rect> {
+fn strip_keys(
+    ui: &egui::Ui,
+    strip: &KeyStrip<'_>,
+    labels: &[&str],
+    font: &FontId,
+    hardware: bool,
+) -> Vec<Rect> {
     let rect = strip.rect;
-    let widths: Vec<f32> = labels
-        .iter()
-        .map(|label| {
-            ui.fonts_mut(|fonts| {
-                fonts
-                    .layout_no_wrap((*label).to_owned(), font.clone(), Color32::WHITE)
-                    .size()
-                    .x
-            }) + 10.0
-        })
-        .collect();
-    let total: f32 = widths.iter().sum();
-    let mut start = if strip.vertical {
-        rect.top()
-    } else {
-        rect.left()
-    };
-    let mut keys = Vec::with_capacity(labels.len());
-    for width in &widths {
-        let key = if strip.vertical {
-            let h = rect.height() / labels.len() as f32;
-            Rect::from_min_size(Pos2::new(rect.left(), start), Vec2::new(rect.width(), h))
-        } else {
-            let w = rect.width() * width / total;
-            Rect::from_min_size(Pos2::new(start, rect.top()), Vec2::new(w, rect.height()))
-        };
-        start += if strip.vertical {
-            key.height()
-        } else {
-            key.width()
-        };
-        keys.push(key);
+    if strip.vertical {
+        let h = rect.height() / labels.len().max(1) as f32;
+        return (0..labels.len())
+            .map(|i| {
+                Rect::from_min_size(
+                    Pos2::new(rect.left(), rect.top() + i as f32 * h),
+                    Vec2::new(rect.width(), h),
+                )
+            })
+            .collect();
     }
-    keys
+    let widths = horizontal_strip_widths(ui, rect.width(), labels, font, hardware);
+    let mut start = rect.left();
+    widths
+        .into_iter()
+        .map(|w| {
+            let key =
+                Rect::from_min_size(Pos2::new(start, rect.top()), Vec2::new(w, rect.height()));
+            start += w;
+            key
+        })
+        .collect()
 }
 
 /// The corner radius and the well colour of a strip in `material`.
@@ -797,14 +884,7 @@ pub(in super::super) fn meter_bar_no_tail_dot(
     paint_meter_bar(ui, rect, name, reading, ducks, false);
 }
 
-fn paint_meter_bar(
-    ui: &egui::Ui,
-    rect: Rect,
-    name: &str,
-    reading: FxBusMeterReading,
-    ducks: bool,
-    show_tail_dot: bool,
-) {
+fn meter_bar_response(ui: &egui::Ui, rect: Rect, name: &str, reading: FxBusMeterReading) {
     let response = ui.interact(rect, ui.id().with(name), egui::Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, name));
     response.ctx.accesskit_node_builder(response.id, |node| {
@@ -814,6 +894,32 @@ fn paint_meter_bar(
     if response.hovered() {
         response.hover_hint(meter_readout(reading));
     }
+}
+
+/// Paint a meter bar inside a display recess and glass already drawn by the caller.
+pub(in super::super) fn meter_bar_in_display(
+    ui: &egui::Ui,
+    rect: Rect,
+    name: &str,
+    reading: FxBusMeterReading,
+    ducks: bool,
+) {
+    meter_bar_response(ui, rect, name, reading);
+    let painter = ui.painter();
+    let inner = rect.shrink(2.5);
+    meter_lanes(painter, inner, reading, theme::HARDWARE_DISPLAY, ducks);
+    meter_end(&painter.with_clip_rect(rect), inner, reading, false);
+}
+
+fn paint_meter_bar(
+    ui: &egui::Ui,
+    rect: Rect,
+    name: &str,
+    reading: FxBusMeterReading,
+    ducks: bool,
+    show_tail_dot: bool,
+) {
+    meter_bar_response(ui, rect, name, reading);
 
     let r = roles();
     let painter = ui.painter();
@@ -1038,6 +1144,9 @@ fn meter_readout(reading: FxBusMeterReading) -> String {
 
 /// The recessed scope's `(bg, trace)` colors for `accent` in the current theme.
 pub(crate) fn scope_colors(accent: Color32) -> (Color32, Color32) {
+    if theme::hardware() {
+        return (theme::HARDWARE_DISPLAY, accent);
+    }
     let r = roles();
     match r.material {
         Material::Metal => (
@@ -1058,12 +1167,12 @@ pub(in super::super) fn scope_well(
     rect: Rect,
     accent: Color32,
 ) -> (Color32, Color32, Color32, Color32) {
+    if theme::hardware() {
+        return hardware_scope_well(ui, rect, accent);
+    }
     let r = roles();
     let painter = ui.painter();
     let (bg, trace) = scope_colors(accent);
-    if theme::hardware() {
-        return hardware_scope_well(ui, rect, trace);
-    }
     let grid = match r.material {
         Material::Metal | Material::Plastic => {
             Color32::from_rgba_unmultiplied(trace.r(), trace.g(), trace.b(), 44)
@@ -1312,6 +1421,10 @@ fn paint_delay_legend(
     );
 }
 
+fn scope_glow_active(active: bool, material: Material) -> bool {
+    active && (material != Material::Flat || theme::hardware())
+}
+
 /// Delay tap scope with explicit active/inactive status and AccessKit readout.
 pub(in super::super) fn delay_scope_frame_state(
     ui: &egui::Ui,
@@ -1352,10 +1465,10 @@ pub(in super::super) fn delay_scope_frame_state(
     );
     draw_quarter_grid(painter, plot, grid);
 
+    let glow = scope_glow_active(state.active, r.material);
     for &(t, l_amp, r_amp) in taps {
         let x = plot.left() + t.clamp(0.0, 1.0) * (plot.width() - 4.0) + 2.0;
         let base = Pos2::new(x, mid_y);
-        let glow = state.active && r.material != Material::Flat;
         draw_delay_stem(painter, base, l_amp, -1.0, half_h, left_color, glow);
         draw_delay_stem(painter, base, r_amp, 1.0, half_h, right_color, glow);
     }
@@ -1421,6 +1534,10 @@ fn draw_decay_curve(
             )
         })
         .collect();
+    if theme::hardware() && glow {
+        super::super::hardware::display::trace(ui.painter(), poly, color);
+        return;
+    }
     if glow {
         let stroke = Stroke::new(2.0 * width, color.gamma_multiply(0.28));
         ui.painter().add(egui::Shape::line(poly.clone(), stroke));
@@ -1497,6 +1614,13 @@ pub(in super::super) fn reverb_scope_frame_state(
     );
     if profile.er_count > 0 {
         let early = Rect::from_min_max(plot.left_bottom() - Vec2::new(0.0, 44.0), plot.max);
+        if theme::hardware() {
+            painter.hline(
+                early.left()..=early.right(),
+                early.top() - 3.0,
+                Stroke::new(1.0_f32, Color32::from_white_alpha(26)),
+            );
+        }
         draw_early_reflections(ui, early, profile, low_color, grid);
         plot.max.y = early.top() - 6.0;
     }
@@ -1512,7 +1636,7 @@ pub(in super::super) fn reverb_scope_frame_state(
     );
     plot.min.x = pre_x;
     let [low, mid, high] = &profile.decay_curves;
-    let glow = state.active && r.material != Material::Flat;
+    let glow = scope_glow_active(state.active, r.material);
     draw_decay_curve(ui, plot, low, low_color, 1.4, false);
     draw_decay_curve(ui, plot, high, high_color, 1.4, false);
     draw_decay_curve(ui, plot, mid, mid_color, 1.8, glow);

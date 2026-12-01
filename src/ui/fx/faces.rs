@@ -44,6 +44,20 @@ fn macro_dial_size(slot: &Slot) -> controls::DialSize {
     }
 }
 
+/// Dial diameter by parameter importance in Deep Edit across all themes.
+fn deep_edit_dial_size(slot: &Slot) -> controls::DialSize {
+    match slot {
+        Slot::Delay(DelayParam::TimeL | DelayParam::TimeR | DelayParam::Feedback)
+        | Slot::Drive(DistortionParam::Drive) => controls::DialSize::Large(40.0),
+        Slot::Return
+        | Slot::Reverb(ReverbParam::Decay)
+        | Slot::Delay(DelayParam::DuckAmount)
+        | Slot::Reverb(ReverbParam::DuckAmount)
+        | Slot::Drive(DistortionParam::DuckAmount) => controls::DialSize::Medium(32.0),
+        _ => controls::DialSize::Medium(28.0),
+    }
+}
+
 /// The FX view that holds a dial. A compact rack column gives its readout width.
 #[derive(Clone, Copy)]
 pub(super) enum DialPlacement {
@@ -55,7 +69,7 @@ impl DialPlacement {
     fn size(self, slot: &Slot) -> controls::DialSize {
         match self {
             Self::Rack { .. } => macro_dial_size(slot),
-            Self::DeepEdit => controls::DialSize::Legacy,
+            Self::DeepEdit => deep_edit_dial_size(slot),
         }
     }
 }
@@ -156,6 +170,9 @@ fn draw_spec(draw: Draw<'_, '_>, value: &mut f64, spec: Dial<'_>, enabled: bool)
             compact: Some(well),
         } => {
             compact_dial(ui, positions, value, spec, enabled, well);
+        }
+        DialPlacement::DeepEdit if theme::hardware() => {
+            dial_in_readout(ui, positions, value, spec, enabled, WELL, 11.5);
         }
         _ => dial(ui, positions, value, spec, enabled),
     }

@@ -476,6 +476,16 @@ fn paint_deep_bay_shell(
 ) {
     let r = roles();
     match r.material {
+        theme::Material::Flat if theme::hardware() => {
+            let recessed = art.spec.style == MotifStyle::EmptyBay;
+            super::super::hardware::panel::enamel_body(ui.painter(), rect, 5.0, zone_a, recessed);
+            if let Some(cells) = art.cells {
+                super::motifs::paint_deep_motif_art(
+                    ui, rect, art.spec, art.active, art.seed, cells,
+                );
+            }
+            super::super::hardware::panel::enamel_rim(ui.painter(), rect, 5.0, recessed);
+        }
         theme::Material::Flat => {
             let p = ui.painter();
             p.rect_filled(rect, 4.0, zone_a);

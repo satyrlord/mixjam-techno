@@ -1,10 +1,10 @@
 //! Layer 2 floating FX deep edit window (`816x544 pt` compact / `816x624 pt`
 //! expanded) with unified bays, collapsible ducker, live scopes, and meters.
 use super::super::controls::instrument::{
-    KeyStrip, ScopeState, ScopeSurface, delay_scope_frame_state, key_strip, meter_bar_no_tail_dot,
-    reverb_scope_frame_state, scope_frame_state,
+    KeyStrip, ScopeState, ScopeSurface, delay_scope_frame_state, key_strip, meter_bar_in_display,
+    meter_bar_no_tail_dot, reverb_scope_frame_state, scope_frame_state,
 };
-use super::super::master::deep_cell;
+use super::super::master::{WELL, deep_cell};
 use super::super::*;
 use super::faces::{DialPlacement, Slot, dial_slot};
 use super::unit::{
@@ -27,6 +27,7 @@ const TOP_ROW_H: f32 = 240.0;
 const MID_ROW_H: f32 = 108.0;
 const DUCKER_FOLDED_H: f32 = 28.0;
 const DUCKER_OPEN_H: f32 = 108.0;
+const DIVISION_WELL_W: f32 = 68.0;
 const PREFIX: &str = "Deep edit";
 
 #[derive(Clone, Copy)]
@@ -55,8 +56,8 @@ impl DialGrid {
         Self {
             cols,
             cell_w,
-            start_y: 46.0,
-            well_offset: 32.0,
+            start_y: 44.0,
+            well_offset: 33.0,
             label_offset: 50.0,
             row_h: 88.0,
         }
@@ -67,14 +68,34 @@ impl DialGrid {
             cols,
             cell_w,
             start_y,
-            well_offset: 30.0,
-            label_offset: 47.0,
+            well_offset: 33.0,
+            label_offset: 50.0,
             row_h,
         }
     }
 }
 
+fn paint_row_readouts(ui: &egui::Ui, rect: Rect, grid: DialGrid, count: usize, first_well_w: f32) {
+    if !theme::hardware() {
+        return;
+    }
+    for first in (0..count).step_by(grid.cols) {
+        let last = (first + grid.cols).min(count) - 1;
+        let [_, first_well, _] = grid_positions(rect, grid, first, count);
+        let [_, last_well, _] = grid_positions(rect, grid, last, count);
+        let strip = Rect::from_min_max(
+            Pos2::new(
+                first_well.x - first_well_w * 0.5,
+                first_well.y - WELL.y * 0.5,
+            ),
+            Pos2::new(last_well.x + WELL.x * 0.5, first_well.y + WELL.y * 0.5),
+        );
+        controls::well(ui, strip);
+    }
+}
+
 fn draw_dial_grid(ui: &mut egui::Ui, rect: Rect, grid: DialGrid, bus: &mut FxBus, slots: &[Slot]) {
+    paint_row_readouts(ui, rect, grid, slots.len(), WELL.x);
     for (i, slot) in slots.iter().enumerate() {
         let positions = grid_positions(rect, grid, i, slots.len());
         dial_slot(ui, positions, PREFIX, bus, slot, DialPlacement::DeepEdit);
@@ -206,11 +227,12 @@ fn draw_badge(
     right_x: f32,
     cy: f32,
     tag: &str,
-    bg: Color32,
-    fg: Color32,
-) -> f32 {
+    height: f32,
+    ink: (Color32, Color32),
+) {
     let w = if tag.len() == 1 { 13.0 } else { 22.0 };
-    let badge_rect = Rect::from_center_size(Pos2::new(right_x - w * 0.5, cy), Vec2::new(w, 13.0));
+    let badge_rect = Rect::from_center_size(Pos2::new(right_x - w * 0.5, cy), Vec2::new(w, height));
+    let (bg, fg) = ink;
     p.rect_filled(badge_rect, 2.5, bg);
     p.text(
         badge_rect.center(),
@@ -219,7 +241,6 @@ fn draw_badge(
         FontId::proportional(8.0),
         fg,
     );
-    badge_rect.left()
 }
 
 fn paint_tab_status(
@@ -243,20 +264,16 @@ fn paint_tab_status(
             );
         }
     }
-    let mut right_edge = rect.right() - 4.0;
-    if bus_bypassed(bus) {
-        right_edge = draw_badge(
-            p,
-            right_edge,
-            cy,
-            "BYP",
-            roles().ink,
-            roles().legend.gamma_multiply(0.76),
-        ) - 2.0;
-    }
-    if solo && bus.is_active() {
-        draw_badge(p, right_edge, cy, "S", roles().lamp_warn, roles().ink);
-    }
+    let r = roles();
+    paint_tab_badges(
+        p,
+        rect,
+        cy,
+        bus,
+        solo,
+        (r.ink, r.legend.gamma_multiply(0.76)),
+        (r.lamp_warn, r.ink),
+    );
 }
 
 fn tab_state_summary(bus: &FxBus, active: bool, solo: bool) -> String {
@@ -276,20 +293,98 @@ fn tab_state_summary(bus: &FxBus, active: bool, solo: bool) -> String {
     }
 }
 
-fn bus_tab_chip(
+fn paint_tab_dot_on_lit(p: &egui::Painter, dot: Pos2, active: bool, ink: Color32) {
+    if active {
+        p.circle_filled(dot, 2.4, ink);
+    } else {
+        p.circle_stroke(dot, 2.2, Stroke::new(1.0_f32, ink.gamma_multiply(0.6)));
+    }
+}
+
+fn paint_tab_badges(
+    p: &egui::Painter,
+    face: Rect,
+    cy: f32,
+    bus: &FxBus,
+    solo: bool,
+    bypass_ink: (Color32, Color32),
+    solo_ink: (Color32, Color32),
+) {
+    let bypassed = bus_bypassed(bus);
+    let solo = solo && bus.is_active();
+    // Keep two badges between the top stripe and the bottom border.
+    let (height, shift) = if bypassed && solo {
+        (10.0, 5.5)
+    } else {
+        (12.0, 0.0)
+    };
+    let right = face.right() - 4.0;
+    if bypassed {
+        draw_badge(p, right, cy - shift, "BYP", height, bypass_ink);
+    }
+    if solo {
+        draw_badge(p, right, cy + shift, "S", height, solo_ink);
+    }
+}
+
+fn paint_hardware_bus_tab(
     ui: &mut egui::Ui,
+    resp: &Response,
     bus_index: usize,
     bus: &FxBus,
     selected: bool,
     solo: bool,
-) -> Response {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(116.0, TABS_H), Sense::hover());
-    let name = format!("{PREFIX} bus {}", bus_index + 1);
-    let resp = ui.interact(
-        rect,
-        ui.id().with(("fx-deep-tab", bus_index)),
-        Sense::click(),
+) {
+    let active = bus_skin_active(bus);
+    let lit = selected.then_some(hardware::key::Lit::Lime);
+    let painted = hardware::key::paint_control(ui.painter(), resp.rect.shrink(1.0), resp, lit);
+    let p = ui.painter();
+    let cy = painted.face.center().y;
+    if !bus.module.is_empty() {
+        let dot = Pos2::new(resp.rect.left() + 10.0, cy);
+        if selected {
+            paint_tab_dot_on_lit(p, dot, active, painted.ink);
+        } else {
+            hardware::key::led(p, dot, 2.2, hardware::key::Lit::Lime, active);
+        }
+    }
+    let solo_ink = if selected {
+        (theme::HARDWARE_KEY_INK, theme::HARDWARE_LIT)
+    } else {
+        (theme::HARDWARE_LIT, theme::HARDWARE_KEY_INK)
+    };
+    paint_tab_badges(
+        p,
+        painted.face,
+        cy,
+        bus,
+        solo,
+        (theme::HARDWARE_AMBER, theme::HARDWARE_KEY_INK),
+        solo_ink,
     );
+    let (text_x, align) = if bus.module.is_empty() {
+        (painted.face.center().x, Align2::CENTER_CENTER)
+    } else {
+        (resp.rect.left() + 16.5, Align2::LEFT_CENTER)
+    };
+    p.text(
+        Pos2::new(text_x, cy),
+        align,
+        format!("FX {} · {}", bus_index + 1, bus_short_module(&bus.module)),
+        FontId::new(10.5, theme::print_family()),
+        painted.ink,
+    );
+}
+
+fn paint_flat_or_theme_bus_tab(
+    ui: &mut egui::Ui,
+    resp: &Response,
+    rect: Rect,
+    bus_index: usize,
+    bus: &FxBus,
+    selected: bool,
+    solo: bool,
+) {
     let (motif, _) = fx_motif(&bus.module);
     let active = bus_skin_active(bus);
     let ([face, _], trim) = motif.deep_zones(active);
@@ -343,6 +438,28 @@ fn bus_tab_chip(
         FontId::proportional(10.5),
         roles().legend,
     );
+}
+
+fn bus_tab_chip(
+    ui: &mut egui::Ui,
+    bus_index: usize,
+    bus: &FxBus,
+    selected: bool,
+    solo: bool,
+) -> Response {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(116.0, TABS_H), Sense::hover());
+    let name = format!("{PREFIX} bus {}", bus_index + 1);
+    let resp = ui.interact(
+        rect,
+        ui.id().with(("fx-deep-tab", bus_index)),
+        Sense::click(),
+    );
+    let active = bus_skin_active(bus);
+    if theme::hardware() {
+        paint_hardware_bus_tab(ui, &resp, bus_index, bus, selected, solo);
+    } else {
+        paint_flat_or_theme_bus_tab(ui, &resp, rect, bus_index, bus, selected, solo);
+    }
     let summary = tab_state_summary(bus, active, solo);
     named(&resp, egui::WidgetType::Button, &name);
     resp.ctx.accesskit_node_builder(resp.id, |node| {
@@ -372,33 +489,53 @@ fn tab_arrow_step(resp: &Response, index: usize) -> Option<usize> {
     })
 }
 
+fn tail_status_label_and_hint(
+    bus: &FxBus,
+    reading: FxBusMeterReading,
+) -> (&'static str, &'static str, bool) {
+    if !bus.module.has_tail() {
+        (
+            "No tail",
+            "This effect has no ringing feedback tail.",
+            false,
+        )
+    } else if reading.tail_active {
+        (
+            "Tail: Active",
+            "Delay or reverb tail is currently ringing out.",
+            true,
+        )
+    } else {
+        (
+            "Tail: Idle",
+            "No ringing delay or reverb tail is active.",
+            false,
+        )
+    }
+}
+
+fn tail_status_access(ui: &egui::Ui, tail_rect: Rect, text: &str, hint: &str) {
+    let resp = ui.interact(tail_rect, ui.id().with("fx-deep-tail-pill"), Sense::hover());
+    named(&resp, egui::WidgetType::Label, "Deep edit tail status");
+    resp.ctx.accesskit_node_builder(resp.id, |node| {
+        node.set_label("Deep edit tail status");
+        node.set_value(text);
+    });
+    resp.hover_hint(hint);
+}
+
 fn tail_status_pill(ui: &mut egui::Ui, bus: &FxBus, reading: FxBusMeterReading) {
-    let has_tail = bus.module.has_tail();
     let tail_rect = ui
         .allocate_exact_size(Vec2::new(92.0, TABS_H), Sense::hover())
         .0;
     controls::well(ui, tail_rect);
-    let (dot_color, text, text_color, hint) = if !has_tail {
-        (
-            roles().lamp_off,
-            "No tail",
-            roles().legend.gamma_multiply(0.6),
-            "This effect has no ringing feedback tail.",
-        )
-    } else if reading.tail_active {
-        (
-            roles().lamp_on,
-            "Tail: Active",
-            roles().legend,
-            "Delay or reverb tail is currently ringing out.",
-        )
+    let (text, hint, lit) = tail_status_label_and_hint(bus, reading);
+    let (dot_color, text_color) = if !bus.module.has_tail() {
+        (roles().lamp_off, roles().legend.gamma_multiply(0.6))
+    } else if lit {
+        (roles().lamp_on, roles().legend)
     } else {
-        (
-            roles().lamp_off,
-            "Tail: Idle",
-            roles().legend.gamma_multiply(0.82),
-            "No ringing delay or reverb tail is active.",
-        )
+        (roles().lamp_off, roles().legend.gamma_multiply(0.82))
     };
     ui.painter().circle_filled(
         Pos2::new(tail_rect.left() + 10.0, tail_rect.center().y),
@@ -412,13 +549,36 @@ fn tail_status_pill(ui: &mut egui::Ui, bus: &FxBus, reading: FxBusMeterReading) 
         FontId::proportional(10.5),
         text_color,
     );
-    let resp = ui.interact(tail_rect, ui.id().with("fx-deep-tail-pill"), Sense::hover());
-    named(&resp, egui::WidgetType::Label, "Deep edit tail status");
-    resp.ctx.accesskit_node_builder(resp.id, |node| {
-        node.set_label("Deep edit tail status");
-        node.set_value(text);
-    });
-    resp.hover_hint(hint);
+    tail_status_access(ui, tail_rect, text, hint);
+}
+
+fn paint_hardware_tail_status(
+    ui: &mut egui::Ui,
+    tail_rect: Rect,
+    bus: &FxBus,
+    reading: FxBusMeterReading,
+) {
+    let (text, hint, lit) = tail_status_label_and_hint(bus, reading);
+    hardware::key::led(
+        ui.painter(),
+        Pos2::new(tail_rect.left() + 9.0, tail_rect.center().y),
+        2.2,
+        hardware::key::Lit::Lime,
+        lit,
+    );
+    let text_color = if lit {
+        theme::HARDWARE_VALUE
+    } else {
+        theme::HARDWARE_LEGEND_DIM
+    };
+    ui.painter().text(
+        Pos2::new(tail_rect.left() + 17.0, tail_rect.center().y),
+        Align2::LEFT_CENTER,
+        text,
+        controls::value_font(10.0),
+        text_color,
+    );
+    tail_status_access(ui, tail_rect, text, hint);
 }
 
 fn bus_tabs(
@@ -443,19 +603,54 @@ fn bus_tabs(
                 *bus_index = i;
             }
         }
-        ui.separator();
         let m = meters[*bus_index];
-        let meter_rect = ui
-            .allocate_exact_size(Vec2::new(148.0, TABS_H), Sense::hover())
-            .0;
-        meter_bar_no_tail_dot(
-            ui,
-            meter_rect,
-            "Deep edit return meters",
-            m,
-            ducks[*bus_index],
-        );
-        tail_status_pill(ui, &buses[*bus_index], m);
+        if theme::hardware() {
+            let div = ui
+                .allocate_exact_size(Vec2::new(6.0, TABS_H), Sense::hover())
+                .0;
+            hardware::panel::groove_v(
+                ui.painter(),
+                div.center().x,
+                (div.top() + 3.0)..=(div.bottom() - 3.0),
+            );
+            let shared = ui
+                .allocate_exact_size(Vec2::new(248.0, TABS_H), Sense::hover())
+                .0;
+            let meter_rect = Rect::from_min_size(shared.min, Vec2::new(144.0, TABS_H));
+            let tail_rect = Rect::from_min_size(
+                Pos2::new(meter_rect.right() + 8.0, shared.top()),
+                Vec2::new(96.0, TABS_H),
+            );
+            let radius = hardware::display::WELL_RADIUS;
+            hardware::display::recess(ui.painter(), shared, radius);
+            ui.painter().vline(
+                meter_rect.right() + 4.0,
+                (shared.top() + 4.0)..=(shared.bottom() - 4.0),
+                Stroke::new(1.0_f32, Color32::from_white_alpha(26)),
+            );
+            meter_bar_in_display(
+                ui,
+                meter_rect,
+                "Deep edit return meters",
+                m,
+                ducks[*bus_index],
+            );
+            paint_hardware_tail_status(ui, tail_rect, &buses[*bus_index], m);
+            hardware::display::glass(ui, shared, radius);
+        } else {
+            ui.separator();
+            let meter_rect = ui
+                .allocate_exact_size(Vec2::new(148.0, TABS_H), Sense::hover())
+                .0;
+            meter_bar_no_tail_dot(
+                ui,
+                meter_rect,
+                "Deep edit return meters",
+                m,
+                ducks[*bus_index],
+            );
+            tail_status_pill(ui, &buses[*bus_index], m);
+        }
     });
     if let Some(target) = focus_target {
         // The tab row took the arrow, so egui must not move focus again.
@@ -738,31 +933,49 @@ fn ducker_bay(ui: &mut egui::Ui, area: Rect, bus: &mut FxBus, skin: BaySkin, exp
         return;
     };
     let rect = ducker_rect(area, expanded);
-    let title = if expanded {
-        "▾ Post-Limiter Ducker"
+    let (label, hint, openness) = if expanded {
+        ("Fold", "Fold Post-Limiter Ducker controls.", 1.0)
     } else {
-        "▸ Post-Limiter Ducker"
+        (
+            summary.as_str(),
+            "Expand Post-Limiter Ducker controls.",
+            0.0,
+        )
     };
     super::super::master::paint_deep_edit_bay(
         ui,
         rect,
-        title,
+        "Post-Limiter Ducker",
         skin.motif,
         skin.active,
         skin.seed,
         None,
     );
     let header_bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 22.0));
+    let summary_font = if !expanded && theme::hardware() {
+        controls::value_font(10.0)
+    } else {
+        FontId::proportional(10.0)
+    };
     ui.painter().text(
-        Pos2::new(rect.right() - 14.0, rect.top() + 11.0),
+        Pos2::new(rect.right() - 24.0, rect.top() + 11.0),
         Align2::RIGHT_CENTER,
-        if expanded { "Fold" } else { &summary },
-        FontId::proportional(10.0),
+        label,
+        summary_font,
         skin.motif.face_ink().gamma_multiply(0.82),
     );
     let toggle_name = format!("{PREFIX} toggle ducker");
     let resp = ui.interact(header_bar, ui.id().with(&toggle_name), Sense::click());
     named(&resp, egui::WidgetType::Button, &toggle_name);
+    resp.ctx.accesskit_node_builder(resp.id, |node| {
+        node.set_expanded(expanded);
+    });
+    let mut icon = resp.clone();
+    icon.rect = Rect::from_center_size(
+        header_bar.right_center() - Vec2::new(13.0, 0.0),
+        Vec2::splat(10.0),
+    );
+    egui::collapsing_header::paint_default_icon(ui, openness, &icon);
     if resp.has_focus() {
         ui.painter().rect_stroke(
             header_bar.shrink(1.0),
@@ -771,14 +984,7 @@ fn ducker_bay(ui: &mut egui::Ui, area: Rect, bus: &mut FxBus, skin: BaySkin, exp
             egui::StrokeKind::Inside,
         );
     }
-    if resp
-        .hover_hint(if expanded {
-            "Fold Post-Limiter Ducker controls."
-        } else {
-            "Expand Post-Limiter Ducker controls."
-        })
-        .clicked()
-    {
+    if resp.hover_hint(hint).clicked() {
         ui.ctx()
             .data_mut(|data| data.insert_temp(ducker_expanded_id(), !expanded));
     }
@@ -994,6 +1200,12 @@ fn time_dials(ui: &mut egui::Ui, time_bay: Rect, grid: DialGrid, bus: &mut FxBus
         Slot::Delay(DelayParam::Feedback),
         Slot::Delay(DelayParam::Drive),
     ];
+    let sync = matches!(
+        &bus.module,
+        Module::EchoformDelay(delay) if delay.mode == TimeMode::Sync
+    );
+    let first_well_w = if sync { DIVISION_WELL_W } else { WELL.x };
+    paint_row_readouts(ui, time_bay, grid, slots.len(), first_well_w);
     for (index, slot) in slots.iter().enumerate() {
         let positions = grid_positions(time_bay, grid, index, slots.len());
         time_dial_entry(ui, positions, slot, bus);
@@ -1022,9 +1234,9 @@ fn time_side(slot: &Slot) -> Option<Side> {
 fn synced_time_slot(ui: &mut egui::Ui, positions: [Pos2; 3], side: Side, delay: &mut Echoform) {
     let at = SyncedTime {
         positions,
-        well: 68.0,
+        well: DIVISION_WELL_W,
         full: true,
-        size: controls::DialSize::Legacy,
+        size: controls::DialSize::Large(40.0),
         side,
         label: if side == Side::Left {
             "Time L"
@@ -1128,6 +1340,41 @@ fn reverb_tag(reverb: &Aetherform) -> String {
     tag
 }
 
+struct ReverbSwitchRow {
+    space_label_x: f32,
+    space_x: f32,
+    space_w: f32,
+    tone_label_x: f32,
+    tone_x: f32,
+    tone_w: f32,
+    early_x: f32,
+    shimmer_x: f32,
+}
+
+impl ReverbSwitchRow {
+    const CLASSIC: Self = Self {
+        space_label_x: 12.0,
+        space_x: 46.0,
+        space_w: 146.0,
+        tone_label_x: 200.0,
+        tone_x: 228.0,
+        tone_w: 120.0,
+        early_x: 354.0,
+        shimmer_x: 416.0,
+    };
+
+    const HARDWARE: Self = Self {
+        space_label_x: 10.0,
+        space_x: 42.0,
+        space_w: 156.0,
+        tone_label_x: 204.0,
+        tone_x: 230.0,
+        tone_w: 130.0,
+        early_x: 366.0,
+        shimmer_x: 424.0,
+    };
+}
+
 /// The selectors and switches along the top of the space bay.
 fn reverb_switches(
     ui: &mut egui::Ui,
@@ -1139,11 +1386,16 @@ fn reverb_switches(
     let Module::AetherformReverb(reverb) = &mut bus.module else {
         return;
     };
+    let layout = if theme::hardware() {
+        ReverbSwitchRow::HARDWARE
+    } else {
+        ReverbSwitchRow::CLASSIC
+    };
     let at = |x: f32, w: f32| {
         Rect::from_min_size(space_bay.min + Vec2::new(x, 24.0), Vec2::new(w, 22.0))
     };
     ui.painter().text(
-        space_bay.min + Vec2::new(12.0, 35.0),
+        space_bay.min + Vec2::new(layout.space_label_x, 35.0),
         Align2::LEFT_CENTER,
         "Space",
         FontId::proportional(10.0),
@@ -1153,7 +1405,7 @@ fn reverb_switches(
     key_strip(
         ui,
         KeyStrip {
-            rect: at(46.0, 146.0),
+            rect: at(layout.space_x, layout.space_w),
             vertical: false,
             name: &format!("{PREFIX} space"),
             accent,
@@ -1162,7 +1414,7 @@ fn reverb_switches(
         &SpaceModel::ALL.map(|m| (m, m.label(), space)),
     );
     ui.painter().text(
-        space_bay.min + Vec2::new(200.0, 35.0),
+        space_bay.min + Vec2::new(layout.tone_label_x, 35.0),
         Align2::LEFT_CENTER,
         "Tone",
         FontId::proportional(10.0),
@@ -1172,7 +1424,7 @@ fn reverb_switches(
     key_strip(
         ui,
         KeyStrip {
-            rect: at(228.0, 120.0),
+            rect: at(layout.tone_x, layout.tone_w),
             vertical: false,
             name: &format!("{PREFIX} reverb character"),
             accent,
@@ -1186,7 +1438,7 @@ fn reverb_switches(
     );
     bus_switch(
         ui,
-        space_bay.min + Vec2::new(354.0, 25.0),
+        space_bay.min + Vec2::new(layout.early_x, 25.0),
         &format!("{PREFIX} early reflections"),
         "Early",
         &mut reverb.early_reflections_enabled,
@@ -1195,7 +1447,7 @@ fn reverb_switches(
     );
     bus_switch(
         ui,
-        space_bay.min + Vec2::new(416.0, 25.0),
+        space_bay.min + Vec2::new(layout.shimmer_x, 25.0),
         &format!("{PREFIX} shimmer"),
         "Shimmer",
         &mut reverb.shimmer_enabled,
@@ -1336,6 +1588,7 @@ impl MixJamApp {
         let mut bounds = ctx.viewport_rect().shrink(12.0);
         bounds.min.y = bounds.min.y.max(68.0);
         dialog::window(DEEP_EDIT_TITLE)
+            .hardware()
             .open(&mut open)
             .help(&mut help)
             .palette(controls::Palette::Marine)

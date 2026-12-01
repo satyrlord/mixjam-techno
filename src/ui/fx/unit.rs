@@ -28,9 +28,24 @@ pub(super) fn bus_switch(
     hint: &str,
     ink_on_light: bool,
 ) -> Response {
+    let width = if theme::hardware() {
+        let text_w = ui.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(
+                    label.into(),
+                    FontId::new(11.0, theme::print_family()),
+                    Color32::WHITE,
+                )
+                .size()
+                .x
+        });
+        (text_w.ceil() + 22.0).max(52.0)
+    } else {
+        30.0
+    };
     controls::instrument::bat_toggle(
         ui,
-        Rect::from_min_size(pos, Vec2::new(30.0, 22.0)),
+        Rect::from_min_size(pos, Vec2::new(width, 22.0)),
         name,
         label,
         value,

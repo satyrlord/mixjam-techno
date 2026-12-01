@@ -356,8 +356,7 @@ mod tests {
             Module::AetherformReverb(Default::default()),
             Module::EmberformDrive(Default::default()),
         ];
-        for theme_kind in theme::Theme::ALL {
-            theme::paint_as(theme_kind);
+        let check_current = |label: &str| {
             for module in &modules {
                 let (motif, _) = fx_motif(module);
                 let ink = motif.face_ink();
@@ -371,7 +370,7 @@ mod tests {
                         let ratio = worst_zone_contrast(zone, ink, motif.light_face, active);
                         assert!(
                             ratio >= 5.0,
-                            "{theme_kind:?} Deep Edit FX zone {idx} (active={active}) gives {ratio:.2}:1"
+                            "{label} Deep Edit FX zone {idx} (active={active}) gives {ratio:.2}:1"
                         );
                     }
                 }
@@ -380,11 +379,16 @@ mod tests {
                     let ratio = controls::contrast(bg, trace);
                     assert!(
                         ratio >= 5.0,
-                        "{theme_kind:?} Deep Edit FX scope trace gives {ratio:.2}:1"
+                        "{label} Deep Edit FX scope trace gives {ratio:.2}:1"
                     );
                 }
             }
+        };
+        for theme_kind in theme::Theme::ALL {
+            theme::paint_as(theme_kind);
+            check_current(&format!("{theme_kind:?}"));
         }
         theme::paint_as(theme::Theme::Studio);
+        theme::with_hardware(|| check_current("Studio hardware"));
     }
 }
