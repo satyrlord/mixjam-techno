@@ -4,7 +4,7 @@ use super::super::theme;
 use super::VisualizerAction;
 use super::party::{self, PartyGlHost, PartyStageState};
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Vec2};
-use mixjam_techno::application::analysis::{BeatClock, VisualizerSnapshot};
+use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
 use mixjam_techno::application::options::VisualizerOptions;
 use mixjam_techno::application::{SampleClipTag, SampleTrackMap, TRACK_COUNT};
 use std::sync::{Arc, Mutex};
@@ -68,7 +68,7 @@ const SLOT_ANCHORS: [SlotAnchor; MAX_VISIBLE_LABELS] = [
 ];
 
 pub(in super::super) struct SampleStageState<'a> {
-    pub(in super::super) snapshot: &'a VisualizerSnapshot,
+    pub(in super::super) bands: &'a BandFeatures,
     pub(in super::super) beat: &'a BeatClock,
     pub(in super::super) track_peaks: &'a [f32; TRACK_COUNT],
     pub(in super::super) sample_map: &'a SampleTrackMap,
@@ -275,7 +275,7 @@ pub(in super::super) fn draw(
     action: &mut VisualizerAction,
 ) {
     let party_stage = PartyStageState {
-        snapshot: stage.snapshot,
+        bands: stage.bands,
         beat: stage.beat,
         generation: stage.generation,
         playing_mix: stage.playing_mix,
@@ -297,7 +297,7 @@ fn draw_overlay_stage(ui: &egui::Ui, area: Rect, stage: &SampleStageState<'_>) {
         return;
     }
     let kick_punch = if stage.playing_mix {
-        stage.snapshot.band_features.punch[0].clamp(0.0, 1.0)
+        stage.bands.punch[0].clamp(0.0, 1.0)
     } else {
         0.0
     };

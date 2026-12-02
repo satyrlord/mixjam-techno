@@ -1,9 +1,9 @@
 # Options
 
 To open Options, select the **Options** gear at the left end of the status bar,
-or press **Ctrl+,**. The window has three pages: **Audio**, **Workspace**, and
-**Files**. The window keeps one height as you change pages, up to the height
-of the screen. A longer page scrolls.
+or press **Ctrl+,**. The window has four pages: **Audio**, **Workspace**,
+**Files**, and **Visualizer**. The window keeps one height as you change
+pages, up to the height of the screen. A longer page scrolls.
 
 ## Apply, Cancel, and Restore
 
@@ -110,6 +110,28 @@ If you cancel the folder picker, the draft does not change. If the folder is
 not available later, the application keeps its path and shows the problem.
 Open and Save as then use the last-used or default folder. Existing songs do
 not move.
+
+## Visualizer page
+
+- **Frame rate**: **30 FPS** or **60 FPS**, the most frames each second that
+  the Visualizer draws. 30 FPS uses less of the graphics card and gives a
+  film-like motion. The trails of the visuals last the same time at both
+  rates. When **Meter display rate** is **Reduced**, the Visualizer draws a
+  maximum of 30 frames each second.
+- **Film grain**, **Shutter motion blur**, and **Frame blending** apply to
+  Party and Sample, not to the Analyzer. They are off by default:
+  - **Film grain** adds a fine monochrome grain, as on film. **Grain
+    opacity** sets its strength, from 0 to 100%. It is 35% by default.
+  - **Shutter motion blur** draws each frame as the motion of half a frame,
+    as a film camera does. It uses about four times more of the graphics
+    card.
+  - **Frame blending** mixes each frame with the frame before it, for soft
+    trails.
+- **FPS counter** shows the frames drawn each second in a corner of the
+  Visualizer, in every mode. **FPS counter position** selects the corner. The
+  counter is off by default, and its position is **Top right**.
+- **Auto-advance**, its bars, and **Reset on Play** are the same settings as
+  in the toolbar of the Visualizer window.
 
 ## Sample libraries window
 

@@ -163,8 +163,8 @@ and gives the reason.
 ## Visualizer
 
 - `visualizer [action=open|close] [mode=analyzer|sample|party]
-  [fullscreen=true|false] [preset=0..7]`: opens, closes, or configures the
-  separate **Visualizer** window and selects preset `0` through `7`.
+  [fullscreen=true|false] [preset=0..5]`: opens, closes, or configures the
+  separate **Visualizer** window and selects preset `0` through `5`.
 - `analyzer`: returns a JSON snapshot (`run`, `frames_analyzed`, `sample_rate`,
   `frozen`, 1/6-octave `bands`, `max_hold_db`, `fitted_slope_db_per_oct`, and
   spectral `hints`).

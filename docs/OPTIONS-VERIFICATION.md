@@ -9,7 +9,8 @@ in a separate `options.json`.
 The checks below must confirm these points of the contract:
 
 - Options opens from the gear at the left end of the status bar, or with
-  Ctrl+,. Audio, Workspace, and Files share one window. Files opens the
+  Ctrl+,. Audio, Workspace, Files, and Visualizer share one window. Files
+  opens the
   separate Sample libraries window.
 - The preferences share one draft, with Apply, Cancel, Restore all defaults,
   and `Reload active options` for a stale draft. Options do not enter the
@@ -34,7 +35,8 @@ The checks below must confirm these points of the contract:
 
 Run the commands in [DEVELOPMENT.md](DEVELOPMENT.md#checks). Then run the
 Options captures of `tools/verify-ui.ps1` (the `options-audio`,
-`options-workspace`, `options-files`, `options-unapplied`, and
+`options-workspace`, `options-files`, `options-visualizer`,
+`options-unapplied`, and
 `options-discard` views) at the three window sizes. Inspect each capture.
 Confirm these items:
 

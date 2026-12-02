@@ -28,7 +28,7 @@ plot.
 
 ## Sample mode
 
-Sample mode shares the OpenGL stage, 8 presets, bar-aligned auto-advance, and
+Sample mode shares the OpenGL stage, 6 presets, bar-aligned auto-advance, and
 toolbar controls of Party mode. It adds only live floating sample labels:
 
 - Left and right slots show a compact white two-letter category chip beside the
@@ -39,11 +39,13 @@ toolbar controls of Party mode. It adds only live floating sample labels:
 
 ## Party mode
 
-Party mode renders audio-reactive GPU visuals through 8 original shaders
-(`Orbital Warp`, `Starfield Tunnel`, `Harmonic Ring`, `Particle Drift`, `Prism
-Kaleidoscope`, `Solar Plasma`, `Deep Nebula`, `Faceted Crystal`).
-`Faceted Crystal` centers the MixJam Techno tribal mask over the crystal mesh.
-Its toolbar has preset selection, bar-aligned auto-advance (`8`/`16`/`32` bars),
-and the rolling 3-flashes-per-second limiter (on by default). Fullscreen (`F11`
-or double-click) hides the toolbar so visuals fill the screen; `Esc` exits
-fullscreen or closes the window.
+Party mode renders audio-reactive GPU visuals through 6 original presets
+(`Event Horizon`, `Mandala Engine`, `Ink Flow`, `Pulse Corridor`,
+`Harmonograph`, and `Faceted Crystal`). Each one is a scene with feedback
+trails on a pitch-black background. The kick moves the picture, and nothing
+lights the whole screen at once. `Faceted Crystal` centers the MixJam Techno
+tribal mask over the crystal mesh. The toolbar has preset selection and
+bar-aligned auto-advance (`8`/`16`/`32` bars). The optional FPS counter sits
+in a corner of the stage, below the toolbar, as a small monospace label on a
+dark plate. Fullscreen (`F11` or double-click) hides the toolbar so visuals
+fill the screen; `Esc` exits fullscreen or closes the window.

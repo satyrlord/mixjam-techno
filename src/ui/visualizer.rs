@@ -1,9 +1,9 @@
 //! Separate operating-system Visualizer window (Analyzer, Sample, and Party modes).
 
 use super::*;
-use mixjam_techno::application::analysis::{BeatClock, VisualizerSnapshot};
+use mixjam_techno::application::analysis::{BandFeatures, BeatClock, VisualizerSnapshot};
 use mixjam_techno::application::options::{
-    MeterDisplayRate, Theme, VisualizerMode, VisualizerOptions,
+    MeterDisplayRate, Theme, VisualizerFrameRate, VisualizerMode, VisualizerOptions,
 };
 use mixjam_techno::application::{LiveBeatClock, LiveTrackPeaks, SampleTrackMap, TRACK_COUNT};
 use std::sync::Mutex;
@@ -11,8 +11,10 @@ use std::time::Instant;
 
 #[path = "visualizer/analyzer.rs"]
 pub(super) mod analyzer;
-#[path = "visualizer/flash.rs"]
-mod flash;
+#[path = "visualizer/drivers.rs"]
+mod drivers;
+#[path = "visualizer/fps.rs"]
+mod fps;
 #[path = "visualizer/keys.rs"]
 mod keys;
 #[path = "visualizer/party.rs"]
@@ -81,6 +83,10 @@ pub(super) struct VisualizerShared {
     pub(super) request_toggle_freeze: bool,
     pub(super) options_dirty: bool,
     pub(super) captured_screenshot: Option<Arc<egui::ColorImage>>,
+    /// When the window's next frame is due, which keeps its frame rate.
+    next_frame_due: Option<Instant>,
+    /// The frames that the window draws, for the frame counter.
+    fps: fps::FpsMeter,
 }
 
 impl Default for VisualizerShared {
@@ -107,6 +113,8 @@ impl Default for VisualizerShared {
             request_toggle_freeze: false,
             options_dirty: false,
             captured_screenshot: None,
+            next_frame_due: None,
+            fps: fps::FpsMeter::default(),
         }
     }
 }
@@ -402,9 +410,11 @@ fn run_visualizer_viewport(
     }
     keys::handle(vp_ctx, frame_in.fs_now, &mut guard, &mut action);
     let mode = guard.options.mode;
+    let interval = frame_interval(guard.options.frame_rate, guard.reduced_rate);
 
     let snapshot = live_snapshot(&guard);
-    let (beat_clock, playing_mix) = live_transport(&guard);
+    let (beat_clock, playing_mix, heard_bands) = live_transport(&guard, display_lead(interval));
+    let bands = heard_bands.unwrap_or_else(|| snapshot.band_features.clone());
     let track_peaks = guard
         .live_track_peaks
         .as_ref()
@@ -412,60 +422,34 @@ fn run_visualizer_viewport(
     let sample_map = Arc::clone(&guard.sample_map);
     let options_snapshot = guard.options.clone();
     let frozen = guard.frozen;
-    let reduced_rate = guard.reduced_rate;
+    let fps = guard.fps.frame(Instant::now());
     drop(guard);
 
     let mut edited_opts = options_snapshot;
     let mut opts_changed = false;
-    match mode {
-        VisualizerMode::Analyzer => {
-            analyzer::draw(
-                vp_ctx,
-                &snapshot,
-                &mut edited_opts,
-                frozen,
-                frame_in.fs_now,
-                &mut opts_changed,
-                &mut action,
-            );
-        }
-        VisualizerMode::Sample => {
-            let stage = sample::SampleStageState {
-                snapshot: &snapshot,
-                beat: &beat_clock,
-                track_peaks: &track_peaks,
-                sample_map: &sample_map,
-                overlay: sample_overlay,
-                generation,
-                playing_mix,
-                fullscreen: frame_in.fs_now,
-            };
-            sample::draw(
-                vp_ctx,
-                &stage,
-                party,
-                &mut edited_opts,
-                &mut opts_changed,
-                &mut action,
-            );
-        }
-        VisualizerMode::Party => {
-            let stage = party::PartyStageState {
-                snapshot: &snapshot,
-                beat: &beat_clock,
-                generation,
-                playing_mix,
-                fullscreen: frame_in.fs_now,
-            };
-            party::draw(
-                vp_ctx,
-                &stage,
-                party,
-                &mut edited_opts,
-                &mut opts_changed,
-                &mut action,
-            );
-        }
+    let stage = ModeStage {
+        snapshot: &snapshot,
+        bands: &bands,
+        beat: &beat_clock,
+        track_peaks: &track_peaks,
+        sample_map: &sample_map,
+        sample_overlay,
+        party,
+        generation,
+        playing_mix,
+        frozen,
+        fullscreen: frame_in.fs_now,
+    };
+    draw_mode(
+        vp_ctx,
+        mode,
+        &stage,
+        &mut edited_opts,
+        &mut opts_changed,
+        &mut action,
+    );
+    if edited_opts.fps_counter {
+        fps::paint(vp_ctx, edited_opts.fps_counter_corner, fps);
     }
 
     commit_viewport_actions(
@@ -473,10 +457,82 @@ fn run_visualizer_viewport(
         shared,
         edited_opts,
         opts_changed,
-        reduced_rate,
+        interval,
         playing_mix,
         action,
     );
+}
+
+struct ModeStage<'a> {
+    snapshot: &'a VisualizerSnapshot,
+    bands: &'a BandFeatures,
+    beat: &'a BeatClock,
+    track_peaks: &'a [f32; TRACK_COUNT],
+    sample_map: &'a SampleTrackMap,
+    sample_overlay: &'a Arc<Mutex<sample::SampleOverlayState>>,
+    party: &'a Arc<Mutex<party::PartyGlHost>>,
+    generation: u64,
+    playing_mix: bool,
+    frozen: bool,
+    fullscreen: bool,
+}
+
+fn draw_mode(
+    vp_ctx: &egui::Context,
+    mode: VisualizerMode,
+    stage: &ModeStage<'_>,
+    edited_opts: &mut VisualizerOptions,
+    opts_changed: &mut bool,
+    action: &mut VisualizerAction,
+) {
+    match mode {
+        VisualizerMode::Analyzer => analyzer::draw(
+            vp_ctx,
+            stage.snapshot,
+            edited_opts,
+            stage.frozen,
+            stage.fullscreen,
+            opts_changed,
+            action,
+        ),
+        VisualizerMode::Sample => {
+            let sample_stage = sample::SampleStageState {
+                bands: stage.bands,
+                beat: stage.beat,
+                track_peaks: stage.track_peaks,
+                sample_map: stage.sample_map,
+                overlay: stage.sample_overlay,
+                generation: stage.generation,
+                playing_mix: stage.playing_mix,
+                fullscreen: stage.fullscreen,
+            };
+            sample::draw(
+                vp_ctx,
+                &sample_stage,
+                stage.party,
+                edited_opts,
+                opts_changed,
+                action,
+            );
+        }
+        VisualizerMode::Party => {
+            let party_stage = party::PartyStageState {
+                bands: stage.bands,
+                beat: stage.beat,
+                generation: stage.generation,
+                playing_mix: stage.playing_mix,
+                fullscreen: stage.fullscreen,
+            };
+            party::draw(
+                vp_ctx,
+                &party_stage,
+                stage.party,
+                edited_opts,
+                opts_changed,
+                action,
+            );
+        }
+    }
 }
 
 fn live_snapshot(guard: &VisualizerShared) -> Arc<VisualizerSnapshot> {
@@ -487,11 +543,37 @@ fn live_snapshot(guard: &VisualizerShared) -> Arc<VisualizerSnapshot> {
         .unwrap_or_else(|| Arc::clone(&guard.snapshot))
 }
 
-fn live_transport(guard: &VisualizerShared) -> (BeatClock, bool) {
+/// The song and its band features where the device plays them `lead` from
+/// now, and whether the mix plays.
+fn live_transport(
+    guard: &VisualizerShared,
+    lead: Duration,
+) -> (BeatClock, bool, Option<BandFeatures>) {
     if let Some(clock) = &guard.live_clock {
-        return (clock.now(), clock.is_playing());
+        let heard = clock.heard(lead);
+        return (heard.beat, clock.is_playing(), heard.bands);
     }
-    (guard.beat_clock.clone(), guard.playing_mix)
+    (guard.beat_clock.clone(), guard.playing_mix, None)
+}
+
+/// The time between two frames: the frame-rate cap, and no less than a
+/// 30 FPS frame with the reduced meter rate.
+pub(super) fn frame_interval(frame_rate: VisualizerFrameRate, reduced_rate: bool) -> Duration {
+    let cap = Duration::from_secs_f32(frame_rate.interval());
+    if reduced_rate {
+        cap.max(Duration::from_secs_f32(
+            VisualizerFrameRate::Fps30.interval(),
+        ))
+    } else {
+        cap
+    }
+}
+
+/// How long after the frame starts its picture is in view: the system's
+/// compositor holds it about one 60 Hz refresh, and it stays on the screen
+/// for one frame, whose middle counts.
+fn display_lead(interval: Duration) -> Duration {
+    Duration::from_micros(16_700) + interval / 2
 }
 
 struct ViewportInputs {
@@ -559,7 +641,7 @@ fn commit_viewport_actions(
     shared: &Arc<Mutex<VisualizerShared>>,
     edited_opts: VisualizerOptions,
     opts_changed: bool,
-    reduced_rate: bool,
+    interval: Duration,
     playing_mix: bool,
     action: VisualizerAction,
 ) {
@@ -576,19 +658,48 @@ fn commit_viewport_actions(
     if close {
         return;
     }
-    if let Some(gap) = next_repaint_delay(playing_mix, mode, reduced_rate) {
-        let predicted = vp_ctx.input(|i| i.predicted_dt).clamp(0.0, 0.1);
-        vp_ctx.request_repaint_after(Duration::from_secs_f32(predicted + gap));
+    let gap = next_repaint_delay(playing_mix, mode, interval);
+    let now = Instant::now();
+    let due = {
+        let mut guard = shared.lock().unwrap();
+        let due = next_frame_due(guard.next_frame_due, now, gap);
+        guard.next_frame_due = Some(due);
+        due
+    };
+    let predicted = vp_ctx.input(|i| i.predicted_dt).clamp(0.0, 0.1);
+    vp_ctx.request_repaint_after(
+        Duration::from_secs_f32(predicted) + due.saturating_duration_since(now),
+    );
+}
+
+/// The time between frames: the frame interval while the mix plays; a
+/// still song animates Party and Sample at most at 30 FPS, and the Analyzer
+/// at 4.
+fn next_repaint_delay(playing_mix: bool, mode: VisualizerMode, interval: Duration) -> Duration {
+    if playing_mix {
+        interval
+    } else if matches!(mode, VisualizerMode::Party | VisualizerMode::Sample) {
+        interval.max(Duration::from_secs_f32(
+            VisualizerFrameRate::Fps30.interval(),
+        ))
+    } else {
+        Duration::from_millis(250)
     }
 }
 
-fn next_repaint_delay(playing_mix: bool, mode: VisualizerMode, reduced_rate: bool) -> Option<f32> {
-    if playing_mix {
-        Some(if reduced_rate { 0.033 } else { 0.017 })
-    } else if matches!(mode, VisualizerMode::Party | VisualizerMode::Sample) {
-        Some(if reduced_rate { 0.050 } else { 0.033 })
-    } else {
-        Some(0.250)
+/// When the frame after one that starts at `now` is due. Frames keep to a
+/// fixed cadence, so a display whose refresh is not a multiple of the frame
+/// rate still shows the frame rate on average. A frame that comes between
+/// two due ones, for input, keeps the cadence; a frame that is late by
+/// more than a frame starts it again.
+pub(super) fn next_frame_due(previous: Option<Instant>, now: Instant, gap: Duration) -> Instant {
+    // A timer may wake a little early.
+    const EARLY: Duration = Duration::from_millis(3);
+    match previous {
+        Some(due) if due > now + gap => now + gap,
+        Some(due) if due > now + EARLY => due,
+        Some(due) if now.saturating_duration_since(due) < gap => due + gap,
+        _ => now + gap,
     }
 }
 

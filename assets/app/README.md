@@ -32,3 +32,15 @@ python -m pip install --target local-data/icon-renderer Pillow==12.3.0
 ```
 
 The PNG is the only input to the ICO helper.
+
+## Visualizer mask
+
+The Visualizer draws the mask much larger than 256 pixels. For it,
+`tools/assets/render-tribal-mask.py` redraws the artwork as a vector outline,
+in the same 256-unit frame as the canonical PNG. It renders the outline at 1024
+by 1024 pixels, with 8x supersampling, into `1024/mixjam-techno.png`. To change
+the Visualizer mask, edit the outline in the helper, not the 1024-pixel PNG.
+
+Run `python tools/assets/render-tribal-mask.py` to render the PNG again. Run it
+with `--check` to compare the PNG with a fresh render. It uses the same Pillow
+renderer as the ICO helper.

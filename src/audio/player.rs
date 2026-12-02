@@ -24,11 +24,18 @@ impl PlaybackClock {
     }
 
     pub(crate) fn position_frames(&self) -> Option<u64> {
+        self.position_frames_at(0)
+    }
+
+    /// The song frame `offset` frames from the last one that the mixer gave
+    /// the device. Before the start's sound plays, it is the start.
+    pub(crate) fn position_frames_at(&self, offset: i64) -> Option<u64> {
         let cursor = self.cursor.as_ref()?;
         if !cursor.is_playing() {
             return None;
         }
-        let pos = self.start_frame.saturating_add(cursor.played_frames());
+        let played = cursor.played_frames().saturating_add_signed(offset);
+        let pos = self.start_frame.saturating_add(played);
         Some(wrap_loop_frame(pos, self.total_frames, self.loop_region))
     }
 }

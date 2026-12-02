@@ -39,6 +39,7 @@ fn options_keyboard_edits_applies_restores_and_cancels() {
     // Tab passes the page selector, then the page's controls in order.
     for name in [
         labels::page(Page::Files),
+        labels::page(Page::Visualizer),
         THEME,
         LANE_HEIGHT,
         FOLLOW_ON_STARTUP,
@@ -142,10 +143,24 @@ fn options_selector_and_footer_fit_supported_windows() {
             assert!(
                 screen(&output).node(APPLY).rect().top()
                     > screen(&output)
-                        .node(labels::page(Page::Files))
+                        .node(labels::page(Page::Visualizer))
                         .rect()
                         .bottom()
             );
+            if page == Page::Visualizer
+                && let Some(bar) = screen(&output).find_node("Options page vertical scroll bar")
+            {
+                let help = concat!(
+                    "Party and Sample. Draws each frame as the motion of half a frame, as a film ",
+                    "camera does. It costs about four times the GPU time and adds no delay.",
+                );
+                let help_right = screen(&output).label(help).rect().right();
+                assert!(
+                    help_right <= bar.rect().left(),
+                    "Visualizer help overlaps scroll bar at {size:?}: {help_right} vs {:?}",
+                    bar.rect(),
+                );
+            }
         }
     }
 }
@@ -219,12 +234,12 @@ fn options_arrows_walk_the_pages_without_changing_preferences() {
     let (ctx, mut app, _root) = isolated_fixture();
     app.open_options(&ctx);
     frame(&ctx, &mut app, vec![], NONE);
-    for page in [Page::Workspace, Page::Files, Page::Audio] {
+    for page in [Page::Workspace, Page::Files, Page::Visualizer, Page::Audio] {
         press(&ctx, &mut app, egui::Key::ArrowDown, NONE);
         assert_eq!(draft(&app).page, page);
     }
     press(&ctx, &mut app, egui::Key::ArrowUp, NONE);
-    assert_eq!(draft(&app).page, Page::Files);
+    assert_eq!(draft(&app).page, Page::Visualizer);
     assert_eq!(draft(&app).values, *app.session.options());
 }
 
@@ -324,7 +339,7 @@ fn options_apply_and_close_are_honest_about_unapplied_changes() {
     assert_eq!(audio.node().description(), None);
     assert_eq!(
         draft(&app).changes(&options::facts(&app.session)),
-        [0, 1, 0]
+        [0, 1, 0, 0]
     );
     // Setting the value back makes the draft clean again.
     click_named(&ctx, &mut app, SECTION_BOOKMARKS);
@@ -611,4 +626,49 @@ fn options_cancel_hint_matches_the_close_action_for_each_draft_state() {
     assert!(screen(&hovered).shows(hint));
     click_named(&ctx, &mut app, CANCEL);
     assert!(draft(&app).confirm_discard);
+}
+
+#[test]
+fn visualizer_page_gates_dependent_controls_and_applies_without_touching_song() {
+    use mixjam_techno::application::options::{ScreenCorner, VisualizerFrameRate};
+    let (ctx, mut app, root) = isolated_fixture();
+    let project = app.session.project().clone();
+    let output = open_on(&ctx, &mut app, Page::Visualizer);
+    assert!(screen(&output).node(GRAIN_OPACITY).node().is_disabled());
+    assert!(
+        screen(&output)
+            .node(FPS_COUNTER_CORNER)
+            .node()
+            .is_disabled()
+    );
+
+    choose(&ctx, &mut app, FRAME_RATE, "30 FPS");
+    click_named(&ctx, &mut app, FILM_GRAIN);
+    click_named(&ctx, &mut app, FPS_COUNTER);
+    let output = frame(&ctx, &mut app, vec![], NONE);
+    assert!(!screen(&output).node(GRAIN_OPACITY).node().is_disabled());
+    assert!(
+        !screen(&output)
+            .node(FPS_COUNTER_CORNER)
+            .node()
+            .is_disabled()
+    );
+    choose(&ctx, &mut app, FPS_COUNTER_CORNER, "Bottom left");
+
+    // Draft edits do not change active preferences until Apply.
+    assert_eq!(
+        app.session.options().visualizer.frame_rate,
+        VisualizerFrameRate::Fps60
+    );
+    click_named(&ctx, &mut app, APPLY);
+    let active = &app.session.options().visualizer;
+    assert_eq!(active.frame_rate, VisualizerFrameRate::Fps30);
+    assert!(active.film_grain);
+    assert!(active.fps_counter);
+    assert_eq!(active.fps_counter_corner, ScreenCorner::BottomLeft);
+    assert_eq!(app.session.project(), &project);
+    assert!(!app.session.unsaved());
+    assert!(!app.session.has_history_step(false));
+    let saved = std::fs::read_to_string(root.join("options.json")).unwrap();
+    assert!(saved.contains("\"frameRate\": \"30fps\""), "{saved}");
 }

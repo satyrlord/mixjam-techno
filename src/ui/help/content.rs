@@ -646,6 +646,8 @@ pub(super) const VISUALIZER: &[Block] = &[
     ]),
     Heading("Sample and Party"),
     Facts(&[
-        "Auto-advance changes the visual after the number of bars that you choose. Flash limit keeps full-screen flashes at three in a second or less.",
+        "Auto-advance changes the visual after the number of bars that you choose.",
+        "The visuals follow the sound that you hear, also through the delay of the audio device.",
+        "Options, Visualizer sets the frame rate, film grain, motion blur, and the FPS counter.",
     ]),
 ];

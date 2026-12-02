@@ -395,7 +395,7 @@ impl Output {
         device: &cpal::Device,
         format: &SupportedStreamConfig,
         buffer_size: BufferSize,
-        mut observe: F,
+        observe: F,
         error: E,
     ) -> Result<Self, String>
     where
@@ -404,54 +404,24 @@ impl Output {
     {
         let mut config = format.config();
         config.buffer_size = buffer_size;
+        let requested_frames = fixed_buffer_frames(buffer_size);
         let flight = flight::Flight::new(config.channels, config.sample_rate.0);
+        flight.set_requested_buffer(requested_frames);
         let (mixer, input) = device_mixer(
             config.channels,
             config.sample_rate.0,
             Arc::clone(&flight.sources),
         );
-        let writer = flight.writer();
-        // A stream error ends the stream: the audio library's thread stops.
-        let errors = Arc::clone(&flight);
-        let mut error = error;
-        let error = move |failure: cpal::StreamError| {
-            errors.record_stream_error();
-            flight::log("stream error", failure.to_string());
-            error(failure);
-        };
         let metrics = Arc::new(CallbackMetrics::default());
-        let observed = Arc::clone(&metrics);
-        let mut previous = None;
-        let observe = move |frames, info: &cpal::OutputCallbackInfo| {
-            let now = Instant::now();
-            let period = previous.map(|before| {
-                now.duration_since(before)
-                    .as_nanos()
-                    .min(u128::from(u64::MAX)) as u64
-            });
-            previous = Some(now);
-            observed.record(frames, period);
-            observe(frames, info);
-        };
-        macro_rules! stream {
-            ($sample:ty) => {
-                build::<$sample, _, _>(device, &config, mixer, writer, observe, error)
-            };
+        let stream = StreamParts {
+            device,
+            config: &config,
+            mixer,
+            writer: flight.writer(),
+            observe: callback_observer(Arc::clone(&metrics), observe),
+            error: stream_error_handler(Arc::clone(&flight), error),
         }
-        let stream = match format.sample_format() {
-            SampleFormat::F32 => stream!(f32),
-            SampleFormat::F64 => stream!(f64),
-            SampleFormat::I8 => stream!(i8),
-            SampleFormat::I16 => stream!(i16),
-            SampleFormat::I32 => stream!(i32),
-            SampleFormat::I64 => stream!(i64),
-            SampleFormat::U8 => stream!(u8),
-            SampleFormat::U16 => stream!(u16),
-            SampleFormat::U32 => stream!(u32),
-            SampleFormat::U64 => stream!(u64),
-            _ => return Err("The audio output sample format is not supported.".into()),
-        }
-        .map_err(|e| e.to_string())?;
+        .open(format.sample_format())?;
         stream.play().map_err(|e| e.to_string())?;
         Ok(Self {
             _stream: stream,
@@ -459,10 +429,7 @@ impl Output {
             configuration: OutputConfiguration {
                 channels: config.channels,
                 sample_rate: config.sample_rate.0,
-                requested_buffer_frames: match buffer_size {
-                    BufferSize::Fixed(frames) => Some(frames),
-                    BufferSize::Default => None,
-                },
+                requested_buffer_frames: requested_frames,
                 negotiated_buffer_frames: None,
                 callback_frames: None,
                 callback_period_micros: None,
@@ -558,33 +525,115 @@ fn status_text(
     status
 }
 
-fn build<T, F, E>(
-    device: &cpal::Device,
-    config: &StreamConfig,
-    mut mixer: DeviceMixer,
-    mut writer: flight::Writer,
-    mut observe: F,
-    error: E,
-) -> Result<cpal::Stream, cpal::BuildStreamError>
+fn fixed_buffer_frames(buffer_size: BufferSize) -> Option<u32> {
+    match buffer_size {
+        BufferSize::Fixed(frames) => Some(frames),
+        BufferSize::Default => None,
+    }
+}
+
+fn stream_error_handler<E>(
+    errors: Arc<flight::Flight>,
+    mut error: E,
+) -> impl FnMut(cpal::StreamError) + Send + 'static
 where
-    T: cpal::SizedSample + cpal::FromSample<f32>,
-    f32: cpal::FromSample<T>,
+    E: FnMut(cpal::StreamError) + Send + 'static,
+{
+    // A stream error ends the stream: the audio library's thread stops.
+    move |failure: cpal::StreamError| {
+        errors.record_stream_error();
+        flight::log("stream error", failure.to_string());
+        error(failure);
+    }
+}
+
+fn callback_observer<F>(
+    observed: Arc<CallbackMetrics>,
+    mut observe: F,
+) -> impl FnMut(usize, &cpal::OutputCallbackInfo) + Send + 'static
+where
+    F: FnMut(usize, &cpal::OutputCallbackInfo) + Send + 'static,
+{
+    let mut previous = None;
+    move |frames, info: &cpal::OutputCallbackInfo| {
+        let now = Instant::now();
+        let period = previous.map(|before| {
+            now.duration_since(before)
+                .as_nanos()
+                .min(u128::from(u64::MAX)) as u64
+        });
+        previous = Some(now);
+        observed.record(frames, period);
+        observe(frames, info);
+    }
+}
+
+struct StreamParts<'a, F, E> {
+    device: &'a cpal::Device,
+    config: &'a StreamConfig,
+    mixer: DeviceMixer,
+    writer: flight::Writer,
+    observe: F,
+    error: E,
+}
+
+impl<F, E> StreamParts<'_, F, E>
+where
     F: FnMut(usize, &cpal::OutputCallbackInfo) + Send + 'static,
     E: FnMut(cpal::StreamError) + Send + 'static,
 {
-    let channels = usize::from(config.channels);
-    device.build_output_stream(
-        config,
-        move |data: &mut [T], info| {
-            let started = Instant::now();
-            let frames = data.len() / channels;
-            observe(frames, info);
-            mixer.fill(data, &mut writer);
-            writer.record_fill(frames, started.elapsed());
-        },
-        error,
-        None,
-    )
+    fn open(self, sample_format: SampleFormat) -> Result<cpal::Stream, String> {
+        match sample_format {
+            SampleFormat::F32 => self.build::<f32>(),
+            SampleFormat::F64 => self.build::<f64>(),
+            SampleFormat::I8 => self.build::<i8>(),
+            SampleFormat::I16 => self.build::<i16>(),
+            SampleFormat::I32 => self.build::<i32>(),
+            SampleFormat::I64 => self.build::<i64>(),
+            other => self.open_unsigned(other),
+        }
+    }
+
+    fn open_unsigned(self, sample_format: SampleFormat) -> Result<cpal::Stream, String> {
+        match sample_format {
+            SampleFormat::U8 => self.build::<u8>(),
+            SampleFormat::U16 => self.build::<u16>(),
+            SampleFormat::U32 => self.build::<u32>(),
+            SampleFormat::U64 => self.build::<u64>(),
+            _ => Err("The audio output sample format is not supported.".into()),
+        }
+    }
+
+    fn build<T>(self) -> Result<cpal::Stream, String>
+    where
+        T: cpal::SizedSample + cpal::FromSample<f32>,
+        f32: cpal::FromSample<T>,
+    {
+        let Self {
+            device,
+            config,
+            mut mixer,
+            mut writer,
+            mut observe,
+            error,
+        } = self;
+        let channels = usize::from(config.channels);
+        device
+            .build_output_stream(
+                config,
+                move |data: &mut [T], info| {
+                    let started = Instant::now();
+                    let frames = data.len() / channels;
+                    observe(frames, info);
+                    mixer.fill(data, &mut writer);
+                    writer.record_fill(frames, started.elapsed());
+                    writer.stamp(started, frames);
+                },
+                error,
+                None,
+            )
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// Write the device buffer. A non-finite sample is written as silence: the

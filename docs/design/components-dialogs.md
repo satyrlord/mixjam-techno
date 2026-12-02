@@ -3,14 +3,15 @@
 ## Options
 
 Options uses the Utility hardware shell. A vertical selector with Audio,
-Workspace, and Files is beside a body that scrolls. Until the user resizes the
-window, it keeps the height of the tallest page shown since it opened, up to the
-height of the screen. So the footer does not move between pages. A longer page
-scrolls. A fixed action row holds the tertiary Restore all defaults at the left.
-The status, Apply, and Cancel are at the right. While changes wait, the status
-and the page markers use the warning color. The selected page takes the
-selection color. The page selection and the scroll position of each page stay
-through collapse and navigation while the window is open.
+Workspace, Files, and Visualizer is beside a body that scrolls. Until the user
+resizes the window, it keeps the height of the tallest page shown since it
+opened, up to the height of the screen. So the footer does not move between
+pages. A longer page scrolls. A fixed action row holds the tertiary Restore all
+defaults at the left. The status, Apply, and Cancel are at the right. While
+changes wait, the status and the page markers use the warning color. The
+selected page takes the selection color. The page selection and the scroll
+position of each page stay through collapse and navigation while the window is
+open.
 
 At 960x720, 1024x768, and 1440x1000, all controls and actions must be
 reachable without horizontal scrolling. Ctrl+, opens or focuses the window.

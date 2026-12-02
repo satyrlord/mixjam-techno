@@ -91,9 +91,10 @@ Display scaling of 150% and 200% is out of scope.
 The capture cases include these views:
 
 - `sections` has named bookmarks and a long section name.
-- `options-audio`, `options-workspace`, and `options-files` show the Options
-  pages. `options-unapplied` adds unapplied edits on two pages.
-  `options-discard` shows its Discard changes? prompt.
+- `options-audio`, `options-workspace`, `options-files`, and
+  `options-visualizer` show the Options pages. `options-unapplied` adds
+  unapplied edits on two pages. `options-discard` shows its Discard changes?
+  prompt.
 - `rail-icons` shows the tool rail without names.
 - `boards-folded` folds the lower panel.
 - `maximised` hides the tool rail, the Sounds panel, the Inspector, and the

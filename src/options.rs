@@ -99,8 +99,57 @@ impl VisualizerMode {
     }
 }
 
+/// The most frames a second that the Visualizer draws.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VisualizerFrameRate {
+    #[serde(rename = "30fps")]
+    Fps30,
+    #[default]
+    #[serde(rename = "60fps")]
+    Fps60,
+}
+
+impl VisualizerFrameRate {
+    pub const ALL: [Self; 2] = [Self::Fps30, Self::Fps60];
+
+    pub fn fps(self) -> u32 {
+        match self {
+            Self::Fps30 => 30,
+            Self::Fps60 => 60,
+        }
+    }
+
+    /// The time between two frames, in seconds.
+    pub fn interval(self) -> f32 {
+        1.0 / self.fps() as f32
+    }
+}
+
+/// The corner of the Visualizer that shows the frame counter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScreenCorner {
+    TopLeft,
+    #[default]
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl ScreenCorner {
+    pub const ALL: [Self; 4] = [
+        Self::TopLeft,
+        Self::TopRight,
+        Self::BottomLeft,
+        Self::BottomRight,
+    ];
+}
+
 /// The shaders that Sample and Party modes can show.
-pub const VISUALIZER_PRESETS: usize = 8;
+pub const VISUALIZER_PRESETS: usize = 6;
+
+/// The film grain's opacity when the options file does not give one.
+pub const DEFAULT_GRAIN_OPACITY: f32 = 0.35;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -112,10 +161,29 @@ pub struct VisualizerOptions {
     pub reference_slope_db_per_oct: f32,
     pub channel_mode: crate::analysis::ChannelMode,
     pub reset_on_play: bool,
+    /// A preset past the last, from a build with more of them, loads as the
+    /// first.
+    #[serde(deserialize_with = "preset_in_range")]
     pub party_preset: usize,
     pub party_auto_advance: bool,
     pub party_auto_advance_bars: u32,
-    pub flash_limit: bool,
+    pub frame_rate: VisualizerFrameRate,
+    pub film_grain: bool,
+    /// How strong the film grain is, from 0 to 1.
+    pub grain_opacity: f32,
+    pub shutter_blur: bool,
+    pub frame_blend: bool,
+    pub fps_counter: bool,
+    pub fps_counter_corner: ScreenCorner,
+}
+
+fn preset_in_range<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<usize, D::Error> {
+    let preset = usize::deserialize(deserializer)?;
+    Ok(if preset < VISUALIZER_PRESETS {
+        preset
+    } else {
+        0
+    })
 }
 
 impl Default for VisualizerOptions {
@@ -132,7 +200,13 @@ impl Default for VisualizerOptions {
             party_preset: 0,
             party_auto_advance: false,
             party_auto_advance_bars: 16,
-            flash_limit: true,
+            frame_rate: VisualizerFrameRate::Fps60,
+            film_grain: false,
+            grain_opacity: DEFAULT_GRAIN_OPACITY,
+            shutter_blur: false,
+            frame_blend: false,
+            fps_counter: false,
+            fps_counter_corner: ScreenCorner::TopRight,
         }
     }
 }
@@ -148,6 +222,30 @@ impl VisualizerOptions {
         }
     }
 
+    /// These values, with the settings of the Options window's Visualizer page
+    /// taken from `page`. The values that only the Visualizer window sets
+    /// (mode, geometry, the Analyzer's display, and the preset) stay.
+    pub fn with_page_settings(&self, page: &Self) -> Self {
+        Self {
+            reset_on_play: page.reset_on_play,
+            party_auto_advance: page.party_auto_advance,
+            party_auto_advance_bars: page.party_auto_advance_bars,
+            frame_rate: page.frame_rate,
+            film_grain: page.film_grain,
+            grain_opacity: page.grain_opacity,
+            shutter_blur: page.shutter_blur,
+            frame_blend: page.frame_blend,
+            fps_counter: page.fps_counter,
+            fps_counter_corner: page.fps_counter_corner,
+            ..self.clone()
+        }
+    }
+
+    /// The Visualizer page's settings differ.
+    pub fn page_settings_differ(&self, other: &Self) -> bool {
+        self.with_page_settings(other) != *self
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         validate_window_rect(self.window_rect)?;
         if !self.reference_slope_db_per_oct.is_finite()
@@ -157,6 +255,9 @@ impl VisualizerOptions {
         }
         if !(1..=256).contains(&self.party_auto_advance_bars) {
             return Err("Party auto-advance bars must be from 1 to 256.".into());
+        }
+        if !(0.0..=1.0).contains(&self.grain_opacity) {
+            return Err("Grain opacity must be from 0 to 100%.".into());
         }
         validate_preset(self.party_preset)?;
         Ok(())
@@ -694,7 +795,13 @@ mod tests {
                 party_preset: 3,
                 party_auto_advance: true,
                 party_auto_advance_bars: 32,
-                flash_limit: false,
+                frame_rate: VisualizerFrameRate::Fps30,
+                film_grain: true,
+                grain_opacity: 0.5,
+                shutter_blur: true,
+                frame_blend: true,
+                fps_counter: true,
+                fps_counter_corner: ScreenCorner::BottomLeft,
             },
             ..AppOptions::default()
         };
@@ -723,11 +830,32 @@ mod tests {
         bad.visualizer.party_auto_advance_bars = 16;
         bad.visualizer.party_preset = VISUALIZER_PRESETS;
         assert!(bad.validate().is_err());
+        bad.visualizer.party_preset = 0;
+        for opacity in [-0.1, 1.5, f32::NAN] {
+            bad.visualizer.grain_opacity = opacity;
+            assert!(bad.validate().is_err(), "{opacity}");
+        }
+
+        // A preset that an older build had, past the last of this one, loads
+        // as the first; the Flash limit of older builds is gone.
+        let mut older = serde_json::to_value(&custom).unwrap();
+        older["visualizer"]["partyPreset"] = serde_json::json!(VISUALIZER_PRESETS + 1);
+        older["visualizer"]["flashLimit"] = serde_json::json!(true);
+        fs::write(
+            root.join("options.json"),
+            serde_json::to_vec(&older).unwrap(),
+        )
+        .unwrap();
+        let older = load(&root);
+        assert!(older.error.is_none() && !older.invalid);
+        assert_eq!(older.values.visualizer.party_preset, 0);
 
         // A value that is not valid is an invalid file, as for other options.
         for (key, value) in [
             ("mode", serde_json::json!("unknown")),
-            ("partyPreset", serde_json::json!(VISUALIZER_PRESETS)),
+            ("frameRate", serde_json::json!("120fps")),
+            ("fpsCounterCorner", serde_json::json!("middle")),
+            ("grainOpacity", serde_json::json!(2.0)),
         ] {
             let mut raw = serde_json::to_value(&custom).unwrap();
             raw["visualizer"][key] = value;

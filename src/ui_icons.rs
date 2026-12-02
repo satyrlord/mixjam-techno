@@ -11,7 +11,10 @@ macro_rules! rail_png {
 }
 
 const BRAND_PNG: &[u8] = include_bytes!("../assets/app/40/mixjam-techno.png");
-const TRIBAL_MASK_PNG: &[u8] = include_bytes!("../assets/app/mixjam-techno.png");
+/// The Visualizer mask, rendered from the vector outline in
+/// `tools/assets/render-tribal-mask.py` at four times the size of the icon, so
+/// it stays sharp on a large stage.
+const TRIBAL_MASK_PNG: &[u8] = include_bytes!("../assets/app/1024/mixjam-techno.png");
 
 pub(crate) fn load_tribal_mask_rgba() -> Result<(u32, u32, Vec<u8>), String> {
     let image = image::load_from_memory_with_format(TRIBAL_MASK_PNG, image::ImageFormat::Png)
@@ -378,11 +381,18 @@ mod tests {
     #[test]
     fn full_tribal_mask_decodes_with_transparent_corners_and_opaque_artwork() {
         let (width, height, raw) = load_tribal_mask_rgba().unwrap();
-        assert_eq!((width, height), (256, 256));
-        assert_eq!(raw.len(), 256 * 256 * 4);
+        assert_eq!((width, height), (1024, 1024));
+        assert_eq!(raw.len(), 1024 * 1024 * 4);
         assert_eq!(raw[3], 0);
-        let center = (128 * 256 + 128) * 4;
+        let center = (512 * 1024 + 512) * 4;
         assert_eq!(raw[center + 3], 255);
+        assert!(
+            raw.as_chunks::<4>()
+                .0
+                .iter()
+                .any(|texel| (1..255).contains(&texel[3])),
+            "the mask needs antialiased edges"
+        );
     }
 
     #[test]

@@ -83,7 +83,8 @@ Session:
   and no Session. It takes `OptionsFacts` and the person's `Action`s.
   `OptionsFacts` are plain values that the window reads from the Session once
   per frame. It returns `Effect`s, which the window runs.
-- `src/ui/options/pages.rs`: the Audio, Workspace, and Files pages as free
+- `src/ui/options/pages.rs`: the Audio, Workspace, Files, and Visualizer
+  pages as free
   functions over the draft's values and the facts.
 - `src/ui/options/labels.rs`: every word the window shows or names, shared
   with the tests.

@@ -609,3 +609,42 @@ fn simultaneous_faults_are_all_logged_with_highest_priority_capture() {
         "expected stream error fault in log: {logged:?}"
     );
 }
+
+#[test]
+fn the_stamp_places_the_sound_that_the_device_plays() {
+    let flight = Flight::with_seconds(2, 48_000, 1, 1);
+    assert_eq!(flight.device_time(), None);
+    flight.set_requested_buffer(Some(960));
+    let mut writer = flight.writer();
+    let first = Instant::now() + Duration::from_millis(5);
+    write_counting(&mut writer, 2, 480, 480);
+    writer.stamp(first, 480);
+    let time = flight.device_time().unwrap();
+    assert_eq!(time.frames, 480);
+    assert_eq!(time.at, first);
+    assert_eq!(time.period, None);
+    // The queue that the stream asked for, and one period of the system's.
+    assert_eq!(time.latency_frames, 960 + 480);
+
+    let second = first + Duration::from_millis(10);
+    write_counting(&mut writer, 2, 480, 480);
+    writer.stamp(second, 480);
+    let time = flight.device_time().unwrap();
+    assert_eq!(time.frames, 960);
+    assert_eq!(time.period, Some(Duration::from_millis(10)));
+    // At the callback, the device plays the start of the queue.
+    assert_eq!(time.heard_offset(second, Duration::ZERO, 48_000), -1440);
+    // Five milliseconds on and twenty ahead, 1200 frames more have played.
+    let later = second + Duration::from_millis(5);
+    let offset = time.heard_offset(later, Duration::from_millis(20), 48_000);
+    assert_eq!(offset, -1440 + 1200);
+    // Without callbacks the count stops one and a half periods on.
+    let stalled = second + Duration::from_secs(1);
+    assert_eq!(
+        time.heard_offset(stalled, Duration::ZERO, 48_000),
+        -1440 + 720
+    );
+    // The system default's queue is two periods.
+    flight.set_requested_buffer(None);
+    assert_eq!(flight.device_time().unwrap().latency_frames, 3 * 480);
+}

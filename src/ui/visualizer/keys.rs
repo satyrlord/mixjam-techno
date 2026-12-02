@@ -123,7 +123,7 @@ mod tests {
         assert_eq!(shared.options.mode, VisualizerMode::Party);
         assert!(!shared.options_dirty);
         for (preset, bracket) in [
-            (7, egui::Key::OpenBracket),
+            (shaders::PRESET_COUNT - 1, egui::Key::OpenBracket),
             (0, egui::Key::CloseBracket),
             (1, egui::Key::ArrowRight),
         ] {

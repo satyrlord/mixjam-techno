@@ -185,11 +185,6 @@ impl StftBuffers {
         self.power.fill(0.0);
     }
 
-    /// The newest spectrum frame's bin powers.
-    pub(super) fn power(&self) -> &[f64] {
-        &self.power
-    }
-
     pub(super) fn push_and_run(&mut self, mono: &[f32], mut on_frame: impl FnMut(&[f64])) {
         self.fifo.extend_from_slice(mono);
         while self.fifo.len() >= self.size {
@@ -409,8 +404,8 @@ pub(super) fn downmix(
         let left = clean_sample(frame[0]);
         let right = frame.get(1).map_or(left, |&sample| clean_sample(sample));
         match mode {
-            ChannelMode::Mid => 0.5 * (left + right),
-            ChannelMode::Side => 0.5 * (left - right),
+            ChannelMode::Mid => 0.5 * left + 0.5 * right,
+            ChannelMode::Side => 0.5 * left - 0.5 * right,
         }
     }));
 }

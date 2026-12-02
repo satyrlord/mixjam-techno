@@ -151,7 +151,13 @@ impl Session {
         expected_revision: u64,
         restore_invalid: bool,
     ) -> Result<bool, String> {
-        draft.visualizer = self.options.visualizer.clone();
+        // The Options window owns the Visualizer page's settings; the
+        // Visualizer window owns the rest, which can change while a draft is
+        // open.
+        draft.visualizer = self
+            .options
+            .visualizer
+            .with_page_settings(&draft.visualizer);
         if !self.validate_options_draft(&draft, expected_revision, restore_invalid)? {
             return Ok(false);
         }
@@ -215,6 +221,11 @@ impl Session {
             return Ok(());
         }
         self.set_visualizer_config(visualizer.analyzer_config());
+        // A setting that the Options window also shows makes an open draft
+        // stale, as the Sections button does.
+        if self.options.visualizer.page_settings_differ(&visualizer) {
+            self.options_revision = self.options_revision.wrapping_add(1);
+        }
         self.options.visualizer = visualizer;
         if self.options_invalid || self.options_future {
             return Ok(());

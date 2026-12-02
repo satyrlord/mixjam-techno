@@ -2,11 +2,14 @@
 
 use super::Session;
 use crate::analysis::{
-    AnalyzerConfig, AnalyzerWorker, BeatClock, ParkedAnalyzer, VisualizerSnapshot, WorkerMessage,
+    AnalyzerConfig, AnalyzerWorker, BandFeatures, BeatClock, FeatureTimeline, ParkedAnalyzer,
+    VisualizerSnapshot, WorkerMessage,
 };
+use crate::audio::flight::Flight;
 use crate::engine::{Section, TRACK_COUNT};
 use crate::library::Library;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// The Visualizer's side of a session.
 #[derive(Default)]
@@ -40,6 +43,19 @@ pub struct LiveBeatClock {
     frames_per_tick: f64,
     bpm: f64,
     sections: Arc<[Section]>,
+    /// The device's clock, which places the sound in the device's queue.
+    flight: Option<Arc<Flight>>,
+    /// The analyzer's features, stamped with the ring frames of their sound.
+    timeline: Option<Arc<Mutex<FeatureTimeline>>>,
+}
+
+/// The song where the device plays it at a moment, and its sound there.
+#[derive(Clone, Debug)]
+pub struct HeardMoment {
+    pub beat: BeatClock,
+    /// The band features of the sound at that moment, if the analyzer has
+    /// them.
+    pub bands: Option<BandFeatures>,
 }
 
 impl LiveBeatClock {
@@ -59,6 +75,64 @@ impl LiveBeatClock {
                 (frame as f64 / self.frames_per_tick) as u32
             });
         BeatClock::from_tick(tick, self.bpm, &self.sections)
+    }
+
+    /// The song as the device plays it `lead` from now: the frame that is
+    /// on screen then shows the sound that is heard then. Without the
+    /// device's clock, the song is where the mixer is.
+    pub fn heard(&self, lead: Duration) -> HeardMoment {
+        let now = Instant::now();
+        let (song_frame, ring_frame) = self.heard_frames(now, lead);
+        let song_frame = song_frame.or_else(|| {
+            self.playback
+                .as_ref()
+                .and_then(crate::audio::PlaybackClock::position_frames)
+        });
+        let beat = match song_frame.filter(|_| self.frames_per_tick > 0.0) {
+            Some(frame) => BeatClock::from_ticks(
+                frame as f64 / self.frames_per_tick,
+                self.bpm,
+                &self.sections,
+            ),
+            None => BeatClock::from_tick(self.fallback_tick, self.bpm, &self.sections),
+        };
+        let bands = ring_frame.and_then(|frame| {
+            let timeline = self.timeline.as_ref()?.lock().ok()?;
+            timeline.at(frame).cloned()
+        });
+        HeardMoment { beat, bands }
+    }
+
+    /// The song frame and the ring frame that the device plays `lead` after
+    /// `now`. The mixer's position and the device's stamp are read again
+    /// when a callback ran between them.
+    fn heard_frames(&self, now: Instant, lead: Duration) -> (Option<u64>, Option<u64>) {
+        let Some(flight) = &self.flight else {
+            return (None, None);
+        };
+        let device_rate = flight.sample_rate.max(1);
+        let mut time = flight.device_time();
+        for _ in 0..4 {
+            let Some(stamp) = time else {
+                return (None, None);
+            };
+            let offset = stamp.heard_offset(now, lead, device_rate);
+            // The mixer counts the song's frames, which the device plays at
+            // its own rate.
+            let song_offset =
+                offset * i64::from(crate::audio::Mix::SAMPLE_RATE) / i64::from(device_rate);
+            let song = self
+                .playback
+                .as_ref()
+                .and_then(|playback| playback.position_frames_at(song_offset));
+            let again = flight.device_time();
+            if again.is_some_and(|again| again.frames == stamp.frames) {
+                let ring = stamp.frames.saturating_add_signed(offset);
+                return (song, Some(ring));
+            }
+            time = again;
+        }
+        (None, None)
     }
 }
 
@@ -222,12 +296,22 @@ impl Session {
         let playback = (!self.seek_pending)
             .then(|| self.player.as_ref().map(crate::audio::Player::clock))
             .flatten();
+        let flight = playback
+            .as_ref()
+            .and(self.player.as_ref())
+            .map(crate::audio::Player::flight);
         LiveBeatClock {
             playback,
             fallback_tick: self.cursor_tick(),
             frames_per_tick: self.playback_frames_per_tick.max(1.0),
             bpm: project.bpm,
             sections: Arc::clone(&self.visualizer.sections),
+            flight,
+            timeline: self
+                .visualizer
+                .worker
+                .as_ref()
+                .map(AnalyzerWorker::timeline_handle),
         }
     }
 

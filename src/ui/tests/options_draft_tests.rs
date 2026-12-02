@@ -3,7 +3,8 @@
 
 use super::*;
 use mixjam_techno::application::options::{
-    AppOptions, PlaybackBufferTarget, STALE_DRAFT, SongFolderMode,
+    AppOptions, PlaybackBufferTarget, STALE_DRAFT, SongFolderMode, VisualizerFrameRate,
+    VisualizerMode,
 };
 use options::labels;
 use options::{Action, Effect, OptionsDraft, OptionsFacts, Page};
@@ -29,7 +30,7 @@ fn a_new_draft_is_clean_and_apply_says_why_it_waits() {
     let draft = OptionsDraft::new(&facts, Page::Files);
     assert_eq!(draft.page, Page::Files);
     assert!(!draft.pending(&facts));
-    assert_eq!(draft.changes(&facts), [0, 0, 0]);
+    assert_eq!(draft.changes(&facts), [0, 0, 0, 0]);
     assert_eq!(draft.status(&facts), "");
     assert_eq!(
         draft.apply_blocked(&facts).as_deref(),
@@ -46,10 +47,31 @@ fn changes_are_counted_on_the_page_that_shows_them() {
     draft.values.show_tooltips = false;
     draft.values.song_folder_mode = SongFolderMode::Fixed;
     draft.values.fixed_song_folder = Some(std::env::temp_dir());
-    assert_eq!(draft.changes(&facts), [2, 1, 2]);
-    assert_eq!(draft.status(&facts), labels::unapplied(5));
+    draft.values.visualizer.frame_rate = VisualizerFrameRate::Fps30;
+    draft.values.visualizer.film_grain = true;
+    draft.values.visualizer.fps_counter = true;
+    assert_eq!(draft.changes(&facts), [2, 1, 2, 3]);
+    assert_eq!(draft.status(&facts), labels::unapplied(8));
     assert_eq!(labels::unapplied(1), "1 unapplied change");
     assert_eq!(draft.apply_blocked(&facts), None);
+}
+
+#[test]
+fn the_visualizer_windows_own_values_never_make_a_draft_pending() {
+    let mut facts = facts();
+    let draft = OptionsDraft::new(&facts, Page::Visualizer);
+    // Auto-advance, the mode tabs, and a moved window change these while
+    // the draft is open.
+    facts.active.visualizer.party_preset = 5;
+    facts.active.visualizer.mode = VisualizerMode::Party;
+    facts.active.visualizer.window_rect = Some([10.0, 10.0, 800.0, 600.0]);
+    assert!(!draft.pending(&facts));
+    assert_eq!(draft.changes(&facts), [0; 4]);
+
+    let mut edited = draft.clone();
+    edited.values.visualizer.shutter_blur = true;
+    assert!(edited.pending(&facts));
+    assert_eq!(edited.changes(&facts), [0, 0, 0, 1]);
 }
 
 #[test]
@@ -151,7 +173,7 @@ fn restore_reload_and_page_actions_stay_in_the_draft() {
     draft.update(Action::Restore, &facts);
     assert_eq!(draft.values, AppOptions::default());
     assert!(draft.restored && draft.pending(&facts));
-    assert_eq!(draft.changes(&facts), [0, 1, 0]);
+    assert_eq!(draft.changes(&facts), [0, 1, 0, 0]);
     draft.update(Action::Reload, &facts);
     assert!(!draft.restored && !draft.pending(&facts));
     assert_eq!(draft.page, Page::Files, "Reload keeps the page");
@@ -175,7 +197,7 @@ fn restored_defaults_stay_pending_while_they_replace_an_invalid_file() {
     assert!(!draft.pending(&facts));
     draft.update(Action::Restore, &facts);
     assert!(draft.pending(&facts));
-    assert_eq!(draft.changes(&facts), [0; 3]);
+    assert_eq!(draft.changes(&facts), [0; 4]);
     assert_eq!(draft.status(&facts), labels::DEFAULTS_PENDING);
     assert!(matches!(
         draft.update(Action::Apply, &facts),

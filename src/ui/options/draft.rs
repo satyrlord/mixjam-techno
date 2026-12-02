@@ -6,7 +6,7 @@
 //! write themselves.
 use super::labels;
 use mixjam_techno::application::options::{
-    AppOptions, PlaybackBufferTarget, STALE_DRAFT, SongFolderMode,
+    AppOptions, PlaybackBufferTarget, STALE_DRAFT, SongFolderMode, VisualizerOptions,
 };
 use std::{
     cell::RefCell,
@@ -20,10 +20,11 @@ pub(crate) enum Page {
     Audio,
     Workspace,
     Files,
+    Visualizer,
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 3] = [Self::Audio, Self::Workspace, Self::Files];
+    pub(crate) const ALL: [Self; 4] = [Self::Audio, Self::Workspace, Self::Files, Self::Visualizer];
 
     pub(crate) fn index(self) -> usize {
         self as usize
@@ -117,7 +118,7 @@ pub(crate) struct OptionsDraft {
 
 /// Unapplied edits per page, in `Page::ALL` order. The destructuring is
 /// exhaustive, so a new option field must be given a page here.
-fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 3] {
+fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 4] {
     let AppOptions {
         schema_version: _,
         drive_playback_oversampling,
@@ -135,8 +136,29 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 3] {
         lane_height,
         song_folder_mode,
         fixed_song_folder,
-        visualizer: _,
+        visualizer,
     } = draft;
+    // The Visualizer window owns the rest of its values.
+    let VisualizerOptions {
+        mode: _,
+        window_rect: _,
+        smoothing: _,
+        tilt: _,
+        reference_slope_db_per_oct: _,
+        channel_mode: _,
+        party_preset: _,
+        reset_on_play,
+        party_auto_advance,
+        party_auto_advance_bars,
+        frame_rate,
+        film_grain,
+        grain_opacity,
+        shutter_blur,
+        frame_blend,
+        fps_counter,
+        fps_counter_corner,
+    } = visualizer;
+    let shown = &active.visualizer;
     let count = |changes: &[bool]| changes.iter().filter(|changed| **changed).count();
     [
         count(&[
@@ -159,6 +181,18 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 3] {
         count(&[
             *song_folder_mode != active.song_folder_mode,
             *fixed_song_folder != active.fixed_song_folder,
+        ]),
+        count(&[
+            *frame_rate != shown.frame_rate,
+            *film_grain != shown.film_grain,
+            *grain_opacity != shown.grain_opacity,
+            *shutter_blur != shown.shutter_blur,
+            *frame_blend != shown.frame_blend,
+            *fps_counter != shown.fps_counter,
+            *fps_counter_corner != shown.fps_counter_corner,
+            *party_auto_advance != shown.party_auto_advance,
+            *party_auto_advance_bars != shown.party_auto_advance_bars,
+            *reset_on_play != shown.reset_on_play,
         ]),
     ]
 }
@@ -243,10 +277,22 @@ impl OptionsDraft {
     /// Apply has work: an edited value, or defaults that replace an invalid
     /// file.
     pub(crate) fn pending(&self, facts: &OptionsFacts) -> bool {
-        self.values != facts.active || (self.restored && facts.invalid)
+        self.edited(facts) || (self.restored && facts.invalid)
     }
 
-    pub(crate) fn changes(&self, facts: &OptionsFacts) -> [usize; 3] {
+    /// A value differs from the active one. The Visualizer window's own values
+    /// (its mode, geometry, and preset) can change while the draft is open, and
+    /// Apply keeps them, so only the Visualizer page's settings count.
+    fn edited(&self, facts: &OptionsFacts) -> bool {
+        let AppOptions { visualizer, .. } = &self.values;
+        let ours = AppOptions {
+            visualizer: facts.active.visualizer.with_page_settings(visualizer),
+            ..self.values.clone()
+        };
+        ours != facts.active
+    }
+
+    pub(crate) fn changes(&self, facts: &OptionsFacts) -> [usize; 4] {
         page_changes(&self.values, &facts.active)
     }
 

@@ -503,8 +503,8 @@ fn side_mode_does_not_change_the_band_features() {
 fn rates_above_16_bits_keep_the_band_frequencies_and_the_release_time() {
     let rate = 96_000;
     let mut bands = BandAnalyzer::new(rate);
-    bands.push_interleaved(&sine_interleaved(100.0, rate, LIVE_FFT_SIZE, 0.5), 2);
-    let features = bands.features(0.016);
+    bands.push_interleaved(&sine_interleaved(100.0, rate, LIVE_FFT_SIZE, 0.5), 2, 0);
+    let features = bands.latest().clone();
     assert!(
         features.fast[0] > 0.5 && features.fast[2] < 0.1,
         "a 100 Hz sine is bass at {rate} Hz: {:?}",
@@ -526,26 +526,26 @@ fn rates_above_16_bits_keep_the_band_frequencies_and_the_release_time() {
 #[test]
 fn a_change_of_rate_moves_the_band_edges_to_the_new_rate() {
     // The fast band levels after one sine at `rate`.
-    let fast = |bands: &mut BandAnalyzer, hz: f32, rate: u32, dt: f32| {
-        bands.push_interleaved(&sine_interleaved(hz, rate, LIVE_FFT_SIZE, 0.5), 2);
-        bands.features(dt).fast
+    let fast = |bands: &mut BandAnalyzer, hz: f32, rate: u32| {
+        bands.push_interleaved(&sine_interleaved(hz, rate, LIVE_FFT_SIZE, 0.5), 2, 0);
+        bands.latest().fast
     };
     let mut bands = BandAnalyzer::new(48_000);
     // At 96 kHz, 1000 Hz is high mid.
     bands.set_sample_rate(96_000);
-    let high = fast(&mut bands, 1000.0, 96_000, 0.016);
+    let high = fast(&mut bands, 1000.0, 96_000);
     assert!(high[2] > 0.5 && high[2] > high[1] + 0.3, "{high:?}");
     // Read with the old 48 kHz rate, the same bins are 500 Hz: low mid.
-    let old = fast(&mut BandAnalyzer::new(48_000), 1000.0, 96_000, 0.016);
+    let old = fast(&mut BandAnalyzer::new(48_000), 1000.0, 96_000);
     assert!(old[1] > old[2] + 0.3, "{old:?}");
 
-    // Back at 48 kHz, 100 Hz is bass. The long step lets the high mid of the
-    // last sine fall.
+    // Back at 48 kHz, 100 Hz is bass, while the high mid of the last sine
+    // falls.
     bands.set_sample_rate(48_000);
-    let low = fast(&mut bands, 100.0, 48_000, 1.0);
+    let low = fast(&mut bands, 100.0, 48_000);
     assert!(low[0] > 0.5 && low[0] > low[1] + 0.3, "{low:?}");
     // Read with the old 96 kHz rate, the same bins are 200 Hz: low mid.
-    let old = fast(&mut BandAnalyzer::new(96_000), 100.0, 48_000, 1.0);
+    let old = fast(&mut BandAnalyzer::new(96_000), 100.0, 48_000);
     assert!(old[1] > old[0] + 0.3, "{old:?}");
 }
 
@@ -702,8 +702,8 @@ fn band_features_track_volume_changes_treble_energy_and_kick_punch() {
     let rate = 48_000;
     let features_of = |freq_hz: f32, amp: f32| {
         let mut bands = BandAnalyzer::new(rate);
-        bands.push_interleaved(&sine_interleaved(freq_hz, rate, 4096, amp), 2);
-        let features = bands.features(0.016);
+        bands.push_interleaved(&sine_interleaved(freq_hz, rate, 4096, amp), 2, 0);
+        let features = bands.latest().clone();
         (bands, features)
     };
 
@@ -722,8 +722,13 @@ fn band_features_track_volume_changes_treble_energy_and_kick_punch() {
         loud.fast[0],
         quiet.fast[0]
     );
-    // Sound after silence is all rise, so the flux is at its top.
-    assert_eq!(loud.flux, 1.0);
+    // Sound after silence is all rise, so the flux reaches its top.
+    let flux = bands
+        .stamped()
+        .iter()
+        .map(|(_, features)| features.flux)
+        .fold(0.0, f32::max);
+    assert_eq!(flux, 1.0);
 
     // 6 kHz treble energy must register strongly (not divided down by 1000+ bins).
     let (_, treble) = features_of(6000.0, 0.45);
@@ -739,10 +744,11 @@ fn band_features_track_volume_changes_treble_energy_and_kick_punch() {
         "expected kick punch > 0.35, got {}",
         loud.punch[0]
     );
-    let silence = vec![0.0_f32; 4096 * 2];
-    let quickly = (0..16).any(|_| {
-        bands.push_interleaved(&silence, 2);
-        bands.features(0.016).fast[0] < 0.15
+    // 24 pushes of 512 frames are 256 ms.
+    let silence = vec![0.0_f32; 512 * 2];
+    let quickly = (0..24).any(|_| {
+        bands.push_interleaved(&silence, 2, 0);
+        bands.latest().fast[0] < 0.15
     });
     assert!(quickly, "fast[0] did not fall below 0.15 in 250 ms");
 }
@@ -896,4 +902,124 @@ fn the_beat_clock_shares_its_sections_until_they_change() {
     session.edit(EditCommand::SetSections(intro)).unwrap();
     let name = session.live_beat_clock().now().section_name;
     assert_eq!(name.as_deref(), Some("Intro"));
+}
+
+#[test]
+fn the_beat_clock_runs_smoothly_between_ticks() {
+    let clock = BeatClock::from_ticks(256.0 + 64.0 + 16.5, 140.0, &[]);
+    assert_eq!(clock.tick, 336);
+    assert_eq!(clock.bar_index, 1);
+    assert_eq!(clock.beat_in_bar, 1);
+    assert!((clock.beat_phase - 16.5 / 64.0).abs() < 1e-6);
+    assert!((clock.bar_phase - 80.5 / 256.0).abs() < 1e-6);
+    assert_eq!(BeatClock::from_ticks(-5.0, 140.0, &[]).tick, 0);
+    assert_eq!(
+        BeatClock::from_ticks(512.0, 140.0, &[]),
+        BeatClock::from_tick(512, 140.0, &[])
+    );
+}
+
+#[test]
+fn the_timeline_gives_the_features_of_the_sound_at_a_frame() {
+    let stamped = |end: u64, level: f32| {
+        (
+            end,
+            BandFeatures {
+                level,
+                ..BandFeatures::default()
+            },
+        )
+    };
+    let mut timeline = FeatureTimeline::default();
+    assert!(timeline.at(0).is_none());
+    timeline.extend(&[stamped(256, 0.1), stamped(512, 0.2)], 48_000);
+    timeline.extend(&[stamped(768, 0.3)], 48_000);
+    // Before the oldest, the oldest; between two, the one before; past the
+    // newest, the newest.
+    assert_eq!(timeline.at(100).unwrap().level, 0.1);
+    assert_eq!(timeline.at(511).unwrap().level, 0.1);
+    assert_eq!(timeline.at(512).unwrap().level, 0.2);
+    assert_eq!(timeline.at(10_000).unwrap().level, 0.3);
+    assert_eq!(timeline.newest_frame(), Some(768));
+    // It keeps one second.
+    timeline.extend(&[stamped(768 + 48_000, 0.4)], 48_000);
+    assert_eq!(timeline.at(0).unwrap().level, 0.3);
+    timeline.extend(&[stamped(768 + 48_001, 0.5)], 48_000);
+    assert_eq!(timeline.at(0).unwrap().level, 0.4);
+    // A ring that starts again starts the timeline again.
+    timeline.extend(&[stamped(256, 0.6)], 48_000);
+    assert_eq!(timeline.newest_frame(), Some(256));
+    assert_eq!(timeline.at(0).unwrap().level, 0.6);
+    timeline.clear();
+    assert!(timeline.at(0).is_none());
+}
+
+/// A sine in a band reads as the band's FFT bins read it before: its level
+/// on the shaders' scale is that of its peak power, and the steep filters
+/// keep it out of the next band.
+#[test]
+fn a_sine_lights_its_band_at_the_level_of_its_power() {
+    let mut bands = BandAnalyzer::new(48_000);
+    let amp = 0.5_f32;
+    bands.push_interleaved(&sine_interleaved(100.0, 48_000, 48_000, amp), 2, 48_000);
+    let features = bands.latest().clone();
+    let peak_db = 20.0 * amp.log10();
+    let expected = ((peak_db + 48.0) / 44.0).powf(1.65);
+    assert!((features.fast[0] - expected).abs() < 0.02, "{features:?}");
+    assert!(
+        features.fast[1] < 0.3 && features.fast[2] < 0.05,
+        "{features:?}"
+    );
+    let rms_db = 20.0 * (amp / 2.0_f32.sqrt()).log10();
+    let level = ((rms_db + 48.0) / 44.0).powf(1.5);
+    assert!((features.level - level).abs() < 0.02, "{features:?}");
+    // Each block of 256 frames is stamped with the frame that ends it.
+    let ends: Vec<u64> = bands.stamped().iter().map(|(end, _)| *end).collect();
+    assert_eq!(ends.len(), 48_000 / 256);
+    assert_eq!(ends[0], 256);
+    assert!(ends.windows(2).all(|pair| pair[1] - pair[0] == 256));
+}
+
+#[test]
+fn stopping_clears_band_followers_without_losing_the_held_spectrum() {
+    let mut bench = Bench::new(AnalyzerConfig {
+        reset_on_play: false,
+        ..Default::default()
+    });
+    bench.transport(true, 1);
+    assert_eq!(bench.play(90.0, (0.8, 0.8)), Heard::Spectrum);
+    let loud = bench.state.build_snapshot();
+    assert!(loud.frames_analyzed > 0);
+    assert!(
+        loud.band_features.slow[0] > 0.15,
+        "{:?}",
+        loud.band_features
+    );
+    assert!(loud.band_features.fast[0] > 0.6, "{:?}", loud.band_features);
+
+    // Pause skips preview/idle audio in the ring and clears band followers,
+    // even when Pause and Play arrive before the next poll.
+    write_sine(&mut bench.writer, 90.0, (0.9, 0.9));
+    bench.transport(false, 1);
+    bench.transport(true, 2);
+
+    let silent = vec![0.0_f32; 512 * 2];
+    for &sample in &silent {
+        bench.writer.sample(Some(sample), sample);
+    }
+    bench.writer.finish(0);
+    assert_eq!(bench.state.poll_audio(), Heard::Spectrum);
+    let after = bench.state.build_snapshot();
+    assert_eq!(after.frames_analyzed, loud.frames_analyzed);
+    assert_eq!(after.band_features.fast, [0.0; 4]);
+    assert_eq!(after.band_features.slow, [0.0; 4]);
+    assert_eq!(after.band_features.level, 0.0);
+
+    // Extreme finite stereo values do not overflow mid/side downmix into NaN.
+    let mut bands = BandAnalyzer::new(BENCH_RATE);
+    let extreme = vec![f32::MAX; 512];
+    bands.push_interleaved(&extreme, 2, 256);
+    assert!(bands.latest().fast.iter().all(|v| v.is_finite()));
+    bands.reset();
+    assert_eq!(*bands.latest(), BandFeatures::default());
 }

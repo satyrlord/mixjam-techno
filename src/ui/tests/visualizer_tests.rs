@@ -139,19 +139,19 @@ fn agent_visualizer_takes_each_preset_and_names_the_range() {
         &ctx,
         &mut app,
         &port,
-        &["visualizer", "mode=party", "preset=7"],
+        &["visualizer", "mode=party", "preset=5"],
     );
     assert_eq!(reply["ok"], true, "{reply}");
     assert!(app.visualizer.open);
     assert_eq!(stored(&app).mode, VisualizerMode::Party);
-    assert_eq!(stored(&app).party_preset, 7);
-    let reply = agent(&ctx, &mut app, &port, &["visualizer", "preset=8"]);
+    assert_eq!(stored(&app).party_preset, 5);
+    let reply = agent(&ctx, &mut app, &port, &["visualizer", "preset=6"]);
     assert_eq!(reply["ok"], false, "{reply}");
     assert!(
-        reply["error"].as_str().unwrap().contains("0 through 7"),
+        reply["error"].as_str().unwrap().contains("0 through 5"),
         "{reply}"
     );
-    assert_eq!(stored(&app).party_preset, 7);
+    assert_eq!(stored(&app).party_preset, 5);
     let reply = agent(&ctx, &mut app, &port, &["visualizer", "action=close"]);
     assert_eq!(reply["ok"], true, "{reply}");
     assert!(!app.visualizer.open);
@@ -221,7 +221,7 @@ fn run_visualizer_mode_frame(
             ),
             VisualizerMode::Sample => {
                 let stage = visualizer::sample::SampleStageState {
-                    snapshot: &snap,
+                    bands: &snap.band_features,
                     beat: &beat,
                     track_peaks: &peaks,
                     sample_map: &sample_map,
@@ -234,7 +234,7 @@ fn run_visualizer_mode_frame(
             }
             VisualizerMode::Party => {
                 let stage = visualizer::party::PartyStageState {
-                    snapshot: &snap,
+                    bands: &snap.band_features,
                     beat: &beat,
                     generation: 1,
                     playing_mix: false,
@@ -313,7 +313,6 @@ fn party_toggles_announce_their_new_states_once() {
     assert_toggle_announces_once(VisualizerMode::Party, "Auto-advance", |o| {
         o.party_auto_advance
     });
-    assert_toggle_announces_once(VisualizerMode::Party, "Flash limit", |o| o.flash_limit);
 }
 
 fn count_cutout_rects(output: &egui::FullOutput, max_y: f32) -> (usize, usize) {
@@ -392,7 +391,7 @@ fn assert_toolbar_controls_fit_and_do_not_overlap(
         })
         .collect();
     assert!(
-        controls.len() >= 9,
+        controls.len() >= 8,
         "{theme:?} {size:?}: too few toolbar controls ({})",
         controls.len()
     );
@@ -487,7 +486,6 @@ fn visualizer_backdrop_controls_do_not_overlap() {
                         "<",
                         ">",
                         "Auto-advance",
-                        "Flash limit",
                         "Play (Space)",
                         "Full (F11)",
                     ],
@@ -495,4 +493,54 @@ fn visualizer_backdrop_controls_do_not_overlap() {
             }
         }
     });
+}
+
+#[test]
+fn visualizer_frames_keep_their_rate_and_cadence() {
+    use mixjam_techno::application::options::VisualizerFrameRate;
+    use std::time::{Duration, Instant};
+    let thirty = Duration::from_secs_f32(1.0 / 30.0);
+    let sixty = Duration::from_secs_f32(1.0 / 60.0);
+    assert_eq!(
+        visualizer::frame_interval(VisualizerFrameRate::Fps60, false),
+        sixty
+    );
+    assert_eq!(
+        visualizer::frame_interval(VisualizerFrameRate::Fps30, false),
+        thirty
+    );
+    // The reduced meter rate holds the window at 30 FPS at most.
+    assert_eq!(
+        visualizer::frame_interval(VisualizerFrameRate::Fps60, true),
+        thirty
+    );
+
+    let gap = Duration::from_millis(16);
+    let ms = Duration::from_millis;
+    let start = Instant::now();
+    let due = visualizer::next_frame_due(None, start, gap);
+    assert_eq!(due, start + gap);
+    // A frame on time, or a little early or late, keeps the cadence's phase.
+    assert_eq!(
+        visualizer::next_frame_due(Some(due), due + ms(5), gap),
+        due + gap
+    );
+    assert_eq!(
+        visualizer::next_frame_due(Some(due), due - ms(1), gap),
+        due + gap
+    );
+    // A frame for input between two due ones keeps the due one.
+    assert_eq!(
+        visualizer::next_frame_due(Some(due), start + ms(4), gap),
+        due
+    );
+    // A frame late by more than a frame starts the cadence again.
+    let late = due + ms(40);
+    assert_eq!(visualizer::next_frame_due(Some(due), late, gap), late + gap);
+    // A shorter gap does not wait for the due frame of a longer one.
+    let idle = start + ms(250);
+    assert_eq!(
+        visualizer::next_frame_due(Some(idle), start, gap),
+        start + gap
+    );
 }

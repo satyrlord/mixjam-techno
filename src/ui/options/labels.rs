@@ -4,7 +4,7 @@
 use super::draft::Page;
 use mixjam_techno::application::options::{
     DriveOversampling, LaneHeight, MeterDisplayRate, Oversampling, PlaybackBufferTarget,
-    SampleQuality, SongFolderMode, StartingModule, Theme,
+    SampleQuality, ScreenCorner, SongFolderMode, StartingModule, Theme, VisualizerFrameRate,
 };
 
 /// The window's title and identity.
@@ -41,6 +41,7 @@ pub(crate) fn page(page: Page) -> &'static str {
         Page::Audio => "Audio",
         Page::Workspace => "Workspace",
         Page::Files => "Files",
+        Page::Visualizer => "Visualizer",
     }
 }
 
@@ -120,3 +121,31 @@ pub(crate) const FOLDER_MODES: [(SongFolderMode, &str); 2] = [
     (SongFolderMode::LastUsed, "Last used"),
     (SongFolderMode::Fixed, "Fixed folder"),
 ];
+
+// Visualizer page.
+pub(crate) const PICTURE: &str = "Picture";
+pub(crate) const FRAME_RATE: &str = "Frame rate";
+pub(crate) const FILM_GRAIN: &str = "Film grain";
+pub(crate) const GRAIN_OPACITY: &str = "Grain opacity";
+pub(crate) const FPS_COUNTER: &str = "FPS counter";
+pub(crate) const FPS_COUNTER_CORNER: &str = "FPS counter position";
+pub(crate) const SHUTTER_BLUR: &str = "Shutter motion blur";
+pub(crate) const FRAME_BLEND: &str = "Frame blending";
+pub(crate) const PARTY_AND_SAMPLE: &str = "Party and Sample";
+pub(crate) const AUTO_ADVANCE: &str = "Auto-advance presets";
+pub(crate) const AUTO_ADVANCE_BARS: &str = "Bars between presets";
+pub(crate) const ANALYZER: &str = "Analyzer";
+pub(crate) const RESET_ON_PLAY: &str = "Reset on Play";
+
+pub(crate) const FRAME_RATES: [(VisualizerFrameRate, &str); 2] = [
+    (VisualizerFrameRate::Fps60, "60 FPS"),
+    (VisualizerFrameRate::Fps30, "30 FPS"),
+];
+pub(crate) const SCREEN_CORNERS: [(ScreenCorner, &str); 4] = [
+    (ScreenCorner::TopLeft, "Top left"),
+    (ScreenCorner::TopRight, "Top right"),
+    (ScreenCorner::BottomLeft, "Bottom left"),
+    (ScreenCorner::BottomRight, "Bottom right"),
+];
+pub(crate) const AUTO_ADVANCE_BAR_CHOICES: [(u32, &str); 3] =
+    [(8, "8 bars"), (16, "16 bars"), (32, "32 bars")];

@@ -2,7 +2,7 @@
 
 use super::{
     AnalysisHint, AnalyzerConfig, BandFeatures, SpectrumAnalyzer, analyze_hints,
-    bands::BandAnalyzer,
+    bands::{BandAnalyzer, FeatureTimeline},
     spectrum::{ACCUM_FFT_SIZE, LIVE_FFT_SIZE, sixth_octave_centers, smooth_psd_curve},
 };
 use crate::audio::flight::Flight;
@@ -17,8 +17,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-const POLL_NORMAL: Duration = Duration::from_millis(16);
+/// How often the worker reads the ring. The band features follow the sound
+/// closely, so they are read more often than a snapshot is published.
+const POLL_NORMAL: Duration = Duration::from_millis(8);
 const POLL_REDUCED: Duration = Duration::from_millis(33);
+/// The shortest time between two published snapshots.
+const PUBLISH_NORMAL: Duration = Duration::from_millis(16);
 const MAX_RING_READ_FRAMES: usize = 16_384;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -104,6 +108,7 @@ pub(crate) struct ParkedAnalyzer {
 pub(crate) struct AnalyzerWorker {
     tx: Sender<WorkerMessage>,
     latest: Arc<Mutex<Arc<VisualizerSnapshot>>>,
+    timeline: Arc<Mutex<FeatureTimeline>>,
     stop: Arc<AtomicBool>,
     join: Option<JoinHandle<Box<WorkerState>>>,
 }
@@ -121,6 +126,7 @@ impl AnalyzerWorker {
         let (tx, rx) = mpsc::channel();
         let latest = Arc::new(Mutex::new(snapshot));
         let stop = Arc::new(AtomicBool::new(false));
+        let timeline = Arc::clone(&state.timeline);
         let thread_latest = Arc::clone(&latest);
         let thread_stop = Arc::clone(&stop);
         let join = thread::Builder::new()
@@ -130,6 +136,7 @@ impl AnalyzerWorker {
         let worker = Self {
             tx,
             latest,
+            timeline,
             stop,
             join: Some(join),
         };
@@ -139,6 +146,11 @@ impl AnalyzerWorker {
 
     pub(crate) fn latest_handle(&self) -> Arc<Mutex<Arc<VisualizerSnapshot>>> {
         Arc::clone(&self.latest)
+    }
+
+    /// The band features of the last second, stamped with their ring frames.
+    pub(crate) fn timeline_handle(&self) -> Arc<Mutex<FeatureTimeline>> {
+        Arc::clone(&self.timeline)
     }
 
     pub(crate) fn send(&self, msg: WorkerMessage) {
@@ -157,6 +169,7 @@ impl AnalyzerWorker {
         let mut state = self.join_thread()?;
         state.flight = None;
         state.playing_mix = false;
+        state.reset_bands();
         Some(ParkedAnalyzer {
             state,
             snapshot: self.snapshot(),
@@ -185,7 +198,7 @@ pub(super) enum Step {
 }
 
 /// What new audio a look at the ring gave the analysis.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Heard {
     Nothing,
     /// The band features only, because the spectrum is frozen.
@@ -207,7 +220,7 @@ pub(super) struct WorkerState {
     flight: Option<Arc<Flight>>,
     last_pos: u64,
     ring_scratch: Vec<f32>,
-    last_tick: Instant,
+    timeline: Arc<Mutex<FeatureTimeline>>,
     sixth_centers: Vec<f32>,
     reduced_rate: bool,
     snapshot_seq: u64,
@@ -228,7 +241,7 @@ impl WorkerState {
             flight: None,
             last_pos: 0,
             ring_scratch: Vec::with_capacity(MAX_RING_READ_FRAMES * 2),
-            last_tick: Instant::now(),
+            timeline: Arc::default(),
             sixth_centers: sixth_octave_centers(),
             reduced_rate: false,
             snapshot_seq: 0,
@@ -302,16 +315,13 @@ impl WorkerState {
         analysis_epoch: u32,
         flight: Option<Arc<Flight>>,
     ) -> Step {
-        let same_flight = match (&self.flight, &flight) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            (None, None) => true,
-            _ => false,
-        };
-        if !same_flight {
-            // What another ring already holds is not part of this analysis.
+        if !self.same_flight(&flight) || (self.playing_mix && !playing_mix) {
+            // What another ring holds, or what played before a pause, is not
+            // part of the next run.
             self.last_pos = flight
                 .as_ref()
                 .map_or(0, |flight| flight.copy_source(0, &mut self.ring_scratch));
+            self.reset_bands();
         }
         let epoch_changed = analysis_epoch != self.analysis_epoch;
         self.analysis_epoch = analysis_epoch;
@@ -323,6 +333,26 @@ impl WorkerState {
             return Step::Publish;
         }
         Step::Idle
+    }
+
+    fn same_flight(&self, flight: &Option<Arc<Flight>>) -> bool {
+        match (&self.flight, flight) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    fn reset_bands(&mut self) {
+        self.bands.reset();
+        self.band_features = BandFeatures::default();
+        self.clear_timeline();
+    }
+
+    fn clear_timeline(&self) {
+        if let Ok(mut timeline) = self.timeline.lock() {
+            timeline.clear();
+        }
     }
 
     /// Reset the accumulation, now or when Freeze ends.
@@ -340,6 +370,8 @@ impl WorkerState {
         };
         if !self.playing_mix {
             self.last_pos = flight.copy_source(0, &mut self.ring_scratch);
+            // Features from before a pause would stand for the sound after it.
+            self.reset_bands();
             return Heard::Nothing;
         }
         let end = flight.copy_source(MAX_RING_READ_FRAMES, &mut self.ring_scratch);
@@ -349,14 +381,15 @@ impl WorkerState {
         if fresh == 0 {
             return Heard::Nothing;
         }
-        let now = Instant::now();
-        let dt = (now - self.last_tick).as_secs_f32().clamp(0.004, 0.25);
-        self.last_tick = now;
         let tail = &self.ring_scratch[self.ring_scratch.len() - fresh..];
         let channels = usize::from(flight.channels.max(1));
         self.bands.set_sample_rate(flight.sample_rate);
-        self.bands.push_interleaved(tail, channels);
-        self.band_features = self.bands.features(dt);
+        self.bands
+            .push_interleaved(tail, channels, end / channels as u64);
+        self.band_features = self.bands.latest().clone();
+        if let Ok(mut timeline) = self.timeline.lock() {
+            timeline.extend(self.bands.stamped(), flight.sample_rate);
+        }
         if self.frozen {
             return Heard::Bands;
         }
@@ -458,6 +491,32 @@ impl WorkerState {
             band_features: self.band_features.clone(),
         }
     }
+    fn publish_due(
+        &mut self,
+        latest: &Mutex<Arc<VisualizerSnapshot>>,
+        republish: bool,
+        unpublished: &mut Heard,
+        published: &mut Instant,
+    ) {
+        let due = published.elapsed() >= PUBLISH_NORMAL;
+        if republish || (due && *unpublished == Heard::Spectrum) {
+            publish_snapshot(latest, |_| self.build_snapshot());
+        } else if due && *unpublished == Heard::Bands {
+            publish_snapshot(latest, |held| self.with_bands(held));
+        } else {
+            return;
+        }
+        *unpublished = Heard::Nothing;
+        *published = Instant::now();
+    }
+
+    fn poll_interval(&self) -> Duration {
+        if self.reduced_rate {
+            POLL_REDUCED
+        } else {
+            POLL_NORMAL
+        }
+    }
 }
 
 fn run_worker(
@@ -466,21 +525,16 @@ fn run_worker(
     stop: Arc<AtomicBool>,
     mut state: Box<WorkerState>,
 ) -> Box<WorkerState> {
+    // What the ring gave since the last snapshot, and when that was.
+    let mut unpublished = Heard::Nothing;
+    let mut published = Instant::now();
     while !stop.load(Ordering::Acquire) {
         let Some(republish) = state.take_messages(&rx) else {
             break;
         };
-        let heard = state.poll_audio();
-        if republish || heard == Heard::Spectrum {
-            publish_snapshot(&latest, |_| state.build_snapshot());
-        } else if heard == Heard::Bands {
-            publish_snapshot(&latest, |held| state.with_bands(held));
-        }
-        thread::sleep(if state.reduced_rate {
-            POLL_REDUCED
-        } else {
-            POLL_NORMAL
-        });
+        unpublished = unpublished.max(state.poll_audio());
+        state.publish_due(&latest, republish, &mut unpublished, &mut published);
+        thread::sleep(state.poll_interval());
     }
     state
 }

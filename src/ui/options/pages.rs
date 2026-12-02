@@ -6,7 +6,7 @@ use super::super::form::{self, choice, help, section, switch};
 use super::super::*;
 use super::draft::{Action, OptionsDraft, OptionsFacts, Page, validation_error};
 use super::labels::*;
-use mixjam_techno::application::options::{AppOptions, SongFolderMode, Theme};
+use mixjam_techno::application::options::{AppOptions, SongFolderMode, Theme, VisualizerOptions};
 
 /// The page on show.
 pub(crate) fn page(
@@ -20,6 +20,7 @@ pub(crate) fn page(
         Page::Audio => audio(ui, values, facts, actions),
         Page::Workspace => workspace(ui, values),
         Page::Files => files(ui, values, facts, actions),
+        Page::Visualizer => visualizer(ui, values),
     }
 }
 
@@ -265,4 +266,87 @@ pub(crate) fn files(
     if form::button(ui, OPEN_LIBRARIES, controls::ButtonRole::Secondary).clicked() {
         actions.push(Action::OpenLibraries);
     }
+}
+
+pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
+    let values = &mut values.visualizer;
+    section(ui, PICTURE);
+    choice(ui, FRAME_RATE, &mut values.frame_rate, &FRAME_RATES);
+    help(
+        ui,
+        "The most frames a second in every mode. 30 FPS uses less GPU and gives a filmic \
+         motion; the trails last as long at either rate.",
+    );
+    switch(ui, FILM_GRAIN, &mut values.film_grain);
+    help(
+        ui,
+        "Party and Sample. A fine monochrome grain over the picture.",
+    );
+    grain_opacity(ui, values);
+    switch(ui, SHUTTER_BLUR, &mut values.shutter_blur);
+    help(
+        ui,
+        "Party and Sample. Draws each frame as the motion of half a frame, as a film \
+         camera does. It costs about four times the GPU time and adds no delay.",
+    );
+    switch(ui, FRAME_BLEND, &mut values.frame_blend);
+    help(
+        ui,
+        "Party and Sample. Mixes each frame with the one before it, for soft smears. \
+         Both kinds of blur can be on together.",
+    );
+    switch(ui, FPS_COUNTER, &mut values.fps_counter);
+    help(ui, "Shows the frames drawn in each second, in every mode.");
+    ui.add_enabled_ui(values.fps_counter, |ui| {
+        choice(
+            ui,
+            FPS_COUNTER_CORNER,
+            &mut values.fps_counter_corner,
+            &SCREEN_CORNERS,
+        );
+    });
+    ui.separator();
+    section(ui, PARTY_AND_SAMPLE);
+    switch(ui, AUTO_ADVANCE, &mut values.party_auto_advance);
+    choice(
+        ui,
+        AUTO_ADVANCE_BARS,
+        &mut values.party_auto_advance_bars,
+        &AUTO_ADVANCE_BAR_CHOICES,
+    );
+    help(
+        ui,
+        "A new preset fades in on a bar line after this many bars of playback.",
+    );
+    ui.separator();
+    section(ui, ANALYZER);
+    switch(ui, RESET_ON_PLAY, &mut values.reset_on_play);
+    help(
+        ui,
+        "Clears the average and the max hold when playback starts.",
+    );
+    help(
+        ui,
+        "The Visualizer window's toolbar sets the same values, and changes there apply \
+         at once.",
+    );
+}
+
+/// The grain's opacity in percent, which only the grain uses.
+fn grain_opacity(ui: &mut egui::Ui, values: &mut VisualizerOptions) {
+    ui.add_enabled_ui(values.film_grain, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(GRAIN_OPACITY);
+            let mut percent = f64::from(values.grain_opacity) * 100.0;
+            let slider = controls::slider(ui, &mut percent, 0.0..=100.0, GRAIN_OPACITY);
+            form::register(&slider);
+            ui.ctx().accesskit_node_builder(slider.id, |node| {
+                node.set_description("Film grain opacity in percent, from 0 to 100.")
+            });
+            if slider.changed() {
+                values.grain_opacity = ((percent.round() / 100.0) as f32).clamp(0.0, 1.0);
+            }
+            ui.label(format!("{:.0}%", values.grain_opacity * 100.0));
+        });
+    });
 }

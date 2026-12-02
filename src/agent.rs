@@ -131,7 +131,7 @@ Album Review (reviews of albums and of your own songs, without opening the Album
                          that id, under the same rules.
 
 Other
-  visualizer [action=open|close] [mode=analyzer|sample|party] [fullscreen=true|false] [preset=0..7]
+  visualizer [action=open|close] [mode=analyzer|sample|party] [fullscreen=true|false] [preset=0..5]
                          Open, close, or configure the Visualizer window.
   analyzer               Live master spectrum average (1/6-oct bands), max hold,
                          fitted tilt, and spectral advice hints.

@@ -22,6 +22,17 @@ impl Default for BeatClock {
 }
 
 impl BeatClock {
+    /// The beat clock between ticks: the phases go on smoothly within a tick.
+    pub fn from_ticks(ticks: f64, bpm: f64, sections: &[Section]) -> Self {
+        let ticks = ticks.clamp(0.0, f64::from(u32::MAX));
+        let mut clock = Self::from_tick(ticks as u32, bpm, sections);
+        let within_bar = ticks - f64::from(clock.bar_index) * f64::from(TICKS_PER_BAR);
+        let within_beat = within_bar.rem_euclid(f64::from(TICKS_PER_BEAT));
+        clock.beat_phase = (within_beat / f64::from(TICKS_PER_BEAT)) as f32;
+        clock.bar_phase = (within_bar / f64::from(TICKS_PER_BAR)) as f32;
+        clock
+    }
+
     /// Compute the beat clock at `tick` for `bpm` and `sections`.
     pub fn from_tick(tick: u32, bpm: f64, sections: &[Section]) -> Self {
         let bar_index = tick / TICKS_PER_BAR;

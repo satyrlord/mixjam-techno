@@ -105,6 +105,7 @@ fewer.
 | [U1.1](#u11-options-audio) | Options: Audio | Utility window tab |
 | [U1.2](#u12-options-workspace) | Options: Workspace | Utility window tab |
 | [U1.3](#u13-options-files) | Options: Files | Utility window tab |
+| [U1.4](#u14-options-visualizer) | Options: Visualizer | Utility window tab |
 | [U2](#u2-sample-libraries) | Sample libraries | Utility window |
 | [U3.1](#u31-album-review-grid) | Album Review: grid | Utility window view |
 | [U3.2](#u32-album-review-album-page) | Album Review: album page | Utility window view |
@@ -528,7 +529,7 @@ depends on the effect of the bus. Each effect is a separate screen.
 
 ### U1: Options
 
-Options has three pages. Each page is a separate screen.
+Options has four pages. Each page is a separate screen.
 
 - **Opens**: Ctrl+, or the gear in the status bar.
 - **Palette**: Utility.
@@ -560,6 +561,14 @@ Options has three pages. Each page is a separate screen.
 - **Holds**: Song dialog folder (Last used or Fixed folder), the fixed
   folder field and picker, and the Sample libraries section that opens U2.
 - **Captures**: `options-files`.
+
+#### U1.4: Options: Visualizer
+
+- **Holds**: the Picture section (Frame rate, Film grain, Grain opacity,
+  Shutter motion blur, Frame blending, FPS counter, FPS counter position),
+  the Party and Sample section (Auto-advance and its bars), and the Analyzer
+  section (Reset on Play).
+- **Captures**: `options-visualizer`.
 
 ### U2: Sample libraries
 
@@ -854,10 +863,11 @@ screen.
 
 #### V1.3: Party
 
-- **Holds**: the eight visuals from Orbital Warp to Faceted Crystal, the
-  preset selector, Auto-advance (8, 16, or 32 bars), and Flash limit.
+- **Holds**: the six visuals from Event Horizon to Faceted Crystal, the
+  preset selector, Auto-advance (8, 16, or 32 bars), and the optional FPS
+  counter.
 - **Code**: `src/ui/visualizer/party.rs`, `src/ui/visualizer/shaders.rs`,
-  `src/ui/visualizer/flash.rs`.
+  `src/ui/visualizer/drivers.rs`, `src/ui/visualizer/fps.rs`.
 
 ## States to check
 

@@ -166,6 +166,7 @@ fn options_for_capture(session: &Session, view: &str) -> Option<options::Options
         "options-audio" => options::Page::Audio,
         "options-workspace" | "options-unapplied" | "options-discard" => options::Page::Workspace,
         "options-files" => options::Page::Files,
+        "options-visualizer" => options::Page::Visualizer,
         _ => return None,
     };
     let mut window = options::OptionsWindow::new(session, page);

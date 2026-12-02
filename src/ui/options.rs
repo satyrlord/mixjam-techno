@@ -4,8 +4,8 @@
 //!
 //! - `draft`: `OptionsDraft`, a plain controller with no egui and no
 //!   Session. `OptionsFacts` in, `Action`s in, `Effect`s out.
-//! - `pages`: the Audio, Workspace, and Files pages as free functions over
-//!   the draft's values and the facts.
+//! - `pages`: the Audio, Workspace, Files, and Visualizer pages as free
+//!   functions over the draft's values and the facts.
 //! - `labels`: every word the window shows or names, shared with the tests.
 //!
 //! This file holds the window shell: the page selector, the fixed footer,
@@ -280,6 +280,10 @@ fn draw(
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
                 let page = window.page;
+                // Reserve room for the scroll bar and its inner margin so
+                // wrapped help lines never run under the handle.
+                let scroll = &mut ui.spacing_mut().scroll;
+                scroll.floating_allocated_width = scroll.bar_width + scroll.bar_inner_margin;
                 let scrolled = egui::ScrollArea::vertical()
                     .id_salt(("options-page", page))
                     .auto_shrink([false, false])

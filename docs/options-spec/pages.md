@@ -90,6 +90,23 @@ also as an accessible workspace status.
 A path selection does not commit a preference. If the user cancels the picker,
 the draft does not change.
 
+### Visualizer
+
+| Control | Default | Required behavior |
+| --- | --- | --- |
+| Frame rate | `60 FPS` | Choices: `30 FPS`, `60 FPS`: the most frames each second in every mode. With Meter display rate at Reduced, the window draws at 30 FPS at most. The feedback trails of the visuals last the same time at both rates. |
+| Film grain | Off | Party and Sample only. A fine monochrome Gaussian grain, strongest in the midtones and none on black, new in each frame. It is added on the screen pass, after the visuals. |
+| Grain opacity | 35% | 0% to 100% in whole percent. The strength of Film grain; 100% is a standard deviation of 0.05. Disabled while Film grain is off. |
+| Shutter motion blur | Off | Party and Sample only. Draws each frame as the average of four sub-frames over half the frame time (a 180 degree shutter). Costs about four times the GPU time of a frame. Adds no delay. |
+| Frame blending | Off | Party and Sample only. Mixes each frame with the frames before it. Half of the last frame stays at 60 FPS, and the share follows the frame time. Can be on together with Shutter motion blur. |
+| Auto-advance, Bars | Off, 16 | The same values as the Visualizer toolbar. |
+| FPS counter | Off | Shows the frames drawn in the last second in a corner of the Visualizer, in every mode. The number changes twice a second. |
+| FPS counter position | Top right | Choices: `Top left`, `Top right`, `Bottom left`, `Bottom right`. Disabled while FPS counter is off. |
+| Reset on Play | On | The same value as the Analyzer toolbar. |
+
+The Analyzer gets no grain and no blur. The Visualizer toolbar changes its
+values at once. When it changes one while Options is open, the draft is stale.
+
 ### Sample libraries
 
 Files ends with a Sample libraries section. It has one help line and

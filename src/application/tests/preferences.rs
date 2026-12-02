@@ -386,10 +386,50 @@ fn visualizer_options_last_for_the_session_when_the_write_fails() {
     // The next change saves both.
     std::fs::remove_dir(root.join("options.json")).unwrap();
     let mut next = visualizer.clone();
-    next.flash_limit = false;
+    next.fps_counter = true;
     session.remember_visualizer_options(next.clone()).unwrap();
     let saved = crate::options::load(&root);
     assert_eq!(saved.values.visualizer, next);
+}
+
+#[test]
+fn options_apply_the_visualizer_page_and_keep_the_visualizer_windows_values() {
+    let root = manual_fixture_dir();
+    let mut session = fixture().with_settings_root(root.clone());
+    let draft = session.options().clone();
+    // The Visualizer window changes its own values while the draft is open.
+    let mut window = session.options().visualizer.clone();
+    window.party_preset = 4;
+    window.mode = crate::options::VisualizerMode::Party;
+    session.remember_visualizer_options(window).unwrap();
+    assert_eq!(
+        session.options_revision(),
+        0,
+        "window values keep the draft"
+    );
+
+    let mut page = draft.clone();
+    page.visualizer.frame_rate = crate::options::VisualizerFrameRate::Fps30;
+    page.visualizer.film_grain = true;
+    page.visualizer.shutter_blur = true;
+    page.visualizer.frame_blend = true;
+    assert!(session.apply_options(page, 0, false).unwrap());
+    let applied = &session.options().visualizer;
+    assert_eq!(applied.party_preset, 4);
+    assert_eq!(applied.mode, crate::options::VisualizerMode::Party);
+    assert_eq!(
+        applied.frame_rate,
+        crate::options::VisualizerFrameRate::Fps30
+    );
+    assert!(applied.film_grain && applied.shutter_blur && applied.frame_blend);
+    assert_eq!(crate::options::load(&root).values.visualizer, *applied);
+
+    // A page setting changed in the Visualizer window makes a draft stale.
+    let revision = session.options_revision();
+    let mut toolbar = applied.clone();
+    toolbar.party_auto_advance = !toolbar.party_auto_advance;
+    session.remember_visualizer_options(toolbar).unwrap();
+    assert_eq!(session.options_revision(), revision.wrapping_add(1));
 }
 
 #[test]

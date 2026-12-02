@@ -143,9 +143,16 @@ Stored fields:
   `30px`.
 - `songFolderMode`
 - `fixedSongFolder`
-- `visualizer`: the modes, analysis choices, and window place of the
-  [Visualizer](../user-guide/visualizer.md). They change in its window, not in
-  an Options draft. A schema 1 file without it loads the defaults.
+- `visualizer`: the modes, analysis choices, picture choices, and window
+  place of the [Visualizer](../user-guide/visualizer.md). The Visualizer page
+  of Options edits the picture, Party and Sample, and Analyzer choices in the
+  draft. The Visualizer window changes its own choices at once. The window
+  place and the mode change only in the window. A file without a value loads
+  its default: `frameRate` `60fps`, `filmGrain`, `shutterBlur`, and
+  `frameBlend` off, `grainOpacity` `0.35`, `fpsCounter` off, and
+  `fpsCounterCorner` `topRight`. A `partyPreset` past the last preset, from a
+  build with more presets, loads as `0`. The `flashLimit` of older builds is
+  ignored.
 
 Do not store transient drafts or the current playback state. Before a later
 change to this schema, add migration tests.

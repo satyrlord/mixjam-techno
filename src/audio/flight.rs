@@ -158,6 +158,60 @@ pub(crate) struct Flight {
     pub(crate) sources: Arc<AtomicUsize>,
     /// The watcher's latest reading of each channel.
     readings: Mutex<Vec<Reading>>,
+    /// When the last callback ran, for a reader that follows the device.
+    stamp: DeviceStamp,
+    /// The buffer that the stream asked for, in frames; 0 is the system's
+    /// default.
+    requested_buffer_frames: AtomicU32,
+}
+
+/// The last callback's time and position. The callback is the one writer:
+/// it makes `seq` odd while it stores, and a reader tries again when `seq`
+/// was odd or changed.
+#[derive(Default)]
+struct DeviceStamp {
+    seq: AtomicU64,
+    frames: AtomicU64,
+    nanos: AtomicU64,
+    period_ns: AtomicU64,
+    callback_frames: AtomicU32,
+}
+
+/// What a reader knows of the device's position.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DeviceTime {
+    /// The frames in the ring when the last callback ended.
+    pub(crate) frames: u64,
+    /// When that callback started.
+    pub(crate) at: Instant,
+    /// The time from the callback before it, or none after the first one.
+    pub(crate) period: Option<Duration>,
+    /// Frames from the end of the ring to the sound that leaves the device
+    /// at `at`: the queue that the callback filled, and the system's period.
+    pub(crate) latency_frames: u64,
+}
+
+impl DeviceTime {
+    /// Frames from the last callback's end to the sound that the device
+    /// plays `lead` after `now`: negative while that sound is in the queue.
+    /// Between callbacks the device goes on at the sample rate; without a
+    /// callback the count stops one and a half periods on, as for a stopped
+    /// stream.
+    pub(crate) fn heard_offset(&self, now: Instant, lead: Duration, sample_rate: u32) -> i64 {
+        let period = self.period.unwrap_or(Duration::from_millis(10));
+        let since = now
+            .saturating_duration_since(self.at)
+            .min(period.mul_f32(1.5))
+            + lead;
+        let ahead = (since.as_secs_f64() * f64::from(sample_rate)).round() as i64;
+        ahead - self.latency_frames as i64
+    }
+}
+
+/// The instant that stamps count from.
+fn epoch() -> Instant {
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *EPOCH.get_or_init(Instant::now)
 }
 
 impl Flight {
@@ -171,6 +225,7 @@ impl Flight {
         seconds: usize,
         margin_seconds: usize,
     ) -> Arc<Self> {
+        let _ = epoch();
         let rate = sample_rate as usize;
         Arc::new(Self {
             channels,
@@ -184,7 +239,92 @@ impl Flight {
             stream_errors: AtomicU64::new(0),
             sources: Arc::new(AtomicUsize::new(0)),
             readings: Mutex::new(Vec::new()),
+            stamp: DeviceStamp::default(),
+            requested_buffer_frames: AtomicU32::new(0),
         })
+    }
+
+    /// The buffer that the stream asked for; `None` is the system default.
+    pub(crate) fn set_requested_buffer(&self, frames: Option<u32>) {
+        self.requested_buffer_frames
+            .store(frames.unwrap_or(0), Ordering::Relaxed);
+    }
+
+    /// Stamp the callback that started at `started` and wrote `frames`,
+    /// after it published its samples.
+    pub(crate) fn stamp(&self, started: Instant, frames: usize) {
+        let stamp = &self.stamp;
+        let nanos = started
+            .saturating_duration_since(epoch())
+            .as_nanos()
+            .clamp(1, u128::from(u64::MAX)) as u64;
+        let before = stamp.nanos.load(Ordering::Relaxed);
+        let seq = stamp.seq.load(Ordering::Relaxed);
+        stamp.seq.store(seq.wrapping_add(1), Ordering::Relaxed);
+        std::sync::atomic::fence(Ordering::Release);
+        let channels = u64::from(self.channels.max(1));
+        stamp.frames.store(
+            self.ring.written.load(Ordering::Relaxed) / channels,
+            Ordering::Relaxed,
+        );
+        stamp.nanos.store(nanos, Ordering::Relaxed);
+        stamp.period_ns.store(
+            if before == 0 {
+                0
+            } else {
+                nanos.saturating_sub(before)
+            },
+            Ordering::Relaxed,
+        );
+        stamp
+            .callback_frames
+            .store(frames.min(u32::MAX as usize) as u32, Ordering::Relaxed);
+        stamp.seq.store(seq.wrapping_add(2), Ordering::Release);
+    }
+
+    /// The last callback's time and position, or `None` before the first.
+    pub(crate) fn device_time(&self) -> Option<DeviceTime> {
+        let stamp = &self.stamp;
+        for _ in 0..64 {
+            let seq = stamp.seq.load(Ordering::Acquire);
+            if seq & 1 == 1 {
+                std::hint::spin_loop();
+                continue;
+            }
+            let frames = stamp.frames.load(Ordering::Relaxed);
+            let nanos = stamp.nanos.load(Ordering::Relaxed);
+            let period_ns = stamp.period_ns.load(Ordering::Relaxed);
+            let callback_frames = stamp.callback_frames.load(Ordering::Relaxed);
+            std::sync::atomic::fence(Ordering::Acquire);
+            if stamp.seq.load(Ordering::Relaxed) != seq {
+                continue;
+            }
+            if nanos == 0 {
+                return None;
+            }
+            return Some(DeviceTime {
+                frames,
+                at: epoch() + Duration::from_nanos(nanos),
+                period: (period_ns != 0).then(|| Duration::from_nanos(period_ns)),
+                latency_frames: self.latency_frames(callback_frames),
+            });
+        }
+        None
+    }
+
+    /// The estimated output delay for a callback of `callback_frames`. In a
+    /// shared stream the callback fills the queue that the stream asked for
+    /// (the system default is about two periods), and the system's mixer
+    /// adds one more period.
+    fn latency_frames(&self, callback_frames: u32) -> u64 {
+        let period = u64::from(callback_frames);
+        let requested = u64::from(self.requested_buffer_frames.load(Ordering::Relaxed));
+        let queue = if requested == 0 {
+            period * 2
+        } else {
+            requested.max(period)
+        };
+        queue + period
     }
 
     /// The callback's side of the ring. There is one writer.
@@ -279,6 +419,11 @@ impl Writer {
     /// Counts one device callback of `frames` frames that took `elapsed`.
     pub(crate) fn record_fill(&self, frames: usize, elapsed: Duration) {
         self.flight.record_fill(frames, elapsed);
+    }
+
+    /// Stamps the device callback that started at `started`.
+    pub(crate) fn stamp(&self, started: Instant, frames: usize) {
+        self.flight.stamp(started, frames);
     }
 }
 
