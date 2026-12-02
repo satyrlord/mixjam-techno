@@ -27,6 +27,9 @@ pub(in super::super) fn vertical_slot(painter: &egui::Painter, rect: Rect, scale
             Vec2::new(10.0 * scale, rect.height() + 16.0 * scale),
         ),
     );
+    if !painter.clip_rect().intersects(outer.expand(2.0)) {
+        return;
+    }
     painter.rect_filled(outer, 4.0 * scale, SLOT_BEVEL);
     paint_edge_width(
         painter,
@@ -68,6 +71,9 @@ pub(in super::super) fn horizontal_slot(
             Pos2::new(right + 4.0 * scale, center_y + 2.0 * scale),
         ),
     );
+    if !painter.clip_rect().intersects(slot.expand(3.0)) {
+        return;
+    }
     painter.rect_filled(slot, 2.0 * scale, SLOT_DARK);
     let edge_y = pixel_center(painter, center_y + 2.6 * scale);
     painter.line_segment(
@@ -87,6 +93,12 @@ pub(in super::super) fn pan_ticks(
     top_y: f32,
     scale: f32,
 ) {
+    if !painter.clip_rect().intersects(Rect::from_min_max(
+        Pos2::new(left - 1.0, top_y - 1.0),
+        Pos2::new(right + 1.0, top_y + 6.0 * scale),
+    )) {
+        return;
+    }
     for step in 0..=8 {
         let x = pixel_center(painter, egui::lerp(left..=right, step as f32 / 8.0));
         let major = matches!(step, 0 | 4 | 8);
@@ -192,6 +204,9 @@ fn paint_cap_texture(
     let half = Vec2::new(size[0] as f32 / 2.0, size[1] as f32 / 2.0);
     let min = ((center.to_vec2() * pixels - half).round() / pixels).to_pos2();
     let rect = Rect::from_min_size(min, half * 2.0 / pixels);
+    if !painter.clip_rect().intersects(rect) {
+        return;
+    }
     let handle = texture::texture(ctx, key, egui::TextureOptions::LINEAR, make);
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     painter.image(handle.id(), rect, uv, tint);

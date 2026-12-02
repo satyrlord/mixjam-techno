@@ -41,8 +41,7 @@ pub(in super::super) fn worst_zone_contrast(
 
 #[test]
 fn ink_stays_legible_on_every_enamel_lit_or_off() {
-    for theme in theme::Theme::ALL {
-        theme::paint_as(theme);
+    let check = |theme, label| {
         for kind in PedalKind::ALL {
             let motif = master_motif(kind);
             let light_face = motif.light_face;
@@ -54,12 +53,19 @@ fn ink_stays_legible_on_every_enamel_lit_or_off() {
                     let ratio = worst_zone_contrast(zone, ink, light_face, on);
                     assert!(
                         ratio >= 5.0,
-                        "{} {} zone {zone_idx} (on={on}) gives {ratio:.2}:1",
+                        "{} ({label}) {} zone {zone_idx} (on={on}) gives {ratio:.2}:1",
                         options::labels::theme(theme),
                         name(kind)
                     );
                 }
             }
+        }
+    };
+    for theme in theme::Theme::ALL {
+        theme::paint_as(theme);
+        check(theme, "default");
+        if theme == theme::Theme::Studio {
+            theme::with_hardware(|| check(theme, "hardware"));
         }
     }
     theme::paint_as(theme::Theme::Studio);
@@ -67,8 +73,7 @@ fn ink_stays_legible_on_every_enamel_lit_or_off() {
 
 #[test]
 fn deep_edit_ink_and_scopes_stay_legible_on_every_pedal() {
-    for theme in theme::Theme::ALL {
-        theme::paint_as(theme);
+    let check = |theme, label| {
         for kind in PedalKind::ALL {
             let motif = master_motif(kind);
             let ink = motif.face_ink();
@@ -82,7 +87,7 @@ fn deep_edit_ink_and_scopes_stay_legible_on_every_pedal() {
                     let ratio = worst_zone_contrast(zone, ink, motif.light_face, active);
                     assert!(
                         ratio >= 5.0,
-                        "Deep Edit {} {} zone {zone_idx} (active={active}) gives {ratio:.2}:1",
+                        "Deep Edit {} ({label}) {} zone {zone_idx} (active={active}) gives {ratio:.2}:1",
                         options::labels::theme(theme),
                         name(kind)
                     );
@@ -92,10 +97,17 @@ fn deep_edit_ink_and_scopes_stay_legible_on_every_pedal() {
             let ratio = controls::contrast(bg, trace);
             assert!(
                 ratio >= 5.0,
-                "Deep Edit {} {} scope trace gives {ratio:.2}:1",
+                "Deep Edit {} ({label}) {} scope trace gives {ratio:.2}:1",
                 options::labels::theme(theme),
                 name(kind)
             );
+        }
+    };
+    for theme in theme::Theme::ALL {
+        theme::paint_as(theme);
+        check(theme, "default");
+        if theme == theme::Theme::Studio {
+            theme::with_hardware(|| check(theme, "hardware"));
         }
     }
     theme::paint_as(theme::Theme::Studio);

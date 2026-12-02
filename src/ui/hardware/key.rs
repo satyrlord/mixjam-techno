@@ -70,6 +70,21 @@ pub(in super::super) fn paint(painter: &egui::Painter, key: &Key) -> Painted {
         .min(rect.width() / 2.0)
         .min(rect.height() / 2.0)
         .max(0.0);
+    let pressed = key.enabled && key.pressed;
+    let face = if pressed {
+        rect.translate(Vec2::Y)
+    } else {
+        rect
+    };
+    let ink = key_ink(key.lit.is_some(), key.enabled);
+    let margin = if key.enabled && key.lit.is_some() {
+        13.0
+    } else {
+        4.5
+    };
+    if !painter.clip_rect().intersects(rect.expand(margin)) {
+        return Painted { face, ink };
+    }
     let cutout = paint_cutout(painter, rect, radius);
     if key.enabled
         && let Some(lit) = key.lit
@@ -77,12 +92,6 @@ pub(in super::super) fn paint(painter: &egui::Painter, key: &Key) -> Painted {
         let strength = halo_strength(key.hovered, key.pressed);
         paint_halo(painter, rect, radius, lit.color(), strength);
     }
-    let pressed = key.enabled && key.pressed;
-    let face = if pressed {
-        rect.translate(Vec2::Y)
-    } else {
-        rect
-    };
     paint_face_body(painter, face, radius, key, pressed);
     panel::paint_edge_width(
         painter,
@@ -99,7 +108,6 @@ pub(in super::super) fn paint(painter: &egui::Painter, key: &Key) -> Painted {
             egui::StrokeKind::Outside,
         );
     }
-    let ink = key_ink(key.lit.is_some(), key.enabled);
     Painted { face, ink }
 }
 
@@ -127,7 +135,7 @@ pub(in super::super) fn paint_control(
 
 /// Paint a single-line print label centered on `face`.
 pub(in super::super) fn label(ui: &egui::Ui, face: Rect, text: &str, size: f32, color: Color32) {
-    if text.is_empty() {
+    if text.is_empty() || !ui.clip_rect().intersects(face) {
         return;
     }
     let mut job = egui::text::LayoutJob::default();
@@ -159,6 +167,17 @@ pub(in super::super) fn led(
 ) {
     let pixels = painter.ctx().pixels_per_point();
     let center = ((center.to_vec2() * pixels).round() / pixels).to_pos2();
+    let reach = if on {
+        13.0_f32.max(radius + 2.0)
+    } else {
+        radius + 2.0
+    };
+    if !painter
+        .clip_rect()
+        .intersects(Rect::from_center_size(center, Vec2::splat(reach * 2.0)))
+    {
+        return;
+    }
     painter.circle_filled(center, radius + 1.0, CUTOUT);
     if on {
         let base = color.color();

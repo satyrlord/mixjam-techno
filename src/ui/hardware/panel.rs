@@ -35,8 +35,8 @@ const TRACKING: f32 = 0.5;
 const DISABLED_PRINT: Color32 = Color32::from_rgb(151, 155, 158);
 /// The pool of the lamp is a smooth bump: these many columns and middle rows
 /// of a mesh follow it, and these many rows follow each rounded corner.
-const POOL_COLUMNS: u32 = 16;
-const POOL_ROWS: usize = 16;
+const POOL_COLUMNS: u32 = 10;
+const POOL_ROWS: usize = 10;
 const CORNER_ROWS: usize = 4;
 
 /// The light on an edge where it faces the lamp, and where it faces away.
@@ -146,6 +146,12 @@ pub(in super::super) fn inset(painter: &egui::Painter, rect: Rect, radius: f32) 
 /// A groove cut across a panel: a dark line with a faint lit line below it.
 pub(in super::super) fn groove_h(painter: &egui::Painter, x: impl Into<Rangef>, y: f32) {
     let (x, y) = (x.into(), pixel_center(painter, y));
+    if !painter.clip_rect().intersects(Rect::from_min_max(
+        Pos2::new(x.min, y - 1.0),
+        Pos2::new(x.max, y + 2.0),
+    )) {
+        return;
+    }
     painter.hline(x, y, Stroke::new(1.0_f32, groove_dark()));
     painter.hline(x, y + 1.0, Stroke::new(1.0_f32, groove_lit()));
 }
@@ -154,6 +160,12 @@ pub(in super::super) fn groove_h(painter: &egui::Painter, x: impl Into<Rangef>, 
 pub(in super::super) fn groove_v(painter: &egui::Painter, x: f32, y: impl Into<Rangef>) {
     let x = pixel_center(painter, x);
     let y = y.into();
+    if !painter.clip_rect().intersects(Rect::from_min_max(
+        Pos2::new(x - 1.0, y.min),
+        Pos2::new(x + 2.0, y.max),
+    )) {
+        return;
+    }
     painter.vline(x, y, Stroke::new(1.0_f32, groove_dark()));
     painter.vline(x + 1.0, y, Stroke::new(1.0_f32, groove_lit()));
 }
@@ -393,6 +405,9 @@ pub(super) fn rounded_mesh(
     color: impl Fn(Pos2) -> Color32,
 ) -> egui::Mesh {
     let mut mesh = egui::Mesh::default();
+    mesh.vertices.reserve(rows.len() * (columns as usize + 1));
+    mesh.indices
+        .reserve(rows.len().saturating_sub(1) * columns as usize * 6);
     for (row, y) in rows.iter().copied().enumerate() {
         let (left, right) = span(rect, radius, y);
         for column in 0..=columns {

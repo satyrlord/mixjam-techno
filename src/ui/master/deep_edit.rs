@@ -75,6 +75,7 @@ pub(in super::super) fn show_deep_edit(
     dialog::window(DEEP_EDIT_TITLE)
         .open(open)
         .help(&mut help)
+        .hardware()
         .palette(controls::Palette::Indigo)
         .default_width(WORKSPACE.x + 36.0)
         .default_height(WORKSPACE.y + 12.0)
@@ -157,36 +158,67 @@ fn master_undo_cue_id() -> egui::Id {
     egui::Id::new("master-deep-undo-cue")
 }
 
+fn bypass_all_control(ui: &mut egui::Ui, bypass: &mut bool) {
+    if theme::hardware() {
+        let (bypass_rect, _) = ui.allocate_exact_size(Vec2::new(78.0, 22.0), Sense::hover());
+        let mut resp = ui.interact(bypass_rect, ui.id().with("deep-bypass-all"), Sense::click());
+        controls::reveal_focus(ui, &resp);
+        if resp.clicked() {
+            *bypass = !*bypass;
+            resp.mark_changed();
+        }
+        let lit = (*bypass).then_some(super::super::hardware::key::Lit::Amber);
+        let painted =
+            super::super::hardware::key::paint_control(ui.painter(), bypass_rect, &resp, lit);
+        super::super::hardware::key::label(ui, painted.face, "Bypass all", 11.0, painted.ink);
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::WidgetType::Checkbox,
+                resp.enabled(),
+                *bypass,
+                "Deep edit bypass all",
+            )
+        });
+        name_control(resp, "Deep edit bypass all")
+            .hover_hint("Skip the whole mastering board, trim included, for playback and export.");
+        return;
+    }
+    let (bypass_rect, _) = ui.allocate_exact_size(Vec2::new(94.0, 20.0), Sense::hover());
+    ui.scope(|ui| {
+        ui.visuals_mut().selection.bg_fill = roles().lamp_warn;
+        controls::instrument::bat_toggle(
+            ui,
+            bypass_rect,
+            "Deep edit bypass all",
+            "Bypass all",
+            bypass,
+            "Skip the whole mastering board, trim included, for playback and export.",
+            false,
+        );
+    });
+}
+
 fn header_bar(ui: &mut egui::Ui, active: PedalKind, chain: &mut MasterChain, rect: Rect) -> bool {
     let mut discrete = false;
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     row.horizontal(|ui| {
-        if let Some(chosen) = preset_selector(ui, chain, "Deep edit preset") {
+        if let Some(chosen) =
+            theme::without_hardware(|| preset_selector(ui, chain, "Deep edit preset"))
+        {
             *chain = chosen;
             controls::set_timed_cue(ui.ctx(), master_undo_cue_id(), "Ctrl+Z to undo");
             discrete = true;
         }
         ui.add_space(6.0);
-        let (bypass_rect, _) = ui.allocate_exact_size(Vec2::new(94.0, 20.0), Sense::hover());
-        ui.scope(|ui| {
-            ui.visuals_mut().selection.bg_fill = roles().lamp_warn;
-            controls::instrument::bat_toggle(
-                ui,
-                bypass_rect,
-                "Deep edit bypass all",
-                "Bypass all",
-                &mut chain.bypass,
-                "Skip the whole mastering board, trim included, for playback and export.",
-                false,
-            );
-        });
+        bypass_all_control(ui, &mut chain.bypass);
         if let Some(text) = controls::timed_cue_text(ui.ctx(), master_undo_cue_id()) {
             ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new(text)
-                    .size(10.5)
-                    .color(roles().legend.gamma_multiply(0.8)),
-            );
+            let cue_color = if theme::hardware() {
+                theme::HARDWARE_LEGEND.gamma_multiply(0.82)
+            } else {
+                roles().legend.gamma_multiply(0.8)
+            };
+            ui.label(egui::RichText::new(text).size(10.5).color(cue_color));
         }
     });
     discrete | header_reorder_and_power(ui, active, chain, rect)
@@ -296,26 +328,46 @@ fn header_reorder_and_power(
 ) -> bool {
     let cy = rect.center().y;
     let label = name(active);
+    let hardware = theme::hardware();
+    let (label_font, label_ink) = if hardware {
+        (
+            FontId::new(11.5, theme::print_family()),
+            theme::HARDWARE_LEGEND,
+        )
+    } else {
+        (
+            FontId::proportional(11.5),
+            roles().legend.gamma_multiply(0.92),
+        )
+    };
     let label_w = ui
         .painter()
-        .layout_no_wrap(label.into(), FontId::proportional(11.5), roles().legend)
+        .layout_no_wrap(label.into(), label_font.clone(), roles().legend)
         .size()
         .x
         .min(116.0);
     let div_x = rect.right() - 190.0 - label_w - 8.0;
-    ui.painter().line_segment(
-        [
-            Pos2::new(div_x, rect.top() + 5.0),
-            Pos2::new(div_x, rect.bottom() - 5.0),
-        ],
-        Stroke::new(1.0_f32, roles().legend.gamma_multiply(0.24)),
-    );
+    if hardware {
+        super::super::hardware::panel::groove_v(
+            ui.painter(),
+            div_x,
+            (rect.top() + 5.0)..=(rect.bottom() - 5.0),
+        );
+    } else {
+        ui.painter().line_segment(
+            [
+                Pos2::new(div_x, rect.top() + 5.0),
+                Pos2::new(div_x, rect.bottom() - 5.0),
+            ],
+            Stroke::new(1.0_f32, roles().legend.gamma_multiply(0.24)),
+        );
+    }
     ui.painter().text(
         Pos2::new(rect.right() - 182.0, cy),
         Align2::RIGHT_CENTER,
         label,
-        FontId::proportional(11.5),
-        roles().legend.gamma_multiply(0.92),
+        label_font,
+        label_ink,
     );
     header_move_buttons(ui, active, chain, rect);
     let mut on = chain.is_on(active);
@@ -619,28 +671,86 @@ struct BayControls<'a> {
     knob_area: Rect,
 }
 
+fn deep_knob_size(total: usize, slot: usize) -> controls::DialSize {
+    if total <= 3 && slot == 0 {
+        controls::DialSize::Medium(32.0)
+    } else {
+        controls::DialSize::Medium(28.0)
+    }
+}
+
+fn bay_row_readout_strips(anchors: &[(f32, f32)], well_w: f32) -> Vec<Rect> {
+    let mut strips: Vec<(f32, f32, f32)> = Vec::new();
+    for &(cx, top) in anchors {
+        if let Some((_, min_x, max_x)) =
+            strips.last_mut().filter(|(y, _, _)| (*y - top).abs() < 1.0)
+        {
+            *min_x = (*min_x).min(cx);
+            *max_x = (*max_x).max(cx);
+        } else {
+            strips.push((top, cx, cx));
+        }
+    }
+    strips
+        .into_iter()
+        .map(|(top, min_x, max_x)| {
+            Rect::from_min_max(
+                Pos2::new(min_x - well_w / 2.0, top + 58.0 - WELL.y / 2.0),
+                Pos2::new(max_x + well_w / 2.0, top + 58.0 + WELL.y / 2.0),
+            )
+        })
+        .collect()
+}
+
+fn paint_bay_strip_surfaces(ui: &egui::Ui, strips: Option<&[Rect]>, glass: bool) {
+    let Some(strips) = strips else {
+        return;
+    };
+    let radius = super::super::hardware::display::WELL_RADIUS;
+    for &strip in strips {
+        if glass {
+            super::super::hardware::display::glass(ui, strip, radius);
+        } else {
+            super::super::hardware::display::recess(ui.painter(), strip, radius);
+        }
+    }
+}
+
+fn draw_bay_grid_controls(ui: &mut egui::Ui, chain: &mut MasterChain, bay: &BayControls<'_>) {
+    let total = bay.anchors.len();
+    for (slot, (knob, &(cx, top))) in bay.knobs.iter().zip(bay.anchors).enumerate() {
+        let spec = DeepKnobPos {
+            cx,
+            top,
+            cell_w: bay.cell_w,
+            size: deep_knob_size(total, slot),
+        };
+        draw_deep_knob(ui, *knob, spec, chain);
+    }
+    if bay.kind == PedalKind::Tape
+        && let Some(&(cx, top)) = bay.anchors.get(bay.knobs.len())
+    {
+        draw_deep_tape_speed(ui, cx, top, bay.cell_w, chain);
+    }
+    if bay.kind == PedalKind::Limiter {
+        let style_row = Rect::from_min_max(
+            Pos2::new(bay.body.left(), bay.knob_area.bottom() + 4.0),
+            bay.body.max,
+        );
+        limiter_style_selector(ui, style_row, &mut chain.limiter.style);
+    }
+}
+
 fn draw_bay_controls(ui: &mut egui::Ui, chain: &mut MasterChain, bay: BayControls<'_>) {
     let motif = master_motif(bay.kind);
+    let strips =
+        theme::hardware().then(|| bay_row_readout_strips(bay.anchors, deep_well(bay.cell_w)));
     ui.scope(|ui| {
         ui.visuals_mut().dark_mode = !motif.light_face;
         ui.visuals_mut().selection.bg_fill = motif.scope_accent();
-        theme::with_knob_style(motif.knob, || {
-            for (knob, &(cx, top)) in bay.knobs.iter().zip(bay.anchors) {
-                draw_deep_knob(ui, *knob, cx, top, bay.cell_w, chain);
-            }
-            if bay.kind == PedalKind::Tape
-                && let Some(&(cx, top)) = bay.anchors.get(bay.knobs.len())
-            {
-                draw_deep_tape_speed(ui, cx, top, bay.cell_w, chain);
-            }
-            if bay.kind == PedalKind::Limiter {
-                let style_row = Rect::from_min_max(
-                    Pos2::new(bay.body.left(), bay.knob_area.bottom() + 4.0),
-                    bay.body.max,
-                );
-                limiter_style_selector(ui, style_row, &mut chain.limiter.style);
-            }
-        });
+        paint_bay_strip_surfaces(ui, strips.as_deref(), false);
+        theme::with_knob_style(motif.knob, || draw_bay_grid_controls(ui, chain, &bay));
+        paint_bay_strip_surfaces(ui, strips.as_deref(), true);
     });
 }
 
@@ -738,11 +848,16 @@ fn limiter_style_selector(ui: &mut egui::Ui, rect: Rect, style: &mut LimiterStyl
     } else {
         roles().ink
     };
+    let style_font = if theme::hardware() {
+        FontId::new(11.0, theme::print_family())
+    } else {
+        FontId::proportional(11.0)
+    };
     ui.painter().text(
         Pos2::new(rect.left() + 6.0, rect.center().y),
         Align2::LEFT_CENTER,
         "Style",
-        FontId::proportional(11.0),
+        style_font,
         text_color,
     );
     let strip = Rect::from_min_max(
@@ -778,38 +893,47 @@ fn limiter_style_selector(ui: &mut egui::Ui, rect: Rect, style: &mut LimiterStyl
     );
 }
 
-fn draw_deep_knob(
-    ui: &mut egui::Ui,
-    knob: Knob,
+#[derive(Clone, Copy)]
+struct DeepKnobPos {
     cx: f32,
     top: f32,
     cell_w: f32,
-    chain: &mut MasterChain,
-) {
+    size: controls::DialSize,
+}
+
+fn draw_deep_knob(ui: &mut egui::Ui, knob: Knob, pos: DeepKnobPos, chain: &mut MasterChain) {
     let (label, knob_name, hint, format) = face(knob);
     let deep_name = format!("Deep edit {knob_name}");
     let before = decimal(knob.get(chain));
     let mut value = before;
-    compact_dial(
-        ui,
-        [
-            Pos2::new(cx, top + 24.0),
-            Pos2::new(cx, top + 58.0),
-            Pos2::new(cx, top + 77.0),
-        ],
-        &mut value,
-        Dial {
-            name: &deep_name,
-            label: &label,
-            hint,
-            range: knob.range(),
-            format,
-            choices: &[],
-            size: controls::DialSize::Legacy,
-        },
-        true,
-        deep_well(cell_w),
-    );
+    let positions = [
+        Pos2::new(pos.cx, pos.top + 24.0),
+        Pos2::new(pos.cx, pos.top + 58.0),
+        Pos2::new(pos.cx, pos.top + 77.0),
+    ];
+    let spec = Dial {
+        name: &deep_name,
+        label: &label,
+        hint,
+        range: knob.range(),
+        format,
+        choices: &[],
+        size: pos.size,
+    };
+    let well_w = deep_well(pos.cell_w);
+    if theme::hardware() {
+        dial_in_readout(
+            ui,
+            positions,
+            &mut value,
+            spec,
+            true,
+            Vec2::new(well_w, WELL.y),
+            10.0,
+        );
+    } else {
+        compact_dial(ui, positions, &mut value, spec, true, well_w);
+    }
     if value != before {
         knob.set(chain, value as f32);
     }
@@ -841,6 +965,78 @@ fn draw_deep_tape_speed(
     );
 }
 
+fn paint_hardware_telemetry_rows(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    rows: &[(&'static str, f32, &'static str)],
+) {
+    let row_h = 24.0;
+    let display = Rect::from_min_max(
+        Pos2::new(rect.left() + 12.0, rect.top() + 128.0),
+        Pos2::new(
+            rect.right() - 12.0,
+            rect.top() + 128.0 + rows.len() as f32 * row_h + 4.0,
+        ),
+    );
+    let radius = super::super::hardware::display::WELL_RADIUS;
+    super::super::hardware::display::recess(ui.painter(), display, radius);
+    let label_font = FontId::new(11.0, theme::print_family());
+    let value_font = FontId::new(11.0, theme::value_family());
+    for (index, &(label, value, unit)) in rows.iter().enumerate() {
+        let top = display.top() + 2.0 + index as f32 * row_h;
+        if index > 0 {
+            ui.painter().line_segment(
+                [
+                    Pos2::new(display.left() + 6.0, top),
+                    Pos2::new(display.right() - 6.0, top),
+                ],
+                Stroke::new(1.0_f32, Color32::from_white_alpha(18)),
+            );
+        }
+        let y = top + row_h * 0.5;
+        ui.painter().text(
+            Pos2::new(display.left() + 8.0, y),
+            Align2::LEFT_CENTER,
+            label,
+            label_font.clone(),
+            theme::HARDWARE_LEGEND.gamma_multiply(0.84),
+        );
+        let text = format_telemetry(label, value, unit);
+        let hot = unit == "dBTP" && value > OVER_DBTP;
+        ui.painter().text(
+            Pos2::new(display.right() - 8.0, y),
+            Align2::RIGHT_CENTER,
+            &text,
+            value_font.clone(),
+            if hot {
+                theme::HARDWARE_CORAL
+            } else {
+                theme::HARDWARE_VALUE
+            },
+        );
+        let row_rect = Rect::from_min_size(
+            Pos2::new(display.left(), top),
+            Vec2::new(display.width(), row_h),
+        );
+        name_telemetry_readout(ui, row_rect, label, &text);
+    }
+    super::super::hardware::display::glass(ui, display, radius);
+}
+
+fn name_telemetry_readout(ui: &egui::Ui, row_rect: Rect, label: &str, text: &str) {
+    let readout = ui.interact(
+        row_rect,
+        ui.id().with(("deep-meter", label)),
+        Sense::hover(),
+    );
+    named(
+        &readout,
+        egui::WidgetType::Label,
+        &format!("{label}: {text}"),
+    );
+    readout.hover_hint(telemetry_hint(label));
+}
+
 fn telemetry_column(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -857,14 +1053,18 @@ fn telemetry_column(
     );
     trim_dial(
         ui,
-        [56.0, 92.0, 114.0].map(|y| Pos2::new(rect.center().x, rect.top() + y)),
+        [54.0, 94.0, 115.0].map(|y| Pos2::new(rect.center().x, rect.top() + y)),
         chain,
         "Deep edit Trim",
     );
-    let rows = telemetry_rows(kind, metering);
-    for (index, (label, value, unit)) in rows.enumerate() {
-        let y = rect.top() + 140.0 + index as f32 * 24.0;
-        telemetry_readout(ui, rect, y, label, value, unit);
+    let rows: Vec<_> = telemetry_rows(kind, metering).collect();
+    if theme::hardware() {
+        paint_hardware_telemetry_rows(ui, rect, &rows);
+    } else {
+        for (index, (label, value, unit)) in rows.into_iter().enumerate() {
+            let y = rect.top() + 140.0 + index as f32 * 24.0;
+            telemetry_readout(ui, rect, y, label, value, unit);
+        }
     }
     let over = Rect::from_min_size(
         Pos2::new(rect.left() + 14.0, rect.bottom() - 34.0),
@@ -880,6 +1080,17 @@ fn telemetry_column(
         &mut lamps,
         roles().legend,
     );
+    let (hint_font, hint_color) = if theme::hardware() {
+        (
+            FontId::new(9.5, theme::print_family()),
+            theme::HARDWARE_LEGEND.gamma_multiply(0.72),
+        )
+    } else {
+        (
+            FontId::proportional(9.5),
+            roles().legend.gamma_multiply(0.65),
+        )
+    };
     ui.painter().text(
         over.right_center() - Vec2::new(8.0, 0.0),
         Align2::RIGHT_CENTER,
@@ -888,8 +1099,8 @@ fn telemetry_column(
         } else {
             "Clear"
         },
-        FontId::proportional(9.5),
-        roles().legend.gamma_multiply(0.65),
+        hint_font,
+        hint_color,
     );
     lamps.store(ui.ctx());
 }
@@ -977,17 +1188,12 @@ fn telemetry_readout(ui: &egui::Ui, column: Rect, y: f32, label: &str, value: f3
             roles().legend
         },
     );
-    let readout = ui.interact(
+    name_telemetry_readout(
+        ui,
         Rect::from_min_max(Pos2::new(pos.x, well.top()), well.max),
-        ui.id().with(("deep-meter", label)),
-        Sense::hover(),
+        label,
+        &text,
     );
-    named(
-        &readout,
-        egui::WidgetType::Label,
-        &format!("{label}: {text}"),
-    );
-    readout.hover_hint(telemetry_hint(label));
 }
 
 fn pedal_telemetry_row(

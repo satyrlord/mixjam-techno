@@ -15,6 +15,8 @@ pub(in super::super) struct Knob {
     /// Turns the pointer through 270 degrees from lower left.
     pub(in super::super) fraction: f32,
     pub(in super::super) enabled: bool,
+    /// Painted onto a light enamel face (uses dark scale ticks instead of light print).
+    pub(in super::super) on_light: bool,
     /// The widget, which keeps its grain variant.
     pub(in super::super) id: egui::Id,
     /// A pedal or unit can set its own cap and pointer colors.
@@ -139,8 +141,15 @@ pub(in super::super) fn paint(painter: &egui::Painter, knob: &Knob) {
     let min = ((knob.center.to_vec2() * pixels - half).round() / pixels).to_pos2();
     let rect = Rect::from_min_size(min, half * 2.0 / pixels);
     let center = rect.center();
+    let reach = (knob.diameter / 2.0 + 8.0).max(rect.width() * 0.5);
+    if !painter
+        .clip_rect()
+        .intersects(Rect::from_center_size(center, Vec2::splat(reach * 2.0)))
+    {
+        return;
+    }
     let fade = if knob.enabled { 1.0 } else { FADED };
-    paint_scale(painter, center, knob.diameter, fade);
+    paint_scale(painter, center, knob.diameter, knob.on_light, fade);
     let diameter = knob.diameter;
     let body = Key {
         part: "knob-body",
@@ -168,9 +177,14 @@ pub(in super::super) fn paint(painter: &egui::Painter, knob: &Knob) {
 
 /// The printed scale around the skirt. The marks at both stops and at the
 /// center are longer and brighter.
-fn paint_scale(painter: &egui::Painter, center: Pos2, diameter: f32, fade: f32) {
+fn paint_scale(painter: &egui::Painter, center: Pos2, diameter: f32, on_light: bool, fade: f32) {
     let count = tick_count(diameter);
     let radius = diameter / 2.0;
+    let base = if on_light {
+        DARK_PAINT
+    } else {
+        HARDWARE_LEGEND
+    };
     for index in 0..count {
         let along = direction(index as f32 / (count - 1) as f32);
         let major = index == 0 || index == count - 1 || index == count / 2;
@@ -180,7 +194,7 @@ fn paint_scale(painter: &egui::Painter, center: Pos2, diameter: f32, fade: f32) 
                 center + along * (radius + 3.2),
                 center + along * (radius + length),
             ],
-            Stroke::new(1.0_f32, HARDWARE_LEGEND.gamma_multiply(strength * fade)),
+            Stroke::new(1.0_f32, base.gamma_multiply(strength * fade)),
         );
     }
 }

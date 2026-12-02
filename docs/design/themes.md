@@ -37,8 +37,6 @@ tooltips. Radii are half the shared values, up to 4 points. Dials are flat.
 They have a dark face, a pointer, and a 270-degree value arc in the tool accent
 (ink on light surfaces) in place of tick marks. Faders have a flat 24 by
 16-point cap.
-Pedals and FX units use matte per-unit color motifs and scoped knob caps with
-crisp ink edges.
 Clips are tight tabs.
 
 The tool windows, the boards, the Mixer, and the transport of Studio can have a
@@ -47,6 +45,9 @@ hardware material:
 - coated graphite metal panels with a fine grain,
 - spun or coated knobs with a pointer, machined faders, and backlit keys,
 - recessed displays with a bezel and faint glass.
+
+Mastering pedals and populated FX units use shaded enamel in their own colors,
+with knob caps and printed motifs specific to each unit.
 
 A surface without its hardware material stays flat, as this section describes.
 The arrangement, the Sounds panel, and the Inspector always stay flat, as a

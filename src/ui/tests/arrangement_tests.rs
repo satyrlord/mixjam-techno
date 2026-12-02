@@ -590,6 +590,43 @@ fn arrangement_frame_time() {
     }
 }
 
+/// Steady-state release frame time (paint + tessellation) with both the
+/// Mixer board and Track 1 EQ window open on the long 64-track song.
+#[test]
+#[ignore = "a timing measurement, not a check"]
+fn mixer_and_eq_frame_time() {
+    use mixjam_techno::application::options::LaneHeight;
+    let context = egui::Context::default();
+    configure_style(&context);
+    let root = crate::test_folder::TestFolder::new("mixjam-mixer-eq-bench");
+    let mut app = long_song_fixture(LaneHeight::Px30, &root);
+    app.boards.module = BottomModule::Mixer;
+    app.eq_track = Some(0);
+    let mut times = Vec::new();
+    for index in 0..150 {
+        let started = std::time::Instant::now();
+        let pos = Pos2::new(600.0 + (index % 40) as f32 * 7.0, 400.0);
+        let output = frame(
+            &context,
+            &mut app,
+            vec![egui::Event::PointerMoved(pos)],
+            egui::Modifiers::NONE,
+        );
+        let primitives = context.tessellate(output.shapes, output.pixels_per_point);
+        std::hint::black_box(primitives);
+        if index >= 30 {
+            times.push(started.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+    times.sort_by(f64::total_cmp);
+    eprintln!(
+        "mixer+eq studio: median {:.3} ms, p95 {:.3} ms, max {:.3} ms",
+        times[times.len() / 2],
+        times[times.len() * 95 / 100],
+        times[times.len() - 1]
+    );
+}
+
 #[test]
 fn the_lane_header_names_each_lane_and_its_pan_sets_the_track_pan() {
     let (ctx, mut app) = fixture();

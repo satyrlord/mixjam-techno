@@ -891,7 +891,7 @@ capture all views.
 | --- | --- | --- | --- | --- |
 | S1 | Window shell: header, collapse, resize, focus, modal names | T1 to T6, U1 to U7, D2 to D6 | `src/ui/dialog.rs` | [Windows](design/layout.md#windows), [shared shell](design/components-boards.md#shared-shell-and-controls) |
 | S2 | Shared controls: buttons, header icons, rotaries, sliders, value fields, switches, footer status text | All screens | `src/ui/controls.rs`, `src/ui/controls/` | [shared controls](design/components-boards.md#shared-shell-and-controls) |
-| S3 | Studio hardware painters: panels, knobs, keys, faders, lamps, displays | M1, B1, B4.1, B4.2, T1, T2, T4 in Studio | `src/ui/hardware.rs`, `src/ui/hardware/` | [Overview](DESIGN.md#overview) |
+| S3 | Studio hardware painters: panels, knobs, keys, faders, lamps, displays | M1, B1 to B4.2, T1 to T6.4, U7, V1.1 in Studio | `src/ui/hardware.rs`, `src/ui/hardware/` | [Overview](DESIGN.md#overview) |
 | S4 | Themes, materials, and grain | All screens | `src/ui/theme.rs`, `src/ui/grain.rs`, `src/ui/mixer/material.rs`, `src/ui/master/enclosure.rs` | [Themes](design/themes.md), [Colors](design/colors.md), [Typography](design/typography.md), [Elevation and shapes](design/elevation-and-shapes.md) |
 | S5 | Effect bays and response scopes | T3, B4.2 | `src/ui/effects_rack.rs` | [Effect Studio](design/components-tools.md#effect-studio) |
 | S6 | Brand mark and rail icons (prepared PNGs) | M1, M2 | `assets/` | [Visual assets](DEVELOPMENT.md#visual-assets) |

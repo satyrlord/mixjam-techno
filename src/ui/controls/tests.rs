@@ -247,7 +247,7 @@ fn spec() -> RotarySpec<'static> {
         decimals: 3,
         logarithmic: false,
         choices: &[],
-        size: DialSize::Legacy,
+        size: DialSize::Medium(36.0),
     }
 }
 
@@ -446,10 +446,12 @@ fn palette_lookup_uses_explicit_state_when_panel_fills_match() {
     assert_eq!(window_b, Some(Palette::Indigo));
 }
 
-const DIAL_SIZES: [DialSize; 6] = [
+const DIAL_SIZES: [DialSize; 8] = [
     DialSize::Large(44.0),
     DialSize::Large(40.0),
-    DialSize::Legacy,
+    DialSize::Medium(36.0),
+    DialSize::Medium(34.0),
+    DialSize::Medium(32.0),
     DialSize::Medium(30.0),
     DialSize::Medium(28.0),
     DialSize::Small(16.0),
@@ -567,34 +569,6 @@ fn every_dial_size_has_the_same_drag_travel() {
             "{size:?}: 150pt drag gave {value}"
         );
     }
-}
-
-#[test]
-fn legacy_dials_do_not_change() {
-    assert_eq!(DialSize::default(), DialSize::Legacy);
-    assert_eq!(DialSize::Legacy.diameter(), 36.0);
-    assert_eq!(DialSize::Legacy.radius(), 18.0);
-    assert_eq!(DialSize::Legacy.hit_side(), 44.0);
-    let center = Pos2::new(80.0, 80.0);
-    let expected_rect = Rect::from_center_size(center, Vec2::splat(44.0));
-    for theme in theme::Theme::ALL {
-        theme::paint_as(theme);
-        let ctx = egui::Context::default();
-        let mut value = 0.5;
-        let (output, rect) = run_rotary_frame(&ctx, DialSize::Legacy, false, &mut value, vec![]);
-        assert_eq!(rect, expected_rect, "{theme:?}");
-        let extent = painted_dial_extent(&output, center);
-        let expected_extent = if theme == theme::Theme::Studio {
-            16.0
-        } else {
-            18.0
-        };
-        assert!(
-            (extent - expected_extent).abs() < 0.6,
-            "{theme:?}: legacy dial reach {extent} != {expected_extent}"
-        );
-    }
-    theme::paint_as(theme::Theme::Studio);
 }
 
 #[test]

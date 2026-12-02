@@ -232,10 +232,8 @@ fn board_content(
     );
     paint_board_frame(panel.painter(), bounds, input, output);
     let mut lamps = Lamps::load(panel.ctx());
-    theme::without_hardware(|| {
-        input_unit(&mut panel, input, draft, metering, &mut lamps);
-        output_unit(&mut panel, output, metering, &mut lamps);
-    });
+    input_unit(&mut panel, input, draft, metering, &mut lamps);
+    output_unit(&mut panel, output, metering, &mut lamps);
     lamps.store(panel.ctx());
 
     let viewport = Rect::from_min_max(
@@ -307,8 +305,7 @@ fn pedal_row(
         let (content, _) = ui.allocate_exact_size(Vec2::new(row_width, ROW_HEIGHT), Sense::hover());
         let pedals = positioned_pedals(content, &chain.order, &lefts);
         draw_patch_cables(ui, content, &pedals);
-        let (open_deep_edit, drag) =
-            theme::without_hardware(|| draw_pedals(ui, draft, &pedals, metering));
+        let (open_deep_edit, drag) = draw_pedals(ui, draft, &pedals, metering);
         if let Some(drag) = drag {
             apply_pedal_drag(ui, viewport, &pedals, drag, draft);
         }
@@ -559,12 +556,11 @@ fn strip(
         );
         let on = chain.is_on(*kind);
         let label = format!("Show {}", name(*kind));
-        let response = theme::without_hardware(|| signal_chip(ui, chip, *kind, on, false, &label))
-            .hover_hint(format!(
-                "{}: {}. Click to show the pedal. Double-click to open Mastering deep edit.",
-                name(*kind),
-                if on { "on" } else { "off" }
-            ));
+        let response = signal_chip(ui, chip, *kind, on, false, &label).hover_hint(format!(
+            "{}: {}. Click to show the pedal. Double-click to open Mastering deep edit.",
+            name(*kind),
+            if on { "on" } else { "off" }
+        ));
         if response.clicked() {
             chosen = Some(StripClick {
                 kind: *kind,

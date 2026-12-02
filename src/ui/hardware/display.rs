@@ -21,8 +21,13 @@ const SHADOW_FADE: f32 = 3.0;
 const SHADOW_DEPTH: f32 = 12.0;
 /// The tint of the glass: the lamp, a little cool.
 const GLASS: [f32; 3] = [235.0, 242.0, 255.0];
-/// Mesh steps of the glass, in points.
-const GLASS_STEP: f32 = 3.0;
+/// Mesh steps of the glass, in points (clamped so vertex counts stay small
+/// while smooth vertex interpolation preserves the sheen and slant band).
+const GLASS_STEP: f32 = 16.0;
+const GLASS_MIN_COLUMNS: u32 = 12;
+const GLASS_MAX_COLUMNS: u32 = 32;
+const GLASS_MIN_ROWS: usize = 4;
+const GLASS_MAX_ROWS: usize = 10;
 
 /// A value window in the panel: the recess, then glass over what the caller
 /// draws in it.
@@ -56,7 +61,7 @@ pub(in super::super) fn glass(ui: &egui::Ui, rect: Rect, radius: f32) {
     let parent = ui.layer_id();
     let layer = egui::LayerId::new(parent.order, parent.id.with("hardware-glass"));
     ui.ctx().set_sublayer(parent, layer);
-    let painter = ui.ctx().layer_painter(layer).with_clip_rect(ui.clip_rect());
+    let painter = ui.painter().clone().with_layer_id(layer);
     paint_glass(&painter, rect, radius);
 }
 
@@ -98,8 +103,8 @@ fn paint_cut(painter: &egui::Painter, face: Rect, radius: f32) {
 fn paint_shadow(painter: &egui::Painter, face: Rect, radius: f32) {
     let depth = SHADOW_DEPTH.min(face.height());
     let band = Rect::from_min_max(face.min, Pos2::new(face.right(), face.top() + depth));
-    // Rows a point apart; the outline of the face sets their ends.
-    let rows = pool_rows(band, radius, depth.ceil() as usize);
+    // Sample rows across the exponential decay; vertex colors blend between them.
+    let rows = pool_rows(band, radius, 6);
     painter.add(rounded_mesh(face, radius, &rows, 1, |point| {
         let below = (point.y - face.top()).max(0.0);
         Color32::from_black_alpha((140.0 * (-below / SHADOW_FADE).exp()).round() as u8)
@@ -109,8 +114,11 @@ fn paint_shadow(painter: &egui::Painter, face: Rect, radius: f32) {
 /// The glass: a faint sheen on the top half, and one slanted reflection of
 /// the lamp near the left.
 fn paint_glass(painter: &egui::Painter, rect: Rect, radius: f32) {
-    let rows = pool_rows(rect, radius, (rect.height() / GLASS_STEP).ceil() as usize);
-    let columns = (rect.width() / GLASS_STEP).ceil().max(1.0) as u32;
+    let middle_rows =
+        ((rect.height() / GLASS_STEP).ceil() as usize).clamp(GLASS_MIN_ROWS, GLASS_MAX_ROWS);
+    let rows = pool_rows(rect, radius, middle_rows);
+    let columns =
+        ((rect.width() / GLASS_STEP).ceil() as u32).clamp(GLASS_MIN_COLUMNS, GLASS_MAX_COLUMNS);
     painter.add(rounded_mesh(rect, radius, &rows, columns, |point| {
         let share = glass_share(rect, point);
         let [red, green, blue] = GLASS.map(|level| (level * share).round() as u8);

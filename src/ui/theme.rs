@@ -990,6 +990,7 @@ pub(super) fn dial(painter: &egui::Painter, face: &DialFace) {
             diameter: face.radius * 2.0,
             fraction: face.fraction,
             enabled: face.enabled,
+            on_light: face.on_light,
             id: face.id,
             style: current_knob_style(),
         };

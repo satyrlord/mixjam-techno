@@ -24,10 +24,18 @@ pub(super) fn pedal(
     paint_motif_enclosure(ui, rect, motif, on, kind as u64 + 1);
     card_header(ui, rect, kind, ink, on);
     for y in [HEADER + 1.0, FOOTER_TOP - 1.0] {
-        ui.painter().line_segment(
-            [at(10.0, y), at(rect.width() - 10.0, y)],
-            Stroke::new(1.0_f32, ink.gamma_multiply(0.28)),
-        );
+        if theme::hardware() {
+            super::super::hardware::panel::groove_h(
+                ui.painter(),
+                (rect.left() + 10.0)..=(rect.right() - 10.0),
+                rect.top() + y,
+            );
+        } else {
+            ui.painter().line_segment(
+                [at(10.0, y), at(rect.width() - 10.0, y)],
+                Stroke::new(1.0_f32, ink.gamma_multiply(0.28)),
+            );
+        }
     }
 
     let mut open_deep_edit = card_edit_button(ui, rect, kind);
@@ -42,7 +50,7 @@ pub(super) fn pedal(
     ui.scope(|ui| {
         ui.visuals_mut().dark_mode = !motif.light_face;
         if kind == PedalKind::BoosterEq {
-            open_deep_edit |= booster_eq_preview(ui, rect, chain, on);
+            open_deep_edit |= booster_eq_preview(ui, rect, chain);
         } else {
             theme::with_knob_style(motif.knob, || {
                 card_hero_dials(ui, rect, chain, kind, on, has_meter);
@@ -53,6 +61,14 @@ pub(super) fn pedal(
     PedalCardOutcome {
         moved_to,
         open_deep_edit,
+    }
+}
+
+fn pedal_font(size: f32) -> FontId {
+    if theme::hardware() {
+        FontId::new(size, theme::print_family())
+    } else {
+        FontId::proportional(size)
     }
 }
 
@@ -67,7 +83,7 @@ fn card_header(ui: &egui::Ui, rect: Rect, kind: PedalKind, ink: Color32, on: boo
             rect.min + Vec2::new(PEDAL_PADDING, 11.0),
             Align2::LEFT_CENTER,
             "Booster",
-            FontId::proportional(8.5),
+            pedal_font(8.5),
             ink,
         );
     }
@@ -76,7 +92,7 @@ fn card_header(ui: &egui::Ui, rect: Rect, kind: PedalKind, ink: Color32, on: boo
         .into_iter()
         .find(|s| {
             ui.painter()
-                .layout_no_wrap(label.into(), FontId::proportional(*s), ink)
+                .layout_no_wrap(label.into(), pedal_font(*s), ink)
                 .size()
                 .x
                 <= room
@@ -86,7 +102,7 @@ fn card_header(ui: &egui::Ui, rect: Rect, kind: PedalKind, ink: Color32, on: boo
         rect.min + Vec2::new(PEDAL_PADDING, if booster { 24.5 } else { 18.5 }),
         Align2::LEFT_CENTER,
         label,
-        FontId::proportional(size),
+        pedal_font(size),
         ink,
     );
     lamp(ui, rect.min + Vec2::new(rect.width() - 16.0, 18.5), on);
@@ -98,14 +114,24 @@ fn card_edit_button(ui: &mut egui::Ui, rect: Rect, kind: PedalKind) -> bool {
         Vec2::new(38.0, 20.0),
     );
     let label = format!("Edit {}", name(kind));
-    let resp = controls::button_at(ui, btn, &label, "", controls::ButtonRole::Secondary, true);
-    ui.painter().text(
-        btn.center() + Vec2::new(0.0, -0.5),
-        Align2::CENTER_CENTER,
-        "Edit",
-        FontId::proportional(10.5),
-        roles().legend,
+    let hardware = theme::hardware();
+    let resp = controls::button_at(
+        ui,
+        btn,
+        &label,
+        if hardware { "Edit" } else { "" },
+        controls::ButtonRole::Secondary,
+        true,
     );
+    if !hardware {
+        ui.painter().text(
+            btn.center() + Vec2::new(0.0, -0.5),
+            Align2::CENTER_CENTER,
+            "Edit",
+            FontId::proportional(10.5),
+            roles().legend,
+        );
+    }
     reveal(name_control(resp, &label))
         .hover_hint(format!(
             "Open {} in Mastering deep edit to inspect curves and edit all parameters.",
@@ -151,6 +177,16 @@ fn card_reduction(kind: PedalKind, on: bool, metering: &Metering) -> f32 {
     }
 }
 
+fn card_dial_size(count: usize, slot: usize) -> controls::DialSize {
+    if count == 1 {
+        controls::DialSize::Large(40.0)
+    } else if slot == 0 {
+        controls::DialSize::Medium(34.0)
+    } else {
+        controls::DialSize::Medium(30.0)
+    }
+}
+
 /// Paint the 15/30 ips tape-speed dial on both lower cards and Mastering Deep Edit.
 /// A `compact_well` width gives it the compact face of the Deep Edit grid.
 pub(super) fn tape_speed_dial(
@@ -175,13 +211,62 @@ pub(super) fn tape_speed_dial(
         },
         format: Format::Speed,
         choices: &[15.0, 30.0],
-        size: controls::DialSize::Legacy,
+        size: if compact_well.is_some() {
+            controls::DialSize::Medium(28.0)
+        } else {
+            controls::DialSize::Medium(30.0)
+        },
     };
     match compact_well {
+        Some(well) if theme::hardware() => {
+            dial_in_readout(
+                ui,
+                positions,
+                &mut speed,
+                spec,
+                on,
+                Vec2::new(well, WELL.y),
+                10.0,
+            );
+        }
         Some(well) => compact_dial(ui, positions, &mut speed, spec, on, well),
+        None if theme::hardware() => {
+            dial_in_readout(ui, positions, &mut speed, spec, on, WELL, 11.5)
+        }
         None => dial(ui, positions, &mut speed, spec, on),
     }
     chain.tape.speed = if speed < 22.5 { 15 } else { 30 };
+}
+
+fn draw_card_dial(
+    ui: &mut egui::Ui,
+    positions: [Pos2; 3],
+    chain: &mut MasterChain,
+    knob: Knob,
+    size: controls::DialSize,
+    on: bool,
+    hardware: bool,
+) {
+    let (label, name, hint, format) = face(knob);
+    let before = decimal(knob.get(chain));
+    let mut value = before;
+    let spec = Dial {
+        name: &name,
+        label: &label,
+        hint,
+        range: knob.range(),
+        format,
+        choices: &[],
+        size,
+    };
+    if hardware {
+        dial_in_readout(ui, positions, &mut value, spec, on, WELL, 11.5);
+    } else {
+        dial(ui, positions, &mut value, spec, on);
+    }
+    if value != before {
+        knob.set(chain, value as f32);
+    }
 }
 
 fn card_hero_dials(
@@ -206,41 +291,54 @@ fn card_hero_dials(
             rect.min + Vec2::new(x, label_y),
         ]
     };
+    let hardware = theme::hardware();
+    let readout_strip = hardware.then(|| {
+        let strip = Rect::from_min_max(cell(0)[1] - WELL / 2.0, cell(count - 1)[1] + WELL / 2.0);
+        super::super::hardware::display::recess(
+            ui.painter(),
+            strip,
+            super::super::hardware::display::WELL_RADIUS,
+        );
+        strip
+    });
     for (slot, knob) in knobs.iter().enumerate() {
-        let (label, name, hint, format) = face(*knob);
-        let before = decimal(knob.get(chain));
-        let mut value = before;
-        dial(
+        draw_card_dial(
             ui,
             cell(slot),
-            &mut value,
-            Dial {
-                name: &name,
-                label: &label,
-                hint,
-                range: knob.range(),
-                format,
-                choices: &[],
-                size: controls::DialSize::Legacy,
-            },
+            chain,
+            *knob,
+            card_dial_size(count, slot),
             on,
+            hardware,
         );
-        if value != before {
-            knob.set(chain, value as f32);
-        }
     }
     if kind == PedalKind::Tape {
         tape_speed_dial(ui, cell(1), chain, "Tape speed", on, None);
     }
+    if let Some(strip) = readout_strip {
+        super::super::hardware::display::glass(
+            ui,
+            strip,
+            super::super::hardware::display::WELL_RADIUS,
+        );
+    }
 }
 
-fn booster_eq_preview(ui: &mut egui::Ui, rect: Rect, chain: &MasterChain, on: bool) -> bool {
+fn booster_eq_preview(ui: &mut egui::Ui, rect: Rect, chain: &MasterChain) -> bool {
     let box_rect = Rect::from_min_max(
         rect.min + Vec2::new(14.0, HEADER + 10.0),
         rect.min + Vec2::new(rect.width() - 14.0, FOOTER_TOP - 28.0),
     );
     controls::well(ui, box_rect);
-    let accent = if on {
+    let hardware = theme::hardware();
+    let active = chain.runs(PedalKind::BoosterEq);
+    let accent = if hardware {
+        if active {
+            theme::HARDWARE_LIT
+        } else {
+            Color32::from_white_alpha(110)
+        }
+    } else if chain.is_on(PedalKind::BoosterEq) {
         family_accent(PedalKind::BoosterEq)
     } else {
         roles().legend.gamma_multiply(0.45)
@@ -267,13 +365,17 @@ fn booster_eq_preview(ui: &mut egui::Ui, rect: Rect, chain: &MasterChain, on: bo
             )
         })
         .collect();
-    ui.painter()
-        .add(egui::Shape::line(points, Stroke::new(2.0_f32, accent)));
+    if hardware && active {
+        super::super::hardware::display::trace(ui.painter(), points, accent);
+    } else {
+        ui.painter()
+            .add(egui::Shape::line(points, Stroke::new(2.0_f32, accent)));
+    }
     ui.painter().text(
         rect.min + Vec2::new(rect.width() / 2.0, FOOTER_TOP - 14.0),
         Align2::CENTER_CENTER,
         "10-band graphic EQ",
-        FontId::proportional(10.5),
+        pedal_font(10.5),
         master_motif(PedalKind::BoosterEq)
             .face_ink()
             .gamma_multiply(0.85),
@@ -395,14 +497,19 @@ fn follow_move(
 
 fn pedal_power(ui: &mut egui::Ui, rect: Rect, chain: &mut MasterChain, kind: PedalKind, on: bool) {
     let mut switch = on;
+    let (width, label) = if theme::hardware() {
+        (48.0, "On")
+    } else {
+        (30.0, "")
+    };
     let response = controls::instrument::bat_toggle(
         ui,
         Rect::from_center_size(
             Pos2::new(rect.center().x, rect.top() + FOOTER_TOP + 16.0),
-            Vec2::new(30.0, 22.0),
+            Vec2::new(width, 22.0),
         ),
         name(kind),
-        "",
+        label,
         &mut switch,
         "A pedal that is off keeps its settings and passes the signal on.",
         false,
@@ -439,22 +546,28 @@ fn reduction_meter(
     steps: &[f32; 6],
     ink: Color32,
 ) {
+    let hardware = theme::hardware();
     let first = center.x - 2.5 * 14.0 + 10.0;
     ui.painter().text(
         Pos2::new(first - 22.0, center.y),
         Align2::CENTER_CENTER,
         "GR",
-        FontId::proportional(10.0),
+        pedal_font(10.0),
         ink,
     );
     for (index, step) in steps.iter().enumerate() {
-        led(
-            ui,
-            Pos2::new(first + index as f32 * 14.0, center.y),
-            4.0,
-            reduction >= *step,
-            roles().lamp_warn,
-        );
+        let pos = Pos2::new(first + index as f32 * 14.0, center.y);
+        if hardware {
+            super::super::hardware::key::led(
+                ui.painter(),
+                pos,
+                3.8,
+                super::super::hardware::key::Lit::Amber,
+                reduction >= *step,
+            );
+        } else {
+            led(ui, pos, 4.0, reduction >= *step, roles().lamp_warn);
+        }
     }
     let response = ui.interact(
         Rect::from_center_size(center + Vec2::new(-6.0, 0.0), Vec2::new(112.0, 14.0)),
@@ -476,17 +589,34 @@ fn reduction_meter(
 fn multiband_reduction_strip(ui: &egui::Ui, center: Pos2, bands: [f32; 3]) {
     let strip = Rect::from_center_size(center, Vec2::new(164.0, 14.0));
     controls::well(ui, strip);
+    let hardware = theme::hardware();
     let slot_w = (strip.width() - 8.0) / 3.0;
-    let warn = roles().lamp_warn;
-    let track_bg = roles().well_edge.gamma_multiply(0.35);
+    let warn = if hardware {
+        theme::HARDWARE_AMBER
+    } else {
+        roles().lamp_warn
+    };
+    let track_bg = if hardware {
+        Color32::from_white_alpha(20)
+    } else {
+        roles().well_edge.gamma_multiply(0.35)
+    };
+    let (letter_font, letter_ink) = if hardware {
+        (
+            FontId::new(8.5, theme::value_family()),
+            theme::HARDWARE_LEGEND,
+        )
+    } else {
+        (FontId::proportional(8.5), roles().legend)
+    };
     for (idx, (letter, db)) in ["L", "M", "H"].into_iter().zip(bands).enumerate() {
         let x0 = strip.left() + 4.0 + idx as f32 * slot_w;
         ui.painter().text(
             Pos2::new(x0 + 5.0, center.y),
             Align2::CENTER_CENTER,
             letter,
-            FontId::proportional(8.5),
-            roles().legend,
+            letter_font.clone(),
+            letter_ink,
         );
         let track = Rect::from_center_size(
             Pos2::new(x0 + 11.0 + (slot_w - 13.0) * 0.5, center.y),

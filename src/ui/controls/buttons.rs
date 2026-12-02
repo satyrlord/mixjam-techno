@@ -520,6 +520,17 @@ pub(crate) fn toggle_at(
     label: &str,
     value: &mut bool,
 ) -> Response {
+    toggle_at_named(ui, rect, key, label, label, value)
+}
+
+pub(super) fn toggle_at_named(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    key: &str,
+    label: &str,
+    name: &str,
+    value: &mut bool,
+) -> Response {
     let enabled = ui.is_enabled();
     let mut response = ui.interact(rect, ui.id().with(key), Sense::click());
     if response.clicked() {
@@ -533,12 +544,7 @@ pub(crate) fn toggle_at(
         focus(ui, &response);
     }
     response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::Checkbox,
-            response.enabled(),
-            *value,
-            label,
-        )
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, response.enabled(), *value, name)
     });
     response
 }

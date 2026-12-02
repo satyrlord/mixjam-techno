@@ -183,7 +183,7 @@ Keep accessible names, numeric values, ranges, selected states, and keyboard
 actions.
 
 Dials have up to three sizes by importance: large (40 to 44 points) for the
-main values of a bay, medium (28 to 30 points), and small (16 points) for trims
+main values of a bay, medium (28 to 36 points), and small (16 points) for trims
 and Mixer sends. The sizes are the same in all themes.
 
 Rotaries share 150 logical points of drag travel for the full range, at every

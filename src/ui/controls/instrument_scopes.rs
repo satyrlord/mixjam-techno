@@ -1,9 +1,9 @@
 //! Master Deep Edit oscilloscope views: GR history, 3-band GR, log-frequency EQ response,
 //! and rotated M/S stereo vectorscope with phase correlation meter.
 use super::{
-    Align2, Color32, FontId, Material, Pos2, Rect, Stroke, Vec2, draw_glow_trace,
-    draw_horiz_fractions, draw_scope_chrome, draw_scope_status, egui, hover_access_label,
-    reduction_text, roles, scope_value_font, theme,
+    Align2, Color32, FontId, Pos2, Rect, Stroke, Vec2, draw_glow_trace, draw_horiz_fractions,
+    draw_scope_chrome, draw_scope_status, egui, hover_access_label, reduction_text, roles,
+    scope_glow_active, scope_value_font, theme,
 };
 use super::{ScopeState, ScopeSurface};
 
@@ -123,7 +123,7 @@ pub(in super::super::super) fn gr_history_scope_state(
             painter,
             poly,
             line_color,
-            state.active && r.material != Material::Flat,
+            scope_glow_active(state.active, r.material),
         );
     }
     let summary = if state.active {
@@ -321,7 +321,7 @@ pub(in super::super::super) fn eq_response_scope_state(
             painter,
             poly,
             line_color,
-            state.active && r.material != Material::Flat,
+            scope_glow_active(state.active, r.material),
         );
     }
     let summary = paint_eq_summary(painter, rect, curve_db, state);
@@ -509,7 +509,7 @@ pub(in super::super::super) fn stereo_vectorscope(
         trace,
         grid,
         r.legend,
-        r.material != Material::Flat,
+        scope_glow_active(true, r.material),
     );
     draw_correlation_bar(
         painter,

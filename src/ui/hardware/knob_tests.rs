@@ -9,7 +9,7 @@ use super::texture::VARIANTS;
 use eframe::egui::{self, Color32, Pos2, Vec2};
 
 /// Every knob diameter that the tools use, in points.
-const DIAMETERS: [f32; 6] = [16.0, 28.0, 30.0, 36.0, 40.0, 44.0];
+const DIAMETERS: [f32; 8] = [16.0, 28.0, 30.0, 32.0, 34.0, 36.0, 40.0, 44.0];
 const PANEL: Color32 = Color32::from_rgb(47, 50, 54);
 
 fn luminance(color: Color32) -> f32 {
@@ -238,7 +238,7 @@ fn knob_sheet() {
         for (row, (_, style, enabled)) in styles.iter().enumerate() {
             for (column, diameter) in DIAMETERS.iter().enumerate() {
                 let center = Pos2::new(column as f32 + 0.5, row as f32 + 0.45) * CELL;
-                let fraction = [0.0, 0.25, 0.5, 0.75, 1.0, 0.62][column];
+                let fraction = column as f32 / (DIAMETERS.len() - 1) as f32;
                 with_knob_style(*style, || {
                     knob(painter, center, *diameter, fraction, *enabled)
                 });

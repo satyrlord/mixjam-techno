@@ -11,9 +11,11 @@ monitor shows it.
 ## Analyzer mode
 
 Analyzer mode adopts the active theme (`Studio`, `Aero`, or `Vintage`). It has a
-slim toolbar, the plot, and the advice panel. The panel is at the right, 240 to
-296 points wide. If the two have less than 760 points of width, the panel is
-below the plot.
+slim toolbar, the plot, and the advice panel. The Studio Analyzer toolbar uses
+a graphite panel with frosted keys and vertical grooves. The plot, advice
+panel, and Sample and Party modes keep their flat surfaces. The advice panel
+is 240 to 296 points wide at the right. When the plot and panel have less
+than 760 points of total width, the panel moves below the plot.
 
 - **Plot**: `20 Hz–20 kHz` log frequency axis, dB grid, filled average, labeled
   `Live` and `Max hold` traces, reference line, and hint markers below the

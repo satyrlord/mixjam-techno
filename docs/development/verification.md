@@ -147,6 +147,11 @@ Run it optimized with `cargo.ps1 -CargoArguments @('test','--release',
 '--locked','--lib','arrangement_frame_time','--','--ignored','--nocapture')`.
 The p95 frame time of each case must stay below 16.7 ms.
 
+The `mixer_and_eq_frame_time` measurement uses the same long song with the
+Mixer and Track 1 EQ open. It reports the median, p95, and maximum time to
+build and tessellate a frame. Run it with the same command and substitute
+`mixer_and_eq_frame_time` for `arrangement_frame_time`.
+
 A body that is taller than its window shows a scroll bar. A short dialog that
 blocks the window follows the height of its content. The captures do not verify
 screen readers or other accessibility, physical audio, or native file pickers.

@@ -89,23 +89,47 @@ fn input_level_text(live: bool, vu: f32, lit: [bool; 2]) -> String {
 }
 
 fn input_peaks(ui: &egui::Ui, center: Pos2, lit: [bool; 2]) {
+    let hardware = theme::hardware();
+    let (label_font, peak_font, ink) = if hardware {
+        (
+            FontId::new(10.0, theme::print_family()),
+            FontId::new(9.0, theme::print_family()),
+            theme::HARDWARE_LEGEND,
+        )
+    } else {
+        (
+            FontId::proportional(10.0),
+            FontId::proportional(9.0),
+            roles().legend,
+        )
+    };
     for (side, label) in ["L", "R"].into_iter().enumerate() {
-        let center = Pos2::new(center.x - 20.0 + 40.0 * side as f32, center.y);
-        led(ui, center, 3.8, lit[side], roles().lamp_peak);
+        let pos = Pos2::new(center.x - 20.0 + 40.0 * side as f32, center.y);
+        if hardware {
+            super::super::hardware::key::led(
+                ui.painter(),
+                pos,
+                3.5,
+                super::super::hardware::key::Lit::Coral,
+                lit[side],
+            );
+        } else {
+            led(ui, pos, 3.8, lit[side], roles().lamp_peak);
+        }
         ui.painter().text(
-            center + Vec2::new(if side == 0 { -11.0 } else { 11.0 }, 0.0),
+            pos + Vec2::new(if side == 0 { -11.0 } else { 11.0 }, 0.0),
             Align2::CENTER_CENTER,
             label,
-            FontId::proportional(10.0),
-            roles().legend,
+            label_font.clone(),
+            ink,
         );
     }
     ui.painter().text(
         center,
         Align2::CENTER_CENTER,
         "PEAK",
-        FontId::proportional(9.0),
-        roles().legend.gamma_multiply(0.75),
+        peak_font,
+        ink.gamma_multiply(0.75),
     );
 }
 
@@ -129,7 +153,7 @@ pub(super) fn trim_dial(
             range: Knob::Trim.range(),
             format,
             choices: &[],
-            size: controls::DialSize::Legacy,
+            size: controls::DialSize::Large(40.0),
         },
         true,
     );
@@ -173,12 +197,20 @@ pub(super) fn output_unit(ui: &mut egui::Ui, rect: Rect, metering: &Metering, la
 
 fn unit_face(ui: &egui::Ui, rect: Rect, title: &str) {
     controls::inset(ui, rect);
+    let (font, color) = if theme::hardware() {
+        (
+            FontId::new(12.5, theme::print_family()),
+            theme::HARDWARE_LEGEND,
+        )
+    } else {
+        (FontId::proportional(13.5), roles().legend)
+    };
     ui.painter().text(
         Pos2::new(rect.left() + 10.0, rect.top() + 16.0),
         Align2::LEFT_CENTER,
         title,
-        FontId::proportional(13.5),
-        roles().legend,
+        font,
+        color,
     );
 }
 
@@ -260,6 +292,79 @@ fn paint_over_lamp(ui: &egui::Ui, over: Rect, lit: bool, legend: Color32) {
     );
 }
 
+fn paint_hardware_output_readouts(ui: &egui::Ui, rect: Rect, rows: &[(&str, &str, f32, &str); 4]) {
+    let display = Rect::from_min_max(
+        Pos2::new(rect.left() + 22.0, rect.top() + 31.0),
+        Pos2::new(rect.right() - 8.0, rect.top() + 125.0),
+    );
+    let radius = super::super::hardware::display::WELL_RADIUS;
+    super::super::hardware::display::recess(ui.painter(), display, radius);
+    let row_h = display.height() / rows.len() as f32;
+    let label_font = FontId::new(10.5, theme::print_family());
+    let value_font = FontId::new(11.0, theme::value_family());
+    for (index, (short_label, _, value, _)) in rows.iter().enumerate() {
+        if index > 0 {
+            let line_y = display.top() + index as f32 * row_h;
+            ui.painter().line_segment(
+                [
+                    Pos2::new(display.left() + 6.0, line_y),
+                    Pos2::new(display.right() - 6.0, line_y),
+                ],
+                Stroke::new(1.0_f32, Color32::from_white_alpha(18)),
+            );
+        }
+        let y = display.top() + (index as f32 + 0.5) * row_h;
+        ui.painter().text(
+            Pos2::new(display.left() + 8.0, y),
+            Align2::LEFT_CENTER,
+            *short_label,
+            label_font.clone(),
+            theme::HARDWARE_LEGEND.gamma_multiply(0.82),
+        );
+        let hot = index == 3 && *value > OVER_DBTP;
+        ui.painter().text(
+            Pos2::new(display.right() - 8.0, y),
+            Align2::RIGHT_CENTER,
+            show_level(*value),
+            value_font.clone(),
+            if hot {
+                theme::HARDWARE_CORAL
+            } else {
+                theme::HARDWARE_VALUE
+            },
+        );
+    }
+    super::super::hardware::display::glass(ui, display, radius);
+}
+
+fn paint_classic_output_readouts(ui: &egui::Ui, rect: Rect, rows: &[(&str, &str, f32, &str); 4]) {
+    let compact_well = Vec2::new(56.0, 19.0);
+    for (index, (short_label, _, value, _)) in rows.iter().enumerate() {
+        let y = rect.top() + 42.0 + index as f32 * 24.0;
+        ui.painter().text(
+            Pos2::new(rect.left() + 26.0, y),
+            Align2::LEFT_CENTER,
+            *short_label,
+            FontId::proportional(11.0),
+            roles().legend,
+        );
+        let well = Rect::from_center_size(Pos2::new(rect.right() - 36.0, y), compact_well);
+        controls::well(ui, well);
+        let hot = index == 3 && *value > OVER_DBTP;
+        ui.painter().text(
+            well.center(),
+            Align2::CENTER_CENTER,
+            show_level(*value),
+            FontId::proportional(11.5),
+            if hot {
+                roles().lamp_peak
+            } else {
+                roles().legend
+            },
+        );
+    }
+}
+
 fn output_readouts(ui: &egui::Ui, rect: Rect, reading: &MeterReading, live: bool) {
     let rows: [(&str, &str, f32, &str); 4] = [
         (
@@ -285,30 +390,10 @@ fn output_readouts(ui: &egui::Ui, rect: Rect, reading: &MeterReading, live: bool
         ("Integ", "Integrated", reading.integrated, "LUFS"),
         ("Peak", "True peak", reading.true_peak_max, "dBTP"),
     ];
-    let compact_well = Vec2::new(56.0, 19.0);
-    for (index, (short_label, _, value, _)) in rows.iter().enumerate() {
-        let y = rect.top() + 42.0 + index as f32 * 24.0;
-        ui.painter().text(
-            Pos2::new(rect.left() + 26.0, y),
-            Align2::LEFT_CENTER,
-            *short_label,
-            FontId::proportional(11.0),
-            roles().legend,
-        );
-        let well = Rect::from_center_size(Pos2::new(rect.right() - 36.0, y), compact_well);
-        controls::well(ui, well);
-        let hot = index == 3 && *value > OVER_DBTP;
-        ui.painter().text(
-            well.center(),
-            Align2::CENTER_CENTER,
-            show_level(*value),
-            FontId::proportional(11.5),
-            if hot {
-                roles().lamp_peak
-            } else {
-                roles().legend
-            },
-        );
+    if theme::hardware() {
+        paint_hardware_output_readouts(ui, rect, &rows);
+    } else {
+        paint_classic_output_readouts(ui, rect, &rows);
     }
     let summary = rows
         .iter()
@@ -342,6 +427,7 @@ fn at(bar: Rect, low: f32, value: f32) -> f32 {
 
 fn loudness_bar(ui: &egui::Ui, loudness: Rect, reading: &MeterReading, live: bool) {
     bar(ui, loudness);
+    let hardware = theme::hardware();
     if live && reading.momentary.is_finite() {
         let fill = Rect::from_min_max(
             loudness.min + Vec2::new(2.0, 2.5),
@@ -350,22 +436,41 @@ fn loudness_bar(ui: &egui::Ui, loudness: Rect, reading: &MeterReading, live: boo
                 loudness.bottom() - 2.5,
             ),
         );
-        ui.painter()
-            .rect_filled(fill, 1.0, roles().legend.gamma_multiply(0.85));
+        let fill_color = if hardware {
+            theme::HARDWARE_VALUE.gamma_multiply(0.85)
+        } else {
+            roles().legend.gamma_multiply(0.85)
+        };
+        ui.painter().rect_filled(fill, 1.0, fill_color);
     }
     // The delivery band stays visible over the fill.
     let band = Rect::from_x_y_ranges(
         at(loudness, -36.0, -15.0)..=at(loudness, -36.0, -13.0),
         loudness.y_range(),
     );
-    ui.painter()
-        .rect_filled(band, 1.0, roles().lamp_good.gamma_multiply(0.55));
+    let target_color = if hardware {
+        theme::HARDWARE_LIT
+    } else {
+        roles().lamp_good
+    };
+    ui.painter().rect_filled(
+        band,
+        1.0,
+        target_color.gamma_multiply(if hardware { 0.45 } else { 0.55 }),
+    );
     ui.painter().rect_stroke(
         band,
         1.0,
-        Stroke::new(1.0_f32, roles().lamp_good),
+        Stroke::new(1.0_f32, target_color),
         egui::StrokeKind::Inside,
     );
+    if hardware {
+        super::super::hardware::display::glass(
+            ui,
+            loudness,
+            super::super::hardware::display::WELL_RADIUS,
+        );
+    }
     if live && reading.short_term.is_finite() {
         let x = at(loudness, -36.0, reading.short_term);
         ui.painter().add(egui::Shape::convex_polygon(
@@ -466,13 +571,26 @@ fn paint_strip_peak_readout(ui: &egui::Ui, readout: Rect, peak: &str, hot: bool,
 
 fn peak_bar(ui: &egui::Ui, peak: Rect, reading: &MeterReading, live: bool, labels: bool) {
     bar(ui, peak);
+    let hardware = theme::hardware();
+    let (fill_color, peak_color, limit_color) = if hardware {
+        (
+            theme::HARDWARE_VALUE.gamma_multiply(0.85),
+            theme::HARDWARE_LEGEND,
+            theme::HARDWARE_CORAL,
+        )
+    } else {
+        (
+            roles().legend.gamma_multiply(0.85),
+            roles().legend,
+            roles().lamp_peak,
+        )
+    };
     if live && reading.true_peak.is_finite() {
         let fill = Rect::from_min_max(
             peak.min + Vec2::new(2.0, 2.0),
             Pos2::new(at(peak, -24.0, reading.true_peak), peak.bottom() - 2.0),
         );
-        ui.painter()
-            .rect_filled(fill, 1.0, roles().legend.gamma_multiply(0.85));
+        ui.painter().rect_filled(fill, 1.0, fill_color);
     }
     if reading.true_peak_max.is_finite() {
         let x = at(peak, -24.0, reading.true_peak_max);
@@ -481,7 +599,7 @@ fn peak_bar(ui: &egui::Ui, peak: Rect, reading: &MeterReading, live: bool, label
                 Pos2::new(x, peak.top() + 1.0),
                 Pos2::new(x, peak.bottom() - 1.0),
             ],
-            Stroke::new(2.0_f32, roles().legend),
+            Stroke::new(2.0_f32, peak_color),
         );
     }
     let line = at(peak, -24.0, OVER_DBTP);
@@ -490,8 +608,15 @@ fn peak_bar(ui: &egui::Ui, peak: Rect, reading: &MeterReading, live: bool, label
             Pos2::new(line, peak.top() - 2.5),
             Pos2::new(line, peak.bottom() + 2.5),
         ],
-        Stroke::new(2.0_f32, roles().lamp_peak),
+        Stroke::new(2.0_f32, limit_color),
     );
+    if hardware && labels {
+        super::super::hardware::display::glass(
+            ui,
+            peak,
+            super::super::hardware::display::WELL_RADIUS,
+        );
+    }
     if labels {
         scale(
             ui,
@@ -523,6 +648,19 @@ fn bar(ui: &egui::Ui, rect: Rect) {
 
 /// Marks and figures under a meter bar whose scale runs from `low` to 0.
 fn scale(ui: &egui::Ui, bar: Rect, marks: &[(f32, &str)], low: f32) {
+    let (font, ink, tick) = if theme::hardware() {
+        (
+            FontId::new(9.0, theme::value_family()),
+            theme::HARDWARE_LEGEND.gamma_multiply(0.78),
+            theme::HARDWARE_LEGEND.gamma_multiply(0.6),
+        )
+    } else {
+        (
+            FontId::proportional(9.5),
+            roles().legend.gamma_multiply(0.75),
+            roles().legend.gamma_multiply(0.6),
+        )
+    };
     for (value, label) in marks {
         let x = bar.left() + bar.width() * ((value - low) / -low);
         ui.painter().line_segment(
@@ -530,7 +668,7 @@ fn scale(ui: &egui::Ui, bar: Rect, marks: &[(f32, &str)], low: f32) {
                 Pos2::new(x, bar.bottom() + 1.0),
                 Pos2::new(x, bar.bottom() + 4.0),
             ],
-            Stroke::new(1.0_f32, roles().legend.gamma_multiply(0.6)),
+            Stroke::new(1.0_f32, tick),
         );
         let align = if *value == low {
             Align2::LEFT_TOP
@@ -550,8 +688,8 @@ fn scale(ui: &egui::Ui, bar: Rect, marks: &[(f32, &str)], low: f32) {
             Pos2::new(x, bar.bottom() + 6.0),
             align,
             *label,
-            FontId::proportional(9.5),
-            roles().legend.gamma_multiply(0.75),
+            font.clone(),
+            ink,
         );
     }
 }
@@ -576,7 +714,10 @@ pub(super) fn vu_position(vu: f32) -> f32 {
 
 /// An ivory VU face with its scale, red zone, and needle.
 fn vu_meter(ui: &egui::Ui, face: Rect, position: f32) {
-    if theme::roles().material == theme::Material::Metal {
+    let hardware = theme::hardware();
+    if hardware {
+        super::super::hardware::display::recess(ui.painter(), face.expand(1.5), 4.0);
+    } else if theme::roles().material == theme::Material::Metal {
         ui.painter().rect_filled(face.expand(2.5), 5.0, roles().ink);
     }
     let painter = ui.painter().with_clip_rect(face.intersect(ui.clip_rect()));
@@ -639,10 +780,14 @@ fn vu_meter(ui: &egui::Ui, face: Rect, position: f32) {
         [pivot, point(position, radius)],
         Stroke::new(1.5_f32, roles().ink),
     );
-    ui.painter().rect_stroke(
-        face,
-        4.0,
-        Stroke::new(1.5_f32, roles().ink),
-        egui::StrokeKind::Outside,
-    );
+    if hardware {
+        super::super::hardware::display::glass(ui, face, 4.0);
+    } else {
+        ui.painter().rect_stroke(
+            face,
+            4.0,
+            Stroke::new(1.5_f32, roles().ink),
+            egui::StrokeKind::Outside,
+        );
+    }
 }

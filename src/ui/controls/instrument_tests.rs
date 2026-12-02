@@ -48,6 +48,83 @@ fn studio_return_meter_keeps_the_tail_lamp_under_glass() {
 }
 
 #[test]
+fn bat_toggle_emits_one_named_click() {
+    use super::{Pos2, Rect, Vec2, bat_toggle, egui};
+
+    let ctx = egui::Context::default();
+    theme::adopt(&ctx, Theme::Studio);
+    let rect = Rect::from_min_size(Pos2::new(30.0, 30.0), Vec2::new(70.0, 24.0));
+    let mut on = false;
+    let mut frame = |events| {
+        ctx.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    theme::with_hardware(|| {
+                        bat_toggle(ui, rect, "Drive power", "Power", &mut on, "", false);
+                    });
+                });
+            },
+        )
+    };
+    let _ = frame(vec![]);
+    let button = |pressed| egui::Event::PointerButton {
+        pos: rect.center(),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let _ = frame(vec![egui::Event::PointerMoved(rect.center()), button(true)]);
+    let output = frame(vec![button(false)]);
+    let clicks: Vec<_> = output
+        .platform_output
+        .events
+        .iter()
+        .filter_map(|event| {
+            if let egui::output::OutputEvent::Clicked(info) = event {
+                Some((info.label.as_deref(), info.selected))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(clicks, [(Some("Drive power"), Some(true))]);
+}
+
+#[test]
+fn studio_scope_glow_follows_bypass() {
+    use super::{Pos2, Rect, ScopeState, Vec2, egui, scope_frame_state};
+
+    theme::paint_as(Theme::Studio);
+    let ctx = egui::Context::default();
+    theme::configure_fonts(&ctx);
+    let rect = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::new(240.0, 160.0));
+    for active in [true, false] {
+        let output = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let state = ScopeState {
+                    active,
+                    status: (!active).then_some("BYPASS"),
+                    ..ScopeState::active(theme::HARDWARE_LIT)
+                };
+                theme::with_hardware(|| {
+                    scope_frame_state(ui, rect, "Transfer", &[-1.0, 0.0, 1.0], state);
+                });
+            });
+        });
+        let traces = output
+            .shapes
+            .iter()
+            .filter(|s| matches!(&s.shape, egui::Shape::Path(path) if path.points.len() == 3))
+            .count();
+        assert_eq!(traces, if active { 2 } else { 1 }, "active={active}");
+    }
+}
+
+#[test]
 fn transfer_scope_reference_matches_an_identity_curve() {
     use super::{Color32, Pos2, Rect, Vec2, egui, scope_frame};
 

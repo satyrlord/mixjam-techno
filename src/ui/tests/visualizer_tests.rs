@@ -182,3 +182,214 @@ fn a_minimized_visualizer_gives_no_screenshot() {
     assert_eq!(blocker(&mut app, false), None);
     assert!(blocker(&mut app, true).unwrap().contains("minimized"));
 }
+
+fn analyzer_test_frame(size: Vec2, theme: theme::Theme) -> (egui::Context, egui::FullOutput) {
+    let ctx = egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    ctx.style_mut(|style| style.animation_time = 0.0);
+    let mut opts = VisualizerOptions::default();
+    let _ = analyzer_frame(&ctx, size, theme, &mut opts, vec![]);
+    let output = analyzer_frame(&ctx, size, theme, &mut opts, vec![]);
+    (ctx, output)
+}
+
+fn analyzer_frame(
+    ctx: &egui::Context,
+    size: Vec2,
+    theme: theme::Theme,
+    opts: &mut VisualizerOptions,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+        events,
+        ..Default::default()
+    };
+    ctx.run(input, |ctx| {
+        theme::adopt(ctx, theme);
+        visualizer::analyzer::draw(
+            ctx,
+            &mixjam_techno::application::analysis::VisualizerSnapshot::default(),
+            opts,
+            false,
+            false,
+            &mut false,
+            &mut visualizer::VisualizerAction::default(),
+        );
+    })
+}
+
+#[test]
+fn analyzer_reset_on_play_announces_the_new_state_once() {
+    let size = Vec2::new(960.0, 720.0);
+    each_theme(|theme| {
+        let (ctx, mut output) = analyzer_test_frame(size, theme);
+        let mut opts = VisualizerOptions::default();
+        for _ in 0..2 {
+            let before = opts.reset_on_play;
+            let click = egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target: screen(&output).node("Reset on Play").id(),
+                data: None,
+            });
+            output = analyzer_frame(&ctx, size, theme, &mut opts, vec![click]);
+            assert_ne!(before, opts.reset_on_play);
+            let announced: Vec<_> = output
+                .platform_output
+                .events
+                .iter()
+                .filter_map(|event| match event {
+                    egui::output::OutputEvent::Clicked(info)
+                        if info.label.as_deref() == Some("Reset on Play") =>
+                    {
+                        Some(info.selected)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(announced, [Some(opts.reset_on_play)], "{theme:?}");
+            assert_eq!(
+                screen(&output).node("Reset on Play").toggled(),
+                opts.reset_on_play
+            );
+        }
+    });
+}
+
+fn count_cutout_rects(output: &egui::FullOutput, max_y: f32) -> (usize, usize) {
+    let cutout = Color32::from_rgb(8, 9, 10);
+    let mut in_toolbar = 0;
+    let mut in_body = 0;
+    for shape in &output.shapes {
+        let egui::Shape::Rect(rect) = &shape.shape else {
+            continue;
+        };
+        if rect.fill == cutout && rect.rect.height() <= 32.0 {
+            if rect.rect.bottom() <= max_y {
+                in_toolbar += 1;
+            } else {
+                in_body += 1;
+            }
+        }
+    }
+    (in_toolbar, in_body)
+}
+
+#[test]
+fn visualizer_analyzer_opts_in_to_hardware() {
+    each_theme(|theme| {
+        let size = Vec2::new(1000.0, 640.0);
+        let (_, output) = analyzer_test_frame(size, theme);
+        assert!(!theme::hardware(), "{theme:?} hardware scope leaked");
+        let (toolbar_cutouts, body_cutouts) = count_cutout_rects(&output, 80.0);
+        assert_eq!(body_cutouts, 0, "{theme:?} plot/advice must stay screens");
+
+        let party_ctx = egui::Context::default();
+        configure_style(&party_ctx);
+        party_ctx.enable_accesskit();
+        let party_input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let party_out = party_ctx.run(party_input, |ctx| {
+            theme::adopt(ctx, theme);
+            let mut mode = VisualizerMode::Party;
+            let mut changed = false;
+            visualizer::show_toolbar_panel(ctx, "party-toolbar", |ui| {
+                visualizer::draw_mode_tabs(ui, &mut mode, &mut changed);
+            });
+        });
+        let (party_cutouts, _) = count_cutout_rects(&party_out, 80.0);
+        assert_eq!(party_cutouts, 0, "{theme:?} Party toolbar stays flat");
+
+        if theme == theme::Theme::Studio {
+            assert!(
+                toolbar_cutouts >= 8,
+                "Studio Analyzer toolbar must render frosted keys (got {toolbar_cutouts})"
+            );
+        } else {
+            assert_eq!(
+                toolbar_cutouts, 0,
+                "{theme:?} keeps standard Analyzer toolbar without Studio cutouts"
+            );
+        }
+    });
+}
+
+#[test]
+fn visualizer_analyzer_controls_do_not_overlap() {
+    use egui::accesskit::Role;
+    each_theme(|theme| {
+        for size in [
+            Vec2::new(640.0, 480.0),
+            Vec2::new(960.0, 720.0),
+            Vec2::new(1440.0, 1000.0),
+        ] {
+            let (_, output) = analyzer_test_frame(size, theme);
+            let viewport = Rect::from_min_size(Pos2::ZERO, size).expand(1.0);
+            let controls: Vec<(String, Rect)> = screen(&output)
+                .nodes()
+                .filter_map(|node| {
+                    let label = node.node().label()?;
+                    if matches!(
+                        node.role(),
+                        Role::GenericContainer
+                            | Role::ScrollBar
+                            | Role::Label
+                            | Role::Window
+                            | Role::TitleBar
+                    ) {
+                        return None;
+                    }
+                    Some((label.to_owned(), node.rect()))
+                })
+                .collect();
+            assert!(
+                controls.len() >= 10,
+                "{theme:?} {size:?}: too few Analyzer toolbar controls ({})",
+                controls.len()
+            );
+            for (name, rect) in &controls {
+                assert!(
+                    viewport.contains_rect(*rect),
+                    "{theme:?} {size:?} {name}: {rect:?}"
+                );
+            }
+            for i in 0..controls.len() {
+                for j in (i + 1)..controls.len() {
+                    assert!(
+                        !controls[i]
+                            .1
+                            .shrink(0.5)
+                            .intersects(controls[j].1.shrink(0.5)),
+                        "{theme:?} {size:?}: {} ({:?}) overlaps {} ({:?})",
+                        controls[i].0,
+                        controls[i].1,
+                        controls[j].0,
+                        controls[j].1,
+                    );
+                }
+            }
+            if theme == theme::Theme::Studio {
+                let toolbar_texts = screen(&output)
+                    .within(Rect::from_min_size(Pos2::ZERO, Vec2::new(size.x, 120.0)));
+                for label in [
+                    "1 Analyzer",
+                    "2 Sample",
+                    "3 Party",
+                    "Reset (R)",
+                    "Freeze (F)",
+                    "Reset on Play",
+                    "Full (F11)",
+                ] {
+                    let rendered = toolbar_texts.text(label).shape();
+                    assert!(
+                        !rendered.galley.elided,
+                        "Analyzer key {label:?} truncated in Studio {size:?}"
+                    );
+                }
+            }
+        }
+    });
+}

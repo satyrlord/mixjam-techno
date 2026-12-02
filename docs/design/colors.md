@@ -105,7 +105,7 @@ muted tones that keep their hue. `MASTER_MOTIFS` in
 
 Vintage cards add a 6-point lit bevel, 4-point shade walls, corner slotted
 screws, brushed grain, sheen, and seeded scratches when active. Studio cards
-render crisp matte color blocks, and Aero renders glossy molded shells. Silk
+use shaded enamel in each unit's colors. Aero uses glossy molded shells. Silk
 screen inks and dial legends follow per-unit `light_face` polarity (`>= 5:1`
 minimum contrast across both motif zones in lit and bypassed states).
 

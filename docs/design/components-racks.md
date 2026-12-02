@@ -24,13 +24,19 @@ a fixed `Master telemetry` column shows live meters. Help (`?`) opens beside the
 window. Curves show the current settings: saturation transfer curves and 20 Hz
 to 20 kHz EQ magnitude response curves (`Booster EQ`, `Trim EQ`, and `Lift EQ`).
 Live scopes show playback: GR history, 3-band GR, and a rotated M/S stereo
-vectorscope with phase correlation.
+vectorscope with phase correlation. In Studio, Mastering deep edit uses a
+graphite hardware shell, stripe-free enamel chain ribbon, shaded enamel bays
+with shared dial readout strips, frosted keys (amber `Bypass all` when active),
+recessed glass scopes, and a unified `Master telemetry` glass display.
 
 Each pedal paints its own procedural hardware motif and scoped knob caps.
 [Colors](colors.md#mastering-board-and-fx-rack) lists all 13 pedal motifs and
-their knob styles. Studio paints them as matte color blocks, Aero as molded
-plastic, and Vintage as 3D brushed metal. All three themes use the same layout
-and controls.
+their knob styles. In Studio, the pedal cards and signal-order chips have
+shaded enamel faces and cast shadows. Cards use spun knobs, shared dial
+readout strips, frosted keys, and lime and amber LEDs. The Input and Output
+units sit in recessed bays and show their meters under glass. Aero keeps
+molded plastic and Vintage keeps 3D brushed metal. All three themes use the
+same layout and controls.
 
 ## FX returns board and Deep Edit
 

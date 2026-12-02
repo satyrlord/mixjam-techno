@@ -107,6 +107,37 @@ fn input(events: Vec<egui::Event>, modifiers: egui::Modifiers) -> egui::RawInput
 }
 
 #[test]
+fn display_glass_inherits_panel_opacity() {
+    let ctx = studio_context();
+    let rect = Rect::from_min_size(Pos2::new(30.0, 30.0), Vec2::new(80.0, 32.0));
+    let highlight = |opacity| {
+        let output = ctx.run(input(vec![], egui::Modifiers::NONE), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.multiply_opacity(opacity);
+                display::glass(ui, rect, WELL_RADIUS);
+            });
+        });
+        output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Mesh(mesh) if mesh.calc_bounds() == rect => {
+                    mesh.vertices.iter().map(|vertex| vertex.color.a()).max()
+                }
+                _ => None,
+            })
+            .max()
+            .expect("display glass mesh")
+    };
+    let normal = highlight(1.0);
+    assert!(normal > 0);
+    assert_eq!(
+        highlight(0.45),
+        Color32::from_black_alpha(normal).gamma_multiply(0.45).a()
+    );
+}
+
+#[test]
 fn hardware_surfaces_skip_clipped_paint_and_keep_the_display_bezel() {
     let ctx = studio_context();
     let clip = Rect::from_min_max(Pos2::new(8.0, 8.0), Pos2::new(190.0, 180.0));

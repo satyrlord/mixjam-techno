@@ -83,6 +83,16 @@ pub(super) fn led(ui: &egui::Ui, center: Pos2, radius: f32, lit: bool, color: Co
 
 /// The pedal's lamp. Lit, it glows in the theme's active lamp color.
 pub(super) fn lamp(ui: &egui::Ui, center: Pos2, on: bool) {
+    if theme::hardware() {
+        super::super::hardware::key::led(
+            ui.painter(),
+            center,
+            4.5,
+            super::super::hardware::key::Lit::Lime,
+            on,
+        );
+        return;
+    }
     let painter = ui.painter();
     if on {
         for (radius, alpha) in [(12.0, 28), (9.0, 54)] {
@@ -114,7 +124,13 @@ pub(super) fn lamp(ui: &egui::Ui, center: Pos2, on: bool) {
 
 /// A drawn arrow for the move buttons.
 pub(super) fn arrow(ui: &egui::Ui, center: Pos2, direction: f32, enabled: bool) {
-    let color = if enabled {
+    let color = if theme::hardware() {
+        if enabled {
+            theme::HARDWARE_LEGEND
+        } else {
+            theme::HARDWARE_LEGEND_DIM
+        }
+    } else if enabled {
         roles().legend
     } else {
         roles().legend.gamma_multiply(0.35)

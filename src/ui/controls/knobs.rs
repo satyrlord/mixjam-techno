@@ -3,20 +3,17 @@
 use super::*;
 
 /// Visual size class of a rotary dial, carrying its face diameter in points.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum DialSize {
     Large(f32),
     Medium(f32),
     Small(f32),
-    #[default]
-    Legacy,
 }
 
 impl DialSize {
     pub(crate) fn diameter(self) -> f32 {
         match self {
             Self::Large(diameter) | Self::Medium(diameter) | Self::Small(diameter) => diameter,
-            Self::Legacy => 36.0,
         }
     }
 

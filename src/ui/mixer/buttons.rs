@@ -103,6 +103,7 @@ fn send_knob_face(
                 diameter: radius * 2.0,
                 fraction: value,
                 enabled: ui.is_enabled(),
+                on_light: false,
                 id: response.id,
                 style: theme::KnobStyle::Default,
             },

@@ -1,6 +1,6 @@
 //! 3-theme code-painted instrument kit shared by the FX rack and Deep Edit.
 //! Branches strictly on `Material` (`Flat`, `Plastic`, `Metal`) via `theme::roles()`.
-use super::{HoverHints, Material, roles, theme, toggle_at};
+use super::{HoverHints, Material, buttons::toggle_at_named, roles, theme};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Stroke, Vec2,
 };
@@ -375,11 +375,8 @@ pub(in super::super) fn bat_toggle(
         )
     };
     let toggle_label = if hardware { label } else { "" };
-    let response = toggle_at(ui, hit_rect, name, toggle_label, value);
+    let response = toggle_at_named(ui, hit_rect, name, toggle_label, name, value);
     super::reveal_focus(ui, &response);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, response.enabled(), *value, name)
-    });
     if !hardware {
         paint_bat_switch_chrome(ui, switch_rect, label, *value, enabled, ink_on_light);
     }
@@ -1325,7 +1322,7 @@ pub(in super::super) fn scope_frame_state(
             painter,
             poly,
             color,
-            state.active && r.material != Material::Flat,
+            scope_glow_active(state.active, r.material),
         );
     }
     let summary = transfer_summary_text(state.active, state.status);
@@ -1341,7 +1338,7 @@ pub(in super::super) fn transfer_summary_text(active: bool, status: Option<&str>
 }
 
 fn draw_glow_trace(painter: &egui::Painter, poly: Vec<Pos2>, trace: Color32, glow: bool) {
-    if theme::hardware() {
+    if glow && theme::hardware() {
         super::super::hardware::display::trace(painter, poly, trace);
         return;
     }
@@ -1421,7 +1418,7 @@ fn paint_delay_legend(
     );
 }
 
-fn scope_glow_active(active: bool, material: Material) -> bool {
+pub(super) fn scope_glow_active(active: bool, material: Material) -> bool {
     active && (material != Material::Flat || theme::hardware())
 }
 

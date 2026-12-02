@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 #[path = "visualizer/analyzer.rs"]
-mod analyzer;
+pub(super) mod analyzer;
 #[path = "visualizer/flash.rs"]
 mod flash;
 #[path = "visualizer/keys.rs"]
@@ -624,6 +624,25 @@ pub(super) fn show_toolbar_panel(
     id: &'static str,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
+    if theme::hardware() {
+        egui::TopBottomPanel::top(id)
+            .frame(
+                egui::Frame::new()
+                    .fill(roles().canvas)
+                    .inner_margin(egui::Margin::symmetric(12, 8)),
+            )
+            .show(ctx, |ui| {
+                let bar = ui.max_rect().expand2(Vec2::new(12.0, 8.0));
+                hardware::panel::panel(ui.painter(), bar, 0.0);
+                hardware::panel::groove_h(
+                    ui.painter(),
+                    bar.left()..=bar.right(),
+                    bar.bottom() - 1.5,
+                );
+                add_contents(ui);
+            });
+        return;
+    }
     egui::TopBottomPanel::top(id)
         .frame(
             egui::Frame::new()
@@ -632,6 +651,75 @@ pub(super) fn show_toolbar_panel(
                 .stroke(Stroke::new(1.0_f32, roles().line)),
         )
         .show(ctx, add_contents);
+}
+
+pub(super) fn toolbar_divider(ui: &mut egui::Ui) {
+    if theme::hardware() {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(6.0, 22.0), Sense::hover());
+        hardware::panel::groove_v(
+            ui.painter(),
+            rect.center().x,
+            (rect.top() + 2.0)..=(rect.bottom() - 2.0),
+        );
+    } else {
+        ui.separator();
+    }
+}
+
+fn toolbar_key_size(ui: &egui::Ui, label: &str) -> Vec2 {
+    let text_w = ui.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(
+                label.to_owned(),
+                FontId::new(11.0, theme::print_family()),
+                Color32::WHITE,
+            )
+            .size()
+            .x
+    });
+    Vec2::new((text_w.ceil() + 18.0).max(34.0), 22.0)
+}
+
+fn toolbar_key(
+    ui: &mut egui::Ui,
+    label: &str,
+    lit: Option<hardware::key::Lit>,
+    selected: Option<bool>,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(toolbar_key_size(ui, label), Sense::click());
+    controls::reveal_focus(ui, &response);
+    let painted = hardware::key::paint_control(ui.painter(), rect, &response, lit);
+    hardware::key::label(ui, painted.face, label, 11.0, painted.ink);
+    if let Some(checked) = selected {
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::WidgetType::SelectableLabel,
+                response.enabled(),
+                checked,
+                label,
+            )
+        });
+        response
+            .ctx
+            .accesskit_node_builder(response.id, |node| node.set_selected(checked));
+    } else {
+        named(&response, egui::WidgetType::Button, label);
+    }
+    response
+}
+
+pub(super) fn select_toolbar_option(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
+    if theme::hardware() {
+        toolbar_key(
+            ui,
+            label,
+            selected.then_some(hardware::key::Lit::Lime),
+            Some(selected),
+        )
+        .clicked()
+    } else {
+        ui.selectable_label(selected, label).clicked()
+    }
 }
 
 pub(super) fn draw_mode_tabs(ui: &mut egui::Ui, mode: &mut VisualizerMode, changed: &mut bool) {
@@ -646,7 +734,7 @@ pub(super) fn draw_mode_tabs(ui: &mut egui::Ui, mode: &mut VisualizerMode, chang
             },
             candidate.label()
         );
-        if ui.selectable_label(selected, label).clicked() && !selected {
+        if select_toolbar_option(ui, &label, selected) && !selected {
             *mode = candidate;
             *changed = true;
         }

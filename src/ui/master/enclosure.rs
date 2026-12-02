@@ -202,6 +202,39 @@ pub(super) fn signal_chip(
     response
 }
 
+fn paint_hardware_signal_chip(
+    painter: &egui::Painter,
+    chip: Rect,
+    kind: PedalKind,
+    on: bool,
+    selected: bool,
+    hovered: bool,
+) {
+    let motif = master_motif(kind);
+    let ([face, _], _) = motif.zones(on);
+    let ink = motif.face_ink();
+    super::super::hardware::panel::enamel_body(painter, chip, 3.0, face, false);
+    if hovered {
+        painter.rect_filled(chip, 3.0, Color32::from_white_alpha(24));
+    }
+    super::super::hardware::panel::enamel_rim(painter, chip, 3.0, false);
+    if selected {
+        painter.rect_stroke(
+            chip.expand(0.5),
+            3.5,
+            Stroke::new(2.0_f32, theme::HARDWARE_LIT),
+            egui::StrokeKind::Outside,
+        );
+    }
+    painter.text(
+        chip.center(),
+        Align2::CENTER_CENTER,
+        short_name(kind),
+        FontId::new(10.0, theme::print_family()),
+        ink,
+    );
+}
+
 fn paint_signal_chip(
     ui: &egui::Ui,
     chip: Rect,
@@ -210,6 +243,10 @@ fn paint_signal_chip(
     selected: bool,
     hovered: bool,
 ) {
+    if theme::hardware() {
+        paint_hardware_signal_chip(ui.painter(), chip, kind, on, selected, hovered);
+        return;
+    }
     let motif = master_motif(kind);
     let ([face, _], _) = motif.zones(on);
     let ink = motif.face_ink();

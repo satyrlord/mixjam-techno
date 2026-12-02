@@ -234,8 +234,7 @@ instrument panels:
 - recessed displays with a bezel and faint glass for scopes and values,
 - neutral printed legends, and color only on lit parts.
 
-The arrangement, the Sounds panel, and the Inspector stay flat. The code
-changes one tool at a time, so some Studio surfaces still show the flat style.
+The arrangement, the Sounds panel, and the Inspector stay flat.
 
 **Key Characteristics:**
 
@@ -483,8 +482,8 @@ destructive triggers (`modular-danger`). Pressed shell buttons move down 1pt.
 
 Sounds browser category chips toggle active filters with a swatch and text
 label (`22pt` height). Under the Mastering pedalboard, a `30pt` well strip
-shows all 13 pedals as color chips in signal order. Each chip displays its
-family accent bar, and a cream outline frames the scrolled cards in view.
+shows all 13 pedals as color chips in signal order. Studio uses enamel chips.
+Aero and Vintage add a family accent bar. An outline marks the cards in view.
 
 ### Cards / Containers
 
@@ -496,8 +495,9 @@ between a `136pt` Input VU + Trim unit and a `180pt` Output LUFS/true-peak +
 - a `36pt` nameplate band with an optional `Booster` eyebrow at `y = 11`, a
   `13pt` title, a `38x20` `Edit` button, and a lit active lamp,
 - inline `GR` LEDs or a `164pt` 3-band strip,
-- full `64pt` dial columns (`56x20` wells, `13pt` readout, `11.5pt` label),
-- `28x24` left/right reorder buttons around a `30x22` center bat toggle.
+- dial columns with editable values on a shared strip in Studio or in
+  individual wells in Aero and Vintage,
+- left and right reorder buttons around the pedal power switch.
 
 To open `Mastering deep edit`, click `Edit` on a card, click the `Booster EQ`
 curve, or double-click a signal-order chip. The neutral rack shell pairs
