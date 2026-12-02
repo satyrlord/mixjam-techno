@@ -3,8 +3,8 @@
 use super::super::{hardware, roles, theme};
 use super::drivers::Drivers;
 use super::shaders::{
-    COMPOSE_FRAG, FULLSCREEN_VERT, PRESET_COUNT, PRESETS, Pass, present_fragment_source,
-    preset_fragment_source,
+    BackdropFiles, COMPOSE_FRAG, FULLSCREEN_VERT, PRESET_COUNT, PRESETS, Pass,
+    present_fragment_source, preset_fragment_source,
 };
 use super::{
     VisualizerAction, draw_mode_tabs, show_toolbar_panel, toolbar_button, toolbar_divider,
@@ -20,6 +20,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 const AUTO_ADVANCE_CHOICES: [u32; 3] = [8, 16, 32];
+/// Bars over which bar-aligned auto-advance morphs between scenes.
+const AUTO_TRANSITION_BARS: u32 = 4;
+/// Seconds over which an interactive preset switch morphs between scenes.
+const MANUAL_TRANSITION_SEC: f32 = 3.2;
 
 /// Sub-frames of one frame with shutter motion blur.
 const SHUTTER_SAMPLES: usize = 4;
@@ -66,9 +70,23 @@ impl PartyGlHost {
         (*failed == generation).then_some(error)
     }
 
+    fn backdrop_failure(&self, preset: usize) -> Option<String> {
+        self.gl_res.as_ref()?.scene.presets[preset % PRESET_COUNT]
+            .backdrop_error
+            .clone()
+    }
+
     pub(super) fn jump_preset(&mut self, preset: usize) {
         self.sequencer.jump_to(preset);
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TransitionKind {
+    /// Bar-aligned gradual morph spanning `bars` full bars from `start_bar`.
+    Bars { start_bar: u32, bars: u32 },
+    /// Wall-clock gradual morph over `duration` seconds.
+    Timed { elapsed: f32, duration: f32 },
 }
 
 struct PartySequencer {
@@ -76,13 +94,17 @@ struct PartySequencer {
     last_frame: Option<Instant>,
     /// The length of the last frame, in seconds.
     last_dt: f64,
+    /// Unclamped elapsed time for wall-clock transitions.
+    last_elapsed_dt: f64,
     /// The rate of the shader clock in the last frame.
     last_speed: f64,
     /// Frames drawn, which seed the grain.
     frames: u32,
     current: usize,
     outgoing: Option<usize>,
-    crossfade_bar: Option<u32>,
+    outgoing_snapshot_id: Option<u64>,
+    snapshot_serial: u64,
+    transition: Option<TransitionKind>,
     blend: f32,
     last_bar: Option<u32>,
     bars_since_switch: u32,
@@ -94,11 +116,14 @@ impl Default for PartySequencer {
             time_sec: 0.0,
             last_frame: None,
             last_dt: 0.016,
+            last_elapsed_dt: 0.016,
             last_speed: 0.0,
             frames: 0,
             current: 0,
             outgoing: None,
-            crossfade_bar: None,
+            outgoing_snapshot_id: None,
+            snapshot_serial: 0,
+            transition: None,
             blend: 1.0,
             last_bar: None,
             bars_since_switch: 0,
@@ -113,23 +138,44 @@ struct AutoAdvanceConfig {
 }
 
 impl PartySequencer {
+    fn clear_transition(&mut self) {
+        self.outgoing = None;
+        self.outgoing_snapshot_id = None;
+        self.transition = None;
+        self.blend = 1.0;
+    }
+
     fn jump_to(&mut self, preset: usize) {
         self.current = preset % PRESET_COUNT;
-        self.outgoing = None;
-        self.crossfade_bar = None;
-        self.blend = 1.0;
+        self.clear_transition();
+        self.bars_since_switch = 0;
+    }
+
+    fn start_transition(&mut self, next: usize, transition: TransitionKind) {
+        self.outgoing_snapshot_id = if self.outgoing.is_some() {
+            self.snapshot_serial = self.snapshot_serial.wrapping_add(1);
+            Some(self.snapshot_serial)
+        } else {
+            None
+        };
+        self.outgoing = Some(self.current);
+        self.current = next % PRESET_COUNT;
+        self.transition = Some(transition);
+        self.blend = 0.0;
         self.bars_since_switch = 0;
     }
 
     fn advance_time(&mut self, now: Instant, energy: f32) -> f64 {
-        let dt = self
+        let elapsed = self
             .last_frame
             .map_or(0.016, |prev| now.duration_since(prev).as_secs_f64())
-            .clamp(0.001, 0.1);
+            .max(0.0);
+        let dt = elapsed.clamp(0.001, 0.1);
         self.last_frame = Some(now);
         let speed = 0.20 + 2.40 * f64::from(energy.clamp(0.0, 1.5));
         self.time_sec += dt * speed;
         self.last_dt = dt;
+        self.last_elapsed_dt = elapsed;
         self.last_speed = speed;
         self.frames = self.frames.wrapping_add(1);
         self.time_sec
@@ -145,22 +191,20 @@ impl PartySequencer {
     ) {
         let clamped_opt = *preset % PRESET_COUNT;
         if clamped_opt != self.current {
-            self.jump_to(clamped_opt);
+            self.start_transition(
+                clamped_opt,
+                TransitionKind::Timed {
+                    elapsed: 0.0,
+                    duration: MANUAL_TRANSITION_SEC,
+                },
+            );
         }
         if playing_mix && auto_advance.enabled {
             self.step_auto_advance(preset, auto_advance.bars, opts_changed, beat);
         } else {
             self.last_bar = None;
         }
-        if let Some(fade_bar) = self.crossfade_bar {
-            if playing_mix && beat.bar_index == fade_bar {
-                self.blend = beat.bar_phase.clamp(0.0, 1.0);
-            } else {
-                self.outgoing = None;
-                self.crossfade_bar = None;
-                self.blend = 1.0;
-            }
-        }
+        self.advance_transition(beat, playing_mix);
     }
 
     fn step_auto_advance(
@@ -180,15 +224,55 @@ impl PartySequencer {
         // A seek enters one new bar, however far it goes.
         self.last_bar = Some(beat.bar_index);
         self.bars_since_switch += 1;
-        if self.bars_since_switch >= auto_advance_bars.max(1) {
-            let old = self.current;
-            self.current = (old + 1) % PRESET_COUNT;
-            self.outgoing = Some(old);
-            self.crossfade_bar = Some(beat.bar_index);
-            self.blend = beat.bar_phase.clamp(0.0, 1.0);
-            self.bars_since_switch = 0;
+        let cadence = auto_advance_bars.max(1);
+        if self.bars_since_switch >= cadence {
+            self.start_transition(
+                self.current + 1,
+                TransitionKind::Bars {
+                    start_bar: beat.bar_index,
+                    bars: cadence.min(AUTO_TRANSITION_BARS),
+                },
+            );
             *preset = self.current;
             *opts_changed = true;
+        }
+    }
+
+    fn advance_transition(&mut self, beat: &BeatClock, playing_mix: bool) {
+        let Some(kind) = self.transition else {
+            return;
+        };
+        match kind {
+            TransitionKind::Bars { start_bar, bars } => {
+                if !playing_mix {
+                    let elapsed = self.blend * MANUAL_TRANSITION_SEC;
+                    self.transition = Some(TransitionKind::Timed {
+                        elapsed,
+                        duration: MANUAL_TRANSITION_SEC,
+                    });
+                    return;
+                }
+                let end_bar = start_bar.saturating_add(bars);
+                if beat.bar_index >= start_bar && beat.bar_index < end_bar {
+                    let progress =
+                        (beat.bar_index - start_bar) as f32 + beat.bar_phase.clamp(0.0, 1.0);
+                    self.blend = (progress / bars as f32).clamp(0.0, 1.0);
+                } else {
+                    self.clear_transition();
+                }
+            }
+            TransitionKind::Timed { elapsed, duration } => {
+                let next = elapsed + self.last_elapsed_dt as f32;
+                if next >= duration {
+                    self.clear_transition();
+                } else {
+                    self.transition = Some(TransitionKind::Timed {
+                        elapsed: next,
+                        duration,
+                    });
+                    self.blend = (next / duration).clamp(0.0, 1.0);
+                }
+            }
         }
     }
 }
@@ -209,6 +293,7 @@ pub(super) struct PartyUniformFrame {
     slow: [f32; 4],
     active_preset: usize,
     outgoing_preset: Option<usize>,
+    outgoing_snapshot_id: Option<u64>,
     blend: f32,
     spectrum_bytes: Vec<u8>,
     /// Frames of 60 FPS since the last frame.
@@ -328,16 +413,41 @@ fn paint_backdrop(
         return;
     }
     if let Some(err) = &backdrop.failure {
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            format!("Shader backdrop unavailable: {err}"),
-            egui::FontId::proportional(14.0),
-            roles().coral,
-        );
+        paint_stage_message(ui, rect, format!("Shader backdrop unavailable: {err}"));
         return;
     }
     paint_gl_canvas(ui, rect, Arc::clone(host), Arc::clone(&backdrop.frame));
+    if let Some(err) = host
+        .lock()
+        .ok()
+        .and_then(|host| host.backdrop_failure(backdrop.frame.active_preset))
+    {
+        paint_stage_message(
+            ui,
+            rect,
+            format!(
+                "{err}\nRestore the preset PNG files in assets/visualizer, then reopen Visualizer."
+            ),
+        );
+    }
+}
+
+fn paint_stage_message(ui: &egui::Ui, rect: Rect, message: String) {
+    let color = roles().coral;
+    let area = rect.shrink(16.0);
+    let mut job = egui::text::LayoutJob::simple(
+        message,
+        egui::FontId::proportional(14.0),
+        color,
+        area.width().max(1.0),
+    );
+    job.halign = egui::Align::Center;
+    job.wrap.break_anywhere = true;
+    let galley = ui.painter().layout_job(job);
+    let origin = area.center() - galley.rect.center().to_vec2();
+    ui.painter()
+        .with_clip_rect(area)
+        .galley(origin, galley, color);
 }
 
 fn prepare_frame_data(
@@ -383,6 +493,7 @@ fn prepare_frame_data(
         slow: bands.slow,
         active_preset: guard.sequencer.current,
         outgoing_preset: guard.sequencer.outgoing,
+        outgoing_snapshot_id: guard.sequencer.outgoing_snapshot_id,
         blend: guard.sequencer.blend,
         spectrum_bytes: pack_spectrum_rgba(&bands.spectrum_64),
         frame_scale: (dt * 60.0).clamp(0.25, 4.0),
@@ -527,7 +638,8 @@ fn draw_auto_advance_controls(
 }
 
 struct GlStateBackup {
-    fbo: Option<glow::Framebuffer>,
+    read_fbo: Option<glow::Framebuffer>,
+    draw_fbo: Option<glow::Framebuffer>,
     program: Option<glow::Program>,
     vao: Option<glow::VertexArray>,
     viewport: [i32; 4],
@@ -535,6 +647,7 @@ struct GlStateBackup {
     scissor_enabled: bool,
     blend_enabled: bool,
     active_texture: u32,
+    texture_2d_bindings: [Option<glow::Texture>; 5],
 }
 
 impl GlStateBackup {
@@ -544,33 +657,43 @@ impl GlStateBackup {
         unsafe {
             gl.get_parameter_i32_slice(glow::VIEWPORT, &mut viewport);
             gl.get_parameter_i32_slice(glow::SCISSOR_BOX, &mut scissor_box);
-            let fbo_id = gl.get_parameter_i32(glow::FRAMEBUFFER_BINDING);
+            let read_fbo_id = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
+            let draw_fbo_id = gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING);
             let prog_id = gl.get_parameter_i32(glow::CURRENT_PROGRAM);
             let vao_id = gl.get_parameter_i32(glow::VERTEX_ARRAY_BINDING);
+            let active_texture = gl.get_parameter_i32(glow::ACTIVE_TEXTURE) as u32;
+            let mut texture_2d_bindings = [None; 5];
+            for (unit, binding) in texture_2d_bindings.iter_mut().enumerate() {
+                gl.active_texture(glow::TEXTURE0 + unit as u32);
+                let texture_id = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
+                *binding = NonZeroU32::new(texture_id as u32).map(glow::NativeTexture);
+            }
+            gl.active_texture(active_texture);
             Self {
-                fbo: NonZeroU32::new(fbo_id as u32).map(glow::NativeFramebuffer),
+                read_fbo: NonZeroU32::new(read_fbo_id as u32).map(glow::NativeFramebuffer),
+                draw_fbo: NonZeroU32::new(draw_fbo_id as u32).map(glow::NativeFramebuffer),
                 program: NonZeroU32::new(prog_id as u32).map(glow::NativeProgram),
                 vao: NonZeroU32::new(vao_id as u32).map(glow::NativeVertexArray),
                 viewport,
                 scissor_box,
                 scissor_enabled: gl.is_enabled(glow::SCISSOR_TEST),
                 blend_enabled: gl.is_enabled(glow::BLEND),
-                active_texture: gl.get_parameter_i32(glow::ACTIVE_TEXTURE) as u32,
+                active_texture,
+                texture_2d_bindings,
             }
         }
     }
 
     unsafe fn restore(&self, gl: &glow::Context) {
         unsafe {
-            gl.bind_framebuffer(glow::FRAMEBUFFER, self.fbo);
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, self.read_fbo);
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, self.draw_fbo);
             gl.use_program(self.program);
             gl.bind_vertex_array(self.vao);
-            gl.active_texture(glow::TEXTURE2);
-            gl.bind_texture(glow::TEXTURE_2D, None);
-            gl.active_texture(glow::TEXTURE1);
-            gl.bind_texture(glow::TEXTURE_2D, None);
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, None);
+            for (unit, binding) in self.texture_2d_bindings.iter().enumerate() {
+                gl.active_texture(glow::TEXTURE0 + unit as u32);
+                gl.bind_texture(glow::TEXTURE_2D, *binding);
+            }
             gl.active_texture(self.active_texture);
             gl.blend_equation_separate(glow::FUNC_ADD, glow::FUNC_ADD);
             gl.blend_func_separate(
@@ -612,12 +735,49 @@ struct FboTarget {
     tex: glow::Texture,
 }
 
-/// A preset's scene and comp programs.
+impl FboTarget {
+    unsafe fn copy_to(
+        &self,
+        gl: &glow::Context,
+        size: [i32; 2],
+        target: &Self,
+        target_size: [i32; 2],
+    ) {
+        unsafe {
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.fbo));
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(target.fbo));
+            gl.blit_framebuffer(
+                0,
+                0,
+                size[0],
+                size[1],
+                0,
+                0,
+                target_size[0],
+                target_size[1],
+                glow::COLOR_BUFFER_BIT,
+                glow::LINEAR,
+            );
+        }
+    }
+}
+
+/// Uploaded color and semantic-mask textures for a backdrop scene preset.
+struct BackdropTextures {
+    color: glow::Texture,
+    mask: glow::Texture,
+    size: [f32; 2],
+}
+
+/// A preset's scene and comp programs, plus optional static scene textures.
 struct PresetPrograms {
     /// Draws the feedback frame from the last one.
     scene: SceneProgram,
     /// Grades the feedback frame for the screen; it is not fed back.
     comp: SceneProgram,
+    backdrop_files: Option<BackdropFiles>,
+    backdrop: Option<BackdropTextures>,
+    backdrop_error: Option<String>,
 }
 
 impl PresetPrograms {
@@ -637,6 +797,9 @@ impl PresetPrograms {
                 presets.push(Self {
                     scene: SceneProgram::new(gl, scene),
                     comp: SceneProgram::new(gl, comp),
+                    backdrop_files: preset.backdrop,
+                    backdrop: None,
+                    backdrop_error: None,
                 });
             }
         }
@@ -650,6 +813,7 @@ struct SceneProgram {
     program: glow::Program,
     time: Option<glow::UniformLocation>,
     resolution: Option<glow::UniformLocation>,
+    backdrop_size: Option<glow::UniformLocation>,
     beat_phase: Option<glow::UniformLocation>,
     bar_phase: Option<glow::UniformLocation>,
     beat_index: Option<glow::UniformLocation>,
@@ -667,13 +831,20 @@ impl SceneProgram {
             set_samplers(
                 gl,
                 program,
-                &[("u_prev", 0), ("u_spectrum", 1), ("u_mask", 2)],
+                &[
+                    ("u_prev", 0),
+                    ("u_spectrum", 1),
+                    ("u_mask", 2),
+                    ("u_backdrop", 3),
+                    ("u_scene_mask", 4),
+                ],
             );
             let at = |name| gl.get_uniform_location(program, name);
             Self {
                 program,
                 time: at("u_time"),
                 resolution: at("u_resolution"),
+                backdrop_size: at("u_backdrop_size"),
                 beat_phase: at("u_beat_phase"),
                 bar_phase: at("u_bar_phase"),
                 beat_index: at("u_beat_index"),
@@ -693,6 +864,7 @@ impl SceneProgram {
         &self,
         gl: &glow::Context,
         size: [i32; 2],
+        backdrop_size: [f32; 2],
         frame: &PartyUniformFrame,
         offset: f32,
     ) {
@@ -704,6 +876,11 @@ impl SceneProgram {
         unsafe {
             gl.uniform_1_f32(self.time.as_ref(), frame.time + offset * frame.time_rate);
             gl.uniform_2_f32(self.resolution.as_ref(), size[0] as f32, size[1] as f32);
+            gl.uniform_2_f32(
+                self.backdrop_size.as_ref(),
+                backdrop_size[0],
+                backdrop_size[1],
+            );
             gl.uniform_1_f32(self.beat_phase.as_ref(), phase.rem_euclid(1.0));
             gl.uniform_1_f32(self.beat_index.as_ref(), frame.beat_index + phase.floor());
             gl.uniform_1_f32(
@@ -720,11 +897,12 @@ impl SceneProgram {
     }
 }
 
-/// The crossfade and frame-blending pass.
+/// The gradual morphing transition and frame-blending pass.
 struct ComposeProgram {
     program: glow::Program,
     blend: Option<glow::UniformLocation>,
     history_weight: Option<glow::UniformLocation>,
+    time: Option<glow::UniformLocation>,
 }
 
 impl ComposeProgram {
@@ -739,6 +917,7 @@ impl ComposeProgram {
                 program,
                 blend: gl.get_uniform_location(program, "u_blend"),
                 history_weight: gl.get_uniform_location(program, "u_history_weight"),
+                time: gl.get_uniform_location(program, "u_time"),
             }
         }
     }
@@ -827,6 +1006,7 @@ enum FeedbackInput {
 #[derive(Default)]
 struct CrossfadeFeedback {
     last_outgoing: Option<usize>,
+    snapshot_id: Option<u64>,
 }
 
 impl CrossfadeFeedback {
@@ -834,25 +1014,42 @@ impl CrossfadeFeedback {
         &mut self,
         read_idx: usize,
         outgoing_preset: Option<usize>,
-    ) -> (FeedbackInput, Option<FeedbackInput>) {
+        outgoing_snapshot_id: Option<u64>,
+    ) -> (FeedbackInput, Option<FeedbackInput>, bool) {
+        if let Some(snapshot_id) = outgoing_snapshot_id {
+            let capture = self.snapshot_id != Some(snapshot_id);
+            self.snapshot_id = Some(snapshot_id);
+            self.last_outgoing = None;
+            return (
+                if capture {
+                    FeedbackInput::Black
+                } else {
+                    FeedbackInput::Active(read_idx)
+                },
+                None,
+                capture,
+            );
+        }
+        self.snapshot_id = None;
         match outgoing_preset {
             None => {
                 self.last_outgoing = None;
-                (FeedbackInput::Active(read_idx), None)
+                (FeedbackInput::Active(read_idx), None, false)
             }
             Some(old) if self.last_outgoing != Some(old) => {
                 self.last_outgoing = Some(old);
-                (FeedbackInput::Black, Some(FeedbackInput::Active(read_idx)))
+                (
+                    FeedbackInput::Black,
+                    Some(FeedbackInput::Active(read_idx)),
+                    false,
+                )
             }
             Some(_) => (
                 FeedbackInput::Active(read_idx),
                 Some(FeedbackInput::Outgoing(read_idx)),
+                false,
             ),
         }
-    }
-
-    fn reset(&mut self) {
-        self.last_outgoing = None;
     }
 }
 
@@ -920,6 +1117,7 @@ impl PartyGlHost {
         let vp = info.viewport_in_pixels();
         let size = [vp.width_px.max(1), vp.height_px.max(1)];
         let backup = unsafe { GlStateBackup::capture(gl) };
+        unsafe { gl.active_texture(glow::TEXTURE0) };
         if self
             .gl_res
             .as_ref()
@@ -976,10 +1174,24 @@ impl PartyGlResources {
         unsafe {
             let created = create_all(gl, |objects| FrameTargets::create(gl, size, objects));
             if let Ok((objects, targets)) = created {
+                if self.history {
+                    self.targets.composed[self.read_idx].copy_to(
+                        gl,
+                        self.targets.size,
+                        &targets.composed[self.read_idx],
+                        size,
+                    );
+                }
+                if self.crossfade.snapshot_id.is_some() {
+                    self.targets.display[1].copy_to(
+                        gl,
+                        self.targets.size,
+                        &targets.display[1],
+                        size,
+                    );
+                }
                 std::mem::replace(&mut self.target_objects, objects).delete(gl);
                 self.targets = targets;
-                self.crossfade.reset();
-                self.history = false;
             }
         }
     }
@@ -1018,8 +1230,16 @@ impl PartyGlResources {
         backup: &GlStateBackup,
         frame: &PartyUniformFrame,
     ) {
+        self.ensure_backdrop(gl, frame.active_preset);
+        if let Some(outgoing) = frame.outgoing_preset {
+            self.ensure_backdrop(gl, outgoing);
+        }
         let write_idx = 1 - self.read_idx;
-        let (active_in, outgoing_in) = self.crossfade.step(self.read_idx, frame.outgoing_preset);
+        let (active_in, outgoing_in, capture_snapshot) = self.crossfade.step(
+            self.read_idx,
+            frame.outgoing_preset,
+            frame.outgoing_snapshot_id,
+        );
         let active_prev = self.feedback_texture(active_in);
         let outgoing_prev = outgoing_in.map(|input| self.feedback_texture(input));
         let targets = &self.targets;
@@ -1031,11 +1251,22 @@ impl PartyGlResources {
             gl.bind_vertex_array(Some(self.scene.vao));
             gl.viewport(0, 0, width, height);
 
+            if capture_snapshot {
+                targets.composed[self.read_idx].copy_to(
+                    gl,
+                    targets.size,
+                    &targets.display[1],
+                    targets.size,
+                );
+            }
+
             let active = &targets.display[0];
             let scene = &targets.ping_pong[write_idx];
             self.render_preset(gl, scene, active, active_prev, frame, frame.active_preset);
 
-            let tex_a = if let (Some(old_preset), Some(old_prev)) =
+            let tex_a = if frame.outgoing_snapshot_id.is_some() {
+                targets.display[1].tex
+            } else if let (Some(old_preset), Some(old_prev)) =
                 (frame.outgoing_preset, outgoing_prev)
             {
                 let outgoing = &targets.display[1];
@@ -1052,6 +1283,26 @@ impl PartyGlResources {
         self.history = true;
     }
 
+    fn ensure_backdrop(&mut self, gl: &glow::Context, preset_idx: usize) {
+        let idx = preset_idx % PRESET_COUNT;
+        let programs = &mut self.scene.presets[idx];
+        let Some(files) = programs.backdrop_files else {
+            return;
+        };
+        if programs.backdrop.is_some() || programs.backdrop_error.is_some() {
+            return;
+        }
+        match unsafe { self.scene_objects.backdrop_textures(gl, files) } {
+            Ok(backdrop) => programs.backdrop = Some(backdrop),
+            Err(error) => {
+                programs.backdrop_error = Some(format!(
+                    "Preset {} backdrop unavailable: {error}",
+                    PRESETS[idx].name
+                ));
+            }
+        }
+    }
+
     /// Draw a preset's scene from the last frame into `scene_target`, and
     /// its comp of that scene into `display`. With shutter blur, the scene's
     /// sub-frames are summed in the float target.
@@ -1066,18 +1317,26 @@ impl PartyGlResources {
     ) {
         let programs = &self.scene.presets[preset_idx % PRESET_COUNT];
         let size = self.targets.size;
+        let (backdrop_tex, scene_mask_tex, backdrop_size) = match &programs.backdrop {
+            Some(b) => (b.color, b.mask, b.size),
+            None => (self.scene.black_tex, self.scene.black_tex, [1.0, 1.0]),
+        };
         unsafe {
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.scene.spectrum_tex));
             gl.active_texture(glow::TEXTURE2);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.scene.mask_tex));
+            gl.active_texture(glow::TEXTURE3);
+            gl.bind_texture(glow::TEXTURE_2D, Some(backdrop_tex));
+            gl.active_texture(glow::TEXTURE4);
+            gl.bind_texture(glow::TEXTURE_2D, Some(scene_mask_tex));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(prev_tex));
 
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(scene_target.fbo));
             gl.use_program(Some(programs.scene.program));
             if frame.shutter <= 0.0 {
-                programs.scene.bind(gl, size, frame, 0.0);
+                programs.scene.bind(gl, size, backdrop_size, frame, 0.0);
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
             } else {
                 gl.clear_color(0.0, 0.0, 0.0, 0.0);
@@ -1087,7 +1346,7 @@ impl PartyGlResources {
                 gl.blend_func(glow::CONSTANT_ALPHA, glow::ONE);
                 gl.blend_color(0.0, 0.0, 0.0, 1.0 / SHUTTER_SAMPLES as f32);
                 for offset in shutter_offsets(frame.shutter) {
-                    programs.scene.bind(gl, size, frame, offset);
+                    programs.scene.bind(gl, size, backdrop_size, frame, offset);
                     gl.draw_arrays(glow::TRIANGLES, 0, 3);
                 }
                 gl.disable(glow::BLEND);
@@ -1098,7 +1357,7 @@ impl PartyGlResources {
             gl.bind_texture(glow::TEXTURE_2D, Some(scene_target.tex));
             gl.generate_mipmap(glow::TEXTURE_2D);
             gl.use_program(Some(programs.comp.program));
-            programs.comp.bind(gl, size, frame, 0.0);
+            programs.comp.bind(gl, size, backdrop_size, frame, 0.0);
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
     }
@@ -1139,6 +1398,7 @@ impl PartyGlResources {
             gl.bind_texture(glow::TEXTURE_2D, Some(history.tex));
             gl.uniform_1_f32(compose.blend.as_ref(), blend);
             gl.uniform_1_f32(compose.history_weight.as_ref(), history_weight);
+            gl.uniform_1_f32(compose.time.as_ref(), frame.time);
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
         target.tex
@@ -1158,7 +1418,7 @@ impl PartyGlResources {
         // A grain of one pixel at 1080 lines keeps its size on larger screens.
         let grain_px = (vp.height_px as f32 / 1080.0).round().max(1.0);
         unsafe {
-            gl.bind_framebuffer(glow::FRAMEBUFFER, backup.fbo);
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, backup.draw_fbo);
             gl.viewport(vp.left_px, vp.from_bottom_px, vp.width_px, vp.height_px);
             gl.enable(glow::SCISSOR_TEST);
             gl.scissor(
@@ -1274,6 +1534,31 @@ impl GlObjects {
         }
     }
 
+    unsafe fn backdrop_textures(
+        &mut self,
+        gl: &glow::Context,
+        files: BackdropFiles,
+    ) -> Result<BackdropTextures, String> {
+        let (width, height, color_rgba) = load_backdrop_rgba(files.color)?;
+        let (mw, mh, mask_rgba) = load_backdrop_rgba(files.mask)?;
+        unsafe {
+            let color = self.texture_with_data(
+                gl,
+                [width as i32, height as i32],
+                glow::LINEAR_MIPMAP_LINEAR,
+                Some(&color_rgba),
+            )?;
+            gl.generate_mipmap(glow::TEXTURE_2D);
+            let mask =
+                self.texture_with_data(gl, [mw as i32, mh as i32], glow::LINEAR, Some(&mask_rgba))?;
+            Ok(BackdropTextures {
+                color,
+                mask,
+                size: [width as f32, height as f32],
+            })
+        }
+    }
+
     unsafe fn texture_with_data(
         &mut self,
         gl: &glow::Context,
@@ -1360,6 +1645,17 @@ impl GlObjects {
             }
         }
     }
+}
+
+/// Decode a runtime Visualizer scene PNG flipped vertically so `uv.y = 0` is
+/// the bottom edge and `uv.y = 1` is the top edge in OpenGL texture space.
+fn load_backdrop_rgba(name: &str) -> Result<(u32, u32, Vec<u8>), String> {
+    let bytes = mixjam_techno::application::read_visualizer_asset(name)?;
+    let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+        .map_err(|error| format!("Cannot decode visualizer asset {name}: {error}"))?
+        .flipv()
+        .into_rgba8();
+    Ok((image.width(), image.height(), image.into_raw()))
 }
 
 /// The tribal mask as premultiplied RGBA. Linear and mipmap filtering mix a
@@ -1542,6 +1838,33 @@ mod tests {
     }
 
     #[test]
+    fn long_backdrop_errors_wrap_inside_a_600px_stage() {
+        let context = egui::Context::default();
+        let stage = Rect::from_min_size(egui::pos2(20.0, 40.0), egui::vec2(600.0, 300.0));
+        let output = context.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                paint_stage_message(
+                    ui,
+                    stage,
+                    format!("Missing asset {}.png", "long-path".repeat(25)),
+                );
+            });
+        });
+        let text = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(text) => Some(text),
+                _ => None,
+            })
+            .unwrap();
+        let bounds = text.galley.rect.translate(text.pos.to_vec2());
+        assert!(stage.contains_rect(bounds));
+        assert!(bounds.center().distance(stage.center()) < 1.0);
+        assert!(text.galley.rows.len() > 1);
+    }
+
+    #[test]
     fn a_seek_counts_as_one_bar_toward_the_next_preset() {
         let mut seq = PartySequencer::default();
         let mut preset = 0;
@@ -1567,7 +1890,7 @@ mod tests {
     }
 
     #[test]
-    fn party_sequencer_crossfades_on_bar_boundary_and_wraps_all_presets() {
+    fn party_sequencer_morphs_gradually_over_four_bars_and_wraps_all_presets() {
         let mut seq = PartySequencer::default();
         let mut opts = VisualizerOptions {
             party_auto_advance: true,
@@ -1591,23 +1914,25 @@ mod tests {
         assert!(changed);
         assert_eq!(opts.party_preset, 1);
         assert_eq!(seq.outgoing, Some(0));
-        assert!((seq.blend - 0.25).abs() < 1e-4);
+        assert!((seq.blend - 0.25 / 4.0).abs() < 1e-4);
 
-        let mid_bar = BeatClock {
-            bar_index: 16,
-            bar_phase: 0.75,
+        // Halfway through the 4-bar morph (bar 18, phase 0.5 -> 2.5 / 4 = 0.625).
+        let mid_morph = BeatClock {
+            bar_index: 18,
+            bar_phase: 0.5,
             ..BeatClock::default()
         };
-        seq.update_beat(&mut opts.party_preset, auto, &mut changed, &mid_bar, true);
+        seq.update_beat(&mut opts.party_preset, auto, &mut changed, &mid_morph, true);
         assert_eq!(seq.outgoing, Some(0));
-        assert!((seq.blend - 0.75).abs() < 1e-4);
+        assert!((seq.blend - 0.625).abs() < 1e-4);
 
-        let next_bar = BeatClock {
-            bar_index: 17,
+        // Finished at bar 20 (start_bar 16 + 4 bars).
+        let done_bar = BeatClock {
+            bar_index: 20,
             bar_phase: 0.0,
             ..BeatClock::default()
         };
-        seq.update_beat(&mut opts.party_preset, auto, &mut changed, &next_bar, true);
+        seq.update_beat(&mut opts.party_preset, auto, &mut changed, &done_bar, true);
         assert_eq!(seq.outgoing, None);
         assert_eq!(seq.current, 1);
         assert!((seq.blend - 1.0).abs() < 1e-4);
@@ -1618,7 +1943,7 @@ mod tests {
         };
         for step in 0..PRESET_COUNT {
             let b = BeatClock {
-                bar_index: 18 + step as u32,
+                bar_index: 21 + step as u32,
                 bar_phase: 0.5,
                 ..BeatClock::default()
             };
@@ -1628,39 +1953,184 @@ mod tests {
     }
 
     #[test]
+    fn manual_preset_change_starts_a_gradual_timed_morph() {
+        let mut seq = PartySequencer {
+            last_dt: 0.8,
+            last_elapsed_dt: 0.8,
+            ..PartySequencer::default()
+        };
+        let mut preset = 6;
+        let auto = AutoAdvanceConfig {
+            enabled: false,
+            bars: 16,
+        };
+        let beat = BeatClock::default();
+
+        // First frame enters the timed morph from preset 0 to preset 6.
+        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+        assert_eq!(seq.current, 6);
+        assert_eq!(seq.outgoing, Some(0));
+        assert!((seq.blend - 0.25).abs() < 1e-4);
+
+        // Mid-morph after two more steps (total 2.4s / 3.2s = 0.75).
+        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+        assert_eq!(seq.outgoing, Some(0));
+        assert!((seq.blend - 0.75).abs() < 1e-4);
+
+        // Completes cleanly at 3.2s.
+        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+        assert_eq!(seq.outgoing, None);
+        assert!((seq.blend - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn timed_morph_uses_elapsed_time_when_a_frame_is_stalled() {
+        let now = Instant::now();
+        let mut seq = PartySequencer {
+            last_frame: Some(now),
+            ..PartySequencer::default()
+        };
+        let mut preset = 1;
+        let auto = AutoAdvanceConfig {
+            enabled: false,
+            bars: 16,
+        };
+        let beat = BeatClock::default();
+
+        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+        let time = seq.advance_time(now + std::time::Duration::from_secs(5), 0.0);
+        assert_eq!(seq.last_dt, 0.1, "shader time remains frame-clamped");
+        assert!(
+            (time - 0.02).abs() < 1e-6,
+            "shader integrator uses clamped dt"
+        );
+
+        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+        assert_eq!(seq.outgoing, None, "timed morph follows real elapsed time");
+        assert_eq!(seq.blend, 1.0);
+    }
+
+    #[test]
+    fn retargeting_mid_morph_uses_a_fresh_snapshot_of_the_composed_frame() {
+        let mut seq = PartySequencer {
+            last_elapsed_dt: 0.16,
+            ..PartySequencer::default()
+        };
+        let auto = AutoAdvanceConfig {
+            enabled: false,
+            bars: 16,
+        };
+        let beat = BeatClock::default();
+        let mut preset = 1;
+
+        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+        assert_eq!(seq.outgoing, Some(0));
+        assert!((seq.blend - 0.05).abs() < 1e-4);
+        assert_eq!(seq.outgoing_snapshot_id, None);
+
+        preset = 2;
+        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+        assert_eq!(seq.current, 2);
+        assert_eq!(seq.outgoing, Some(1));
+        assert_eq!(seq.outgoing_snapshot_id, Some(1));
+        assert!((seq.blend - 0.05).abs() < 1e-4);
+
+        preset = 3;
+        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+        assert_eq!(seq.outgoing, Some(2));
+        assert_eq!(seq.outgoing_snapshot_id, Some(2));
+        assert!((seq.blend - 0.05).abs() < 1e-4);
+    }
+
+    #[test]
+    fn winter_backdrop_and_mask_assets_decode_with_matching_sizes() {
+        for preset in PRESETS.iter().filter(|p| p.backdrop.is_some()) {
+            let files = preset.backdrop.unwrap();
+            let (cw, ch, color) = load_backdrop_rgba(files.color).unwrap();
+            let (mw, mh, mask) = load_backdrop_rgba(files.mask).unwrap();
+            assert_eq!((cw, ch), (mw, mh), "{}", preset.name);
+            assert!(cw >= 1024 && ch >= 576, "{}", preset.name);
+            assert_eq!(color.len(), (cw * ch * 4) as usize);
+            assert_eq!(mask.len(), (mw * mh * 4) as usize);
+            assert!(
+                mask.iter().any(|&v| v > 128),
+                "{} mask is empty",
+                preset.name
+            );
+        }
+    }
+
+    #[test]
     fn crossfade_keeps_outgoing_and_incoming_feedback_streams_independent() {
         let mut crossfade = CrossfadeFeedback::default();
-        assert_eq!(crossfade.step(0, None), (FeedbackInput::Active(0), None));
-        assert_eq!(crossfade.step(1, None), (FeedbackInput::Active(1), None));
+        assert_eq!(
+            crossfade.step(0, None, None),
+            (FeedbackInput::Active(0), None, false)
+        );
+        assert_eq!(
+            crossfade.step(1, None, None),
+            (FeedbackInput::Active(1), None, false)
+        );
 
         // Frame 1 of crossfade from preset 0: outgoing inherits Active(0),
         // incoming starts clean from Black.
         assert_eq!(
-            crossfade.step(0, Some(0)),
-            (FeedbackInput::Black, Some(FeedbackInput::Active(0)))
+            crossfade.step(0, Some(0), None),
+            (FeedbackInput::Black, Some(FeedbackInput::Active(0)), false)
         );
         // Subsequent frames keep each preset on its own ping-pong pair.
         assert_eq!(
-            crossfade.step(1, Some(0)),
-            (FeedbackInput::Active(1), Some(FeedbackInput::Outgoing(1)))
+            crossfade.step(1, Some(0), None),
+            (
+                FeedbackInput::Active(1),
+                Some(FeedbackInput::Outgoing(1)),
+                false
+            )
         );
         assert_eq!(
-            crossfade.step(0, Some(0)),
-            (FeedbackInput::Active(0), Some(FeedbackInput::Outgoing(0)))
+            crossfade.step(0, Some(0), None),
+            (
+                FeedbackInput::Active(0),
+                Some(FeedbackInput::Outgoing(0)),
+                false
+            )
         );
 
         // Back-to-back 1-bar crossfade from preset 1 hands Active(1) to the
         // new outgoing preset and starts the next preset from Black.
         assert_eq!(
-            crossfade.step(1, Some(1)),
-            (FeedbackInput::Black, Some(FeedbackInput::Active(1)))
+            crossfade.step(1, Some(1), None),
+            (FeedbackInput::Black, Some(FeedbackInput::Active(1)), false)
         );
         assert_eq!(
-            crossfade.step(0, Some(1)),
-            (FeedbackInput::Active(0), Some(FeedbackInput::Outgoing(0)))
+            crossfade.step(0, Some(1), None),
+            (
+                FeedbackInput::Active(0),
+                Some(FeedbackInput::Outgoing(0)),
+                false
+            )
         );
 
         // Crossfade finishes.
-        assert_eq!(crossfade.step(1, None), (FeedbackInput::Active(1), None));
+        assert_eq!(
+            crossfade.step(1, None, None),
+            (FeedbackInput::Active(1), None, false)
+        );
+
+        // Each interrupted morph captures the currently composed image once,
+        // and starts the next preset's feedback from black.
+        assert_eq!(
+            crossfade.step(0, Some(1), Some(1)),
+            (FeedbackInput::Black, None, true)
+        );
+        assert_eq!(
+            crossfade.step(1, Some(1), Some(1)),
+            (FeedbackInput::Active(1), None, false)
+        );
+        assert_eq!(
+            crossfade.step(0, Some(2), Some(2)),
+            (FeedbackInput::Black, None, true)
+        );
     }
 }

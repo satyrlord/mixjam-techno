@@ -11,6 +11,23 @@ use crate::library::Library;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+const VISUALIZER_ASSET_FOLDER: &str = "visualizer";
+
+/// Read a runtime Visualizer scene asset from `assets/visualizer/<name>`.
+pub fn read_visualizer_asset(name: &str) -> Result<Vec<u8>, String> {
+    if std::path::Path::new(name).file_name() != Some(std::ffi::OsStr::new(name))
+        || name.contains(['/', '\\', ':'])
+    {
+        return Err(format!("Invalid visualizer asset name: {name}"));
+    }
+    let folder = crate::runtime_data::find(VISUALIZER_ASSET_FOLDER).ok_or_else(|| {
+        format!("Missing runtime folder assets/{VISUALIZER_ASSET_FOLDER} beside the application.")
+    })?;
+    let path = folder.join(name);
+    std::fs::read(&path)
+        .map_err(|error| format!("Cannot read visualizer asset {}: {error}", path.display()))
+}
+
 /// The Visualizer's side of a session.
 #[derive(Default)]
 pub(super) struct VisualizerSession {
@@ -462,5 +479,34 @@ impl Session {
             });
             visualizer.snapshot = worker.snapshot();
         }
+    }
+}
+
+#[cfg(test)]
+mod asset_tests {
+    use super::*;
+
+    #[test]
+    fn scene_assets_require_a_plain_file_name() {
+        for name in [
+            "",
+            ".",
+            "..",
+            "a/b.png",
+            "a\\b.png",
+            "D:scene.png",
+            "a.png:data",
+        ] {
+            let error = read_visualizer_asset(name).unwrap_err();
+            assert!(
+                error.starts_with("Invalid visualizer asset name"),
+                "{error}"
+            );
+        }
+        assert!(
+            read_visualizer_asset("aurora.png")
+                .unwrap()
+                .starts_with(b"\x89PNG")
+        );
     }
 }

@@ -12,14 +12,14 @@ To change the mode, use the top bar or press `1`, `2`, or `3`:
   filled **Average**, a **Max hold** trace, and a reference line (**Ref**). You
   can choose `Mid` or `Side`, the smoothing (`1/3`, `1/6`, or `1/12` octave),
   and the display tilt (`0`, `+3`, or `+4.5 dB/oct`).
-- **2 Sample**: the six visuals and the controls of Party, with the names of
+- **2 Sample**: the ten visuals and the controls of Party, with the names of
   the sounds. A name fades in when its track outputs sound, and fades out when
   the track is silent. A muted track shows no name.
-- **3 Party**: six visuals that move with the music, on a black background
-  (`Event Horizon`, `Mandala Engine`, `Ink Flow`, `Pulse Corridor`,
-  `Harmonograph`, and `Faceted Crystal`). The beat moves them, and they do not
-  flash. **Auto-advance** changes the visual at a bar line, after 8, 16, or 32
-  bars.
+- **3 Party**: ten visuals that move with the music (`Event Horizon`, `Mandala
+  Engine`, `Ink Flow`, `Pulse Corridor`, `Harmonograph`, `Faceted Crystal`,
+  `Aurora`, `Old Town`, `New Town`, and `Zen Village`). The winter scenes
+  include changing lights and fireworks. **Auto-advance** starts a gradual morph
+  at a bar line, after 8, 16, or 32 bars.
 
 **Reset on Play** clears the average and Max hold when playback starts. It is on
 by default. A seek keeps them. When playback stops, the last picture stays.

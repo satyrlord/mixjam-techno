@@ -28,7 +28,7 @@ plot.
 
 ## Sample mode
 
-Sample mode shares the OpenGL stage, 6 presets, bar-aligned auto-advance, and
+Sample mode shares the OpenGL stage, 10 presets, bar-aligned auto-advance, and
 toolbar controls of Party mode. It adds only live floating sample labels:
 
 - Left and right slots show a compact white two-letter category chip beside the
@@ -39,13 +39,16 @@ toolbar controls of Party mode. It adds only live floating sample labels:
 
 ## Party mode
 
-Party mode renders audio-reactive GPU visuals through 6 original presets
+Party mode renders audio-reactive GPU visuals through 10 original presets
 (`Event Horizon`, `Mandala Engine`, `Ink Flow`, `Pulse Corridor`,
-`Harmonograph`, and `Faceted Crystal`). Each one is a scene with feedback
-trails on a pitch-black background. The kick moves the picture, and nothing
-lights the whole screen at once. `Faceted Crystal` centers the MixJam Techno
-tribal mask over the crystal mesh. The toolbar has preset selection and
-bar-aligned auto-advance (`8`/`16`/`32` bars). The optional FPS counter sits
-in a corner of the stage, below the toolbar, as a small monospace label on a
-dark plate. Fullscreen (`F11` or double-click) hides the toolbar so visuals
-fill the screen; `Esc` exits fullscreen or closes the window.
+`Harmonograph`, `Faceted Crystal`, `Aurora`, `Old Town`, `New Town`, and
+`Zen Village`). The first six are abstract trails on a pitch-black background,
+with `Faceted Crystal` centering the MixJam Techno tribal mask; the last four
+are winter night scenes with still landscapes and music-reactive lighting,
+snow, water, fireworks, and drones. The kick moves the picture, and nothing
+lights the whole screen at once. Preset changes and bar-aligned auto-advance
+(`8`/`16`/`32` bars) use a slow, gradual optical morph between scenes. The
+optional FPS counter sits in a corner of the stage, below the toolbar, as a
+small monospace label on a dark plate. Fullscreen (`F11` or double-click) hides
+the toolbar so visuals fill the screen; `Esc` exits fullscreen or closes the
+window.

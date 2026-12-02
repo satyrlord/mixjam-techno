@@ -614,7 +614,7 @@ pub(super) const VISUALIZER: &[Block] = &[
             "Sample",
             "The visuals of Party, with the name of the sound that each track plays.",
         ),
-        ("Party", "Eight visuals that move with the music."),
+        ("Party", "Ten visuals that move with the music."),
     ]),
     Heading("Keys"),
     Keys(&[

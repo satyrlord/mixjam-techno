@@ -134,24 +134,29 @@ fn a_settled_place_goes_into_the_options_without_a_close() {
 #[test]
 fn agent_visualizer_takes_each_preset_and_names_the_range() {
     let (ctx, mut app, port) = agent_fixture();
+    let settings = reserve_settings_folder();
+    app.session = app.session.with_settings_root(settings.to_path_buf());
     separate_windows(&ctx);
-    let reply = agent(
-        &ctx,
-        &mut app,
-        &port,
-        &["visualizer", "mode=party", "preset=5"],
-    );
-    assert_eq!(reply["ok"], true, "{reply}");
+    for preset in 0..10 {
+        let reply = agent(
+            &ctx,
+            &mut app,
+            &port,
+            &["visualizer", "mode=party", &format!("preset={preset}")],
+        );
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(stored(&app).party_preset, preset);
+    }
     assert!(app.visualizer.open);
     assert_eq!(stored(&app).mode, VisualizerMode::Party);
-    assert_eq!(stored(&app).party_preset, 5);
-    let reply = agent(&ctx, &mut app, &port, &["visualizer", "preset=6"]);
+    assert_eq!(stored(&app).party_preset, 9);
+    let reply = agent(&ctx, &mut app, &port, &["visualizer", "preset=10"]);
     assert_eq!(reply["ok"], false, "{reply}");
     assert!(
-        reply["error"].as_str().unwrap().contains("0 through 5"),
+        reply["error"].as_str().unwrap().contains("0 through 9"),
         "{reply}"
     );
-    assert_eq!(stored(&app).party_preset, 5);
+    assert_eq!(stored(&app).party_preset, 9);
     let reply = agent(&ctx, &mut app, &port, &["visualizer", "action=close"]);
     assert_eq!(reply["ok"], true, "{reply}");
     assert!(!app.visualizer.open);

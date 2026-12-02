@@ -863,11 +863,12 @@ screen.
 
 #### V1.3: Party
 
-- **Holds**: the six visuals from Event Horizon to Faceted Crystal, the
+- **Holds**: the ten visuals from Event Horizon to Zen Village, the
   preset selector, Auto-advance (8, 16, or 32 bars), and the optional FPS
   counter.
 - **Code**: `src/ui/visualizer/party.rs`, `src/ui/visualizer/shaders.rs`,
-  `src/ui/visualizer/drivers.rs`, `src/ui/visualizer/fps.rs`.
+  `src/ui/visualizer/winter_shaders.rs`, `src/ui/visualizer/drivers.rs`,
+  `src/ui/visualizer/fps.rs`.
 
 ## States to check
 

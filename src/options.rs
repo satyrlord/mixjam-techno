@@ -146,7 +146,7 @@ impl ScreenCorner {
 }
 
 /// The shaders that Sample and Party modes can show.
-pub const VISUALIZER_PRESETS: usize = 6;
+pub const VISUALIZER_PRESETS: usize = 10;
 
 /// The film grain's opacity when the options file does not give one.
 pub const DEFAULT_GRAIN_OPACITY: f32 = 0.35;

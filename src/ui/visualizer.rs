@@ -25,6 +25,8 @@ mod placement;
 pub(super) mod sample;
 #[path = "visualizer/shaders.rs"]
 mod shaders;
+#[path = "visualizer/winter_shaders.rs"]
+mod winter_shaders;
 
 pub(super) struct VisualizerWindow {
     pub(super) open: bool,
@@ -136,12 +138,16 @@ impl MixJamApp {
         fullscreen: Option<bool>,
         preset: Option<usize>,
     ) -> Result<(), String> {
-        if !self.visualizer.open {
+        let opening = !self.visualizer.open;
+        if opening {
             self.session.open_visualizer()?;
             self.start_visualizer_window();
         }
         self.commit_visualizer_edits();
         self.apply_visualizer_open_overrides(mode, preset);
+        if opening && let Ok(mut host) = self.visualizer.party.lock() {
+            host.jump_preset(self.session.options().visualizer.party_preset);
+        }
         self.sync_visualizer_shared();
         if let Ok(mut shared) = self.visualizer.shared.lock()
             && fullscreen.is_some()
@@ -179,9 +185,6 @@ impl MixJamApp {
         opts.mode = mode.unwrap_or(opts.mode);
         if let Some(preset) = preset {
             opts.party_preset = preset % shaders::PRESET_COUNT;
-            if let Ok(mut host) = self.visualizer.party.lock() {
-                host.jump_preset(opts.party_preset);
-            }
         }
         if opts != self.session.options().visualizer {
             self.remember_visualizer(opts);

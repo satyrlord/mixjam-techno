@@ -129,7 +129,7 @@ use sources::StretchJob;
 pub use sources::StretchSettings;
 pub use visualizer::{
     LiveBeatClock, LiveTrackPeaks, SampleClipTag, SampleTrackMap, clean_sample_display_name,
-    sample_category_code,
+    read_visualizer_asset, sample_category_code,
 };
 use wave_scan::WaveScan;
 pub use wave_scan::WaveScanStatus;

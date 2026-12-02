@@ -5,11 +5,21 @@
 //! frame and draws the new marks over it. `comp()` puts that feedback on the
 //! screen: bloom, color, and lens effects that never go back into it.
 
+use super::winter_shaders;
+
 pub(super) const PRESET_COUNT: usize = mixjam_techno::application::options::VISUALIZER_PRESETS;
+
+/// Runtime PNG color backdrop and RGBA semantic mask paired with a preset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct BackdropFiles {
+    pub(super) color: &'static str,
+    pub(super) mask: &'static str,
+}
 
 pub(super) struct PartyPreset {
     pub(super) name: &'static str,
     pub(super) body: &'static str,
+    pub(super) backdrop: Option<BackdropFiles>,
 }
 
 /// Which of a preset's two passes a program runs.
@@ -41,8 +51,8 @@ void main() {
 }
 "#;
 
-/// The crossfade between two presets, and frame blending: the last
-/// composed frame stays with `u_history_weight`.
+/// The gradual morphing transition between two presets, and frame blending:
+/// the last composed frame stays with `u_history_weight`.
 pub(super) const COMPOSE_FRAG: &str = r#"#version 330 core
 in vec2 v_uv;
 out vec4 frag_color;
@@ -51,11 +61,73 @@ uniform sampler2D u_tex_b;
 uniform sampler2D u_history;
 uniform float u_blend;
 uniform float u_history_weight;
+uniform float u_time;
+
+float smoother(float x) {
+    x = clamp(x, 0.0, 1.0);
+    return x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
+}
+
+float morph_luma(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// Smooth organic curl-flow vector field for gradual optical morphing.
+vec2 morph_flow(vec2 uv, float phase) {
+    vec2 q = uv * vec2(3.4, 2.4);
+    float a = sin(q.x + phase) * cos(q.y - phase * 0.7)
+        + 0.45 * sin(q.x * 2.1 - q.y * 1.7 + phase * 1.3);
+    float b = cos(q.x * 1.3 - phase * 0.8) * sin(q.y * 1.9 + phase * 0.6)
+        + 0.45 * cos(q.x * 1.8 + q.y * 2.2 - phase * 1.1);
+    return vec2(a, b);
+}
+
+vec3 soft_tap(sampler2D tex, vec2 uv, float spread) {
+    vec2 o = vec2(spread);
+    return 0.25 * (
+        texture(tex, clamp(uv + vec2(o.x, o.y), 0.0, 1.0)).rgb
+        + texture(tex, clamp(uv + vec2(-o.x, o.y), 0.0, 1.0)).rgb
+        + texture(tex, clamp(uv + vec2(o.x, -o.y), 0.0, 1.0)).rgb
+        + texture(tex, clamp(uv + vec2(-o.x, -o.y), 0.0, 1.0)).rgb
+    );
+}
 
 void main() {
-    vec3 a = texture(u_tex_a, v_uv).rgb;
-    vec3 b = texture(u_tex_b, v_uv).rgb;
-    vec3 col = mix(a, b, clamp(u_blend, 0.0, 1.0));
+    float raw = clamp(u_blend, 0.0, 1.0);
+    vec3 col;
+    if (raw >= 0.9999) {
+        col = texture(u_tex_b, v_uv).rgb;
+    } else if (raw <= 0.0001) {
+        col = texture(u_tex_a, v_uv).rgb;
+    } else {
+        float t = smoother(raw);
+        float env = sin(3.14159265 * t);
+        float phase = u_time * 0.22 + t * 1.8;
+
+        // Luminance gradient between outgoing and incoming frames guides the morph.
+        vec2 eps = vec2(0.012, 0.012);
+        float la_x = morph_luma(texture(u_tex_a, clamp(v_uv + vec2(eps.x, 0.0), 0.0, 1.0)).rgb)
+            - morph_luma(texture(u_tex_a, clamp(v_uv - vec2(eps.x, 0.0), 0.0, 1.0)).rgb);
+        float la_y = morph_luma(texture(u_tex_a, clamp(v_uv + vec2(0.0, eps.y), 0.0, 1.0)).rgb)
+            - morph_luma(texture(u_tex_a, clamp(v_uv - vec2(0.0, eps.y), 0.0, 1.0)).rgb);
+        float lb_x = morph_luma(texture(u_tex_b, clamp(v_uv + vec2(eps.x, 0.0), 0.0, 1.0)).rgb)
+            - morph_luma(texture(u_tex_b, clamp(v_uv - vec2(eps.x, 0.0), 0.0, 1.0)).rgb);
+        float lb_y = morph_luma(texture(u_tex_b, clamp(v_uv + vec2(0.0, eps.y), 0.0, 1.0)).rgb)
+            - morph_luma(texture(u_tex_b, clamp(v_uv - vec2(0.0, eps.y), 0.0, 1.0)).rgb);
+
+        vec2 flow = morph_flow(v_uv, phase) * 0.022 + vec2(lb_x - la_x, lb_y - la_y) * 0.028;
+        vec2 uv_a = clamp(v_uv + flow * (t * env), 0.0, 1.0);
+        vec2 uv_b = clamp(v_uv - flow * ((1.0 - t) * env), 0.0, 1.0);
+
+        float spread = 0.0022 * env * env;
+        vec3 a = mix(texture(u_tex_a, uv_a).rgb, soft_tap(u_tex_a, uv_a, spread), env * 0.55);
+        vec3 b = mix(texture(u_tex_b, uv_b).rgb, soft_tap(u_tex_b, uv_b, spread), env * 0.55);
+
+        // Bright features lead into the incoming scene before dark silhouettes settle.
+        float luma_bias = clamp((morph_luma(b) - morph_luma(a)) * 0.28, -0.22, 0.22);
+        float w = smoother(clamp(t + luma_bias * env, 0.0, 1.0));
+        col = mix(a, b, w);
+    }
     vec3 history = texture(u_history, v_uv).rgb;
     col = mix(col, history, clamp(u_history_weight, 0.0, 0.95));
     frag_color = vec4(col, 1.0);
@@ -113,6 +185,7 @@ in vec2 v_uv;
 out vec4 frag_color;
 uniform float u_time;
 uniform vec2 u_resolution;
+uniform vec2 u_backdrop_size;
 uniform float u_beat_phase;
 uniform float u_bar_phase;
 // Beats since the song's start: whole at each beat.
@@ -130,12 +203,28 @@ uniform float u_frame_scale;
 uniform sampler2D u_prev;
 uniform sampler2D u_spectrum;
 uniform sampler2D u_mask;
+uniform sampler2D u_backdrop;
+uniform sampler2D u_scene_mask;
 
 const float PI = 3.14159265;
 const float TAU = 6.28318531;
 
 float aspect() {
     return u_resolution.x / max(u_resolution.y, 1.0);
+}
+
+float backdrop_aspect() {
+    return u_backdrop_size.x / max(u_backdrop_size.y, 1.0);
+}
+
+// Aspect-preserving cover UV mapping for static scene backdrops and masks.
+vec2 backdrop_uv(vec2 uv) {
+    float view_a = aspect();
+    float img_a = backdrop_aspect();
+    vec2 scale = (view_a > img_a)
+        ? vec2(1.0, img_a / max(view_a, 1e-4))
+        : vec2(view_a / max(img_a, 1e-4), 1.0);
+    return clamp((uv - 0.5) * scale + 0.5, 0.0, 1.0);
 }
 
 // The pixel in scene units: the height is 1 and the center is 0.
@@ -214,6 +303,10 @@ float polar_angle(vec2 p) {
 "#;
 
 const SCENE_HELPERS: &str = r#"
+float fade_out(float low, float high, float value) {
+    return 1.0 - smoothstep(low, high, value);
+}
+
 float hash11(float n) {
     return float(hash_u(uint(int(floor(n)))) >> 8u) / 16777216.0;
 }
@@ -277,9 +370,42 @@ vec3 tonemap(vec3 c) {
     return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
 }
 
+// Linear-to-display soft highlight shoulder that keeps painted night scenes
+// faithful while rolling bright emissive lights off smoothly.
+vec3 soft_hdr(vec3 c) {
+    c = max(c, 0.0);
+    vec3 rolled = c / (vec3(1.0) + c * 0.45);
+    return pow(clamp(rolled, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+
+// Delicate 4-layer parallax winter snowfall shared by the winter scenes.
+float winter_snowfall(vec2 p, float t, float e, float k, float speed, float sway_scale, vec2 salt) {
+    float snow = 0.0;
+    for (int i = 0; i < 4; i++) {
+        float fi = float(i);
+        float depth = mix(0.25, 1.0, fi / 3.0);
+        float scale = mix(52.0, 16.0, fi / 3.0);
+        float fall = t * (speed + 0.16 * depth);
+        float sway = sin(t * 0.34 + fi * 1.9 + p.y * 2.5) * (sway_scale + 0.18 * u_slow.y);
+        vec2 gp = p * scale + vec2(-sway * depth - t * 0.05 * depth, fall);
+        vec2 id = floor(gp);
+        vec2 f = fract(gp) - 0.5;
+        vec2 rnd = hash22(id + fi * salt);
+        vec2 pos = (rnd - 0.5) * 0.72
+            + 0.08 * vec2(sin(t * 0.90 + rnd.y * TAU), cos(t * 0.76 + rnd.x * TAU));
+        float density = (i == 3) ? (0.87 - 0.09 * e) : (0.73 - 0.16 * e);
+        float occupied = step(density, rnd.x);
+        float rad = mix(0.035, 0.066, depth) * (0.70 + 0.50 * rnd.y);
+        float d = length(f - pos) / max(rad, 0.005);
+        float flake = exp(-d * d * mix(2.2, 1.4, depth)) * occupied;
+        snow += flake * mix(0.36, 0.82, depth) * (0.65 + 0.42 * e + 0.16 * k);
+    }
+    return clamp(snow, 0.0, 1.35);
+}
+
 float vignette(vec2 uv) {
     vec2 d = (uv - 0.5) * vec2(1.0, 0.92);
-    return smoothstep(0.80, 0.28, length(d));
+    return fade_out(0.28, 0.80, length(d));
 }
 "#;
 
@@ -304,26 +430,64 @@ pub(super) const PRESETS: [PartyPreset; PRESET_COUNT] = [
     PartyPreset {
         name: "Event Horizon",
         body: EVENT_HORIZON_BODY,
+        backdrop: None,
     },
     PartyPreset {
         name: "Mandala Engine",
         body: MANDALA_ENGINE_BODY,
+        backdrop: None,
     },
     PartyPreset {
         name: "Ink Flow",
         body: INK_FLOW_BODY,
+        backdrop: None,
     },
     PartyPreset {
         name: "Pulse Corridor",
         body: PULSE_CORRIDOR_BODY,
+        backdrop: None,
     },
     PartyPreset {
         name: "Harmonograph",
         body: HARMONOGRAPH_BODY,
+        backdrop: None,
     },
     PartyPreset {
         name: "Faceted Crystal",
         body: FACETED_CRYSTAL_BODY,
+        backdrop: None,
+    },
+    PartyPreset {
+        name: "Aurora",
+        body: winter_shaders::AURORA_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "aurora.png",
+            mask: "aurora-mask.png",
+        }),
+    },
+    PartyPreset {
+        name: "Old Town",
+        body: winter_shaders::OLD_TOWN_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "old-town.png",
+            mask: "old-town-mask.png",
+        }),
+    },
+    PartyPreset {
+        name: "New Town",
+        body: winter_shaders::NEW_TOWN_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "new-town.png",
+            mask: "new-town-mask.png",
+        }),
+    },
+    PartyPreset {
+        name: "Zen Village",
+        body: winter_shaders::ZEN_VILLAGE_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "zen-village.png",
+            mask: "zen-village-mask.png",
+        }),
     },
 ];
 
@@ -349,7 +513,7 @@ vec3 scene() {
     float u = abs(fract(a / TAU + 0.25) * 2.0 - 1.0);
     float s = sample_spec(0.03 + 0.90 * u);
     float ring_r = 0.11 + 0.05 * k + 0.17 * s * (0.4 + e);
-    float ring = smoothstep(0.0035 + 0.004 * s, 0.0, abs(r - ring_r));
+    float ring = fade_out(0.0, 0.0035 + 0.004 * s, abs(r - ring_r));
     vec3 hue = cosine_palette(
         u * 0.45 + u_bar_phase * 0.25 + u_time * 0.02,
         vec3(0.5), vec3(0.5), vec3(1.0), vec3(0.0, 0.33, 0.67)
@@ -362,11 +526,11 @@ vec3 scene() {
     float h = hash21(vec2(ci, floor(u_time * 20.0)));
     float ca = (ci + 0.5) / cells * TAU - PI;
     vec2 sp = vec2(cos(ca), sin(ca)) * (ring_r + 0.03 + 0.10 * h);
-    float spark = step(1.0 - 0.35 * u_fast.w, h) * smoothstep(0.006, 0.0, length(p - sp));
+    float spark = step(1.0 - 0.35 * u_fast.w, h) * fade_out(0.0, 0.006, length(p - sp));
     col += vec3(1.0, 0.95, 0.90) * spark * 1.4;
 
     // A small core that follows the bass, slowly.
-    col += vec3(0.55, 0.75, 1.0) * smoothstep(0.05, 0.0, r) * 0.25 * u_slow.x;
+    col += vec3(0.55, 0.75, 1.0) * fade_out(0.0, 0.05, r) * 0.25 * u_slow.x;
     return col;
 }
 
@@ -415,7 +579,7 @@ vec3 scene() {
         vec2 rp = rot(u_time * (0.20 + 0.08 * fi) * dir) * fp;
         float radius = 0.07 + 0.075 * fi + 0.05 * u_fast.x * (1.0 - 0.3 * fi) + 0.025 * k;
         float d = abs(sd_poly(rp, radius, sides + fi));
-        float line = smoothstep(0.0045, 0.0, d);
+        float line = fade_out(0.0, 0.0045, d);
         vec3 c = cosine_palette(
             fi * 0.21 + bar * 0.13 + u_time * 0.03,
             vec3(0.5), vec3(0.5), vec3(1.0), vec3(0.0, 0.33, 0.67)
@@ -426,7 +590,7 @@ vec3 scene() {
     // Beads ride out along the fold over each bar, lit by the highs.
     float bead_r = 0.06 + 0.34 * u_bar_phase;
     vec2 bead = vec2(cos(0.26), sin(0.26)) * bead_r;
-    float beads = smoothstep(0.012, 0.0, length(fp - bead));
+    float beads = fade_out(0.0, 0.012, length(fp - bead));
     col += vec3(0.95, 0.92, 1.0) * beads * (0.2 + 1.2 * u_fast.w);
     return col;
 }
@@ -533,9 +697,9 @@ vec3 scene() {
         vec2 q = rot(0.10 * sin(u_time * 0.07 + id * 0.45)) * (p - sway * (1.0 - z));
         float half_h = 0.055 / z;
         float d = abs(max(abs(q.x) / aspect(), abs(q.y)) - half_h);
-        float line = smoothstep(min(0.0022 / z, 0.03), 0.0, d);
+        float line = fade_out(0.0, min(0.0022 / z, 0.03), d);
         float band = sample_spec(0.04 + 0.85 * fract(id * 0.137));
-        float fade = smoothstep(1.0, 0.55, z) * smoothstep(0.03, 0.14, z);
+        float fade = fade_out(0.55, 1.0, z) * smoothstep(0.03, 0.14, z);
         vec3 hue = cosine_palette(
             id * 0.071 + 0.55,
             vec3(0.5), vec3(0.5), vec3(1.0), vec3(0.0, 0.10, 0.20)
@@ -543,7 +707,7 @@ vec3 scene() {
         col += hue * line * fade * (0.12 + 1.4 * band);
     }
     // The far end glows with the music's energy.
-    col += vec3(0.35, 0.55, 1.0) * smoothstep(0.10, 0.0, length(p - sway)) * 0.12 * energy();
+    col += vec3(0.35, 0.55, 1.0) * fade_out(0.0, 0.10, length(p - sway)) * 0.12 * energy();
     return col;
 }
 
@@ -594,7 +758,7 @@ vec3 scene() {
         best_s + u_time * 0.05,
         vec3(0.55), vec3(0.45), vec3(1.0), vec3(0.0, 0.33, 0.67)
     );
-    float line = smoothstep(0.0045, 0.0, best);
+    float line = fade_out(0.0, 0.0045, best);
     col += mix(hue, vec3(1.0), 0.35) * line * (0.35 + 0.9 * e + 0.6 * k);
     return col;
 }
@@ -675,7 +839,7 @@ vec3 faceted_mesh_color(vec2 p, float t, float en, float kk) {
     vec3 l2 = normalize(vec3(0.84, -0.20, 0.50));
     float d1 = pow(max(dot(best_n, l1), 0.0), 1.45);
     float d2 = pow(max(dot(best_n, l2), 0.0), 1.45);
-    float side_l = smoothstep(0.95, -0.85, p.x);
+    float side_l = fade_out(-0.85, 0.95, p.x);
     float side_r = smoothstep(-0.95, 0.85, p.x);
     vec3 violet = mix(vec3(0.24, 0.06, 0.56), vec3(0.66, 0.26, 0.96), d1);
     vec3 magenta = mix(vec3(0.32, 0.04, 0.30), vec3(0.96, 0.16, 0.62), d2);
@@ -683,7 +847,7 @@ vec3 faceted_mesh_color(vec2 p, float t, float en, float kk) {
     vec3 col = (violet * d1 * side_l + magenta * d2 * side_r) * 0.06 * light_boost;
     vec3 spec_h = normalize(vec3(0.15, 0.30, 0.94));
     float spec = pow(max(dot(best_n, spec_h), 0.0), 18.0);
-    float crease = smoothstep(0.016, 0.0, best_edge);
+    float crease = fade_out(0.0, 0.016, best_edge);
     col += mix(violet, magenta, side_r) * (spec * 0.10 + crease * 0.55) * light_boost;
     return col;
 }
@@ -712,7 +876,7 @@ vec3 crystal_flares_and_dust(vec2 p, float t, float en) {
     vec2 id = floor(grid);
     vec2 f = fract(grid) - 0.5 - (hash22(id) - 0.5) * 0.65;
     float lit = step(0.84, hash21(id + 3.1));
-    float d = smoothstep(0.09, 0.0, length(f)) * lit;
+    float d = fade_out(0.0, 0.09, length(f)) * lit;
     fcol += vec3(0.95, 0.90, 1.0) * d * (0.28 + 0.35 * en);
     return fcol * (0.72 + 0.35 * en);
 }
@@ -765,6 +929,35 @@ mod tests {
         PRESETS.iter().enumerate().flat_map(|(index, preset)| {
             [Pass::Scene, Pass::Comp].map(|pass| (preset.name, preset_fragment_source(index, pass)))
         })
+    }
+
+    #[test]
+    fn smoothstep_literal_edges_are_in_ascending_order() {
+        for (name, source) in sources() {
+            for call in source.split("smoothstep(").skip(1) {
+                let mut args = call.split(',');
+                let mut number = || args.next()?.trim().parse::<f32>().ok();
+                if let (Some(low), Some(high)) = (number(), number()) {
+                    assert!(low < high, "{name}: smoothstep({low}, {high}, ...)");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn presets_keep_glsl_reserved_identifiers_available() {
+        for (name, source) in sources() {
+            for line in source.lines() {
+                let code = line.split("//").next().unwrap();
+                let words = code.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+                for word in words {
+                    assert!(
+                        !matches!(word, "active" | "common" | "partition"),
+                        "{name}: {word}"
+                    );
+                }
+            }
+        }
     }
 
     /// The clock already runs faster with the sound. A factor that follows the
@@ -845,9 +1038,16 @@ mod tests {
         }
     }
 
+    fn preset_index(name: &str) -> usize {
+        PRESETS
+            .iter()
+            .position(|preset| preset.name == name)
+            .unwrap_or_else(|| panic!("Missing preset {name}"))
+    }
+
     #[test]
     fn faceted_crystal_uses_the_tribal_mask_without_a_hexagon_emblem() {
-        let source = preset_fragment_source(PRESET_COUNT - 1, Pass::Scene);
+        let source = preset_fragment_source(preset_index("Faceted Crystal"), Pass::Scene);
         assert!(source.contains("uniform sampler2D u_mask;"));
         assert!(source.contains("sample_tribal_mask"));
         assert!(!source.contains("sd_round_hex"));
@@ -858,7 +1058,7 @@ mod tests {
     /// and a straight-alpha mask bleeds its black transparent texels.
     #[test]
     fn the_tribal_mask_is_sampled_without_a_branch_and_composited_premultiplied() {
-        let source = preset_fragment_source(PRESET_COUNT - 1, Pass::Scene);
+        let source = preset_fragment_source(preset_index("Faceted Crystal"), Pass::Scene);
         let sampler = source
             .split("vec4 sample_tribal_mask(")
             .nth(1)
@@ -869,5 +1069,21 @@ mod tests {
         assert!(!sampler.contains("return vec4(0.0)"), "{sampler}");
         assert!(source.contains("col * (1.0 - mask.a) + min(lift, vec3(mask.a))"));
         assert!(!source.contains("mix(col, clamp(mask_col"));
+    }
+
+    #[test]
+    fn winter_scenes_and_morph_transition_are_wired() {
+        assert_eq!(PRESET_COUNT, 10);
+        for (idx, name) in [
+            (6, "Aurora"),
+            (7, "Old Town"),
+            (8, "New Town"),
+            (9, "Zen Village"),
+        ] {
+            assert_eq!(PRESETS[idx].name, name);
+            assert!(PRESETS[idx].backdrop.is_some(), "{name} needs a backdrop");
+        }
+        assert!(COMPOSE_FRAG.contains("morph_flow"));
+        assert!(COMPOSE_FRAG.contains("uniform float u_time;"));
     }
 }

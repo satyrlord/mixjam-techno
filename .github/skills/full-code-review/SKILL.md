@@ -62,6 +62,9 @@ If skills are in scope, read them once in `.github/skills`. The folders
 2. If a confirmed defect needs a common repair pattern, read
    [REFERENCE.md](REFERENCE.md).
    Completion criterion: The remedy agrees with the owning contract.
+3. If you use subagents, start at most two. Set each one to
+   Sonnet | Hydrogen | Luna, unless the review area is high risk.
+   Completion criterion: Each subagent has a stated model and scope.
 
 A unit test that passes does not prove native interaction, physical audio, or
 original-product parity. Do not use a file-size limit. Check ownership,
