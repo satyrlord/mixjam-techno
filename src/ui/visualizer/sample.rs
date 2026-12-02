@@ -67,15 +67,15 @@ const SLOT_ANCHORS: [SlotAnchor; MAX_VISIBLE_LABELS] = [
     },
 ];
 
-pub(super) struct SampleStageState<'a> {
-    pub(super) snapshot: &'a VisualizerSnapshot,
-    pub(super) beat: &'a BeatClock,
-    pub(super) track_peaks: &'a [f32; TRACK_COUNT],
-    pub(super) sample_map: &'a SampleTrackMap,
-    pub(super) overlay: &'a Arc<Mutex<SampleOverlayState>>,
-    pub(super) generation: u64,
-    pub(super) playing_mix: bool,
-    pub(super) fullscreen: bool,
+pub(in super::super) struct SampleStageState<'a> {
+    pub(in super::super) snapshot: &'a VisualizerSnapshot,
+    pub(in super::super) beat: &'a BeatClock,
+    pub(in super::super) track_peaks: &'a [f32; TRACK_COUNT],
+    pub(in super::super) sample_map: &'a SampleTrackMap,
+    pub(in super::super) overlay: &'a Arc<Mutex<SampleOverlayState>>,
+    pub(in super::super) generation: u64,
+    pub(in super::super) playing_mix: bool,
+    pub(in super::super) fullscreen: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -97,7 +97,7 @@ struct ActiveLabel {
 }
 
 /// Persistent Sample-mode label gating and fade state across viewport frames.
-pub(super) struct SampleOverlayState {
+pub(in super::super) struct SampleOverlayState {
     tracks: Vec<TrackGate>,
     slots: [Option<ActiveLabel>; MAX_VISIBLE_LABELS],
     last_frame: Option<Instant>,
@@ -266,7 +266,7 @@ fn step_gate_hold(gate: &mut TrackGate, dt: f32, active: bool, has_clip: bool, p
     }
 }
 
-pub(super) fn draw(
+pub(in super::super) fn draw(
     ctx: &egui::Context,
     stage: &SampleStageState<'_>,
     host: &Arc<Mutex<PartyGlHost>>,

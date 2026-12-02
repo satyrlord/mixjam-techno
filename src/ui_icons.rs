@@ -11,6 +11,14 @@ macro_rules! rail_png {
 }
 
 const BRAND_PNG: &[u8] = include_bytes!("../assets/app/40/mixjam-techno.png");
+const TRIBAL_MASK_PNG: &[u8] = include_bytes!("../assets/app/mixjam-techno.png");
+
+pub(crate) fn load_tribal_mask_rgba() -> Result<(u32, u32, Vec<u8>), String> {
+    let image = image::load_from_memory_with_format(TRIBAL_MASK_PNG, image::ImageFormat::Png)
+        .map_err(|error| format!("Cannot load the bundled tribal mask: {error}"))?
+        .into_rgba8();
+    Ok((image.width(), image.height(), image.into_raw()))
+}
 
 fn pixel_rect(center: egui::Pos2, pixels: usize, pixels_per_point: f32) -> egui::Rect {
     let left = ((center.x * pixels_per_point - pixels as f32 / 2.0).round()) / pixels_per_point;
@@ -365,6 +373,16 @@ mod tests {
             .into_rgba8();
         assert_eq!(brand.dimensions(), (pixels * 2, pixels * 2));
         assert!(brand.pixels().any(|pixel| pixel[3] == 0));
+    }
+
+    #[test]
+    fn full_tribal_mask_decodes_with_transparent_corners_and_opaque_artwork() {
+        let (width, height, raw) = load_tribal_mask_rgba().unwrap();
+        assert_eq!((width, height), (256, 256));
+        assert_eq!(raw.len(), 256 * 256 * 4);
+        assert_eq!(raw[3], 0);
+        let center = (128 * 256 + 128) * 4;
+        assert_eq!(raw[center + 3], 255);
     }
 
     #[test]

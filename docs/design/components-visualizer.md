@@ -8,14 +8,17 @@ and `F9` open and close it. It has three modes, which toolbar tabs and the keys
 `options.json`, but never the fullscreen state. It restores the place only if a
 monitor shows it.
 
+The Visualizer toolbar in every mode adopts the active theme (`Studio`,
+`Aero`, or `Vintage`). In `Studio`, all three mode toolbars use a graphite
+panel with frosted keys and vertical grooves, while the Analyzer plot, advice
+panel, and Sample and Party OpenGL stages stay flat screen surfaces.
+
 ## Analyzer mode
 
-Analyzer mode adopts the active theme (`Studio`, `Aero`, or `Vintage`). It has a
-slim toolbar, the plot, and the advice panel. The Studio Analyzer toolbar uses
-a graphite panel with frosted keys and vertical grooves. The plot, advice
-panel, and Sample and Party modes keep their flat surfaces. The advice panel
-is 240 to 296 points wide at the right. When the plot and panel have less
-than 760 points of total width, the panel moves below the plot.
+Analyzer mode has the slim toolbar, the spectrum plot, and the Mix advice
+panel. The advice panel is 240 to 296 points wide at the right. When the plot
+and panel have less than 760 points of total width, the panel moves below the
+plot.
 
 - **Plot**: `20 Hz–20 kHz` log frequency axis, dB grid, filled average, labeled
   `Live` and `Max hold` traces, reference line, and hint markers below the
@@ -38,8 +41,9 @@ toolbar controls of Party mode. It adds only live floating sample labels:
 
 Party mode renders audio-reactive GPU visuals through 8 original shaders
 (`Orbital Warp`, `Starfield Tunnel`, `Harmonic Ring`, `Particle Drift`, `Prism
-Kaleidoscope`, `Solar Plasma`, `Deep Nebula`, `Faceted Crystal`). Its toolbar
-has preset selection, bar-aligned auto-advance (`8`/`16`/`32` bars), and the
-rolling 3-flashes-per-second limiter (on by default). Fullscreen (`F11` or
-double-click) hides the toolbar so visuals fill the screen; `Esc` exits
+Kaleidoscope`, `Solar Plasma`, `Deep Nebula`, `Faceted Crystal`).
+`Faceted Crystal` centers the MixJam Techno tribal mask over the crystal mesh.
+Its toolbar has preset selection, bar-aligned auto-advance (`8`/`16`/`32` bars),
+and the rolling 3-flashes-per-second limiter (on by default). Fullscreen (`F11`
+or double-click) hides the toolbar so visuals fill the screen; `Esc` exits
 fullscreen or closes the window.

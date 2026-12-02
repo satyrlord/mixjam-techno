@@ -183,18 +183,7 @@ fn a_minimized_visualizer_gives_no_screenshot() {
     assert!(blocker(&mut app, true).unwrap().contains("minimized"));
 }
 
-fn analyzer_test_frame(size: Vec2, theme: theme::Theme) -> (egui::Context, egui::FullOutput) {
-    let ctx = egui::Context::default();
-    configure_style(&ctx);
-    ctx.enable_accesskit();
-    ctx.style_mut(|style| style.animation_time = 0.0);
-    let mut opts = VisualizerOptions::default();
-    let _ = analyzer_frame(&ctx, size, theme, &mut opts, vec![]);
-    let output = analyzer_frame(&ctx, size, theme, &mut opts, vec![]);
-    (ctx, output)
-}
-
-fn analyzer_frame(
+fn run_visualizer_mode_frame(
     ctx: &egui::Context,
     size: Vec2,
     theme: theme::Theme,
@@ -206,55 +195,125 @@ fn analyzer_frame(
         events,
         ..Default::default()
     };
+    let snap = mixjam_techno::application::analysis::VisualizerSnapshot::default();
+    let beat = mixjam_techno::application::analysis::BeatClock::default();
+    let peaks = [0.0; mixjam_techno::application::TRACK_COUNT];
+    let sample_map = mixjam_techno::application::SampleTrackMap::default();
+    let overlay = Arc::new(std::sync::Mutex::new(
+        visualizer::sample::SampleOverlayState::default(),
+    ));
+    let host = Arc::new(std::sync::Mutex::new(
+        visualizer::party::PartyGlHost::default(),
+    ));
+    let mut changed = false;
+    let mut action = visualizer::VisualizerAction::default();
     ctx.run(input, |ctx| {
         theme::adopt(ctx, theme);
-        visualizer::analyzer::draw(
-            ctx,
-            &mixjam_techno::application::analysis::VisualizerSnapshot::default(),
-            opts,
-            false,
-            false,
-            &mut false,
-            &mut visualizer::VisualizerAction::default(),
-        );
+        match opts.mode {
+            VisualizerMode::Analyzer => visualizer::analyzer::draw(
+                ctx,
+                &snap,
+                opts,
+                false,
+                false,
+                &mut changed,
+                &mut action,
+            ),
+            VisualizerMode::Sample => {
+                let stage = visualizer::sample::SampleStageState {
+                    snapshot: &snap,
+                    beat: &beat,
+                    track_peaks: &peaks,
+                    sample_map: &sample_map,
+                    overlay: &overlay,
+                    generation: 1,
+                    playing_mix: false,
+                    fullscreen: false,
+                };
+                visualizer::sample::draw(ctx, &stage, &host, opts, &mut changed, &mut action);
+            }
+            VisualizerMode::Party => {
+                let stage = visualizer::party::PartyStageState {
+                    snapshot: &snap,
+                    beat: &beat,
+                    generation: 1,
+                    playing_mix: false,
+                    fullscreen: false,
+                };
+                visualizer::party::draw(ctx, &stage, &host, opts, &mut changed, &mut action);
+            }
+        }
     })
 }
 
-#[test]
-fn analyzer_reset_on_play_announces_the_new_state_once() {
+fn mode_test_frame(
+    size: Vec2,
+    theme: theme::Theme,
+    opts: &mut VisualizerOptions,
+) -> (egui::Context, egui::FullOutput) {
+    let ctx = egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    ctx.style_mut(|style| style.animation_time = 0.0);
+    let _ = run_visualizer_mode_frame(&ctx, size, theme, opts, vec![]);
+    let output = run_visualizer_mode_frame(&ctx, size, theme, opts, vec![]);
+    (ctx, output)
+}
+
+fn assert_toggle_announces_once(
+    mode: VisualizerMode,
+    label: &str,
+    read_value: fn(&VisualizerOptions) -> bool,
+) {
     let size = Vec2::new(960.0, 720.0);
     each_theme(|theme| {
-        let (ctx, mut output) = analyzer_test_frame(size, theme);
-        let mut opts = VisualizerOptions::default();
+        let mut opts = VisualizerOptions {
+            mode,
+            ..VisualizerOptions::default()
+        };
+        let (ctx, mut output) = mode_test_frame(size, theme, &mut opts);
         for _ in 0..2 {
-            let before = opts.reset_on_play;
+            let before = read_value(&opts);
             let click = egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
                 action: egui::accesskit::Action::Click,
-                target: screen(&output).node("Reset on Play").id(),
+                target: screen(&output).node(label).id(),
                 data: None,
             });
-            output = analyzer_frame(&ctx, size, theme, &mut opts, vec![click]);
-            assert_ne!(before, opts.reset_on_play);
+            output = run_visualizer_mode_frame(&ctx, size, theme, &mut opts, vec![click]);
+            let after = read_value(&opts);
+            assert_ne!(before, after, "{theme:?} {label}");
             let announced: Vec<_> = output
                 .platform_output
                 .events
                 .iter()
                 .filter_map(|event| match event {
                     egui::output::OutputEvent::Clicked(info)
-                        if info.label.as_deref() == Some("Reset on Play") =>
+                        if info.label.as_deref() == Some(label) =>
                     {
                         Some(info.selected)
                     }
                     _ => None,
                 })
                 .collect();
-            assert_eq!(announced, [Some(opts.reset_on_play)], "{theme:?}");
-            assert_eq!(
-                screen(&output).node("Reset on Play").toggled(),
-                opts.reset_on_play
-            );
+            assert_eq!(announced, [Some(after)], "{theme:?} {label}");
+            assert_eq!(screen(&output).node(label).toggled(), after);
         }
     });
+}
+
+#[test]
+fn analyzer_reset_on_play_announces_the_new_state_once() {
+    assert_toggle_announces_once(VisualizerMode::Analyzer, "Reset on Play", |o| {
+        o.reset_on_play
+    });
+}
+
+#[test]
+fn party_toggles_announce_their_new_states_once() {
+    assert_toggle_announces_once(VisualizerMode::Party, "Auto-advance", |o| {
+        o.party_auto_advance
+    });
+    assert_toggle_announces_once(VisualizerMode::Party, "Flash limit", |o| o.flash_limit);
 }
 
 fn count_cutout_rects(output: &egui::FullOutput, max_y: f32) -> (usize, usize) {
@@ -277,104 +336,118 @@ fn count_cutout_rects(output: &egui::FullOutput, max_y: f32) -> (usize, usize) {
 }
 
 #[test]
-fn visualizer_analyzer_opts_in_to_hardware() {
+fn visualizer_toolbars_opt_in_to_hardware() {
     each_theme(|theme| {
         let size = Vec2::new(1000.0, 640.0);
-        let (_, output) = analyzer_test_frame(size, theme);
-        assert!(!theme::hardware(), "{theme:?} hardware scope leaked");
-        let (toolbar_cutouts, body_cutouts) = count_cutout_rects(&output, 80.0);
-        assert_eq!(body_cutouts, 0, "{theme:?} plot/advice must stay screens");
-
-        let party_ctx = egui::Context::default();
-        configure_style(&party_ctx);
-        party_ctx.enable_accesskit();
-        let party_input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
-            ..Default::default()
-        };
-        let party_out = party_ctx.run(party_input, |ctx| {
-            theme::adopt(ctx, theme);
-            let mut mode = VisualizerMode::Party;
-            let mut changed = false;
-            visualizer::show_toolbar_panel(ctx, "party-toolbar", |ui| {
-                visualizer::draw_mode_tabs(ui, &mut mode, &mut changed);
-            });
-        });
-        let (party_cutouts, _) = count_cutout_rects(&party_out, 80.0);
-        assert_eq!(party_cutouts, 0, "{theme:?} Party toolbar stays flat");
-
-        if theme == theme::Theme::Studio {
+        for mode in VisualizerMode::ALL {
+            let mut opts = VisualizerOptions {
+                mode,
+                ..VisualizerOptions::default()
+            };
+            let (_, output) = mode_test_frame(size, theme, &mut opts);
             assert!(
-                toolbar_cutouts >= 8,
-                "Studio Analyzer toolbar must render frosted keys (got {toolbar_cutouts})"
+                !theme::hardware(),
+                "{theme:?} {mode:?} hardware scope leaked"
             );
-        } else {
-            assert_eq!(
-                toolbar_cutouts, 0,
-                "{theme:?} keeps standard Analyzer toolbar without Studio cutouts"
-            );
+            let (toolbar_cutouts, body_cutouts) = count_cutout_rects(&output, 80.0);
+            assert_eq!(body_cutouts, 0, "{theme:?} {mode:?} body must stay flat");
+            if theme == theme::Theme::Studio {
+                assert!(
+                    toolbar_cutouts >= 8,
+                    "Studio {mode:?} toolbar must render frosted keys (got {toolbar_cutouts})"
+                );
+            } else {
+                assert_eq!(
+                    toolbar_cutouts, 0,
+                    "{theme:?} {mode:?} keeps standard toolbar without Studio cutouts"
+                );
+            }
         }
     });
 }
 
+fn assert_toolbar_controls_fit_and_do_not_overlap(
+    output: &egui::FullOutput,
+    theme: theme::Theme,
+    size: Vec2,
+    expected_labels: &[&str],
+) {
+    use egui::accesskit::Role;
+    let viewport = Rect::from_min_size(Pos2::ZERO, size).expand(1.0);
+    let controls: Vec<(String, Rect)> = screen(output)
+        .nodes()
+        .filter_map(|node| {
+            let label = node.node().label()?;
+            if matches!(
+                node.role(),
+                Role::GenericContainer
+                    | Role::ScrollBar
+                    | Role::Label
+                    | Role::Window
+                    | Role::TitleBar
+            ) {
+                return None;
+            }
+            Some((label.to_owned(), node.rect()))
+        })
+        .collect();
+    assert!(
+        controls.len() >= 9,
+        "{theme:?} {size:?}: too few toolbar controls ({})",
+        controls.len()
+    );
+    for (name, rect) in &controls {
+        assert!(
+            viewport.contains_rect(*rect),
+            "{theme:?} {size:?} {name}: {rect:?}"
+        );
+    }
+    for i in 0..controls.len() {
+        for j in (i + 1)..controls.len() {
+            assert!(
+                !controls[i]
+                    .1
+                    .shrink(0.5)
+                    .intersects(controls[j].1.shrink(0.5)),
+                "{theme:?} {size:?}: {} ({:?}) overlaps {} ({:?})",
+                controls[i].0,
+                controls[i].1,
+                controls[j].0,
+                controls[j].1,
+            );
+        }
+    }
+    if theme == theme::Theme::Studio {
+        let toolbar_texts =
+            screen(output).within(Rect::from_min_size(Pos2::ZERO, Vec2::new(size.x, 120.0)));
+        for &label in expected_labels {
+            let rendered = toolbar_texts.text(label).shape();
+            assert!(
+                !rendered.galley.elided,
+                "Visualizer key {label:?} truncated in Studio {size:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn visualizer_analyzer_controls_do_not_overlap() {
-    use egui::accesskit::Role;
     each_theme(|theme| {
         for size in [
             Vec2::new(640.0, 480.0),
             Vec2::new(960.0, 720.0),
             Vec2::new(1440.0, 1000.0),
         ] {
-            let (_, output) = analyzer_test_frame(size, theme);
-            let viewport = Rect::from_min_size(Pos2::ZERO, size).expand(1.0);
-            let controls: Vec<(String, Rect)> = screen(&output)
-                .nodes()
-                .filter_map(|node| {
-                    let label = node.node().label()?;
-                    if matches!(
-                        node.role(),
-                        Role::GenericContainer
-                            | Role::ScrollBar
-                            | Role::Label
-                            | Role::Window
-                            | Role::TitleBar
-                    ) {
-                        return None;
-                    }
-                    Some((label.to_owned(), node.rect()))
-                })
-                .collect();
-            assert!(
-                controls.len() >= 10,
-                "{theme:?} {size:?}: too few Analyzer toolbar controls ({})",
-                controls.len()
-            );
-            for (name, rect) in &controls {
-                assert!(
-                    viewport.contains_rect(*rect),
-                    "{theme:?} {size:?} {name}: {rect:?}"
-                );
-            }
-            for i in 0..controls.len() {
-                for j in (i + 1)..controls.len() {
-                    assert!(
-                        !controls[i]
-                            .1
-                            .shrink(0.5)
-                            .intersects(controls[j].1.shrink(0.5)),
-                        "{theme:?} {size:?}: {} ({:?}) overlaps {} ({:?})",
-                        controls[i].0,
-                        controls[i].1,
-                        controls[j].0,
-                        controls[j].1,
-                    );
-                }
-            }
-            if theme == theme::Theme::Studio {
-                let toolbar_texts = screen(&output)
-                    .within(Rect::from_min_size(Pos2::ZERO, Vec2::new(size.x, 120.0)));
-                for label in [
+            let mut opts = VisualizerOptions {
+                mode: VisualizerMode::Analyzer,
+                ..VisualizerOptions::default()
+            };
+            let (_, output) = mode_test_frame(size, theme, &mut opts);
+            assert_toolbar_controls_fit_and_do_not_overlap(
+                &output,
+                theme,
+                size,
+                &[
                     "1 Analyzer",
                     "2 Sample",
                     "3 Party",
@@ -382,13 +455,43 @@ fn visualizer_analyzer_controls_do_not_overlap() {
                     "Freeze (F)",
                     "Reset on Play",
                     "Full (F11)",
-                ] {
-                    let rendered = toolbar_texts.text(label).shape();
-                    assert!(
-                        !rendered.galley.elided,
-                        "Analyzer key {label:?} truncated in Studio {size:?}"
-                    );
-                }
+                ],
+            );
+        }
+    });
+}
+
+#[test]
+fn visualizer_backdrop_controls_do_not_overlap() {
+    each_theme(|theme| {
+        for auto_advance in [false, true] {
+            for size in [
+                Vec2::new(640.0, 480.0),
+                Vec2::new(960.0, 720.0),
+                Vec2::new(1440.0, 1000.0),
+            ] {
+                let mut opts = VisualizerOptions {
+                    mode: VisualizerMode::Party,
+                    party_auto_advance: auto_advance,
+                    ..VisualizerOptions::default()
+                };
+                let (_, output) = mode_test_frame(size, theme, &mut opts);
+                assert_toolbar_controls_fit_and_do_not_overlap(
+                    &output,
+                    theme,
+                    size,
+                    &[
+                        "1 Analyzer",
+                        "2 Sample",
+                        "3 Party",
+                        "<",
+                        ">",
+                        "Auto-advance",
+                        "Flash limit",
+                        "Play (Space)",
+                        "Full (F11)",
+                    ],
+                );
             }
         }
     });

@@ -16,11 +16,11 @@ mod flash;
 #[path = "visualizer/keys.rs"]
 mod keys;
 #[path = "visualizer/party.rs"]
-mod party;
+pub(super) mod party;
 #[path = "visualizer/placement.rs"]
 mod placement;
 #[path = "visualizer/sample.rs"]
-mod sample;
+pub(super) mod sample;
 #[path = "visualizer/shaders.rs"]
 mod shaders;
 
@@ -632,6 +632,8 @@ pub(super) fn show_toolbar_panel(
                     .inner_margin(egui::Margin::symmetric(12, 8)),
             )
             .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+                ui.spacing_mut().interact_size.y = 22.0;
                 let bar = ui.max_rect().expand2(Vec2::new(12.0, 8.0));
                 hardware::panel::panel(ui.painter(), bar, 0.0);
                 hardware::panel::groove_h(
@@ -677,7 +679,7 @@ fn toolbar_key_size(ui: &egui::Ui, label: &str) -> Vec2 {
             .size()
             .x
     });
-    Vec2::new((text_w.ceil() + 18.0).max(34.0), 22.0)
+    Vec2::new((text_w.ceil() + 18.0).max(26.0), 22.0)
 }
 
 fn toolbar_key(
@@ -706,6 +708,29 @@ fn toolbar_key(
         named(&response, egui::WidgetType::Button, label);
     }
     response
+}
+
+pub(super) fn toolbar_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    lit: Option<hardware::key::Lit>,
+) -> egui::Response {
+    if theme::hardware() {
+        toolbar_key(ui, label, lit, None)
+    } else {
+        ui.button(label)
+    }
+}
+
+pub(super) fn toolbar_toggle(ui: &mut egui::Ui, label: &str, value: &mut bool) -> egui::Response {
+    if theme::hardware() {
+        let (_, rect) = ui.allocate_space(toolbar_key_size(ui, label) + Vec2::splat(3.0));
+        let response = controls::toggle_at(ui, rect, label, label, value);
+        controls::reveal_focus(ui, &response);
+        response
+    } else {
+        ui.checkbox(value, label)
+    }
 }
 
 pub(super) fn select_toolbar_option(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {

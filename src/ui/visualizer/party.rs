@@ -1,9 +1,12 @@
 //! OpenGL fragment-shader Party mode with ping-pong FBO feedback and auto-advance.
 
-use super::super::roles;
+use super::super::{hardware, roles, theme};
 use super::flash::{Drivers, FlashLimiter};
 use super::shaders::{BLIT_FRAG, FULLSCREEN_VERT, PRESET_COUNT, PRESETS, preset_fragment_source};
-use super::{VisualizerAction, draw_mode_tabs, show_toolbar_panel};
+use super::{
+    VisualizerAction, draw_mode_tabs, show_toolbar_panel, toolbar_button, toolbar_divider,
+    toolbar_toggle,
+};
 use eframe::egui::{self, Color32, Rect, Sense};
 use eframe::egui_glow::{self, glow};
 use eframe::glow::HasContext as _;
@@ -15,16 +18,16 @@ use std::time::Instant;
 
 const AUTO_ADVANCE_CHOICES: [u32; 3] = [8, 16, 32];
 
-pub(super) struct PartyStageState<'a> {
-    pub(super) snapshot: &'a VisualizerSnapshot,
-    pub(super) beat: &'a BeatClock,
-    pub(super) generation: u64,
-    pub(super) playing_mix: bool,
-    pub(super) fullscreen: bool,
+pub(in super::super) struct PartyStageState<'a> {
+    pub(in super::super) snapshot: &'a VisualizerSnapshot,
+    pub(in super::super) beat: &'a BeatClock,
+    pub(in super::super) generation: u64,
+    pub(in super::super) playing_mix: bool,
+    pub(in super::super) fullscreen: bool,
 }
 
 #[derive(Default)]
-pub(super) struct PartyGlHost {
+pub(in super::super) struct PartyGlHost {
     sequencer: PartySequencer,
     flash_limiter: FlashLimiter,
     gl_res: Option<PartyGlResources>,
@@ -183,7 +186,7 @@ pub(super) struct PartyUniformFrame {
     spectrum_bytes: Vec<u8>,
 }
 
-pub(super) fn draw(
+pub(in super::super) fn draw(
     ctx: &egui::Context,
     stage: &PartyStageState<'_>,
     host: &Arc<Mutex<PartyGlHost>>,
@@ -204,8 +207,10 @@ pub(super) fn draw_backdrop_stage(
     overlay: impl FnOnce(&egui::Ui, Rect),
 ) {
     if !stage.fullscreen {
-        show_toolbar_panel(ctx, "visualizer-backdrop-bar", |ui| {
-            draw_backdrop_toolbar(ui, stage.playing_mix, opts, opts_changed, action);
+        theme::with_hardware(|| {
+            show_toolbar_panel(ctx, "visualizer-backdrop-bar", |ui| {
+                draw_backdrop_toolbar(ui, stage.playing_mix, opts, opts_changed, action);
+            });
         });
     }
 
@@ -354,20 +359,21 @@ fn draw_backdrop_toolbar(
 ) {
     ui.horizontal_wrapped(|ui| {
         draw_mode_tabs(ui, &mut opts.mode, opts_changed);
-        ui.separator();
+        toolbar_divider(ui);
         draw_preset_controls(ui, &mut opts.party_preset, opts_changed);
-        ui.separator();
+        toolbar_divider(ui);
         draw_party_options(ui, opts, opts_changed);
-        ui.separator();
+        toolbar_divider(ui);
         let play_label = if playing_mix {
             "Pause (Space)"
         } else {
             "Play (Space)"
         };
-        if ui.button(play_label).clicked() {
+        let play_lit = playing_mix.then_some(hardware::key::Lit::Lime);
+        if toolbar_button(ui, play_label, play_lit).clicked() {
             action.play_pause = true;
         }
-        if ui.button("Full (F11)").clicked() {
+        if toolbar_button(ui, "Full (F11)", None).clicked() {
             action.toggle_fullscreen = true;
         }
     });
@@ -375,8 +381,7 @@ fn draw_backdrop_toolbar(
 
 fn draw_preset_controls(ui: &mut egui::Ui, preset: &mut usize, opts_changed: &mut bool) {
     let current = *preset % PRESET_COUNT;
-    if ui
-        .button("<")
+    if toolbar_button(ui, "<", None)
         .on_hover_text("Previous preset ([)")
         .clicked()
     {
@@ -387,14 +392,21 @@ fn draw_preset_controls(ui: &mut egui::Ui, preset: &mut usize, opts_changed: &mu
         .selected_text(PRESETS[current].name)
         .width(154.0)
         .show_ui(ui, |ui| {
-            for (idx, item) in PRESETS.iter().enumerate() {
-                if ui.selectable_label(current == idx, item.name).clicked() && current != idx {
-                    *preset = idx;
-                    *opts_changed = true;
+            theme::without_hardware(|| {
+                ui.spacing_mut().interact_size.y = 26.0;
+                for (idx, item) in PRESETS.iter().enumerate() {
+                    if ui.selectable_label(current == idx, item.name).clicked() && current != idx {
+                        *preset = idx;
+                        *opts_changed = true;
+                        ui.close();
+                    }
                 }
-            }
+            });
         });
-    if ui.button(">").on_hover_text("Next preset (])").clicked() {
+    if toolbar_button(ui, ">", None)
+        .on_hover_text("Next preset (])")
+        .clicked()
+    {
         *preset = (current + 1) % PRESET_COUNT;
         *opts_changed = true;
     }
@@ -402,8 +414,7 @@ fn draw_preset_controls(ui: &mut egui::Ui, preset: &mut usize, opts_changed: &mu
 
 fn draw_party_options(ui: &mut egui::Ui, opts: &mut VisualizerOptions, opts_changed: &mut bool) {
     draw_auto_advance_controls(ui, opts, opts_changed);
-    if ui
-        .checkbox(&mut opts.flash_limit, "Flash limit")
+    if toolbar_toggle(ui, "Flash limit", &mut opts.flash_limit)
         .on_hover_text("Limit full-screen flashes to at most 3 per second.")
         .changed()
     {
@@ -416,10 +427,7 @@ fn draw_auto_advance_controls(
     opts: &mut VisualizerOptions,
     opts_changed: &mut bool,
 ) {
-    if ui
-        .checkbox(&mut opts.party_auto_advance, "Auto-advance")
-        .changed()
-    {
+    if toolbar_toggle(ui, "Auto-advance", &mut opts.party_auto_advance).changed() {
         *opts_changed = true;
     }
     if !opts.party_auto_advance {
@@ -429,16 +437,20 @@ fn draw_auto_advance_controls(
         .selected_text(format!("{} bars", opts.party_auto_advance_bars))
         .width(74.0)
         .show_ui(ui, |ui| {
-            for bars in AUTO_ADVANCE_CHOICES {
-                let label = format!("{bars} bars");
-                if ui
-                    .selectable_label(opts.party_auto_advance_bars == bars, label)
-                    .clicked()
-                {
-                    opts.party_auto_advance_bars = bars;
-                    *opts_changed = true;
+            theme::without_hardware(|| {
+                ui.spacing_mut().interact_size.y = 26.0;
+                for bars in AUTO_ADVANCE_CHOICES {
+                    let label = format!("{bars} bars");
+                    if ui
+                        .selectable_label(opts.party_auto_advance_bars == bars, label)
+                        .clicked()
+                    {
+                        opts.party_auto_advance_bars = bars;
+                        *opts_changed = true;
+                        ui.close();
+                    }
                 }
-            }
+            });
         });
 }
 
@@ -481,6 +493,8 @@ impl GlStateBackup {
             gl.bind_framebuffer(glow::FRAMEBUFFER, self.fbo);
             gl.use_program(self.program);
             gl.bind_vertex_array(self.vao);
+            gl.active_texture(glow::TEXTURE2);
+            gl.bind_texture(glow::TEXTURE_2D, None);
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, None);
             gl.active_texture(self.active_texture);
@@ -523,6 +537,7 @@ struct Scene {
     blit_program: glow::Program,
     presets: Vec<glow::Program>,
     spectrum_tex: glow::Texture,
+    mask_tex: glow::Texture,
 }
 
 impl Scene {
@@ -543,6 +558,7 @@ impl Scene {
                 blit_program,
                 presets,
                 spectrum_tex: objects.texture(gl, [64, 1])?,
+                mask_tex: objects.mask_texture(gl)?,
             })
         }
     }
@@ -721,6 +737,8 @@ impl PartyGlResources {
             gl.bind_texture(glow::TEXTURE_2D, Some(prev_tex));
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.scene.spectrum_tex));
+            gl.active_texture(glow::TEXTURE2);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.scene.mask_tex));
             bind_scene_uniforms(gl, prog, self.targets.size, frame);
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
@@ -793,6 +811,7 @@ unsafe fn bind_scene_uniforms(
         set_float(gl, prog, "u_flash", frame.drivers.flash);
         set_int(gl, prog, "u_prev", 0);
         set_int(gl, prog, "u_spectrum", 1);
+        set_int(gl, prog, "u_mask", 2);
     }
 }
 
@@ -861,12 +880,32 @@ impl GlObjects {
         gl: &glow::Context,
         size: [i32; 2],
     ) -> Result<glow::Texture, String> {
+        unsafe { self.texture_with_data(gl, size, glow::LINEAR, None) }
+    }
+
+    unsafe fn mask_texture(&mut self, gl: &glow::Context) -> Result<glow::Texture, String> {
+        let (width, height, rgba) = mask_texels()?;
+        let size = [width as i32, height as i32];
+        unsafe {
+            let tex = self.texture_with_data(gl, size, glow::LINEAR_MIPMAP_LINEAR, Some(&rgba))?;
+            gl.generate_mipmap(glow::TEXTURE_2D);
+            Ok(tex)
+        }
+    }
+
+    unsafe fn texture_with_data(
+        &mut self,
+        gl: &glow::Context,
+        size: [i32; 2],
+        min_filter: u32,
+        rgba: Option<&[u8]>,
+    ) -> Result<glow::Texture, String> {
         unsafe {
             let tex = gl.create_texture()?;
             self.textures.push(tex);
             gl.bind_texture(glow::TEXTURE_2D, Some(tex));
             for (name, value) in [
-                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MIN_FILTER, min_filter),
                 (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
                 (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
                 (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
@@ -882,7 +921,7 @@ impl GlObjects {
                 0,
                 glow::RGBA,
                 glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(None),
+                glow::PixelUnpackData::Slice(rgba),
             );
             Ok(tex)
         }
@@ -928,6 +967,24 @@ impl GlObjects {
             for vao in self.vaos {
                 gl.delete_vertex_array(vao);
             }
+        }
+    }
+}
+
+/// The tribal mask as premultiplied RGBA. Linear and mipmap filtering mix a
+/// texel with its transparent neighbours; with straight alpha, their black
+/// darkens the edge of the artwork.
+fn mask_texels() -> Result<(u32, u32, Vec<u8>), String> {
+    let (width, height, mut rgba) = crate::ui_icons::load_tribal_mask_rgba()?;
+    premultiply_alpha(&mut rgba);
+    Ok((width, height, rgba))
+}
+
+fn premultiply_alpha(rgba: &mut [u8]) {
+    for texel in rgba.as_chunks_mut::<4>().0 {
+        let alpha = u16::from(texel[3]);
+        for channel in &mut texel[..3] {
+            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
         }
     }
 }
@@ -1034,6 +1091,30 @@ mod tests {
         };
         assert!((step(0.0) - 0.01).abs() < 1e-9);
         assert!((step(1.0) - 0.13).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_mask_texture_is_premultiplied() {
+        let mut texels = [200, 100, 50, 128, 255, 255, 255, 255, 90, 90, 90, 0];
+        premultiply_alpha(&mut texels);
+        assert_eq!(texels, [100, 50, 25, 128, 255, 255, 255, 255, 0, 0, 0, 0]);
+
+        let (_, _, straight) = crate::ui_icons::load_tribal_mask_rgba().unwrap();
+        let (width, height, mask) = mask_texels().unwrap();
+        assert_eq!(mask.len(), (width * height * 4) as usize);
+        assert!(
+            mask.as_chunks::<4>()
+                .0
+                .iter()
+                .all(|texel| texel[..3].iter().all(|&c| c <= texel[3]))
+        );
+        let edge = straight
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .position(|texel| (1..255).contains(&texel[3]) && texel[..3].iter().any(|&c| c > 8))
+            .unwrap();
+        assert!(mask[edge * 4..edge * 4 + 3] != straight[edge * 4..edge * 4 + 3]);
     }
 
     #[test]

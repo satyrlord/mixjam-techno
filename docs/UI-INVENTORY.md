@@ -829,6 +829,7 @@ which toolbar tabs and the keys 1, 2, and 3 select. Each mode is a separate
 screen.
 
 - **Opens**: F9, or Visualizer in the View group of the rail.
+- **Palette**: the active theme. In Studio, each mode's toolbar is hardware.
 - **Shared frame**: the toolbar with the mode tabs, and fullscreen (F11 or a
   double-click), which hides the toolbar.
 - **Code**: `src/ui/visualizer.rs`, `src/ui/visualizer/`.
@@ -839,7 +840,6 @@ screen.
 
 #### V1.1: Analyzer
 
-- **Palette**: the active theme.
 - **Holds**: the slim toolbar (Mid or Side, smoothing, tilt, Reset on Play),
   the plot (20 Hz to 20 kHz, dB grid, Live, Average, Max hold, Ref, and hover
   readout), and the MIX ADVICE panel with up to five hint cards. The panel
@@ -891,7 +891,7 @@ capture all views.
 | --- | --- | --- | --- | --- |
 | S1 | Window shell: header, collapse, resize, focus, modal names | T1 to T6, U1 to U7, D2 to D6 | `src/ui/dialog.rs` | [Windows](design/layout.md#windows), [shared shell](design/components-boards.md#shared-shell-and-controls) |
 | S2 | Shared controls: buttons, header icons, rotaries, sliders, value fields, switches, footer status text | All screens | `src/ui/controls.rs`, `src/ui/controls/` | [shared controls](design/components-boards.md#shared-shell-and-controls) |
-| S3 | Studio hardware painters: panels, knobs, keys, faders, lamps, displays | M1, B1 to B4.2, T1 to T6.4, U7, V1.1 in Studio | `src/ui/hardware.rs`, `src/ui/hardware/` | [Overview](DESIGN.md#overview) |
+| S3 | Studio hardware painters: panels, knobs, keys, faders, lamps, displays | M1, B1 to B4.2, T1 to T6.4, U7, V1 in Studio | `src/ui/hardware.rs`, `src/ui/hardware/` | [Overview](DESIGN.md#overview) |
 | S4 | Themes, materials, and grain | All screens | `src/ui/theme.rs`, `src/ui/grain.rs`, `src/ui/mixer/material.rs`, `src/ui/master/enclosure.rs` | [Themes](design/themes.md), [Colors](design/colors.md), [Typography](design/typography.md), [Elevation and shapes](design/elevation-and-shapes.md) |
 | S5 | Effect bays and response scopes | T3, B4.2 | `src/ui/effects_rack.rs` | [Effect Studio](design/components-tools.md#effect-studio) |
 | S6 | Brand mark and rail icons (prepared PNGs) | M1, M2 | `assets/` | [Visual assets](DEVELOPMENT.md#visual-assets) |

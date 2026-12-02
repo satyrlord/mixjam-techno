@@ -1,11 +1,11 @@
 //! Analyzer mode UI: themed log-frequency spectrum, average/live/max-hold
 //! traces, interactive hover readout, and spectral advice hints.
 
+use super::super::hardware;
 use super::super::theme::{self, roles};
-use super::super::{controls, hardware};
 use super::{
-    VisualizerAction, draw_mode_tabs, select_toolbar_option, show_toolbar_panel, toolbar_divider,
-    toolbar_key, toolbar_key_size,
+    VisualizerAction, draw_mode_tabs, select_toolbar_option, show_toolbar_panel, toolbar_button,
+    toolbar_divider, toolbar_key, toolbar_toggle,
 };
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use mixjam_techno::application::analysis::{
@@ -83,33 +83,6 @@ pub(in super::super) fn draw(
         });
 }
 
-fn draw_hardware_toolbar_actions(
-    ui: &mut egui::Ui,
-    opts: &mut VisualizerOptions,
-    frozen: bool,
-    fs_label: &str,
-    fullscreen: bool,
-    opts_changed: &mut bool,
-    action: &mut VisualizerAction,
-) {
-    if toolbar_key(ui, "Reset (R)", None, None).clicked() {
-        action.reset = true;
-    }
-    let freeze_lit = frozen.then_some(hardware::key::Lit::Amber);
-    if toolbar_key(ui, "Freeze (F)", freeze_lit, Some(frozen)).clicked() {
-        action.toggle_freeze = true;
-    }
-    let label = "Reset on Play";
-    let (_, rect) = ui.allocate_space(toolbar_key_size(ui, label));
-    let reset = controls::toggle_at(ui, rect, label, label, &mut opts.reset_on_play);
-    controls::reveal_focus(ui, &reset);
-    *opts_changed |= reset.changed();
-    let fs_lit = fullscreen.then_some(hardware::key::Lit::Lime);
-    if toolbar_key(ui, fs_label, fs_lit, None).clicked() {
-        action.toggle_fullscreen = true;
-    }
-}
-
 fn draw_toolbar_actions(
     ui: &mut egui::Ui,
     opts: &mut VisualizerOptions,
@@ -123,24 +96,25 @@ fn draw_toolbar_actions(
     } else {
         "Full (F11)"
     };
-    if theme::hardware() {
-        draw_hardware_toolbar_actions(ui, opts, frozen, fs_label, fullscreen, opts_changed, action);
-        return;
-    }
-    if ui.button("Reset (R)").clicked() {
+    if toolbar_button(ui, "Reset (R)", None).clicked() {
         action.reset = true;
     }
-    if ui.selectable_label(frozen, "Freeze (F)").clicked() {
+    let freeze_lit = frozen.then_some(hardware::key::Lit::Amber);
+    if select_freeze_key(ui, frozen, freeze_lit) {
         action.toggle_freeze = true;
     }
-    if ui
-        .checkbox(&mut opts.reset_on_play, "Reset on Play")
-        .changed()
-    {
-        *opts_changed = true;
-    }
-    if ui.button(fs_label).clicked() {
+    *opts_changed |= toolbar_toggle(ui, "Reset on Play", &mut opts.reset_on_play).changed();
+    let fs_lit = fullscreen.then_some(hardware::key::Lit::Lime);
+    if toolbar_button(ui, fs_label, fs_lit).clicked() {
         action.toggle_fullscreen = true;
+    }
+}
+
+fn select_freeze_key(ui: &mut egui::Ui, frozen: bool, lit: Option<hardware::key::Lit>) -> bool {
+    if theme::hardware() {
+        toolbar_key(ui, "Freeze (F)", lit, Some(frozen)).clicked()
+    } else {
+        ui.selectable_label(frozen, "Freeze (F)").clicked()
     }
 }
 
@@ -152,9 +126,6 @@ fn draw_toolbar(
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
 ) {
-    if theme::hardware() {
-        ui.spacing_mut().item_spacing = Vec2::splat(6.0);
-    }
     ui.horizontal_wrapped(|ui| {
         draw_mode_tabs(ui, &mut opts.mode, opts_changed);
         toolbar_divider(ui);

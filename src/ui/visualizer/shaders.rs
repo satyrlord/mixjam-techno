@@ -53,6 +53,7 @@ uniform float u_flux;
 uniform float u_flash;
 uniform sampler2D u_prev;
 uniform sampler2D u_spectrum;
+uniform sampler2D u_mask;
 
 vec2 scene_pos() {
     float aspect = u_resolution.x / max(u_resolution.y, 1.0);
@@ -453,19 +454,22 @@ vec3 faceted_mesh_color(vec2 p, float t, float energy, float kick) {
     return col;
 }
 
-float sd_round_hex(vec2 p, float r, float rad) {
-    const vec3 k = vec3(-0.8660254, 0.5, 0.57735027);
-    p = abs(p);
-    p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy;
-    p -= vec2(clamp(p.x, -k.z * (r - rad), k.z * (r - rad)), r - rad);
-    return length(p) * sign(p.y) - rad;
+// The mask is premultiplied and mipmapped. It is sampled in uniform control
+// flow, because a branch around `texture` leaves its mip level undefined.
+vec4 sample_tribal_mask(vec2 p, float scale) {
+    vec2 uv = vec2(p.x, -p.y) / max(scale, 0.001) + 0.5;
+    vec2 inside = step(vec2(0.0), uv) * step(uv, vec2(1.0));
+    return texture(u_mask, uv) * (inside.x * inside.y);
 }
 
-float sd_capsule(vec2 p, vec2 a, vec2 b, float r) {
-    vec2 pa = p - a;
-    vec2 ba = b - a;
-    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
-    return length(pa - ba * h) - r;
+float tribal_mask_halo(vec2 p, float scale, float radius) {
+    float acc = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.78539816;
+        vec2 off = vec2(cos(a), sin(a)) * radius;
+        acc += sample_tribal_mask(p + off, scale).a;
+    }
+    return acc * 0.125;
 }
 
 vec3 crystal_flares_and_dust(vec2 p, float t, float energy) {
@@ -486,49 +490,22 @@ vec3 crystal_flares_and_dust(vec2 p, float t, float energy) {
     return fcol * (0.72 + 0.35 * energy);
 }
 
-vec3 aura_and_emblem(vec2 p, float t, float energy, float kick) {
-    float hex_r = 0.145 * (1.0 + 0.15 * clamp(kick, 0.0, 1.0));
-    float d_hex = sd_round_hex(p, hex_r, 0.018);
-    float ang = atan(p.y, p.x);
-    float u_a = abs(ang / 3.14159265);
-    float vert_boost = 0.52 + 0.58 * pow(abs(sin(ang)), 1.5);
-    float activity = clamp(u_level + u_punch.x * 0.50, 0.0, 1.25);
-    float vis_gate = smoothstep(0.02, 0.16, activity);
-    float teeth_r = 0.22 + 0.78 * pow(0.5 + 0.5 * cos(ang * 30.0 + t * 2.1), 1.8);
-    float teeth_g = 0.22 + 0.78 * pow(0.5 + 0.5 * cos(ang * 30.0 - 0.55 + t * 2.1), 1.8);
-    float teeth_b = 0.22 + 0.78 * pow(0.5 + 0.5 * cos(ang * 30.0 + 0.55 + t * 2.1), 1.8);
-    float s_r = sample_spec(fract(u_a * 0.85 + 0.04 + t * 0.03));
-    float s_g = sample_spec(fract(u_a * 0.85 + t * 0.03));
-    float s_b = sample_spec(fract(abs(u_a * 0.85 - 0.04) + t * 0.03));
-    float amp_scale = 0.185 * activity * vert_boost;
-    float sp_r = amp_scale * teeth_r * (0.14 + 1.25 * s_r + 0.30 * kick);
-    float sp_g = amp_scale * teeth_g * (0.14 + 1.25 * s_g + 0.25 * kick);
-    float sp_b = amp_scale * teeth_b * (0.14 + 1.25 * s_b + 0.22 * kick);
-    float out_mask = smoothstep(0.0, 0.008, d_hex);
-    vec3 aura = vec3(
-        pow(smoothstep(sp_r + 0.010, 0.0, d_hex), 1.4),
-        pow(smoothstep(sp_g + 0.009, 0.0, d_hex), 1.4),
-        pow(smoothstep(sp_b + 0.010, 0.0, d_hex), 1.4)
-    );
-    vec3 gold_fringe = vec3(1.0, 0.84, 0.26)
-        * smoothstep(sp_r + 0.014, sp_r * 0.45, d_hex)
-        * smoothstep(0.006, 0.025, d_hex);
-    vec3 aura_col = (aura * vec3(1.0, 0.86, 1.0) * 0.92 + gold_fringe * 0.50 * energy)
-        * vis_gate * out_mask;
-    aura_col += vec3(0.45, 0.18, 0.88) * exp(-max(d_hex, 0.0) * 26.0) * (0.20 + 0.42 * energy);
+vec3 composite_tribal_mask(vec3 bg, vec2 p, float t, float energy, float kick) {
+    float pulse = clamp(kick, 0.0, 1.0);
+    float scale = 0.44 * (1.0 + 0.10 * pulse);
+    float halo_near = tribal_mask_halo(p, scale, 0.016 + 0.008 * pulse);
+    float halo_wide = tribal_mask_halo(p, scale, 0.044 + 0.022 * clamp(energy, 0.0, 1.2));
+    float spec = sample_spec(fract(abs(atan(p.y, p.x)) / 3.14159265 * 0.85 + t * 0.025));
 
-    vec3 grad = mix(vec3(0.37, 0.09, 0.78), vec3(0.88, 0.14, 0.56),
-        clamp(0.5 + (p.x - p.y) * 2.8, 0.0, 1.0));
-    float gloss = smoothstep(0.10, -0.10, p.y) * 0.22;
-    vec3 badge = grad + vec3(gloss * 0.85, gloss * 0.55, gloss);
-    float g1 = sd_capsule(p / (hex_r * 5.8), vec2(-0.052, -0.036), vec2(-0.052, 0.036), 0.014);
-    float g2 = sd_capsule(p / (hex_r * 5.8), vec2(0.0, -0.062), vec2(0.0, 0.062), 0.014);
-    float g3 = sd_capsule(p / (hex_r * 5.8), vec2(0.052, -0.036), vec2(0.052, 0.036), 0.014);
-    float glyph = smoothstep(0.005, 0.0, min(g1, min(g2, g3)));
-    badge = mix(badge, vec3(0.98, 0.98, 1.0), glyph);
-    float rim = smoothstep(0.006, 0.0, abs(d_hex)) * 0.92;
-    float in_mask = smoothstep(0.004, -0.004, d_hex);
-    return aura_col + badge * in_mask + vec3(0.82, 0.68, 1.0) * rim;
+    vec3 col = bg * (1.0 - 0.58 * halo_near);
+    float contour = clamp(halo_near * 0.72 + halo_wide * 0.48, 0.0, 1.0);
+    vec3 glow_tint = mix(vec3(0.10, 0.58, 0.72), vec3(0.72, 0.96, 0.84), spec);
+    col += glow_tint * contour * (0.26 + 0.55 * energy + 0.35 * pulse);
+
+    vec4 mask = sample_tribal_mask(p, scale);
+    float luma = dot(mask.rgb / max(mask.a, 0.0001), vec3(0.299, 0.587, 0.114));
+    vec3 lift = mask.rgb * (1.0 + smoothstep(0.35, 0.85, luma) * (0.14 * energy + 0.18 * pulse));
+    return col * (1.0 - mask.a) + min(lift, vec3(mask.a));
 }
 
 void main() {
@@ -539,13 +516,12 @@ void main() {
 
     vec3 col = faceted_mesh_color(p, t, energy, kick);
     col += crystal_flares_and_dust(p, t, energy);
-    col += aura_and_emblem(p, t, energy, kick);
-
     float edge_ca = length(p) * 0.025 * clamp(kick, 0.0, 1.0);
     col.r += edge_ca * 0.45;
     col.b += edge_ca * 0.55;
     vec3 trail = zoom_prev(0.988, 0.40);
-    frag_color = vec4(clamp(mix(col, max(col, trail), 0.35), 0.0, 1.0), 1.0);
+    vec3 bg = clamp(mix(col, max(col, trail), 0.35), 0.0, 1.0);
+    frag_color = vec4(composite_tribal_mask(bg, p, t, energy, kick), 1.0);
 }
 "#;
 
@@ -584,5 +560,31 @@ mod tests {
                     .all(|other| other.name != preset.name && other.body != preset.body)
             );
         }
+    }
+
+    #[test]
+    fn faceted_crystal_uses_the_tribal_mask_without_a_hexagon_emblem() {
+        let source = preset_fragment_source(PRESET_COUNT - 1);
+        assert!(source.contains("uniform sampler2D u_mask;"));
+        assert!(source.contains("sample_tribal_mask"));
+        assert!(!source.contains("sd_round_hex"));
+        assert!(!source.contains("sd_capsule"));
+    }
+
+    /// A branch around a mipmapped `texture` call leaves its level undefined,
+    /// and a straight-alpha mask bleeds its black transparent texels.
+    #[test]
+    fn the_tribal_mask_is_sampled_without_a_branch_and_composited_premultiplied() {
+        let source = preset_fragment_source(PRESET_COUNT - 1);
+        let sampler = source
+            .split("vec4 sample_tribal_mask(")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .unwrap();
+        assert!(sampler.contains("texture(u_mask"));
+        assert!(!sampler.contains("if"), "{sampler}");
+        assert!(!sampler.contains("return vec4(0.0)"), "{sampler}");
+        assert!(source.contains("col * (1.0 - mask.a) + min(lift, vec3(mask.a))"));
+        assert!(!source.contains("mix(col, clamp(mask_col"));
     }
 }

@@ -52,7 +52,8 @@ route, and the exit of the application first write the edits that remain.
 - **Party** (`src/ui/visualizer/party.rs`, `src/ui/visualizer/shaders.rs`):
   renders 8 original `#version 330 core` fragment shaders through
   `egui_glow::CallbackFn`, with ping-pong `RGBA8` FBOs, a `64x1` spectrum
-  texture, and a crossfade at each bar-aligned auto-advance.
+  texture, the bundled tribal mask texture (`u_mask`), and a crossfade at each
+  bar-aligned auto-advance.
 - **Flash limiter** (`src/ui/visualizer/flash.rs`): limits the values that light
   the full screen to three flashes in each second, before the shaders get them.
 - **Keys** (`src/ui/visualizer/keys.rs`): each key acts once for each press,
