@@ -140,8 +140,10 @@ The compose pass then uses one of three passages:
 
 - **Into the gate**: the gate-travel shader shows only inside the opening,
   which grows past the frame.
-- **Out of the tunnel**: the next landscape shows inside the shape of its own
-  gate, which grows from the center of the screen.
+- **Out of the tunnel**: the reverse of **Into the gate**. The next landscape
+  starts zoomed into its glowing Realm Gate, the gate-travel shader contracts
+  back into that opening, and the camera reaches the full view two bars after
+  the swap midpoint. The gate light fades over the next bar.
 - **Morph**: all other pairs. A curl field, a radial swirl, and the brightness
   gradients of both pictures warp them into one another.
 

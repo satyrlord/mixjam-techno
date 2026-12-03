@@ -252,22 +252,22 @@ vec3 enter_gate(float raw, Gate ga, Gate gb) {
     return mix(a, b, through) + ga.tint * exp(-rim * rim) * env * 0.45;
 }
 
-// Out of the tunnel A: B's opening, at the screen's centre, grows past the
-// frame and B shows inside it.
+// Camera passage out of the tunnel A through B's gate: the reverse of
+// `enter_gate`. A shows inside B's opening, which contracts from past the
+// frame onto B's painted gate as the camera pulls back out of it.
 vec3 leave_tunnel(float raw, Gate ga, Gate gb) {
+    float rev = 1.0 - clamp(raw, 0.0, 1.0);
     float asp = max(u_aspect, 0.5);
-    float gate_ratio = max(gb.span.x / max(gb.span.y, 0.001), 0.001);
-    // Narrow arches must also fill wide windows before the final frame.
-    float grown = 0.02 + raw * raw * (asp + 1.5) / min(gate_ratio, 1.0);
-    vec2 span = vec2(gate_ratio, 1.0) * grown;
-    float sd = aperture_sd(v_uv, vec2(0.5), span, gb.corners);
-    float feather = 0.006 + 0.05 * raw;
-    float through = (1.0 - smoothstep(-feather, feather, sd)) * smoothstep(0.0, 0.10, raw);
-    vec3 a = shot(u_tex_a, v_uv, vec2(0.5), ga.state.w);
+    float open = smoothstep(0.55, 1.0, rev);
+    float sd = aperture_sd(v_uv, gb.center, gb.span, gb.corners) - open * (asp + 1.5);
+    float feather = 0.006 + 0.05 * rev;
+    float through = (1.0 - smoothstep(-feather, feather, sd)) * smoothstep(0.0, 0.15, rev);
+    vec2 beyond = v_uv - (gb.center - 0.5) * (1.0 - open);
+    vec3 a = shot(u_tex_a, beyond, vec2(0.5), ga.state.w);
     vec3 b = lit_by(shot(u_tex_b, v_uv, gb.center, gb.state.w), v_uv, gb);
-    float rim = sd / (0.015 + 0.04 * raw);
-    float env = sin(3.14159265 * clamp(raw, 0.0, 1.0));
-    return mix(a, b, through) + gb.tint * exp(-rim * rim) * env * 0.55;
+    float rim = sd / (0.02 + 0.04 * rev);
+    float env = sin(3.14159265 * rev);
+    return mix(b, a, through) + gb.tint * exp(-rim * rim) * env * 0.45;
 }
 
 vec3 morph(float raw, Gate ga, Gate gb) {

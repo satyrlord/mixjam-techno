@@ -65,8 +65,8 @@ the music. Each realm (`6`–`9` Winter, `14`–`30` HoMM) has a measured
   with one burst and shock ring, and the camera pushes into it.
 - The gate-travel shader shows inside the opening, which grows past the frame.
   It takes the colors of the realms on both sides of it.
-- The next realm shows inside the shape of its own gate, which grows from the
-  center of the screen.
+- The tunnel contracts into the next realm's glowing gate. The camera pulls
+  back to show the full painting, then the gate light fades.
 
 The timing of these steps is in
 [the Visualizer architecture](../architecture/visualizer.md#the-edit).

@@ -80,7 +80,7 @@ fn every_auto_swap_has_its_midpoint_on_the_half_cadence_grid() {
         let mut starts = Vec::new();
         let mut ends = Vec::new();
         let mut outgoing = None;
-        rig.play(3.5, 3.5 + cadence as f32 * 6.0, |bar, seq| {
+        rig.play(3.5, 3.5 + cadence as f32 * 8.0, |bar, seq| {
             if seq.outgoing != outgoing {
                 match seq.outgoing {
                     Some(_) => starts.push(bar),
@@ -103,7 +103,7 @@ fn every_auto_swap_has_its_midpoint_on_the_half_cadence_grid() {
 }
 
 #[test]
-fn the_trip_alternates_full_cadence_landscapes_and_half_cadence_tunnels() {
+fn the_trip_alternates_cadence_landscapes_and_half_cadence_tunnels() {
     let mut rig = Rig::new(6, 16);
     rig.at(0.1);
     let mut bar = 0_u32;
@@ -279,24 +279,126 @@ fn the_gate_shimmers_then_ignites_on_the_downbeat_before_the_push() {
 }
 
 #[test]
-fn the_camera_arrives_moving_forward_and_never_pulls_back() {
+fn the_camera_exits_through_the_new_town_gate_and_pulls_back() {
+    for cadence in [8, 16] {
+        let mut rig = Rig::new(10, cadence);
+        let swap = (cadence / 2) as f32;
+        let size = [1920.0, 1080.0];
+        let mut saw_passage = false;
+        let mut zoom_at_swap = 0.0;
+        let mut lit_at_swap = 0.0;
+        let mut prev_zoom = f32::INFINITY;
+        let mut max_pull_rate = 0.0_f32;
+        let mut zoom_after_pull = 0.0;
+        let mut lit_after_cool = 1.0;
+
+        rig.play(0.0, swap + GATE_PUSH_BARS + 1.5, |bar, seq| {
+            if kind_of(seq.current) != PresetKind::Landscape {
+                return;
+            }
+            if seq.outgoing.is_some() {
+                assert_eq!(seq.passage(), Passage::OutOfTunnel);
+                saw_passage = true;
+            }
+            let zoom = camera(gate_of(seq.current), size, size, seq.shot).zoom;
+            if bar <= swap + GATE_PUSH_BARS {
+                assert!(
+                    zoom <= prev_zoom + 1e-4,
+                    "cadence {cadence} bar {bar}: {prev_zoom} -> {zoom}"
+                );
+                prev_zoom = zoom;
+                max_pull_rate = max_pull_rate.max(seq.shot.push_rate);
+            }
+            if (bar - swap).abs() < 0.001 {
+                zoom_at_swap = zoom;
+                lit_at_swap = seq.light.lit;
+            }
+            if (bar - (swap + GATE_PUSH_BARS)).abs() < 0.001 {
+                zoom_after_pull = zoom;
+            }
+            if (bar - (swap + GATE_PUSH_BARS + 0.5)).abs() < 0.001 {
+                assert!((seq.light.lit - 0.5).abs() < 0.001);
+            }
+            if (bar - (swap + GATE_PUSH_BARS + 1.25)).abs() < 0.001 {
+                lit_after_cool = seq.light.lit;
+            }
+        });
+
+        assert!(saw_passage, "cadence {cadence}");
+        assert!(zoom_at_swap > 4.0, "cadence {cadence}: {zoom_at_swap}");
+        assert!(lit_at_swap > 0.8, "cadence {cadence}: {lit_at_swap}");
+        assert!(max_pull_rate > 0.1, "cadence {cadence}: {max_pull_rate}");
+        assert!(
+            (zoom_after_pull - 1.0).abs() < 0.02,
+            "cadence {cadence}: {zoom_after_pull}"
+        );
+        assert_eq!(lit_after_cool, 0.0, "cadence {cadence}");
+    }
+}
+
+#[test]
+fn short_cadences_hand_the_arrival_pull_into_the_next_departure_continuously() {
+    for cadence in [1, 2, 3] {
+        let mut rig = Rig::new(10, cadence);
+        let arrival = 1.0; // Each tunnel lasts one bar at these cadences.
+        let departure = arrival + cadence as f32;
+        let span = push_bars(LANDSCAPE_CYCLE[0], cadence);
+        rig.play(0.0, departure, |bar, seq| {
+            if bar < arrival {
+                return;
+            }
+            let shot = if seq.passage() == Passage::IntoGate {
+                seq.outgoing_shot
+            } else {
+                seq.shot
+            };
+            let pulling_back = (arrival + span - bar) / span;
+            let pushing_in = (bar - (departure - span)) / span;
+            let expected = pulling_back.max(pushing_in).max(0.0);
+            assert!(
+                (shot.push - expected).abs() < 1e-4,
+                "cadence {cadence}, bar {bar}: {} != {expected}",
+                shot.push
+            );
+        });
+        assert_eq!(rig.seq.passage(), Passage::IntoGate);
+    }
+}
+
+#[test]
+fn stopping_and_resetting_the_beat_does_not_snap_an_arriving_camera() {
     let mut rig = Rig::new(10, 16);
-    let size = [1920.0, 1080.0];
-    let mut zoom = 1.0;
-    let mut arrived = false;
-    rig.play(0.0, 16.0, |bar, seq| {
-        if kind_of(seq.current) != PresetKind::Landscape {
-            return;
-        }
-        if seq.outgoing.is_some() {
-            assert_eq!(seq.passage(), Passage::OutOfTunnel);
-        }
-        arrived = true;
-        let next = camera(gate_of(seq.current), size, size, seq.shot).zoom;
-        assert!(next >= zoom - 1e-4, "bar {bar}: {zoom} -> {next}");
-        zoom = next;
-    });
-    assert!(arrived && zoom > 1.05 && zoom < 1.081, "{zoom}");
+    rig.play(0.0, 8.0, |_, _| {});
+    assert_eq!(rig.seq.passage(), Passage::OutOfTunnel);
+    let before_push = rig.seq.shot.push;
+    let before_blend = rig.seq.blend;
+    let expected_push = relaxed(before_push, 1.0 / 60.0);
+    rig.seq.last_dt = 1.0 / 60.0;
+    rig.playing = false;
+    rig.at(0.0);
+
+    assert!((rig.seq.shot.push - expected_push).abs() < 1e-5);
+    assert!((rig.seq.blend - before_blend).abs() < 1e-5);
+    assert!(rig.seq.outgoing.is_some());
+    assert_eq!(rig.seq.passage(), Passage::OutOfTunnel);
+}
+
+#[test]
+fn a_switch_by_hand_out_of_a_tunnel_pulls_back_from_the_gate() {
+    let mut rig = Rig::new(10, 16);
+    rig.auto.enabled = false;
+    rig.at(0.0);
+    rig.preset = 14;
+    rig.at(0.1);
+    rig.at(0.25);
+    assert_eq!(rig.seq.passage(), Passage::OutOfTunnel);
+    assert!(rig.seq.shot.push > 1.5);
+    assert!(rig.seq.light.lit > 0.9);
+    rig.at(1.25);
+    assert!((rig.seq.shot.push - 1.0).abs() < 1e-4);
+    rig.at(2.25);
+    assert_eq!(rig.seq.outgoing, None);
+    assert!(rig.seq.shot.push < 0.05);
 }
 
 #[test]

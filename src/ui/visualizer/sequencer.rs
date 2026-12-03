@@ -4,7 +4,9 @@
 //! Auto-advance tours landscapes and tunnels in turn. Each swap has its
 //! midpoint on a downbeat of the half-cadence grid. Before a swap, a landscape
 //! lights its Realm Gate and the camera pushes into it in one curve; the
-//! tunnel then shows inside the opening, which grows past the frame.
+//! tunnel then shows inside the opening, which grows past the frame. Leaving a
+//! tunnel reverses the motion: the tunnel contracts into the next landscape's
+//! glowing Realm Gate as the camera pulls back to the full painting.
 
 use super::shaders::{GATE_CYCLE, LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS, PresetKind, RealmGate};
 use mixjam_techno::application::analysis::BeatClock;
@@ -47,8 +49,8 @@ pub(super) enum Passage {
     Morph,
     /// The incoming picture shows inside the outgoing landscape's gate.
     IntoGate,
-    /// The incoming landscape shows inside its own gate's shape, which grows
-    /// out of the tunnel's centre.
+    /// The outgoing tunnel contracts into the incoming landscape's glowing
+    /// Realm Gate as the camera pulls back out of it.
     OutOfTunnel,
 }
 
@@ -102,6 +104,17 @@ enum OutgoingPush {
     Phrase { swap: f32 },
     /// A push by hand, from where it stood, that arrives at the swap's middle.
     FromBlend { from: f32 },
+}
+
+/// What moves the incoming preset's camera as it emerges from a tunnel.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum IncomingPull {
+    #[default]
+    None,
+    /// The pull-out of an auto swap, whose midpoint is the bar `swap`.
+    Phrase { swap: f32 },
+    /// A pull-out by hand, moving from zoomed into the gate to rest over the blend.
+    FromBlend,
 }
 
 /// The song's place for one frame.
@@ -159,6 +172,7 @@ pub(super) struct PartySequencer {
     pub(super) outgoing_shot: Shot,
     pub(super) outgoing_light: GateLight,
     outgoing_push: OutgoingPush,
+    incoming_pull: IncomingPull,
     /// A preset picked by hand that waits for the next beat, and the beat on
     /// which it was picked.
     pending: Option<(usize, u32)>,
@@ -191,6 +205,7 @@ impl Default for PartySequencer {
             outgoing_shot: Shot::default(),
             outgoing_light: GateLight::default(),
             outgoing_push: OutgoingPush::Hold,
+            incoming_pull: IncomingPull::None,
             pending: None,
             auto_playing: false,
             last_landscape: None,
@@ -262,6 +277,33 @@ fn phrase_light(preset: usize, cadence: u32, swap: f32, at: Moment) -> GateLight
     }
 }
 
+/// A gate's light as the camera emerges from a tunnel through it, for a swap
+/// with its midpoint at `swap`: lit while pulling back, a shockwave burst on
+/// crossing `swap`, then a one-bar cool-down after the pull-out finishes.
+fn arrival_light(preset: usize, cadence: u32, swap: f32, at: Moment) -> GateLight {
+    let pull_end = swap + push_bars(preset, cadence);
+    let cool_end = pull_end + 1.0;
+    if at.bar >= cool_end {
+        return GateLight::default();
+    }
+    let pulse = 0.82 + 0.18 * (-at.beat_phase * 6.0).exp();
+    let lit = if at.bar <= pull_end {
+        pulse
+    } else {
+        (1.0 - smoothstep(pull_end, cool_end, at.bar)) * pulse
+    };
+    let burst_age = if at.bar >= swap {
+        (at.bar - swap) * 4.0
+    } else {
+        -1.0
+    };
+    GateLight {
+        lit,
+        burst_age,
+        shimmer: 0.0,
+    }
+}
+
 fn relaxed(value: f32, dt: f32) -> f32 {
     (value - dt * RELAX_PER_SEC).max(0.0)
 }
@@ -278,7 +320,7 @@ fn fading(light: GateLight, dt: f32) -> GateLight {
 fn pushed(shot: Shot, push: f32, dt: f32) -> Shot {
     Shot {
         push,
-        push_rate: ((push - shot.push) / dt.max(0.001)).clamp(0.0, 2.0),
+        push_rate: ((push - shot.push).abs() / dt.max(0.001)).clamp(0.0, 2.0),
         drift_bars: shot.drift_bars,
     }
 }
@@ -290,6 +332,12 @@ impl PartySequencer {
         self.transition = None;
         self.blend = 1.0;
         self.outgoing_push = OutgoingPush::Hold;
+        if matches!(self.incoming_pull, IncomingPull::FromBlend) {
+            self.incoming_pull = IncomingPull::None;
+            self.shot.push = 0.0;
+            self.shot.push_rate = 0.0;
+            self.light = GateLight::default();
+        }
     }
 
     fn sync_trip_cursors(&mut self, preset: usize) {
@@ -345,6 +393,7 @@ impl PartySequencer {
     pub(super) fn jump_to(&mut self, preset: usize) {
         self.current = preset % PRESET_COUNT;
         self.clear_transition();
+        self.incoming_pull = IncomingPull::None;
         self.shot = Shot::default();
         self.light = GateLight::default();
         self.held_bars = 0.0;
@@ -364,6 +413,9 @@ impl PartySequencer {
         let through_gate = self.outgoing_snapshot_id.is_none()
             && gate_of(self.current).is_some()
             && GATE_CYCLE.contains(&next);
+        let out_of_tunnel = self.outgoing_snapshot_id.is_none()
+            && GATE_CYCLE.contains(&self.current)
+            && gate_of(next).is_some();
         self.outgoing_push = if through_gate {
             OutgoingPush::FromBlend {
                 from: self.shot.push.min(1.0),
@@ -373,8 +425,23 @@ impl PartySequencer {
         };
         self.outgoing_shot = self.shot;
         self.outgoing_light = self.light;
-        self.shot = Shot::default();
-        self.light = GateLight::default();
+        if out_of_tunnel {
+            self.incoming_pull = IncomingPull::FromBlend;
+            self.shot = Shot {
+                push: 2.0,
+                push_rate: 0.0,
+                drift_bars: 0.0,
+            };
+            self.light = GateLight {
+                lit: 1.0,
+                burst_age: -1.0,
+                shimmer: 0.0,
+            };
+        } else {
+            self.incoming_pull = IncomingPull::None;
+            self.shot = Shot::default();
+            self.light = GateLight::default();
+        }
         self.outgoing = Some(self.current);
         self.current = next;
         self.transition = Some(transition);
@@ -425,6 +492,7 @@ impl PartySequencer {
         self.take_choice(*preset % PRESET_COUNT, at);
         self.start_pending(at);
         if let Some(TransitionKind::Bars { start, bars }) = self.transition
+            && at.playing
             && (at.bar < start - 0.01 || at.bar >= start + bars)
         {
             self.clear_transition();
@@ -536,6 +604,17 @@ impl PartySequencer {
             },
         );
         self.outgoing_push = OutgoingPush::Phrase { swap: middle };
+        if self.passage() == Passage::OutOfTunnel {
+            let span = push_bars(self.current, self.cadence);
+            let initial_push = ((middle + span - at.bar) / span).max(0.0);
+            self.incoming_pull = IncomingPull::Phrase { swap: middle };
+            self.shot = Shot {
+                push: initial_push,
+                push_rate: 0.0,
+                drift_bars: 0.0,
+            };
+            self.light = arrival_light(self.current, self.cadence, middle, at);
+        }
         self.held_bars = at.bar - middle;
         *preset = self.current;
         *opts_changed = true;
@@ -577,17 +656,79 @@ impl PartySequencer {
     }
 
     fn update_cameras(&mut self, at: Moment, delta: f32) {
-        self.shot.drift_bars += delta;
+        let was_pulling = self.incoming_pull != IncomingPull::None && self.shot.push > 0.0;
         self.outgoing_shot.drift_bars += delta;
         self.update_camera(at);
+        if was_pulling || (self.incoming_pull != IncomingPull::None && self.shot.push > 0.0) {
+            self.shot.drift_bars = 0.0;
+        } else {
+            self.shot.drift_bars += delta;
+        }
         if let Some(outgoing) = self.outgoing {
             self.update_outgoing_camera(outgoing, at);
         }
     }
 
+    /// Drive the camera while pulling back out of a Realm Gate after a tunnel.
+    /// Returns `true` when the arrival pull-out owns `shot` and `light`.
+    fn update_incoming_pull(&mut self, at: Moment, dt: f32) -> bool {
+        match self.incoming_pull {
+            IncomingPull::None => false,
+            IncomingPull::FromBlend => self.update_blend_pull(dt),
+            IncomingPull::Phrase { swap } => self.update_phrase_pull(swap, at, dt),
+        }
+    }
+
+    fn update_blend_pull(&mut self, dt: f32) -> bool {
+        if self.outgoing.is_none() {
+            self.incoming_pull = IncomingPull::None;
+            return false;
+        }
+        let push = ((1.0 - self.blend) * 2.0).max(0.0);
+        self.shot = pushed(self.shot, push, dt);
+        let burst_age = if self.blend >= 0.5 {
+            (self.blend - 0.5) * 8.0
+        } else {
+            -1.0
+        };
+        self.light = GateLight {
+            lit: 1.0 - smoothstep(0.7, 1.0, self.blend),
+            burst_age,
+            shimmer: 0.0,
+        };
+        true
+    }
+
+    fn update_phrase_pull(&mut self, swap: f32, at: Moment, dt: f32) -> bool {
+        let span = push_bars(self.current, self.cadence);
+        let in_window = (swap - 1.5..swap + span + 1.0).contains(&at.bar);
+        if !at.playing || self.pending.is_some() || !in_window {
+            self.incoming_pull = IncomingPull::None;
+            return false;
+        }
+        let push = ((swap + span - at.bar) / span).max(0.0);
+        let departure_push = self.swap_bar.map_or(0.0, |next_swap| {
+            ((at.bar - (next_swap - span)) / span).max(0.0)
+        });
+        if self.auto_playing
+            && self.outgoing.is_none()
+            && departure_push > 0.0
+            && departure_push >= push
+        {
+            self.incoming_pull = IncomingPull::None;
+            return false;
+        }
+        self.shot = pushed(self.shot, push, dt);
+        self.light = arrival_light(self.current, self.cadence, swap, at);
+        true
+    }
+
     /// The push and the gate light of the preset on show.
     fn update_camera(&mut self, at: Moment) {
         let dt = self.last_dt as f32;
+        if self.update_incoming_pull(at, dt) {
+            return;
+        }
         let swap = self.swap_bar.filter(|_| {
             self.auto_playing
                 && self.outgoing.is_none()
