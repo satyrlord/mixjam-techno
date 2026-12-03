@@ -463,6 +463,12 @@ impl MixJamApp {
         StepFlow::Break
     }
 
+    fn is_agent_busy(&self) -> bool {
+        self.session.wave_scan().is_some()
+            || self.session.is_exporting()
+            || self.is_video_exporting()
+    }
+
     fn step_until(
         &self,
         ctx: &egui::Context,
@@ -470,7 +476,7 @@ impl MixJamApp {
         idle: bool,
         steps: &mut VecDeque<Step>,
     ) -> StepFlow {
-        let busy = self.session.wave_scan().is_some() || self.session.is_exporting();
+        let busy = self.is_agent_busy();
         let now = Instant::now();
         if (idle && !busy) || (!idle && now >= at) {
             ctx.request_repaint();

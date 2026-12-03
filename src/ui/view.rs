@@ -380,6 +380,7 @@ impl MixJamApp {
         self.path_prompt_dialog(ctx);
         name_open_menus(ctx);
         self.draw_visualizer(ctx);
+        self.poll_video_export(ctx);
         self.agent_keep_alive(ctx);
         self.capture(ctx);
     }

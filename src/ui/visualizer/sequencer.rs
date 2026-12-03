@@ -390,8 +390,16 @@ impl PartySequencer {
             .last_frame
             .map_or(0.016, |prev| now.duration_since(prev).as_secs_f64())
             .max(0.0);
-        let dt = elapsed.clamp(0.001, 0.1);
         self.last_frame = Some(now);
+        self.step_time(elapsed.clamp(0.001, 0.1), elapsed, energy)
+    }
+
+    /// Advance the shader clock by an exact offline frame step `dt`, in seconds.
+    pub(super) fn advance_time_dt(&mut self, dt: f64, energy: f32) -> f64 {
+        self.step_time(dt.max(0.001), dt, energy)
+    }
+
+    fn step_time(&mut self, dt: f64, elapsed: f64, energy: f32) -> f64 {
         let speed = 0.20 + 2.40 * f64::from(energy.clamp(0.0, 1.5));
         self.time_sec += dt * speed;
         self.last_dt = dt;

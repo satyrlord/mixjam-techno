@@ -33,6 +33,8 @@ pub(super) mod sample;
 mod sequencer;
 #[path = "visualizer/shaders.rs"]
 mod shaders;
+#[path = "visualizer/video_export.rs"]
+mod video_export;
 #[path = "visualizer/winter_shaders.rs"]
 mod winter_shaders;
 
@@ -45,6 +47,7 @@ pub(super) struct VisualizerWindow {
     placement: placement::Placement,
     last_playing: bool,
     last_mode: VisualizerMode,
+    video_export: video_export::VideoExportState,
 }
 
 impl Default for VisualizerWindow {
@@ -58,12 +61,14 @@ impl Default for VisualizerWindow {
             placement: placement::Placement::default(),
             last_playing: false,
             last_mode: VisualizerMode::Analyzer,
+            video_export: video_export::VideoExportState::default(),
         }
     }
 }
 
 impl VisualizerWindow {
-    pub(super) fn destroy_party_gl(&self, gl: &eframe::glow::Context) {
+    pub(super) fn destroy_party_gl(&mut self, gl: &eframe::glow::Context) {
+        self.video_export.destroy_gl(gl);
         if let Ok(mut host) = self.party.lock() {
             host.destroy(gl);
         }
@@ -263,6 +268,48 @@ impl MixJamApp {
             .and_then(|mut shared| shared.captured_screenshot.take())
     }
 
+    pub(super) fn is_video_exporting(&self) -> bool {
+        self.visualizer.video_export.is_active()
+    }
+
+    pub(super) fn start_video_export(
+        &mut self,
+        ctx: &egui::Context,
+        config: mixjam_techno::application::VideoExportConfig,
+        preset: Option<usize>,
+    ) -> Result<(), String> {
+        if self.visualizer.video_export.is_active() {
+            return Err("Wait for the current video export to finish.".into());
+        }
+        self.commit_visualizer_edits();
+        let mut options = self.session.options().visualizer.clone();
+        options.fps_counter = false;
+        let start_preset = match preset {
+            Some(p) if p < shaders::PRESET_COUNT => p,
+            Some(p) => {
+                let last = shaders::PRESET_COUNT - 1;
+                return Err(format!("Unknown preset \"{p}\". Use 0 through {last}."));
+            }
+            None => options.party_preset,
+        };
+        let prep = self.session.prepare_video_export(config)?;
+        self.visualizer
+            .video_export
+            .start(prep, options, start_preset)?;
+        self.message("Preparing video export…");
+        ctx.request_repaint();
+        Ok(())
+    }
+
+    pub(super) fn poll_video_export(&mut self, ctx: &egui::Context) {
+        match self.visualizer.video_export.poll(ctx) {
+            video_export::VideoExportEvent::None => {}
+            video_export::VideoExportEvent::Status(text) => self.message(text),
+            video_export::VideoExportEvent::Finished(Ok(text)) => self.message(text),
+            video_export::VideoExportEvent::Finished(Err(error)) => self.error(error),
+        }
+    }
+
     pub(super) fn draw_visualizer(&mut self, ctx: &egui::Context) {
         self.apply_visualizer_requests();
         self.cleanup_inactive_party_gl(ctx);
@@ -307,17 +354,11 @@ impl MixJamApp {
             return;
         }
         let party = Arc::clone(&self.visualizer.party);
-        let callback = eframe::egui_glow::CallbackFn::new(move |_info, painter| {
+        schedule_background_gl(ctx, move |gl| {
             if let Ok(mut host) = party.lock() {
-                host.destroy(painter.gl());
+                host.destroy(gl);
             }
         });
-        let rect = Rect::from_min_size(ctx.content_rect().min, egui::Vec2::splat(1.0));
-        ctx.layer_painter(egui::LayerId::background())
-            .add(egui::PaintCallback {
-                rect,
-                callback: Arc::new(callback),
-            });
     }
 
     fn apply_visualizer_requests(&mut self) {
@@ -383,6 +424,19 @@ impl MixJamApp {
             }
         }
     }
+}
+
+pub(super) fn schedule_background_gl(
+    ctx: &egui::Context,
+    run: impl Fn(&eframe::glow::Context) + Send + Sync + 'static,
+) {
+    let callback = eframe::egui_glow::CallbackFn::new(move |_info, painter| run(painter.gl()));
+    let rect = Rect::from_min_size(ctx.content_rect().min, egui::Vec2::splat(1.0));
+    ctx.layer_painter(egui::LayerId::background())
+        .add(egui::PaintCallback {
+            rect,
+            callback: Arc::new(callback),
+        });
 }
 
 pub(super) fn visualizer_viewport_id(generation: u64) -> egui::ViewportId {

@@ -500,6 +500,24 @@ fn side_mode_does_not_change_the_band_features() {
 }
 
 #[test]
+fn offline_low_rate_audio_keeps_bass_and_spectrum_at_source_frequency() {
+    let rate = 4_000;
+    let mut bands = BandAnalyzer::new(rate);
+    bands.push_interleaved(&sine_interleaved(100.0, rate, 4096, 0.5), 2, 4096);
+    let features = bands.latest();
+    assert!(features.fast[0] > features.fast[1] + 0.3);
+    let strongest = features
+        .spectrum_64
+        .iter()
+        .enumerate()
+        .max_by(|(_, a), (_, b)| a.total_cmp(b))
+        .unwrap()
+        .0;
+    let hz = MIN_HZ * (16_000.0 / MIN_HZ).powf(strongest as f32 / (PARTY_BINS - 1) as f32);
+    assert!((85.0..120.0).contains(&hz), "{hz} Hz");
+}
+
+#[test]
 fn rates_above_16_bits_keep_the_band_frequencies_and_the_release_time() {
     let rate = 96_000;
     let mut bands = BandAnalyzer::new(rate);

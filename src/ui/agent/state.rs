@@ -136,6 +136,31 @@ impl MixJamApp {
         }
     }
 
+    fn agent_busy(&self) -> wire::Busy {
+        let mut busy = wire::busy(&self.session);
+        busy.exporting |= self.is_video_exporting();
+        busy
+    }
+
+    fn agent_path_prompt(&self) -> Option<PathPromptView> {
+        let prompt = self.files.path_prompt.as_ref()?;
+        let spec = self.path_spec(&prompt.request);
+        Some(PathPromptView {
+            title: spec.title,
+            kind: match spec.kind {
+                PathKind::OpenFile => "open_file",
+                PathKind::SaveFile => "save_file",
+                PathKind::Folder => "folder",
+            },
+            extensions: spec
+                .filter
+                .map(|(_, extensions)| extensions.to_vec())
+                .unwrap_or_default(),
+            suggested_name: spec.file_name,
+            error: prompt.error.clone(),
+        })
+    }
+
     pub(super) fn agent_state(&self, ctx: &egui::Context) -> StateView {
         let mut song = wire::song_view(&self.session);
         if let Some(lanes) = self.score.rect {
@@ -158,23 +183,7 @@ impl MixJamApp {
             transport: wire::transport(&self.session),
             status: self.agent_status(),
             modal: self.blocking_modal(ctx),
-            path_prompt: self.files.path_prompt.as_ref().map(|prompt| {
-                let spec = self.path_spec(&prompt.request);
-                PathPromptView {
-                    title: spec.title,
-                    kind: match spec.kind {
-                        PathKind::OpenFile => "open_file",
-                        PathKind::SaveFile => "save_file",
-                        PathKind::Folder => "folder",
-                    },
-                    extensions: spec
-                        .filter
-                        .map(|(_, extensions)| extensions.to_vec())
-                        .unwrap_or_default(),
-                    suggested_name: spec.file_name,
-                    error: prompt.error.clone(),
-                }
-            }),
+            path_prompt: self.agent_path_prompt(),
             focus: self.agent_focus(ctx),
             windows: self.open_windows(),
             selection: Selection {
@@ -187,7 +196,7 @@ impl MixJamApp {
                 zoom: self.score.zoom,
                 record_track: self.recording.track + 1,
             },
-            busy: wire::busy(&self.session),
+            busy: self.agent_busy(),
             arrangement: self
                 .score
                 .rect

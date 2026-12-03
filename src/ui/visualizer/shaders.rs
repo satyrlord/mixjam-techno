@@ -356,6 +356,7 @@ uniform sampler2D u_image;
 uniform float u_grain;
 uniform float u_grain_px;
 uniform uint u_seed;
+uniform int u_flip_y;
 "#;
 
 const PRESENT_BODY: &str = r#"
@@ -372,7 +373,8 @@ float gaussian(uvec2 cell) {
 }
 
 void main() {
-    vec3 col = clamp(texture(u_image, v_uv).rgb, 0.0, 1.0);
+    vec2 uv = u_flip_y != 0 ? vec2(v_uv.x, 1.0 - v_uv.y) : v_uv;
+    vec3 col = clamp(texture(u_image, uv).rgb, 0.0, 1.0);
     // Grain is strongest in the midtones, as on film. Black stays black.
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float weight = smoothstep(0.0, 0.12, luma) * (0.35 + 2.6 * luma * (1.0 - luma));

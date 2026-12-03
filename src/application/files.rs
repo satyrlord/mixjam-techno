@@ -161,6 +161,30 @@ impl Session {
         Ok(())
     }
 
+    /// Start preparing audio analysis and `ffmpeg` encoding for an offline
+    /// Visualizer video export.
+    pub fn prepare_video_export(
+        &self,
+        config: crate::video_export::VideoExportConfig,
+    ) -> Result<crate::video_export::VideoExportPrep, String> {
+        let project = self.project();
+        let bpm = project.bpm;
+        let sections = project.sections.clone();
+        let source = match &config.audio {
+            Some(path) => crate::video_export::AudioSource::ExternalWav(path.clone()),
+            None => crate::video_export::AudioSource::ProjectMix(Box::new(
+                crate::video_export::ProjectMixSource {
+                    rendered: self.reusable_render(),
+                    project: project.clone(),
+                    library: self.library.clone(),
+                    master: project.master,
+                    fx: project.fx,
+                },
+            )),
+        };
+        crate::video_export::start_preparation(config, bpm, sections, source)
+    }
+
     pub fn is_exporting(&self) -> bool {
         self.export.is_some()
     }

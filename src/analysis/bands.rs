@@ -219,7 +219,7 @@ pub(crate) struct BandAnalyzer {
 
 impl BandAnalyzer {
     pub(crate) fn new(sample_rate: u32) -> Self {
-        let rate = sample_rate.max(8000);
+        let rate = sample_rate.max(1);
         Self {
             sample_rate: rate,
             filters: band_filters(rate),
@@ -237,7 +237,7 @@ impl BandAnalyzer {
     }
 
     pub(crate) fn set_sample_rate(&mut self, sample_rate: u32) {
-        let rate = sample_rate.max(8000);
+        let rate = sample_rate.max(1);
         if rate != self.sample_rate {
             self.sample_rate = rate;
             self.filters = band_filters(rate);

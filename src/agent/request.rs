@@ -286,6 +286,15 @@ pub enum Request {
         fullscreen: Option<bool>,
         preset: Option<usize>,
     },
+    /// Render a frame-accurate offline Party Visualizer video through ffmpeg.
+    ExportVideo {
+        path: PathBuf,
+        audio: Option<PathBuf>,
+        width: Option<u32>,
+        height: Option<u32>,
+        fps: Option<u32>,
+        preset: Option<usize>,
+    },
     /// Live master spectrum analyzer snapshot and advice hints.
     Analyzer,
     Quit,

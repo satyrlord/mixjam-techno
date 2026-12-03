@@ -32,6 +32,7 @@ pub mod synth;
 #[cfg(test)]
 mod test_folder;
 mod unique_json;
+pub mod video_export;
 mod wav;
 
 /// Application version: manual major and build-time Git commit count.

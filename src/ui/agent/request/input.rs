@@ -40,6 +40,20 @@ impl MixJamApp {
                 *fullscreen,
                 *preset,
             ),
+            Request::ExportVideo {
+                path,
+                audio,
+                width,
+                height,
+                fps,
+                preset,
+            } => self.agent_export_video(
+                ctx,
+                path.clone(),
+                audio.clone(),
+                (*width, *height, *fps),
+                *preset,
+            ),
             Request::Wait {
                 ms,
                 idle,
@@ -194,6 +208,32 @@ impl MixJamApp {
                 "Unknown visualizer action \"{other}\". Use open or close."
             ));
         }
+        Ok(Start::run(settled(Vec::new())))
+    }
+
+    fn agent_export_video(
+        &mut self,
+        ctx: &egui::Context,
+        path: PathBuf,
+        audio: Option<PathBuf>,
+        format: (Option<u32>, Option<u32>, Option<u32>),
+        preset: Option<usize>,
+    ) -> Result<Start, String> {
+        if !path.is_absolute() {
+            return Err("Give the full path of the output video file.".into());
+        }
+        if audio.as_deref().is_some_and(|p| !p.is_absolute()) {
+            return Err("Give the full path of the audio WAV file.".into());
+        }
+        let default_fps = self.session.options().visualizer.frame_rate.fps();
+        let config = mixjam_techno::application::VideoExportConfig {
+            output: path,
+            audio,
+            width: format.0.unwrap_or(2560),
+            height: format.1.unwrap_or(1440),
+            fps: format.2.unwrap_or(default_fps),
+        };
+        self.start_video_export(ctx, config, preset)?;
         Ok(Start::run(settled(Vec::new())))
     }
 

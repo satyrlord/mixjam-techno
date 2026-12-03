@@ -18,6 +18,7 @@ impl MixJamApp {
         match request {
             Request::Screenshot { .. }
             | Request::Visualizer { .. }
+            | Request::ExportVideo { .. }
             | Request::Click { .. }
             | Request::Set { .. }
             | Request::Key { .. }

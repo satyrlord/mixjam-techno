@@ -1,5 +1,25 @@
 use super::*;
 
+#[test]
+fn offline_clock_keeps_one_second_frame_step() {
+    let mut seq = PartySequencer::default();
+    let time = seq.advance_time_dt(1.0, 0.0);
+
+    assert!((time - 0.2).abs() < 1e-12);
+    assert_eq!(seq.last_dt, 1.0);
+}
+
+#[test]
+fn live_clock_caps_shader_step_but_keeps_elapsed_suspension_time() {
+    let mut seq = PartySequencer::default();
+    let start = std::time::Instant::now();
+    seq.advance_time(start, 0.0);
+    seq.advance_time(start + std::time::Duration::from_secs(2), 0.0);
+
+    assert_eq!(seq.last_dt, 0.1);
+    assert_eq!(seq.last_elapsed_dt, 2.0);
+}
+
 /// A sequencer that is driven by a song position in bars.
 struct Rig {
     seq: PartySequencer,

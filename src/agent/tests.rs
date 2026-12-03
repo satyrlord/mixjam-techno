@@ -626,7 +626,28 @@ fn visualizer_analyzer_and_screenshot_target_requests_parse_and_encode() {
         }
     );
     assert!(HELP.contains("visualizer [action=open|close]"));
+    assert!(HELP.contains("export_video path=FILE.mp4"));
     assert!(HELP.contains("screenshot path=FILE.png [target=main|visualizer]"));
+    assert_eq!(
+        parse(&[
+            "export_video",
+            "path=D:/out/comedown.mp4",
+            "audio=D:/out/master.wav",
+            "width=2560",
+            "height=1440",
+            "fps=60",
+            "preset=23",
+        ])
+        .unwrap(),
+        Request::ExportVideo {
+            path: PathBuf::from("D:/out/comedown.mp4"),
+            audio: Some(PathBuf::from("D:/out/master.wav")),
+            width: Some(2560),
+            height: Some(1440),
+            fps: Some(60),
+            preset: Some(23),
+        }
+    );
     let reply = serde_json::to_value(Body::Analyzer {
         run: 3,
         frames_analyzed: 12,

@@ -207,21 +207,40 @@ struct Layer {
 
 /// The picture switches of the Visualizer options.
 #[derive(Clone, Copy, Debug, Default)]
-struct Picture {
-    shutter_blur: bool,
-    frame_blend: bool,
-    film_grain: bool,
-    grain_opacity: f32,
+pub(super) struct Picture {
+    pub(super) shutter_blur: bool,
+    pub(super) frame_blend: bool,
+    pub(super) film_grain: bool,
+    pub(super) grain_opacity: f32,
 }
 
 impl Picture {
-    fn of(opts: &VisualizerOptions) -> Self {
+    pub(super) fn of(opts: &VisualizerOptions) -> Self {
         Self {
             shutter_blur: opts.shutter_blur,
             frame_blend: opts.frame_blend,
             film_grain: opts.film_grain,
             grain_opacity: opts.grain_opacity,
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum FrameTiming {
+    Live(Instant),
+    Offline(f64),
+}
+
+impl FrameTiming {
+    fn advance(self, sequencer: &mut PartySequencer, energy: f32) -> f64 {
+        match self {
+            Self::Live(now) => sequencer.advance_time(now, energy),
+            Self::Offline(dt) => sequencer.advance_time_dt(dt, energy),
+        }
+    }
+
+    fn is_offline(self) -> bool {
+        matches!(self, Self::Offline(_))
     }
 }
 
@@ -351,74 +370,124 @@ fn prepare_frame_data(
     picture: Picture,
     opts_changed: &mut bool,
 ) -> Arc<PartyUniformFrame> {
-    let now = Instant::now();
-    // A stopped song lights nothing, and the analysis holds its last sound.
-    let silence = BandFeatures::default();
-    let bands = if stage.playing_mix {
-        stage.bands
-    } else {
-        &silence
-    };
-    let drivers = Drivers::of(bands);
     let mut guard = host.lock().unwrap();
-    let time_sec = guard.sequencer.advance_time(now, drivers.energy());
-    guard.sequencer.update_beat(
+    let frame = guard.step_frame(
+        stage,
         preset,
         auto_advance,
+        picture,
         opts_changed,
-        stage.beat,
-        stage.playing_mix,
+        FrameTiming::Live(Instant::now()),
     );
-    let dt = guard.sequencer.last_dt as f32;
-    let beats_per_second = if stage.playing_mix {
-        (stage.beat.bpm / 60.0) as f32
-    } else {
-        0.0
-    };
-    let sequencer = &guard.sequencer;
-    let time = time_sec as f32;
-    let tunnel_tint = sequencer.tunnel_tint(|preset| gate_color(preset, time));
-    Arc::new(PartyUniformFrame {
-        generation: stage.generation,
-        time,
-        beat_phase: stage.beat.beat_phase,
-        bar_phase: stage.beat.bar_phase,
-        beat_index: stage.beat.bar_index as f32 * 4.0
-            + (stage.beat.bar_phase * 4.0).floor().clamp(0.0, 3.0),
-        drivers,
-        slow: bands.slow,
-        active_preset: sequencer.current,
-        outgoing_preset: sequencer.outgoing,
-        outgoing_snapshot_id: sequencer.outgoing_snapshot_id,
-        blend: sequencer.blend,
-        passage: sequencer.passage(),
-        side_a: Side {
-            shot: sequencer.outgoing_shot,
-            light: sequencer.outgoing_light,
-        },
-        side_b: Side {
-            shot: sequencer.shot,
-            light: sequencer.light,
-        },
-        tunnel_tint,
-        upcoming: sequencer.upcoming(),
-        spectrum_bytes: pack_spectrum_rgba(&bands.spectrum_64),
-        frame_scale: (dt * 60.0).clamp(0.25, 4.0),
-        time_rate: sequencer.last_speed as f32,
-        beats_per_second,
-        shutter: if picture.shutter_blur {
-            dt.min(0.05) * SHUTTER_SHARE
+    Arc::new(frame)
+}
+
+impl PartyGlHost {
+    /// Step the sequencer by an exact offline frame interval `dt` (seconds) and
+    /// produce the shader uniform snapshot for that frame.
+    pub(super) fn prepare_offline_frame(
+        &mut self,
+        stage: &PartyStageState<'_>,
+        preset: &mut usize,
+        auto_advance: AutoAdvanceConfig,
+        picture: Picture,
+        dt: f64,
+    ) -> PartyUniformFrame {
+        let mut ignored = false;
+        self.step_frame(
+            stage,
+            preset,
+            auto_advance,
+            picture,
+            &mut ignored,
+            FrameTiming::Offline(dt),
+        )
+    }
+
+    fn step_frame(
+        &mut self,
+        stage: &PartyStageState<'_>,
+        preset: &mut usize,
+        auto_advance: AutoAdvanceConfig,
+        picture: Picture,
+        opts_changed: &mut bool,
+        timing: FrameTiming,
+    ) -> PartyUniformFrame {
+        // A stopped song lights nothing, and the analysis holds its last sound.
+        let silence = BandFeatures::default();
+        let bands = if stage.playing_mix {
+            stage.bands
+        } else {
+            &silence
+        };
+        let drivers = Drivers::of(bands);
+        let time_sec = timing.advance(&mut self.sequencer, drivers.energy());
+        self.sequencer.update_beat(
+            preset,
+            auto_advance,
+            opts_changed,
+            stage.beat,
+            stage.playing_mix,
+        );
+        let dt = self.sequencer.last_dt as f32;
+        let beats_per_second = if stage.playing_mix {
+            (stage.beat.bpm / 60.0) as f32
         } else {
             0.0
-        },
-        frame_blend: picture.frame_blend,
-        grain: if picture.film_grain {
-            GRAIN_SIGMA * picture.grain_opacity.clamp(0.0, 1.0)
-        } else {
-            0.0
-        },
-        seed: sequencer.frames,
-    })
+        };
+        let sequencer = &self.sequencer;
+        let time = time_sec as f32;
+        let tunnel_tint = sequencer.tunnel_tint(|preset| gate_color(preset, time));
+        PartyUniformFrame {
+            generation: stage.generation,
+            time,
+            beat_phase: stage.beat.beat_phase,
+            bar_phase: stage.beat.bar_phase,
+            beat_index: stage.beat.bar_index as f32 * 4.0
+                + (stage.beat.bar_phase * 4.0).floor().clamp(0.0, 3.0),
+            drivers,
+            slow: bands.slow,
+            active_preset: sequencer.current,
+            outgoing_preset: sequencer.outgoing,
+            outgoing_snapshot_id: sequencer.outgoing_snapshot_id,
+            blend: sequencer.blend,
+            passage: sequencer.passage(),
+            side_a: Side {
+                shot: sequencer.outgoing_shot,
+                light: sequencer.outgoing_light,
+            },
+            side_b: Side {
+                shot: sequencer.shot,
+                light: sequencer.light,
+            },
+            tunnel_tint,
+            upcoming: sequencer.upcoming(),
+            spectrum_bytes: pack_spectrum_rgba(&bands.spectrum_64),
+            frame_scale: if timing.is_offline() {
+                (dt * 60.0).max(0.25)
+            } else {
+                (dt * 60.0).clamp(0.25, 4.0)
+            },
+            time_rate: sequencer.last_speed as f32,
+            beats_per_second,
+            shutter: if picture.shutter_blur {
+                if timing.is_offline() {
+                    dt * SHUTTER_SHARE
+                } else {
+                    dt.min(0.05) * SHUTTER_SHARE
+                }
+            } else {
+                0.0
+            },
+            frame_blend: picture.frame_blend,
+            grain: if picture.film_grain {
+                GRAIN_SIGMA * picture.grain_opacity.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+            seed: sequencer.frames,
+        }
+    }
 }
 
 fn pack_spectrum_rgba(bins: &[f32]) -> Vec<u8> {
@@ -686,9 +755,24 @@ unsafe fn set_cap(gl: &glow::Context, cap: u32, enabled: bool) {
     }
 }
 
-struct FboTarget {
-    fbo: glow::Framebuffer,
-    tex: glow::Texture,
+pub(super) struct FboTarget {
+    pub(super) fbo: glow::Framebuffer,
+    pub(super) tex: glow::Texture,
+}
+
+/// Allocate an `RGBA8` texture attached to a framebuffer, cleared to black.
+pub(super) unsafe fn create_rgba_target(
+    gl: &glow::Context,
+    size: [i32; 2],
+) -> Result<FboTarget, String> {
+    let mut objects = GlObjects::default();
+    match unsafe { objects.target(gl, size) } {
+        Ok(target) => Ok(target),
+        Err(err) => {
+            unsafe { objects.delete(gl) };
+            Err(err)
+        }
+    }
 }
 
 impl FboTarget {
@@ -1066,6 +1150,7 @@ struct PresentProgram {
     grain: Option<glow::UniformLocation>,
     grain_px: Option<glow::UniformLocation>,
     seed: Option<glow::UniformLocation>,
+    flip_y: Option<glow::UniformLocation>,
 }
 
 impl PresentProgram {
@@ -1078,9 +1163,17 @@ impl PresentProgram {
                 grain: at("u_grain"),
                 grain_px: at("u_grain_px"),
                 seed: at("u_seed"),
+                flip_y: at("u_flip_y"),
             }
         }
     }
+}
+
+struct PresentTarget {
+    draw_fbo: Option<glow::Framebuffer>,
+    viewport: [i32; 4],
+    scissor: Option<[i32; 4]>,
+    flip_y: bool,
 }
 
 /// Give each sampler of `program` its texture unit, once.
@@ -1245,6 +1338,22 @@ struct PartyGlResources {
 }
 
 impl PartyGlHost {
+    fn ensure_resources(&mut self, gl: &glow::Context, generation: u64, size: [i32; 2]) {
+        if self
+            .gl_res
+            .as_ref()
+            .is_some_and(|r| r.generation != generation)
+        {
+            self.destroy(gl);
+        }
+        if self.gl_res.is_none() {
+            match unsafe { PartyGlResources::init(gl, generation, size) } {
+                Ok(res) => self.gl_res = Some(res),
+                Err(err) => self.failed = Some((generation, err)),
+            }
+        }
+    }
+
     fn render(
         &mut self,
         gl: &glow::Context,
@@ -1258,27 +1367,71 @@ impl PartyGlHost {
         let size = [vp.width_px.max(1), vp.height_px.max(1)];
         let backup = unsafe { GlStateBackup::capture(gl) };
         unsafe { gl.active_texture(glow::TEXTURE0) };
-        if self
-            .gl_res
-            .as_ref()
-            .is_some_and(|r| r.generation != frame.generation)
-        {
-            self.destroy(gl);
-        }
-        if self.gl_res.is_none() {
-            match unsafe { PartyGlResources::init(gl, frame.generation, size) } {
-                Ok(res) => self.gl_res = Some(res),
-                Err(err) => self.failed = Some((frame.generation, err)),
-            }
-        }
+        self.ensure_resources(gl, frame.generation, size);
         if let Some(res) = self.gl_res.as_mut() {
+            let clip = info.clip_rect_in_pixels();
+            let target = PresentTarget {
+                draw_fbo: backup.draw_fbo,
+                viewport: [vp.left_px, vp.from_bottom_px, vp.width_px, vp.height_px],
+                scissor: Some([
+                    clip.left_px,
+                    clip.from_bottom_px,
+                    clip.width_px,
+                    clip.height_px,
+                ]),
+                flip_y: false,
+            };
             unsafe {
                 res.ensure_size(gl, size);
                 res.upload_spectrum(gl, &frame.spectrum_bytes);
-                res.draw_frame(gl, info, &backup, frame);
+                res.draw_frame(gl, target, frame);
             }
         }
         unsafe { backup.restore(gl) };
+    }
+
+    /// Render one Party frame directly into an offscreen `RGBA8` framebuffer,
+    /// vertically flipped so `glReadPixels` yields top-down rows for video encoding.
+    pub(super) fn render_offscreen(
+        &mut self,
+        gl: &glow::Context,
+        size: [i32; 2],
+        frame: &PartyUniformFrame,
+        output_fbo: glow::Framebuffer,
+    ) -> Result<(), String> {
+        if let Some(err) = self.failure(frame.generation) {
+            return Err(err.to_owned());
+        }
+        let backup = unsafe { GlStateBackup::capture(gl) };
+        unsafe { gl.active_texture(glow::TEXTURE0) };
+        self.ensure_resources(gl, frame.generation, size);
+        if let Some(res) = self.gl_res.as_mut() {
+            let target = PresentTarget {
+                draw_fbo: Some(output_fbo),
+                viewport: [0, 0, size[0], size[1]],
+                scissor: None,
+                flip_y: true,
+            };
+            unsafe {
+                res.ensure_size(gl, size);
+                res.upload_spectrum(gl, &frame.spectrum_bytes);
+                res.draw_frame(gl, target, frame);
+            }
+        }
+        unsafe { backup.restore(gl) };
+        if let Some(err) = self.failure(frame.generation) {
+            return Err(err.to_owned());
+        }
+        if let Some(err) = self.preset_failure(frame.active_preset) {
+            return Err(err);
+        }
+        if let Some(err) = frame
+            .outgoing_preset
+            .and_then(|preset| self.preset_failure(preset))
+        {
+            return Err(err);
+        }
+        Ok(())
     }
 }
 
@@ -1367,8 +1520,7 @@ impl PartyGlResources {
     unsafe fn draw_frame(
         &mut self,
         gl: &glow::Context,
-        info: &egui::PaintCallbackInfo,
-        backup: &GlStateBackup,
+        target: PresentTarget,
         frame: &PartyUniformFrame,
     ) {
         self.load_presets(gl, frame);
@@ -1430,7 +1582,7 @@ impl PartyGlResources {
 
             let tex_a = outgoing_tex.unwrap_or(active.tex);
             let composed = self.compose(gl, tex_a, active.tex, write_idx, frame);
-            self.present(gl, info, backup, composed, frame);
+            self.present(gl, target, composed, frame);
         }
         self.read_idx = write_idx;
         self.history = true;
@@ -1696,32 +1848,34 @@ impl PartyGlResources {
     unsafe fn present(
         &self,
         gl: &glow::Context,
-        info: &egui::PaintCallbackInfo,
-        backup: &GlStateBackup,
+        target: PresentTarget,
         image: glow::Texture,
         frame: &PartyUniformFrame,
     ) {
-        let vp = info.viewport_in_pixels();
-        let clip = info.clip_rect_in_pixels();
         let present = &self.scene.present;
         // A grain of one pixel at 1080 lines keeps its size on larger screens.
-        let grain_px = (vp.height_px as f32 / 1080.0).round().max(1.0);
+        let grain_px = (target.viewport[3] as f32 / 1080.0).round().max(1.0);
         unsafe {
-            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, backup.draw_fbo);
-            gl.viewport(vp.left_px, vp.from_bottom_px, vp.width_px, vp.height_px);
-            gl.enable(glow::SCISSOR_TEST);
-            gl.scissor(
-                clip.left_px,
-                clip.from_bottom_px,
-                clip.width_px,
-                clip.height_px,
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, target.draw_fbo);
+            gl.viewport(
+                target.viewport[0],
+                target.viewport[1],
+                target.viewport[2],
+                target.viewport[3],
             );
+            if let Some(clip) = target.scissor {
+                gl.enable(glow::SCISSOR_TEST);
+                gl.scissor(clip[0], clip[1], clip[2], clip[3]);
+            } else {
+                gl.disable(glow::SCISSOR_TEST);
+            }
             gl.use_program(Some(present.program));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(image));
             gl.uniform_1_f32(present.grain.as_ref(), frame.grain);
             gl.uniform_1_f32(present.grain_px.as_ref(), grain_px);
             gl.uniform_1_u32(present.seed.as_ref(), frame.seed);
+            gl.uniform_1_i32(present.flip_y.as_ref(), i32::from(target.flip_y));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
     }
@@ -2092,6 +2246,36 @@ mod tests {
         assert!(first.beats_per_second > 0.0);
         assert_eq!(frame(&host, false).grain, 0.0);
         assert_eq!(frame(&host, false).beats_per_second, 0.0);
+    }
+
+    #[test]
+    fn offline_feedback_and_shutter_keep_low_frame_rate_step() {
+        let bands = BandFeatures::default();
+        let beat = BeatClock::default();
+        let stage = PartyStageState {
+            bands: &bands,
+            beat: &beat,
+            generation: 1,
+            playing_mix: true,
+            fullscreen: true,
+        };
+        let mut host = PartyGlHost::default();
+        let frame = host.prepare_offline_frame(
+            &stage,
+            &mut 0,
+            AutoAdvanceConfig {
+                enabled: false,
+                bars: 16,
+            },
+            Picture {
+                shutter_blur: true,
+                ..Picture::default()
+            },
+            0.1,
+        );
+
+        assert!((frame.frame_scale - 6.0).abs() < 1e-6);
+        assert!((frame.shutter - 0.05).abs() < 1e-6);
     }
 
     #[test]

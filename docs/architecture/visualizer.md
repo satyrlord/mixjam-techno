@@ -63,6 +63,15 @@ the screen, not the sound that the analysis read last:
 The stamp, the offsets, the timeline, and the clock are tested without an
 audio device.
 
+## Offline video export
+
+The agent's `export_video` request takes the project's tempo and section
+bookmarks. A worker prepares the project mix or reads the supplied WAV, then
+samples its band features at the requested frame rate. The root window runs
+the Party renderer with a separate sequencer and offscreen framebuffer. It
+passes the frames to `ffmpeg` for H.264 video and AAC audio. Export timing
+comes from the frame index, so it is independent of playback and repaint rate.
+
 ## Frame pacing
 
 `frame_interval` is 1/30 or 1/60 s from the Frame rate option. Reduced Meter

@@ -8,7 +8,7 @@ mod hints;
 mod spectrum;
 mod worker;
 
-pub(crate) use bands::FeatureTimeline;
+pub(crate) use bands::{BandAnalyzer, FeatureTimeline};
 pub use bands::{BandFeatures, PARTY_BINS};
 pub use beat::BeatClock;
 pub use clip_envelope::{

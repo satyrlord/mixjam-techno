@@ -518,7 +518,7 @@ pub fn smooth_psd_curve(
     octaves: f64,
     tilt_db_per_oct: f32,
 ) -> Vec<f32> {
-    let bin_hz = f64::from(sample_rate.max(8000)) / fft_size.max(2) as f64;
+    let bin_hz = f64::from(sample_rate.max(1)) / fft_size.max(2) as f64;
     let prefix = build_prefix(bin_powers);
     let half = 2.0_f64.powf(0.5 * octaves);
     freqs

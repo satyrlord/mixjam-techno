@@ -30,6 +30,7 @@ pub use crate::{
     peaks::{PeakState, Peaks},
     products::Product,
     synth::{Step, StepSynthState, Trig, pattern_beside},
+    video_export::{VideoAudioPlan, VideoEncoder, VideoExportConfig, VideoExportPrep},
 };
 /// The sample rate of the prepared mix and of export, in hertz.
 pub const MIX_SAMPLE_RATE: u32 = crate::audio::Mix::SAMPLE_RATE;
