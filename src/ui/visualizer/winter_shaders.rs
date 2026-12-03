@@ -649,7 +649,7 @@ vec3 comp() {
     if (mask.a > 0.001) {
         float depth = max(0.153 - buv.y, 0.0);
         float ripple = sin(buv.y * 190.0 - u_time * 2.2 + sin(buv.x * 42.0) * 1.4) * 0.0032;
-        vec2 ref_uv = vec2(clamp(v_uv.x + ripple, 0.0, 1.0), clamp(v_uv.y + depth * 3.8 + 0.16, 0.18, 0.96));
+        vec2 ref_uv = vec2(clamp(v_uv.x + ripple, 0.0, 1.0), clamp(v_uv.y + depth * max(u_cam.z, 1.0) * 3.8 + 0.16, 0.18, 0.96));
         vec3 aerial_ref = soft(ref_uv, 3.0) * 0.40 + soft(ref_uv, 5.0) * 0.30;
         float cbd_band = smoothstep(0.35, 0.42, buv.x) * fade_out(0.65, 0.71, buv.x);
         vec3 cbd_glow = cosine_palette(

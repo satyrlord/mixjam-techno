@@ -614,7 +614,10 @@ pub(super) const VISUALIZER: &[Block] = &[
             "Sample",
             "The visuals of Party, with the name of the sound that each track plays.",
         ),
-        ("Party", "Ten visuals that move with the music."),
+        (
+            "Party",
+            "Thirty-one visuals: realms and gate-travel shaders.",
+        ),
     ]),
     Heading("Keys"),
     Keys(&[
@@ -646,7 +649,9 @@ pub(super) const VISUALIZER: &[Block] = &[
     ]),
     Heading("Sample and Party"),
     Facts(&[
-        "Auto-advance changes the visual after the number of bars that you choose.",
+        "Auto-advance holds each realm for the selected bars. Gate travel lasts half as long.",
+        "Before auto-advance leaves a realm, its gate lights up and the camera flies through it.",
+        "A manual change starts on the next beat during playback, or at once during a transition.",
         "The visuals follow the sound that you hear, also through the delay of the audio device.",
         "Options, Visualizer sets the frame rate, film grain, motion blur, and the FPS counter.",
     ]),

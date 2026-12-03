@@ -316,7 +316,7 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
     );
     help(
         ui,
-        "A new preset fades in on a bar line after this many bars of playback.",
+        "A realm holds for this many bars of playback, a gate-travel visual for half as many.",
     );
     ui.separator();
     section(ui, ANALYZER);

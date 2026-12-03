@@ -1,9 +1,14 @@
 //! OpenGL fragment-shader Party mode with ping-pong FBO feedback and auto-advance.
 
 use super::super::{hardware, roles, theme};
+use super::backdrop_loader::{BackdropLoader, DecodedBackdrop, Texels};
 use super::drivers::Drivers;
+use super::sequencer::{
+    AutoAdvanceConfig, GateLight, PartySequencer, Passage, Shot, camera, gate_of, screen_gate,
+    smoothstep,
+};
 use super::shaders::{
-    BackdropFiles, COMPOSE_FRAG, FULLSCREEN_VERT, PRESET_COUNT, PRESETS, Pass,
+    BackdropFiles, COMPOSE_FRAG, FULLSCREEN_VERT, PRESET_COUNT, PRESETS, Pass, PresetKind,
     present_fragment_source, preset_fragment_source,
 };
 use super::{
@@ -20,10 +25,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 const AUTO_ADVANCE_CHOICES: [u32; 3] = [8, 16, 32];
-/// Bars over which bar-aligned auto-advance morphs between scenes.
-const AUTO_TRANSITION_BARS: u32 = 4;
-/// Seconds over which an interactive preset switch morphs between scenes.
-const MANUAL_TRANSITION_SEC: f32 = 3.2;
+/// Maximum number of full-resolution scene backdrop+mask GPU texture pairs kept resident.
+const MAX_RESIDENT_BACKDROPS: usize = 4;
 
 /// Sub-frames of one frame with shutter motion blur.
 const SHUTTER_SAMPLES: usize = 4;
@@ -34,6 +37,10 @@ const GRAIN_SIGMA: f32 = 0.05;
 /// What stays of the last composed frame after a 60 FPS frame, with frame
 /// blending.
 const FRAME_BLEND_KEEP: f32 = 0.5;
+/// A backdrop's size until its own is known.
+const BACKDROP_SIZE: [f32; 2] = [1920.0, 1080.0];
+/// The longest radial smear of a push, as a share of the way to the gate.
+const MAX_ZOOM_BLUR: f32 = 0.12;
 
 pub(in super::super) struct PartyStageState<'a> {
     /// The band features of the sound that is heard when the frame shows.
@@ -70,210 +77,20 @@ impl PartyGlHost {
         (*failed == generation).then_some(error)
     }
 
-    fn backdrop_failure(&self, preset: usize) -> Option<String> {
-        self.gl_res.as_ref()?.scene.presets[preset % PRESET_COUNT]
-            .backdrop_error
-            .clone()
+    fn preset_failure(&self, preset: usize) -> Option<String> {
+        let slot = &self.gl_res.as_ref()?.scene.presets[preset % PRESET_COUNT];
+        slot.failure_message()
     }
 
     pub(super) fn jump_preset(&mut self, preset: usize) {
         self.sequencer.jump_to(preset);
     }
-}
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum TransitionKind {
-    /// Bar-aligned gradual morph spanning `bars` full bars from `start_bar`.
-    Bars { start_bar: u32, bars: u32 },
-    /// Wall-clock gradual morph over `duration` seconds.
-    Timed { elapsed: f32, duration: f32 },
-}
-
-struct PartySequencer {
-    time_sec: f64,
-    last_frame: Option<Instant>,
-    /// The length of the last frame, in seconds.
-    last_dt: f64,
-    /// Unclamped elapsed time for wall-clock transitions.
-    last_elapsed_dt: f64,
-    /// The rate of the shader clock in the last frame.
-    last_speed: f64,
-    /// Frames drawn, which seed the grain.
-    frames: u32,
-    current: usize,
-    outgoing: Option<usize>,
-    outgoing_snapshot_id: Option<u64>,
-    snapshot_serial: u64,
-    transition: Option<TransitionKind>,
-    blend: f32,
-    last_bar: Option<u32>,
-    bars_since_switch: u32,
-}
-
-impl Default for PartySequencer {
-    fn default() -> Self {
-        Self {
-            time_sec: 0.0,
-            last_frame: None,
-            last_dt: 0.016,
-            last_elapsed_dt: 0.016,
-            last_speed: 0.0,
-            frames: 0,
-            current: 0,
-            outgoing: None,
-            outgoing_snapshot_id: None,
-            snapshot_serial: 0,
-            transition: None,
-            blend: 1.0,
-            last_bar: None,
-            bars_since_switch: 0,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct AutoAdvanceConfig {
-    enabled: bool,
-    bars: u32,
-}
-
-impl PartySequencer {
-    fn clear_transition(&mut self) {
-        self.outgoing = None;
-        self.outgoing_snapshot_id = None;
-        self.transition = None;
-        self.blend = 1.0;
-    }
-
-    fn jump_to(&mut self, preset: usize) {
-        self.current = preset % PRESET_COUNT;
-        self.clear_transition();
-        self.bars_since_switch = 0;
-    }
-
-    fn start_transition(&mut self, next: usize, transition: TransitionKind) {
-        self.outgoing_snapshot_id = if self.outgoing.is_some() {
-            self.snapshot_serial = self.snapshot_serial.wrapping_add(1);
-            Some(self.snapshot_serial)
-        } else {
-            None
-        };
-        self.outgoing = Some(self.current);
-        self.current = next % PRESET_COUNT;
-        self.transition = Some(transition);
-        self.blend = 0.0;
-        self.bars_since_switch = 0;
-    }
-
-    fn advance_time(&mut self, now: Instant, energy: f32) -> f64 {
-        let elapsed = self
-            .last_frame
-            .map_or(0.016, |prev| now.duration_since(prev).as_secs_f64())
-            .max(0.0);
-        let dt = elapsed.clamp(0.001, 0.1);
-        self.last_frame = Some(now);
-        let speed = 0.20 + 2.40 * f64::from(energy.clamp(0.0, 1.5));
-        self.time_sec += dt * speed;
-        self.last_dt = dt;
-        self.last_elapsed_dt = elapsed;
-        self.last_speed = speed;
-        self.frames = self.frames.wrapping_add(1);
-        self.time_sec
-    }
-
-    fn update_beat(
-        &mut self,
-        preset: &mut usize,
-        auto_advance: AutoAdvanceConfig,
-        opts_changed: &mut bool,
-        beat: &BeatClock,
-        playing_mix: bool,
-    ) {
-        let clamped_opt = *preset % PRESET_COUNT;
-        if clamped_opt != self.current {
-            self.start_transition(
-                clamped_opt,
-                TransitionKind::Timed {
-                    elapsed: 0.0,
-                    duration: MANUAL_TRANSITION_SEC,
-                },
-            );
-        }
-        if playing_mix && auto_advance.enabled {
-            self.step_auto_advance(preset, auto_advance.bars, opts_changed, beat);
-        } else {
-            self.last_bar = None;
-        }
-        self.advance_transition(beat, playing_mix);
-    }
-
-    fn step_auto_advance(
-        &mut self,
-        preset: &mut usize,
-        auto_advance_bars: u32,
-        opts_changed: &mut bool,
-        beat: &BeatClock,
-    ) {
-        let Some(prev) = self.last_bar else {
-            self.last_bar = Some(beat.bar_index);
-            return;
-        };
-        if beat.bar_index == prev {
-            return;
-        }
-        // A seek enters one new bar, however far it goes.
-        self.last_bar = Some(beat.bar_index);
-        self.bars_since_switch += 1;
-        let cadence = auto_advance_bars.max(1);
-        if self.bars_since_switch >= cadence {
-            self.start_transition(
-                self.current + 1,
-                TransitionKind::Bars {
-                    start_bar: beat.bar_index,
-                    bars: cadence.min(AUTO_TRANSITION_BARS),
-                },
-            );
-            *preset = self.current;
-            *opts_changed = true;
-        }
-    }
-
-    fn advance_transition(&mut self, beat: &BeatClock, playing_mix: bool) {
-        let Some(kind) = self.transition else {
-            return;
-        };
-        match kind {
-            TransitionKind::Bars { start_bar, bars } => {
-                if !playing_mix {
-                    let elapsed = self.blend * MANUAL_TRANSITION_SEC;
-                    self.transition = Some(TransitionKind::Timed {
-                        elapsed,
-                        duration: MANUAL_TRANSITION_SEC,
-                    });
-                    return;
-                }
-                let end_bar = start_bar.saturating_add(bars);
-                if beat.bar_index >= start_bar && beat.bar_index < end_bar {
-                    let progress =
-                        (beat.bar_index - start_bar) as f32 + beat.bar_phase.clamp(0.0, 1.0);
-                    self.blend = (progress / bars as f32).clamp(0.0, 1.0);
-                } else {
-                    self.clear_transition();
-                }
-            }
-            TransitionKind::Timed { elapsed, duration } => {
-                let next = elapsed + self.last_elapsed_dt as f32;
-                if next >= duration {
-                    self.clear_transition();
-                } else {
-                    self.transition = Some(TransitionKind::Timed {
-                        elapsed: next,
-                        duration,
-                    });
-                    self.blend = (next / duration).clamp(0.0, 1.0);
-                }
-            }
-        }
+    fn backdrop_size(&self, preset: usize) -> [f32; 2] {
+        self.gl_res
+            .as_ref()
+            .and_then(|res| res.scene.presets[preset % PRESET_COUNT].backdrop.as_ref())
+            .map_or(BACKDROP_SIZE, |backdrop| backdrop.size)
     }
 }
 
@@ -282,6 +99,7 @@ struct BackdropFrame {
     failure: Option<String>,
 }
 
+#[derive(Clone)]
 pub(super) struct PartyUniformFrame {
     generation: u64,
     time: f32,
@@ -295,6 +113,14 @@ pub(super) struct PartyUniformFrame {
     outgoing_preset: Option<usize>,
     outgoing_snapshot_id: Option<u64>,
     blend: f32,
+    passage: Passage,
+    /// The outgoing preset's camera and gate light, and the active one's.
+    side_a: Side,
+    side_b: Side,
+    /// The color grade of the tunnels.
+    tunnel_tint: [f32; 3],
+    /// The preset to load ahead.
+    upcoming: Option<usize>,
     spectrum_bytes: Vec<u8>,
     /// Frames of 60 FPS since the last frame.
     frame_scale: f32,
@@ -308,6 +134,75 @@ pub(super) struct PartyUniformFrame {
     /// The grain's standard deviation; zero without film grain.
     grain: f32,
     seed: u32,
+}
+
+/// One preset's camera state and gate light in one frame.
+#[derive(Clone, Copy, Debug, Default)]
+struct Side {
+    shot: Shot,
+    light: GateLight,
+}
+
+/// Where the active gate stands on the stage, for what is drawn over it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct StageGate {
+    /// The opening of the gate, in points. None on a preset without one.
+    pub(super) opening: Option<Rect>,
+    /// How much overlays step back for the camera, 0 to 1.
+    pub(super) dim: f32,
+}
+
+impl PartyUniformFrame {
+    /// The gate that the camera is on, and how far it is into a passage.
+    fn stage_gate(&self, stage: Rect, backdrop_size: impl FnOnce(usize) -> [f32; 2]) -> StageGate {
+        let (preset, side) = match (self.passage, self.outgoing_preset) {
+            (Passage::IntoGate, Some(outgoing)) => (outgoing, self.side_a),
+            _ => (self.active_preset, self.side_b),
+        };
+        let dim = if self.outgoing_preset.is_some() {
+            1.0
+        } else {
+            smoothstep(0.1, 0.5, side.shot.push)
+        };
+        let view = [stage.width(), stage.height()];
+        let opening = gate_of(preset).map(|gate| {
+            let backdrop_size = backdrop_size(preset);
+            let cam = camera(Some(gate), view, backdrop_size, side.shot);
+            let on_screen = screen_gate(gate, cam, view, backdrop_size);
+            Rect::from_center_size(
+                egui::pos2(
+                    stage.left() + on_screen.center[0] * stage.width(),
+                    stage.top() + (1.0 - on_screen.center[1]) * stage.height(),
+                ),
+                egui::vec2(on_screen.half[0], on_screen.half[1]) * 2.0 * stage.height(),
+            )
+        });
+        StageGate { opening, dim }
+    }
+}
+
+/// A realm's gate tint at the shader clock's `time`.
+fn gate_color(preset: usize, time: f32) -> [f32; 3] {
+    let Some(gate) = gate_of(preset) else {
+        return [0.25, 0.78, 1.0];
+    };
+    if gate.hue_drift == 0.0 {
+        return gate.color;
+    }
+    // A turn around the grey axis, as the shaders' `hue_rotate` does it.
+    let (sin, cos) = (time * gate.hue_drift).sin_cos();
+    let [r, g, b] = gate.color;
+    let k = 0.577_350_3_f32;
+    let along = k * (r + g + b) * k * (1.0 - cos);
+    let cross = [k * (b - g), k * (r - b), k * (g - r)];
+    std::array::from_fn(|i| (gate.color[i] * cos + cross[i] * sin + along).clamp(0.0, 1.0))
+}
+
+/// One preset to draw: its camera state and its last frame.
+struct Layer {
+    preset: usize,
+    side: Side,
+    feedback: glow::Texture,
 }
 
 /// The picture switches of the Visualizer options.
@@ -338,7 +233,7 @@ pub(in super::super) fn draw(
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
 ) {
-    draw_backdrop_stage(ctx, stage, host, opts, opts_changed, action, |_, _| {});
+    draw_backdrop_stage(ctx, stage, host, opts, opts_changed, action, |_, _, _| {});
 }
 
 pub(super) fn draw_backdrop_stage(
@@ -348,7 +243,7 @@ pub(super) fn draw_backdrop_stage(
     opts: &mut VisualizerOptions,
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
-    overlay: impl FnOnce(&egui::Ui, Rect),
+    overlay: impl FnOnce(&egui::Ui, Rect, StageGate),
 ) {
     if !stage.fullscreen {
         theme::with_hardware(|| {
@@ -383,7 +278,11 @@ pub(super) fn draw_backdrop_stage(
                 action.toggle_fullscreen = true;
             }
             paint_backdrop(ui, rect, host, &backdrop);
-            overlay(ui, rect);
+            let gate = backdrop.frame.stage_gate(rect, |preset| {
+                host.lock()
+                    .map_or(BACKDROP_SIZE, |host| host.backdrop_size(preset))
+            });
+            overlay(ui, rect, gate);
         });
 }
 
@@ -420,15 +319,9 @@ fn paint_backdrop(
     if let Some(err) = host
         .lock()
         .ok()
-        .and_then(|host| host.backdrop_failure(backdrop.frame.active_preset))
+        .and_then(|host| host.preset_failure(backdrop.frame.active_preset))
     {
-        paint_stage_message(
-            ui,
-            rect,
-            format!(
-                "{err}\nRestore the preset PNG files in assets/visualizer, then reopen Visualizer."
-            ),
-        );
+        paint_stage_message(ui, rect, err);
     }
 }
 
@@ -482,22 +375,36 @@ fn prepare_frame_data(
     } else {
         0.0
     };
+    let sequencer = &guard.sequencer;
+    let time = time_sec as f32;
+    let tunnel_tint = sequencer.tunnel_tint(|preset| gate_color(preset, time));
     Arc::new(PartyUniformFrame {
         generation: stage.generation,
-        time: time_sec as f32,
+        time,
         beat_phase: stage.beat.beat_phase,
         bar_phase: stage.beat.bar_phase,
         beat_index: stage.beat.bar_index as f32 * 4.0
             + (stage.beat.bar_phase * 4.0).floor().clamp(0.0, 3.0),
         drivers,
         slow: bands.slow,
-        active_preset: guard.sequencer.current,
-        outgoing_preset: guard.sequencer.outgoing,
-        outgoing_snapshot_id: guard.sequencer.outgoing_snapshot_id,
-        blend: guard.sequencer.blend,
+        active_preset: sequencer.current,
+        outgoing_preset: sequencer.outgoing,
+        outgoing_snapshot_id: sequencer.outgoing_snapshot_id,
+        blend: sequencer.blend,
+        passage: sequencer.passage(),
+        side_a: Side {
+            shot: sequencer.outgoing_shot,
+            light: sequencer.outgoing_light,
+        },
+        side_b: Side {
+            shot: sequencer.shot,
+            light: sequencer.light,
+        },
+        tunnel_tint,
+        upcoming: sequencer.upcoming(),
         spectrum_bytes: pack_spectrum_rgba(&bands.spectrum_64),
         frame_scale: (dt * 60.0).clamp(0.25, 4.0),
-        time_rate: guard.sequencer.last_speed as f32,
+        time_rate: sequencer.last_speed as f32,
         beats_per_second,
         shutter: if picture.shutter_blur {
             dt.min(0.05) * SHUTTER_SHARE
@@ -510,7 +417,7 @@ fn prepare_frame_data(
         } else {
             0.0
         },
-        seed: guard.sequencer.frames,
+        seed: sequencer.frames,
     })
 }
 
@@ -572,6 +479,29 @@ fn draw_backdrop_toolbar(
     });
 }
 
+fn draw_preset_group(
+    ui: &mut egui::Ui,
+    current: usize,
+    preset: &mut usize,
+    opts_changed: &mut bool,
+    heading: &str,
+    indices: &[usize],
+) {
+    ui.add_space(4.0);
+    ui.colored_label(roles().legend, heading);
+    for &idx in indices {
+        if ui
+            .selectable_label(current == idx, PRESETS[idx].name)
+            .clicked()
+            && current != idx
+        {
+            *preset = idx;
+            *opts_changed = true;
+            ui.close();
+        }
+    }
+}
+
 fn draw_preset_controls(ui: &mut egui::Ui, preset: &mut usize, opts_changed: &mut bool) {
     let current = *preset % PRESET_COUNT;
     if toolbar_button(ui, "<", None)
@@ -583,17 +513,43 @@ fn draw_preset_controls(ui: &mut egui::Ui, preset: &mut usize, opts_changed: &mu
     }
     egui::ComboBox::from_id_salt("visualizer-backdrop-preset")
         .selected_text(PRESETS[current].name)
-        .width(154.0)
+        .width(166.0)
+        .height(380.0)
         .show_ui(ui, |ui| {
             theme::without_hardware(|| {
                 ui.spacing_mut().interact_size.y = 26.0;
-                for (idx, item) in PRESETS.iter().enumerate() {
-                    if ui.selectable_label(current == idx, item.name).clicked() && current != idx {
-                        *preset = idx;
-                        *opts_changed = true;
-                        ui.close();
-                    }
-                }
+                draw_preset_group(
+                    ui,
+                    current,
+                    preset,
+                    opts_changed,
+                    "Gate Travel & Abstract",
+                    &[0, 1, 2, 3, 4, 5, 10, 11, 12, 13],
+                );
+                draw_preset_group(
+                    ui,
+                    current,
+                    preset,
+                    opts_changed,
+                    "Winter Realms",
+                    &[6, 7, 8, 9],
+                );
+                draw_preset_group(
+                    ui,
+                    current,
+                    preset,
+                    opts_changed,
+                    "Heroes III Realms",
+                    &[14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
+                );
+                draw_preset_group(
+                    ui,
+                    current,
+                    preset,
+                    opts_changed,
+                    "Heroes II Realms",
+                    &[26, 27, 28, 29, 30],
+                );
             });
         });
     if toolbar_button(ui, ">", None)
@@ -769,41 +725,82 @@ struct BackdropTextures {
     size: [f32; 2],
 }
 
-/// A preset's scene and comp programs, plus optional static scene textures.
-struct PresetPrograms {
+/// Compiled scene + comp passes for one lazily initialized preset.
+struct CompiledPreset {
     /// Draws the feedback frame from the last one.
     scene: SceneProgram,
     /// Grades the feedback frame for the screen; it is not fed back.
     comp: SceneProgram,
+}
+
+/// Lazily compiled programs and LRU-cached backdrop textures for one preset.
+struct PresetSlot {
+    compiled: Option<CompiledPreset>,
+    compile_error: Option<String>,
     backdrop_files: Option<BackdropFiles>,
     backdrop: Option<BackdropTextures>,
     backdrop_error: Option<String>,
+    last_used: u64,
 }
 
-impl PresetPrograms {
-    unsafe fn compile_all(
-        gl: &glow::Context,
-        objects: &mut GlObjects,
-    ) -> Result<Vec<Self>, String> {
-        let mut presets = Vec::with_capacity(PRESET_COUNT);
-        for (idx, preset) in PRESETS.iter().enumerate() {
-            unsafe {
-                let scene = objects
-                    .program(gl, &preset_fragment_source(idx, Pass::Scene))
-                    .map_err(|err| format!("Preset {} compile error: {err}", preset.name))?;
-                let comp = objects
-                    .program(gl, &preset_fragment_source(idx, Pass::Comp))
-                    .map_err(|err| format!("Preset {} comp compile error: {err}", preset.name))?;
-                presets.push(Self {
-                    scene: SceneProgram::new(gl, scene),
-                    comp: SceneProgram::new(gl, comp),
-                    backdrop_files: preset.backdrop,
-                    backdrop: None,
-                    backdrop_error: None,
-                });
+impl PresetSlot {
+    fn failure_message(&self) -> Option<String> {
+        self.compile_error
+            .clone()
+            .or_else(|| self.backdrop_error.clone())
+    }
+
+    /// The backdrop files that still have to be loaded.
+    fn wanted_backdrop(&self) -> Option<BackdropFiles> {
+        (self.backdrop.is_none() && self.backdrop_error.is_none())
+            .then_some(self.backdrop_files)
+            .flatten()
+    }
+
+    fn unloaded_all() -> Vec<Self> {
+        PRESETS
+            .iter()
+            .map(|preset| Self {
+                compiled: None,
+                compile_error: None,
+                backdrop_files: preset.backdrop,
+                backdrop: None,
+                backdrop_error: None,
+                last_used: 0,
+            })
+            .collect()
+    }
+}
+
+fn compile_preset_slot(
+    gl: &glow::Context,
+    objects: &mut GlObjects,
+    idx: usize,
+    slot: &mut PresetSlot,
+) {
+    if slot.compiled.is_some() || slot.compile_error.is_some() {
+        return;
+    }
+    let name = PRESETS[idx].name;
+    unsafe {
+        let scene = match objects.program(gl, &preset_fragment_source(idx, Pass::Scene)) {
+            Ok(prog) => prog,
+            Err(err) => {
+                slot.compile_error = Some(format!("Preset {name} compile error: {err}"));
+                return;
             }
-        }
-        Ok(presets)
+        };
+        let comp = match objects.program(gl, &preset_fragment_source(idx, Pass::Comp)) {
+            Ok(prog) => prog,
+            Err(err) => {
+                slot.compile_error = Some(format!("Preset {name} comp compile error: {err}"));
+                return;
+            }
+        };
+        slot.compiled = Some(CompiledPreset {
+            scene: SceneProgram::new(gl, scene),
+            comp: SceneProgram::new(gl, comp),
+        });
     }
 }
 
@@ -823,6 +820,41 @@ struct SceneProgram {
     level: Option<glow::UniformLocation>,
     flux: Option<glow::UniformLocation>,
     frame_scale: Option<glow::UniformLocation>,
+    cam: Option<glow::UniformLocation>,
+    cam_gate: Option<glow::UniformLocation>,
+    far_mask: Option<glow::UniformLocation>,
+    tint: Option<glow::UniformLocation>,
+}
+
+/// How one preset's backdrop is seen, and its color grade.
+#[derive(Clone, Copy, Debug)]
+struct ViewUniforms {
+    cam: [f32; 3],
+    cam_gate: [f32; 2],
+    far_mask: [f32; 4],
+    tint: [f32; 4],
+}
+
+impl ViewUniforms {
+    fn of(
+        preset: usize,
+        view: [i32; 2],
+        backdrop_size: [f32; 2],
+        side: Side,
+        tunnel_tint: [f32; 3],
+    ) -> Self {
+        let gate = gate_of(preset);
+        let view = [view[0] as f32, view[1] as f32];
+        let cam = camera(gate, view, backdrop_size, side.shot);
+        let [r, g, b] = tunnel_tint;
+        let graded = PRESETS[preset % PRESET_COUNT].kind == PresetKind::Gate;
+        Self {
+            cam: [cam.center[0], cam.center[1], cam.zoom],
+            cam_gate: gate.map_or([0.5, 0.5], |gate| gate.uv),
+            far_mask: gate.map_or([0.0; 4], |gate| gate.far),
+            tint: [r, g, b, if graded { 1.0 } else { 0.0 }],
+        }
+    }
 }
 
 impl SceneProgram {
@@ -854,6 +886,10 @@ impl SceneProgram {
                 level: at("u_level"),
                 flux: at("u_flux"),
                 frame_scale: at("u_frame_scale"),
+                cam: at("u_cam"),
+                cam_gate: at("u_cam_gate"),
+                far_mask: at("u_far_mask"),
+                tint: at("u_tint"),
             }
         }
     }
@@ -865,6 +901,7 @@ impl SceneProgram {
         gl: &glow::Context,
         size: [i32; 2],
         backdrop_size: [f32; 2],
+        view: &ViewUniforms,
         frame: &PartyUniformFrame,
         offset: f32,
     ) {
@@ -893,16 +930,111 @@ impl SceneProgram {
             gl.uniform_1_f32(self.level.as_ref(), frame.drivers.level);
             gl.uniform_1_f32(self.flux.as_ref(), frame.drivers.flux);
             gl.uniform_1_f32(self.frame_scale.as_ref(), frame.frame_scale);
+            gl.uniform_3_f32(self.cam.as_ref(), view.cam[0], view.cam[1], view.cam[2]);
+            gl.uniform_2_f32(self.cam_gate.as_ref(), view.cam_gate[0], view.cam_gate[1]);
+            v4(&self.far_mask, view.far_mask);
+            v4(&self.tint, view.tint);
         }
     }
 }
 
-/// The gradual morphing transition and frame-blending pass.
+/// The places of one side's gate uniforms.
+struct GateLocations {
+    center: Option<glow::UniformLocation>,
+    half: Option<glow::UniformLocation>,
+    round: Option<glow::UniformLocation>,
+    color: Option<glow::UniformLocation>,
+    state: Option<glow::UniformLocation>,
+}
+
+impl GateLocations {
+    unsafe fn new(gl: &glow::Context, program: glow::Program, side: &str) -> Self {
+        let at = |part: &str| unsafe {
+            gl.get_uniform_location(program, &format!("u_gate_{side}{part}"))
+        };
+        Self {
+            center: at("_center"),
+            half: at("_half"),
+            round: at("_round"),
+            color: at("_col"),
+            state: at(""),
+        }
+    }
+
+    unsafe fn bind(&self, gl: &glow::Context, gate: &GateUniforms) {
+        let [r, g, b] = gate.color;
+        let [x, y, z, w] = gate.state;
+        unsafe {
+            gl.uniform_2_f32(self.center.as_ref(), gate.center[0], gate.center[1]);
+            gl.uniform_2_f32(self.half.as_ref(), gate.half[0], gate.half[1]);
+            gl.uniform_2_f32(self.round.as_ref(), gate.round[0], gate.round[1]);
+            gl.uniform_3_f32(self.color.as_ref(), r, g, b);
+            gl.uniform_4_f32(self.state.as_ref(), x, y, z, w);
+        }
+    }
+}
+
+/// One side's gate for the compose pass; a zero `half` is no gate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct GateUniforms {
+    center: [f32; 2],
+    half: [f32; 2],
+    round: [f32; 2],
+    color: [f32; 3],
+    /// Portal light, beats since ignition, shimmer and radial blur.
+    state: [f32; 4],
+}
+
+impl GateUniforms {
+    fn of(
+        preset: Option<usize>,
+        view: [i32; 2],
+        backdrop_size: [f32; 2],
+        side: Side,
+        frame: &PartyUniformFrame,
+    ) -> Self {
+        let none = Self {
+            center: [0.5, 0.5],
+            half: [0.0, 0.0],
+            round: [1.0, 1.0],
+            color: [0.25, 0.78, 1.0],
+            state: [0.0, -1.0, 0.0, 0.0],
+        };
+        let Some(preset) = preset else {
+            return none;
+        };
+        let Some(gate) = gate_of(preset) else {
+            return none;
+        };
+        let view = [view[0] as f32, view[1] as f32];
+        let cam = camera(Some(gate), view, backdrop_size, side.shot);
+        let on_screen = screen_gate(gate, cam, view, backdrop_size);
+        let blur = (cam.zoom_rate * frame.shutter).clamp(0.0, MAX_ZOOM_BLUR);
+        Self {
+            center: on_screen.center,
+            half: on_screen.half,
+            round: gate.round,
+            color: gate_color(preset, frame.time),
+            state: [
+                side.light.lit,
+                side.light.burst_age,
+                side.light.shimmer,
+                blur,
+            ],
+        }
+    }
+}
+
+/// The passage between presets and the frame-blending pass.
 struct ComposeProgram {
     program: glow::Program,
     blend: Option<glow::UniformLocation>,
     history_weight: Option<glow::UniformLocation>,
     time: Option<glow::UniformLocation>,
+    aspect: Option<glow::UniformLocation>,
+    passage: Option<glow::UniformLocation>,
+    gate_a: GateLocations,
+    gate_b: GateLocations,
 }
 
 impl ComposeProgram {
@@ -913,11 +1045,16 @@ impl ComposeProgram {
                 program,
                 &[("u_tex_a", 0), ("u_tex_b", 1), ("u_history", 2)],
             );
+            let at = |name| gl.get_uniform_location(program, name);
             Self {
                 program,
-                blend: gl.get_uniform_location(program, "u_blend"),
-                history_weight: gl.get_uniform_location(program, "u_history_weight"),
-                time: gl.get_uniform_location(program, "u_time"),
+                blend: at("u_blend"),
+                history_weight: at("u_history_weight"),
+                time: at("u_time"),
+                aspect: at("u_aspect"),
+                passage: at("u_passage"),
+                gate_a: GateLocations::new(gl, program, "a"),
+                gate_b: GateLocations::new(gl, program, "b"),
             }
         }
     }
@@ -962,10 +1099,11 @@ struct Scene {
     vao: glow::VertexArray,
     compose: ComposeProgram,
     present: PresentProgram,
-    presets: Vec<PresetPrograms>,
+    presets: Vec<PresetSlot>,
     spectrum_tex: glow::Texture,
     mask_tex: glow::Texture,
     black_tex: glow::Texture,
+    loader: BackdropLoader,
 }
 
 impl Scene {
@@ -975,7 +1113,7 @@ impl Scene {
             objects.vaos.push(vao);
             let compose = ComposeProgram::new(gl, objects.program(gl, COMPOSE_FRAG)?);
             let present = PresentProgram::new(gl, objects.program(gl, &present_fragment_source())?);
-            let presets = PresetPrograms::compile_all(gl, objects)?;
+            let presets = PresetSlot::unloaded_all();
             let spectrum_tex = objects.texture(gl, [64, 1])?;
             let mask_tex = objects.mask_texture(gl)?;
             let black_tex =
@@ -988,6 +1126,7 @@ impl Scene {
                 spectrum_tex,
                 mask_tex,
                 black_tex,
+                loader: BackdropLoader::default(),
             })
         }
     }
@@ -1099,6 +1238,7 @@ struct PartyGlResources {
     targets: FrameTargets,
     read_idx: usize,
     crossfade: CrossfadeFeedback,
+    use_counter: u64,
     /// Whether the last composed frame is a picture, which frame blending
     /// can keep; new targets hold black.
     history: bool,
@@ -1155,6 +1295,7 @@ impl PartyGlResources {
                     targets,
                     read_idx: 0,
                     crossfade: CrossfadeFeedback::default(),
+                    use_counter: 0,
                     history: false,
                 }),
                 Err(err) => {
@@ -1230,17 +1371,13 @@ impl PartyGlResources {
         backup: &GlStateBackup,
         frame: &PartyUniformFrame,
     ) {
-        self.ensure_backdrop(gl, frame.active_preset);
-        if let Some(outgoing) = frame.outgoing_preset {
-            self.ensure_backdrop(gl, outgoing);
-        }
+        self.load_presets(gl, frame);
         let write_idx = 1 - self.read_idx;
         let (active_in, outgoing_in, capture_snapshot) = self.crossfade.step(
             self.read_idx,
             frame.outgoing_preset,
             frame.outgoing_snapshot_id,
         );
-        let active_prev = self.feedback_texture(active_in);
         let outgoing_prev = outgoing_in.map(|input| self.feedback_texture(input));
         let targets = &self.targets;
         let [width, height] = targets.size;
@@ -1260,22 +1397,38 @@ impl PartyGlResources {
                 );
             }
 
-            let active = &targets.display[0];
-            let scene = &targets.ping_pong[write_idx];
-            self.render_preset(gl, scene, active, active_prev, frame, frame.active_preset);
-
-            let tex_a = if frame.outgoing_snapshot_id.is_some() {
-                targets.display[1].tex
+            // The outgoing preset first: the incoming one may start from it.
+            let mut outgoing_tex = None;
+            if frame.outgoing_snapshot_id.is_some() {
+                outgoing_tex = Some(targets.display[1].tex);
             } else if let (Some(old_preset), Some(old_prev)) =
                 (frame.outgoing_preset, outgoing_prev)
             {
+                let layer = Layer {
+                    preset: old_preset,
+                    side: frame.side_a,
+                    feedback: old_prev,
+                };
                 let outgoing = &targets.display[1];
-                let old_scene = &targets.outgoing[write_idx];
-                self.render_preset(gl, old_scene, outgoing, old_prev, frame, old_preset);
-                outgoing.tex
-            } else {
-                active.tex
+                self.render_preset(gl, &targets.outgoing[write_idx], outgoing, &layer, frame);
+                outgoing_tex = Some(outgoing.tex);
+            }
+
+            // A tunnel that the camera enters starts its trails from the
+            // landscape it left, not from black.
+            let active_prev = match (active_in, frame.passage, outgoing_tex) {
+                (FeedbackInput::Black, Passage::IntoGate, Some(left)) => left,
+                _ => self.feedback_texture(active_in),
             };
+            let layer = Layer {
+                preset: frame.active_preset,
+                side: frame.side_b,
+                feedback: active_prev,
+            };
+            let active = &targets.display[0];
+            self.render_preset(gl, &targets.ping_pong[write_idx], active, &layer, frame);
+
+            let tex_a = outgoing_tex.unwrap_or(active.tex);
             let composed = self.compose(gl, tex_a, active.tex, write_idx, frame);
             self.present(gl, info, backup, composed, frame);
         }
@@ -1283,22 +1436,113 @@ impl PartyGlResources {
         self.history = true;
     }
 
-    fn ensure_backdrop(&mut self, gl: &glow::Context, preset_idx: usize) {
+    /// Load what this frame shows, and the next landscape ahead of its swap.
+    fn load_presets(&mut self, gl: &glow::Context, frame: &PartyUniformFrame) {
+        let shown = [
+            Some(frame.active_preset),
+            frame.outgoing_preset,
+            frame.upcoming,
+        ];
+        self.ensure_preset_ready(gl, frame.active_preset, &shown);
+        if let Some(outgoing) = frame.outgoing_preset {
+            self.ensure_preset_ready(gl, outgoing, &shown);
+        } else if let Some(upcoming) = frame.upcoming {
+            self.load_ahead(gl, upcoming, &shown);
+        }
+    }
+
+    fn ensure_preset_ready(
+        &mut self,
+        gl: &glow::Context,
+        preset_idx: usize,
+        keep: &[Option<usize>],
+    ) {
         let idx = preset_idx % PRESET_COUNT;
-        let programs = &mut self.scene.presets[idx];
-        let Some(files) = programs.backdrop_files else {
+        self.use_counter = self.use_counter.wrapping_add(1);
+        let tick = self.use_counter;
+        let slot = &mut self.scene.presets[idx];
+        slot.last_used = tick;
+        compile_preset_slot(gl, &mut self.scene_objects, idx, slot);
+        if let Some(files) = slot.wanted_backdrop() {
+            let decoded = self.scene.loader.wait(files);
+            self.upload_backdrop(gl, idx, decoded, keep);
+        }
+    }
+
+    /// Compile the next preset and decode its backdrop before its swap, and
+    /// upload the backdrop once its thread has it.
+    fn load_ahead(&mut self, gl: &glow::Context, preset_idx: usize, keep: &[Option<usize>]) {
+        let idx = preset_idx % PRESET_COUNT;
+        let slot = &mut self.scene.presets[idx];
+        compile_preset_slot(gl, &mut self.scene_objects, idx, slot);
+        let Some(files) = slot.wanted_backdrop() else {
             return;
         };
-        if programs.backdrop.is_some() || programs.backdrop_error.is_some() {
-            return;
+        match self.scene.loader.ready(files) {
+            Some(decoded) => self.upload_backdrop(gl, idx, decoded, keep),
+            None => self.scene.loader.request(files),
         }
-        match unsafe { self.scene_objects.backdrop_textures(gl, files) } {
-            Ok(backdrop) => programs.backdrop = Some(backdrop),
+    }
+
+    fn upload_backdrop(
+        &mut self,
+        gl: &glow::Context,
+        idx: usize,
+        decoded: Result<DecodedBackdrop, String>,
+        keep: &[Option<usize>],
+    ) {
+        let decoded = decoded.map_err(|error| {
+            format!("{error}\nRestore the PNGs in assets/visualizer, then reopen Visualizer.")
+        });
+        let uploaded = decoded.and_then(|decoded| {
+            self.evict_lru_backdrop_if_needed(gl, keep);
+            let (objects, backdrop) =
+                unsafe { create_all(gl, |objects| objects.backdrop_textures(gl, &decoded))? };
+            self.scene_objects.textures.extend(objects.textures);
+            Ok(backdrop)
+        });
+        self.use_counter = self.use_counter.wrapping_add(1);
+        let slot = &mut self.scene.presets[idx];
+        slot.last_used = self.use_counter;
+        match uploaded {
+            Ok(backdrop) => slot.backdrop = Some(backdrop),
             Err(error) => {
-                programs.backdrop_error = Some(format!(
+                slot.backdrop_error = Some(format!(
                     "Preset {} backdrop unavailable: {error}",
                     PRESETS[idx].name
                 ));
+            }
+        }
+    }
+
+    fn oldest_evictable_backdrop(slots: &[PresetSlot], keep: &[Option<usize>]) -> Option<usize> {
+        let mut resident = 0usize;
+        let mut oldest: Option<(u64, usize)> = None;
+        for (idx, slot) in slots.iter().enumerate() {
+            if slot.backdrop.is_none() {
+                continue;
+            }
+            resident += 1;
+            if keep.contains(&Some(idx)) {
+                continue;
+            }
+            if oldest.is_none_or(|(best_used, _)| slot.last_used < best_used) {
+                oldest = Some((slot.last_used, idx));
+            }
+        }
+        (resident >= MAX_RESIDENT_BACKDROPS)
+            .then_some(oldest.map(|(_, idx)| idx))
+            .flatten()
+    }
+
+    fn evict_lru_backdrop_if_needed(&mut self, gl: &glow::Context, keep: &[Option<usize>]) {
+        let Some(victim_idx) = Self::oldest_evictable_backdrop(&self.scene.presets, keep) else {
+            return;
+        };
+        if let Some(tex) = self.scene.presets[victim_idx].backdrop.take() {
+            unsafe {
+                self.scene_objects.delete_texture(gl, tex.color);
+                self.scene_objects.delete_texture(gl, tex.mask);
             }
         }
     }
@@ -1311,16 +1555,29 @@ impl PartyGlResources {
         gl: &glow::Context,
         scene_target: &FboTarget,
         display: &FboTarget,
-        prev_tex: glow::Texture,
+        layer: &Layer,
         frame: &PartyUniformFrame,
-        preset_idx: usize,
     ) {
-        let programs = &self.scene.presets[preset_idx % PRESET_COUNT];
+        let &Layer {
+            preset: preset_idx,
+            side,
+            feedback: prev_tex,
+        } = layer;
+        let slot = &self.scene.presets[preset_idx % PRESET_COUNT];
+        let Some(programs) = &slot.compiled else {
+            unsafe {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(display.fbo));
+                gl.clear_color(0.0, 0.0, 0.0, 1.0);
+                gl.clear(glow::COLOR_BUFFER_BIT);
+            }
+            return;
+        };
         let size = self.targets.size;
-        let (backdrop_tex, scene_mask_tex, backdrop_size) = match &programs.backdrop {
+        let (backdrop_tex, scene_mask_tex, backdrop_size) = match &slot.backdrop {
             Some(b) => (b.color, b.mask, b.size),
             None => (self.scene.black_tex, self.scene.black_tex, [1.0, 1.0]),
         };
+        let view = ViewUniforms::of(preset_idx, size, backdrop_size, side, frame.tunnel_tint);
         unsafe {
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.scene.spectrum_tex));
@@ -1336,7 +1593,8 @@ impl PartyGlResources {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(scene_target.fbo));
             gl.use_program(Some(programs.scene.program));
             if frame.shutter <= 0.0 {
-                programs.scene.bind(gl, size, backdrop_size, frame, 0.0);
+                let scene = &programs.scene;
+                scene.bind(gl, size, backdrop_size, &view, frame, 0.0);
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
             } else {
                 gl.clear_color(0.0, 0.0, 0.0, 0.0);
@@ -1346,7 +1604,8 @@ impl PartyGlResources {
                 gl.blend_func(glow::CONSTANT_ALPHA, glow::ONE);
                 gl.blend_color(0.0, 0.0, 0.0, 1.0 / SHUTTER_SAMPLES as f32);
                 for offset in shutter_offsets(frame.shutter) {
-                    programs.scene.bind(gl, size, backdrop_size, frame, offset);
+                    let scene = &programs.scene;
+                    scene.bind(gl, size, backdrop_size, &view, frame, offset);
                     gl.draw_arrays(glow::TRIANGLES, 0, 3);
                 }
                 gl.disable(glow::BLEND);
@@ -1357,13 +1616,27 @@ impl PartyGlResources {
             gl.bind_texture(glow::TEXTURE_2D, Some(scene_target.tex));
             gl.generate_mipmap(glow::TEXTURE_2D);
             gl.use_program(Some(programs.comp.program));
-            programs.comp.bind(gl, size, backdrop_size, frame, 0.0);
+            programs
+                .comp
+                .bind(gl, size, backdrop_size, &view, frame, 0.0);
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
     }
 
-    /// Crossfade the presets and blend in the last composed frame. Returns
-    /// the composed frame.
+    fn gate_uniforms(
+        &self,
+        preset: Option<usize>,
+        side: Side,
+        frame: &PartyUniformFrame,
+    ) -> GateUniforms {
+        let backdrop_size = preset
+            .and_then(|idx| self.scene.presets[idx % PRESET_COUNT].backdrop.as_ref())
+            .map_or(BACKDROP_SIZE, |backdrop| backdrop.size);
+        GateUniforms::of(preset, self.targets.size, backdrop_size, side, frame)
+    }
+
+    /// Join the presets and blend in the last composed frame. Returns the
+    /// composed frame.
     unsafe fn compose(
         &self,
         gl: &glow::Context,
@@ -1387,6 +1660,18 @@ impl PartyGlResources {
         } else {
             0.0
         };
+        // A snapshot is a finished picture: its gate has no place any more.
+        let outgoing_for_gate = (frame.outgoing_snapshot_id.is_none())
+            .then_some(frame.outgoing_preset)
+            .flatten();
+        let gate_a = self.gate_uniforms(outgoing_for_gate, frame.side_a, frame);
+        let gate_b = self.gate_uniforms(Some(frame.active_preset), frame.side_b, frame);
+        let passage = match frame.passage {
+            Passage::Morph => 0,
+            Passage::IntoGate => 1,
+            Passage::OutOfTunnel => 2,
+        };
+        let aspect = self.targets.size[0].max(1) as f32 / self.targets.size[1].max(1) as f32;
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target.fbo));
             gl.use_program(Some(compose.program));
@@ -1399,6 +1684,10 @@ impl PartyGlResources {
             gl.uniform_1_f32(compose.blend.as_ref(), blend);
             gl.uniform_1_f32(compose.history_weight.as_ref(), history_weight);
             gl.uniform_1_f32(compose.time.as_ref(), frame.time);
+            gl.uniform_1_f32(compose.aspect.as_ref(), aspect);
+            gl.uniform_1_i32(compose.passage.as_ref(), passage);
+            compose.gate_a.bind(gl, &gate_a);
+            compose.gate_b.bind(gl, &gate_b);
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
         target.tex
@@ -1537,24 +1826,30 @@ impl GlObjects {
     unsafe fn backdrop_textures(
         &mut self,
         gl: &glow::Context,
-        files: BackdropFiles,
+        decoded: &DecodedBackdrop,
     ) -> Result<BackdropTextures, String> {
-        let (width, height, color_rgba) = load_backdrop_rgba(files.color)?;
-        let (mw, mh, mask_rgba) = load_backdrop_rgba(files.mask)?;
+        let DecodedBackdrop { color, mask } = decoded;
+        let size_of = |texels: &Texels| [texels.width as i32, texels.height as i32];
         unsafe {
-            let color = self.texture_with_data(
+            // GL reports storage and mipmap failures through its error flag.
+            // Discard earlier errors before checking this upload.
+            while gl.get_error() != glow::NO_ERROR {}
+            let color_tex = self.texture_with_data(
                 gl,
-                [width as i32, height as i32],
+                size_of(color),
                 glow::LINEAR_MIPMAP_LINEAR,
-                Some(&color_rgba),
+                Some(&color.rgba),
             )?;
             gl.generate_mipmap(glow::TEXTURE_2D);
-            let mask =
-                self.texture_with_data(gl, [mw as i32, mh as i32], glow::LINEAR, Some(&mask_rgba))?;
+            let mask = self.texture_with_data(gl, size_of(mask), glow::LINEAR, Some(&mask.rgba))?;
+            let error = gl.get_error();
+            if error != glow::NO_ERROR {
+                return Err(format!("OpenGL texture upload failed ({error:#06x})."));
+            }
             Ok(BackdropTextures {
-                color,
+                color: color_tex,
                 mask,
-                size: [width as f32, height as f32],
+                size: [color.width as f32, color.height as f32],
             })
         }
     }
@@ -1629,6 +1924,13 @@ impl GlObjects {
         }
     }
 
+    unsafe fn delete_texture(&mut self, gl: &glow::Context, target: glow::Texture) {
+        if let Some(pos) = self.textures.iter().position(|&tex| tex == target) {
+            self.textures.swap_remove(pos);
+        }
+        unsafe { gl.delete_texture(target) };
+    }
+
     unsafe fn delete(self, gl: &glow::Context) {
         unsafe {
             for framebuffer in self.framebuffers {
@@ -1645,17 +1947,6 @@ impl GlObjects {
             }
         }
     }
-}
-
-/// Decode a runtime Visualizer scene PNG flipped vertically so `uv.y = 0` is
-/// the bottom edge and `uv.y = 1` is the top edge in OpenGL texture space.
-fn load_backdrop_rgba(name: &str) -> Result<(u32, u32, Vec<u8>), String> {
-    let bytes = mixjam_techno::application::read_visualizer_asset(name)?;
-    let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
-        .map_err(|error| format!("Cannot decode visualizer asset {name}: {error}"))?
-        .flipv()
-        .into_rgba8();
-    Ok((image.width(), image.height(), image.into_raw()))
 }
 
 /// The tribal mask as premultiplied RGBA. Linear and mipmap filtering mix a
@@ -1838,6 +2129,30 @@ mod tests {
     }
 
     #[test]
+    fn backdrop_cache_makes_room_before_upload_and_keeps_protected_slots() {
+        let mut slots = PresetSlot::unloaded_all();
+        let tex = glow::NativeTexture(NonZeroU32::new(1).unwrap());
+        for (idx, slot) in slots.iter_mut().take(MAX_RESIDENT_BACKDROPS).enumerate() {
+            slot.backdrop = Some(BackdropTextures {
+                color: tex,
+                mask: tex,
+                size: BACKDROP_SIZE,
+            });
+            slot.last_used = idx as u64;
+        }
+        let keep = [Some(0), Some(1), Some(MAX_RESIDENT_BACKDROPS)];
+        assert_eq!(
+            PartyGlResources::oldest_evictable_backdrop(&slots, &keep),
+            Some(2)
+        );
+        slots[2].backdrop = None;
+        assert_eq!(
+            PartyGlResources::oldest_evictable_backdrop(&slots, &keep),
+            None
+        );
+    }
+
+    #[test]
     fn long_backdrop_errors_wrap_inside_a_600px_stage() {
         let context = egui::Context::default();
         let stage = Rect::from_min_size(egui::pos2(20.0, 40.0), egui::vec2(600.0, 300.0));
@@ -1862,203 +2177,6 @@ mod tests {
         assert!(stage.contains_rect(bounds));
         assert!(bounds.center().distance(stage.center()) < 1.0);
         assert!(text.galley.rows.len() > 1);
-    }
-
-    #[test]
-    fn a_seek_counts_as_one_bar_toward_the_next_preset() {
-        let mut seq = PartySequencer::default();
-        let mut preset = 0;
-        let mut changed = false;
-        let auto = AutoAdvanceConfig {
-            enabled: true,
-            bars: 8,
-        };
-        // Eight bars enter after the first: seven of them are seeks.
-        for (step, bar_index) in [0, 100, 4, 200, 60, 300, 1, 400, 401]
-            .into_iter()
-            .enumerate()
-        {
-            assert_eq!(preset, 0, "before step {step}");
-            let beat = BeatClock {
-                bar_index,
-                ..BeatClock::default()
-            };
-            seq.update_beat(&mut preset, auto, &mut changed, &beat, true);
-        }
-        assert_eq!(preset, 1);
-        assert!(changed);
-    }
-
-    #[test]
-    fn party_sequencer_morphs_gradually_over_four_bars_and_wraps_all_presets() {
-        let mut seq = PartySequencer::default();
-        let mut opts = VisualizerOptions {
-            party_auto_advance: true,
-            party_auto_advance_bars: 16,
-            ..VisualizerOptions::default()
-        };
-        let mut changed = false;
-
-        let auto = AutoAdvanceConfig {
-            enabled: opts.party_auto_advance,
-            bars: opts.party_auto_advance_bars,
-        };
-        for bar in 0..=16 {
-            let beat = BeatClock {
-                bar_index: bar,
-                bar_phase: 0.25,
-                ..BeatClock::default()
-            };
-            seq.update_beat(&mut opts.party_preset, auto, &mut changed, &beat, true);
-        }
-        assert!(changed);
-        assert_eq!(opts.party_preset, 1);
-        assert_eq!(seq.outgoing, Some(0));
-        assert!((seq.blend - 0.25 / 4.0).abs() < 1e-4);
-
-        // Halfway through the 4-bar morph (bar 18, phase 0.5 -> 2.5 / 4 = 0.625).
-        let mid_morph = BeatClock {
-            bar_index: 18,
-            bar_phase: 0.5,
-            ..BeatClock::default()
-        };
-        seq.update_beat(&mut opts.party_preset, auto, &mut changed, &mid_morph, true);
-        assert_eq!(seq.outgoing, Some(0));
-        assert!((seq.blend - 0.625).abs() < 1e-4);
-
-        // Finished at bar 20 (start_bar 16 + 4 bars).
-        let done_bar = BeatClock {
-            bar_index: 20,
-            bar_phase: 0.0,
-            ..BeatClock::default()
-        };
-        seq.update_beat(&mut opts.party_preset, auto, &mut changed, &done_bar, true);
-        assert_eq!(seq.outgoing, None);
-        assert_eq!(seq.current, 1);
-        assert!((seq.blend - 1.0).abs() < 1e-4);
-
-        let one_bar = AutoAdvanceConfig {
-            enabled: true,
-            bars: 1,
-        };
-        for step in 0..PRESET_COUNT {
-            let b = BeatClock {
-                bar_index: 21 + step as u32,
-                bar_phase: 0.5,
-                ..BeatClock::default()
-            };
-            seq.update_beat(&mut opts.party_preset, one_bar, &mut changed, &b, true);
-        }
-        assert_eq!(seq.current, 1);
-    }
-
-    #[test]
-    fn manual_preset_change_starts_a_gradual_timed_morph() {
-        let mut seq = PartySequencer {
-            last_dt: 0.8,
-            last_elapsed_dt: 0.8,
-            ..PartySequencer::default()
-        };
-        let mut preset = 6;
-        let auto = AutoAdvanceConfig {
-            enabled: false,
-            bars: 16,
-        };
-        let beat = BeatClock::default();
-
-        // First frame enters the timed morph from preset 0 to preset 6.
-        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
-        assert_eq!(seq.current, 6);
-        assert_eq!(seq.outgoing, Some(0));
-        assert!((seq.blend - 0.25).abs() < 1e-4);
-
-        // Mid-morph after two more steps (total 2.4s / 3.2s = 0.75).
-        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
-        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
-        assert_eq!(seq.outgoing, Some(0));
-        assert!((seq.blend - 0.75).abs() < 1e-4);
-
-        // Completes cleanly at 3.2s.
-        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
-        assert_eq!(seq.outgoing, None);
-        assert!((seq.blend - 1.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn timed_morph_uses_elapsed_time_when_a_frame_is_stalled() {
-        let now = Instant::now();
-        let mut seq = PartySequencer {
-            last_frame: Some(now),
-            ..PartySequencer::default()
-        };
-        let mut preset = 1;
-        let auto = AutoAdvanceConfig {
-            enabled: false,
-            bars: 16,
-        };
-        let beat = BeatClock::default();
-
-        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
-        let time = seq.advance_time(now + std::time::Duration::from_secs(5), 0.0);
-        assert_eq!(seq.last_dt, 0.1, "shader time remains frame-clamped");
-        assert!(
-            (time - 0.02).abs() < 1e-6,
-            "shader integrator uses clamped dt"
-        );
-
-        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
-        assert_eq!(seq.outgoing, None, "timed morph follows real elapsed time");
-        assert_eq!(seq.blend, 1.0);
-    }
-
-    #[test]
-    fn retargeting_mid_morph_uses_a_fresh_snapshot_of_the_composed_frame() {
-        let mut seq = PartySequencer {
-            last_elapsed_dt: 0.16,
-            ..PartySequencer::default()
-        };
-        let auto = AutoAdvanceConfig {
-            enabled: false,
-            bars: 16,
-        };
-        let beat = BeatClock::default();
-        let mut preset = 1;
-
-        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
-        assert_eq!(seq.outgoing, Some(0));
-        assert!((seq.blend - 0.05).abs() < 1e-4);
-        assert_eq!(seq.outgoing_snapshot_id, None);
-
-        preset = 2;
-        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
-        assert_eq!(seq.current, 2);
-        assert_eq!(seq.outgoing, Some(1));
-        assert_eq!(seq.outgoing_snapshot_id, Some(1));
-        assert!((seq.blend - 0.05).abs() < 1e-4);
-
-        preset = 3;
-        seq.update_beat(&mut preset, auto, &mut false, &beat, false);
-        assert_eq!(seq.outgoing, Some(2));
-        assert_eq!(seq.outgoing_snapshot_id, Some(2));
-        assert!((seq.blend - 0.05).abs() < 1e-4);
-    }
-
-    #[test]
-    fn winter_backdrop_and_mask_assets_decode_with_matching_sizes() {
-        for preset in PRESETS.iter().filter(|p| p.backdrop.is_some()) {
-            let files = preset.backdrop.unwrap();
-            let (cw, ch, color) = load_backdrop_rgba(files.color).unwrap();
-            let (mw, mh, mask) = load_backdrop_rgba(files.mask).unwrap();
-            assert_eq!((cw, ch), (mw, mh), "{}", preset.name);
-            assert!(cw >= 1024 && ch >= 576, "{}", preset.name);
-            assert_eq!(color.len(), (cw * ch * 4) as usize);
-            assert_eq!(mask.len(), (mw * mh * 4) as usize);
-            assert!(
-                mask.iter().any(|&v| v > 128),
-                "{} mask is empty",
-                preset.name
-            );
-        }
     }
 
     #[test]
@@ -2132,5 +2250,66 @@ mod tests {
             crossfade.step(0, Some(2), Some(2)),
             (FeedbackInput::Black, None, true)
         );
+    }
+
+    #[test]
+    fn the_stage_gate_follows_the_camera_and_dims_for_a_passage() {
+        let host = Arc::new(Mutex::new(PartyGlHost::default()));
+        let mut still = (*frame(&host, false)).clone();
+        still.active_preset = 14;
+        still.outgoing_preset = None;
+        let stage = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1376.0, 768.0));
+        let rest = still.stage_gate(stage, |_| BACKDROP_SIZE);
+        assert_eq!(rest.dim, 0.0);
+        let opening = rest.opening.unwrap();
+        // Castle's gate: left of the centre and above it.
+        assert!(opening.center().distance(egui::pos2(333.0, 292.5)) < 1.0);
+        assert!(opening.height() > opening.width());
+
+        still.side_b.shot.push = 1.0;
+        let pushed = still.stage_gate(stage, |_| BACKDROP_SIZE);
+        assert_eq!(pushed.dim, 1.0);
+        assert!(pushed.opening.unwrap().height() > stage.height() * 0.6);
+
+        still.active_preset = 10;
+        assert_eq!(still.stage_gate(stage, |_| BACKDROP_SIZE).opening, None);
+
+        still.outgoing_preset = Some(14);
+        still.side_a = still.side_b;
+        still.passage = Passage::IntoGate;
+        let from_gate = still.stage_gate(stage, |preset| {
+            assert_eq!(preset, 14);
+            BACKDROP_SIZE
+        });
+        assert_eq!(from_gate, pushed);
+    }
+
+    #[test]
+    fn the_stage_reports_the_cause_of_a_preset_failure() {
+        let mut slots = PresetSlot::unloaded_all();
+        let slot = &mut slots[14];
+        assert_eq!(slot.failure_message(), None);
+        slot.backdrop_error = Some("OpenGL texture upload failed (0x0501).".into());
+        assert_eq!(slot.failure_message(), slot.backdrop_error);
+        slot.compile_error = Some("Castle shader failed to compile".into());
+        assert_eq!(
+            slot.failure_message().as_deref(),
+            Some("Castle shader failed to compile")
+        );
+    }
+
+    #[test]
+    fn a_prismatic_gate_turns_its_hue_and_the_others_keep_theirs() {
+        assert_eq!(gate_color(14, 3.0), gate_of(14).unwrap().color);
+        let conflux = gate_of(17).unwrap();
+        assert!(conflux.hue_drift > 0.0);
+        let later = gate_color(17, std::f32::consts::TAU / 3.0 / conflux.hue_drift);
+        // A third of a turn moves each channel to the next one.
+        for i in 0..3 {
+            assert!(
+                (later[(i + 1) % 3] - conflux.color[i]).abs() < 1e-3,
+                "{later:?}"
+            );
+        }
     }
 }

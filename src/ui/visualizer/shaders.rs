@@ -5,9 +5,16 @@
 //! frame and draws the new marks over it. `comp()` puts that feedback on the
 //! screen: bloom, color, and lens effects that never go back into it.
 
-use super::winter_shaders;
+use super::{gate_shaders, homm_shaders, winter_shaders};
 
 pub(super) const PRESET_COUNT: usize = mixjam_techno::application::options::VISUALIZER_PRESETS;
+
+/// Whether a preset renders a still landscape or an animated wormhole/abstract gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PresetKind {
+    Gate,
+    Landscape,
+}
 
 /// Runtime PNG color backdrop and RGBA semantic mask paired with a preset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,11 +23,44 @@ pub(super) struct BackdropFiles {
     pub(super) mask: &'static str,
 }
 
+/// The painted opening that a landscape's camera goes through, measured on
+/// its backdrop.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct RealmGate {
+    /// Gate center in OpenGL backdrop UV (`x` left->right `0..1`, `y` bottom->top `0..1`).
+    pub(super) uv: [f32; 2],
+    /// Half width and half height of the opening, in backdrop heights.
+    pub(super) half: [f32; 2],
+    /// Corner rounding of the top and of the bottom edge, as a share of the
+    /// half width: 1 is a round arch, 0 a square corner.
+    pub(super) round: [f32; 2],
+    /// Faction event-horizon glow tint (linear RGB).
+    pub(super) color: [f32; 3],
+    /// Radians per second that the tint turns around the grey axis.
+    pub(super) hue_drift: f32,
+    /// The scene-mask channels that lie behind the gate, which the camera
+    /// brings closer more slowly.
+    pub(super) far: [f32; 4],
+}
+
 pub(super) struct PartyPreset {
     pub(super) name: &'static str,
+    pub(super) kind: PresetKind,
+    pub(super) helpers: &'static str,
     pub(super) body: &'static str,
     pub(super) backdrop: Option<BackdropFiles>,
+    pub(super) gate: Option<RealmGate>,
 }
+
+/// Gate-travel sequence of the presets that move forward like a tunnel. The
+/// other abstract presets are still picked by hand.
+pub(super) const GATE_CYCLE: [usize; 6] = [10, 0, 11, 3, 12, 13];
+
+/// Landscape sequence touring winter scenes and all 17 Heroes of Might and
+/// Magic realms. Neighbours differ in color and in the gate's place.
+pub(super) const LANDSCAPE_CYCLE: [usize; 21] = [
+    6, 14, 24, 16, 9, 20, 25, 15, 7, 17, 23, 26, 22, 21, 18, 27, 8, 28, 19, 29, 30,
+];
 
 /// Which of a preset's two passes a program runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,12 +70,20 @@ pub(super) enum Pass {
 }
 
 pub(super) fn preset_fragment_source(index: usize, pass: Pass) -> String {
-    let body = PRESETS[index % PRESET_COUNT].body;
+    let preset = &PRESETS[index % PRESET_COUNT];
     let main = match pass {
         Pass::Scene => SCENE_MAIN,
         Pass::Comp => COMP_MAIN,
     };
-    [SCENE_HEADER, HASH_U, SCENE_HELPERS, body, main].concat()
+    [
+        SCENE_HEADER,
+        HASH_U,
+        SCENE_HELPERS,
+        preset.helpers,
+        preset.body,
+        main,
+    ]
+    .concat()
 }
 
 pub(super) fn present_fragment_source() -> String {
@@ -51,8 +99,8 @@ void main() {
 }
 "#;
 
-/// The gradual morphing transition between two presets, and frame blending:
-/// the last composed frame stays with `u_history_weight`.
+/// The passage from one preset to the next, the light of the Realm Gates,
+/// and frame blending: the last composed frame stays with `u_history_weight`.
 pub(super) const COMPOSE_FRAG: &str = r#"#version 330 core
 in vec2 v_uv;
 out vec4 frag_color;
@@ -62,6 +110,32 @@ uniform sampler2D u_history;
 uniform float u_blend;
 uniform float u_history_weight;
 uniform float u_time;
+uniform float u_aspect;
+// How the two pictures meet: 0 morph, 1 into the gate of A, 2 out of the
+// tunnel into B.
+uniform int u_passage;
+// Each side's Realm Gate on the screen: centre in UV, half size in screen
+// heights (zero without a gate), corner rounding of top and bottom.
+uniform vec2 u_gate_a_center;
+uniform vec2 u_gate_a_half;
+uniform vec2 u_gate_a_round;
+uniform vec3 u_gate_a_col;
+// x: how lit the portal is, y: beats since it ignited (below zero: never),
+// z: faint shimmer, w: radial motion blur toward the gate.
+uniform vec4 u_gate_a;
+uniform vec2 u_gate_b_center;
+uniform vec2 u_gate_b_half;
+uniform vec2 u_gate_b_round;
+uniform vec3 u_gate_b_col;
+uniform vec4 u_gate_b;
+
+struct Gate {
+    vec2 center;
+    vec2 span;
+    vec2 corners;
+    vec3 tint;
+    vec4 state;
+};
 
 float smoother(float x) {
     x = clamp(x, 0.0, 1.0);
@@ -70,6 +144,71 @@ float smoother(float x) {
 
 float morph_luma(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// Signed distance, in screen heights, to an opening with its own rounding
+// at the top and at the bottom.
+float aperture_sd(vec2 uv, vec2 center, vec2 span, vec2 corners) {
+    vec2 d = (uv - center) * vec2(max(u_aspect, 0.5), 1.0);
+    float share = d.y > 0.0 ? corners.x : corners.y;
+    float radius = min(share * span.x, span.y);
+    vec2 q = abs(d) - (span - vec2(radius));
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+// A picture, smeared along the rays from `center` while the camera pushes.
+vec3 shot(sampler2D tex, vec2 uv, vec2 center, float blur) {
+    if (blur <= 0.0005) {
+        return texture(tex, clamp(uv, 0.0, 1.0)).rgb;
+    }
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+        float s = 1.0 - blur * (float(i) / 7.0 - 0.5);
+        sum += texture(tex, clamp(center + (uv - center) * s, 0.0, 1.0)).rgb;
+    }
+    return sum / 8.0;
+}
+
+// The light of a gate: the portal inside the painted opening, its rim, the
+// burst of its ignition and the faint shimmer before it.
+vec3 gate_portal_glow(vec2 uv, Gate gate, out float vig_mul) {
+    vig_mul = 1.0;
+    float lit = clamp(gate.state.x, 0.0, 1.0);
+    float age = gate.state.y;
+    float shimmer = gate.state.z;
+    if (gate.span.x <= 0.0001 || (lit <= 0.001 && shimmer <= 0.001 && age < 0.0)) {
+        return vec3(0.0);
+    }
+    float size = max(gate.span.x, 0.004);
+    float sd = aperture_sd(uv, gate.center, gate.span, gate.corners);
+    vec2 d = (uv - gate.center) * vec2(max(u_aspect, 0.5), 1.0);
+    float ang = atan(d.y, (abs(d.x) < 1e-5 && abs(d.y) < 1e-5) ? 1e-5 : d.x);
+    // Elliptic rings, cut by the opening: a surface, not the arch repeated.
+    float rn = length(d / max(gate.span, vec2(0.004)));
+    float inside = 1.0 - smoothstep(-0.10 * size, 0.06 * size, sd);
+    float ripple = 0.5 + 0.5 * sin(rn * 14.0 - u_time * 4.5 + sin(ang * 3.0 + u_time * 1.4));
+    float swirl = 0.5 + 0.5 * sin(ang * 4.0 - u_time * 2.8 + rn * 6.0);
+    float puddle = inside * (0.42 + 0.36 * ripple + 0.22 * swirl);
+    float edge = sd / (0.12 * size);
+    float ring = exp(-edge * edge) * (0.75 + 0.45 * ripple);
+    float aura = exp(-max(sd, 0.0) / (0.75 * size)) * (1.0 - inside) * 0.24;
+    vig_mul = mix(1.0, 0.82, lit * smoothstep(0.26, 0.95, length(d)));
+    vec3 core = mix(gate.tint, vec3(0.92, 0.97, 1.0), 0.45);
+    vec3 fx = (core * (puddle * 0.85 + ring * 0.72) + gate.tint * aura) * lit;
+    float wisp = 0.5 + 0.5 * sin(d.x / size * 5.0 + 2.0 * sin(d.y / size * 2.3 - u_time * 2.1));
+    fx += gate.tint * shimmer * inside * inside * wisp;
+    if (age >= 0.0) {
+        float fade = exp(-age * 1.6);
+        float wave = (sd - age * size * 1.4) / (0.30 * size);
+        fx += (core * inside * 1.1 + gate.tint * exp(-wave * wave) * 0.9) * fade;
+    }
+    return fx / (1.0 + max(max(fx.r, fx.g), fx.b) * 0.45);
+}
+
+vec3 lit_by(vec3 col, vec2 uv, Gate gate) {
+    float vig_mul;
+    vec3 fx = gate_portal_glow(uv, gate, vig_mul);
+    return clamp(col * vig_mul + fx * (1.0 - col * 0.32), 0.0, 1.0);
 }
 
 // Smooth organic curl-flow vector field for gradual optical morphing.
@@ -92,45 +231,108 @@ vec3 soft_tap(sampler2D tex, vec2 uv, float spread) {
     );
 }
 
+float luma_slope(sampler2D tex, vec2 uv, vec2 step_uv) {
+    return morph_luma(texture(tex, clamp(uv + step_uv, 0.0, 1.0)).rgb)
+        - morph_luma(texture(tex, clamp(uv - step_uv, 0.0, 1.0)).rgb);
+}
+
+// Camera passage into A's gate: B shows only inside the opening, and the
+// opening grows past the frame.
+vec3 enter_gate(float raw, Gate ga, Gate gb) {
+    float asp = max(u_aspect, 0.5);
+    float open = smoothstep(0.55, 1.0, raw);
+    float sd = aperture_sd(v_uv, ga.center, ga.span, ga.corners) - open * (asp + 1.5);
+    float feather = 0.006 + 0.05 * raw;
+    float through = (1.0 - smoothstep(-feather, feather, sd)) * smoothstep(0.0, 0.15, raw);
+    vec2 beyond = v_uv - (ga.center - 0.5) * (1.0 - open);
+    vec3 a = lit_by(shot(u_tex_a, v_uv, ga.center, ga.state.w), v_uv, ga);
+    vec3 b = shot(u_tex_b, beyond, vec2(0.5), gb.state.w);
+    float rim = sd / (0.02 + 0.04 * raw);
+    float env = sin(3.14159265 * clamp(raw, 0.0, 1.0));
+    return mix(a, b, through) + ga.tint * exp(-rim * rim) * env * 0.45;
+}
+
+// Out of the tunnel A: B's opening, at the screen's centre, grows past the
+// frame and B shows inside it.
+vec3 leave_tunnel(float raw, Gate ga, Gate gb) {
+    float asp = max(u_aspect, 0.5);
+    float gate_ratio = max(gb.span.x / max(gb.span.y, 0.001), 0.001);
+    // Narrow arches must also fill wide windows before the final frame.
+    float grown = 0.02 + raw * raw * (asp + 1.5) / min(gate_ratio, 1.0);
+    vec2 span = vec2(gate_ratio, 1.0) * grown;
+    float sd = aperture_sd(v_uv, vec2(0.5), span, gb.corners);
+    float feather = 0.006 + 0.05 * raw;
+    float through = (1.0 - smoothstep(-feather, feather, sd)) * smoothstep(0.0, 0.10, raw);
+    vec3 a = shot(u_tex_a, v_uv, vec2(0.5), ga.state.w);
+    vec3 b = lit_by(shot(u_tex_b, v_uv, gb.center, gb.state.w), v_uv, gb);
+    float rim = sd / (0.015 + 0.04 * raw);
+    float env = sin(3.14159265 * clamp(raw, 0.0, 1.0));
+    return mix(a, b, through) + gb.tint * exp(-rim * rim) * env * 0.55;
+}
+
+vec3 morph(float raw, Gate ga, Gate gb) {
+    float asp = max(u_aspect, 0.5);
+    float t = smoother(raw);
+    float env = sin(3.14159265 * t);
+    float phase = u_time * 0.22 + t * 1.8;
+    bool has_a = ga.span.x > 0.0001;
+    bool has_b = gb.span.x > 0.0001;
+    vec2 portal_ctr = mix(has_a ? ga.center : vec2(0.5), has_b ? gb.center : vec2(0.5), t);
+
+    // Luminance gradient between the two frames guides the morph.
+    vec2 eps_x = vec2(0.012, 0.0);
+    vec2 eps_y = vec2(0.0, 0.012);
+    vec2 slope = vec2(
+        luma_slope(u_tex_b, v_uv, eps_x) - luma_slope(u_tex_a, v_uv, eps_x),
+        luma_slope(u_tex_b, v_uv, eps_y) - luma_slope(u_tex_a, v_uv, eps_y)
+    );
+
+    vec2 d = (v_uv - portal_ctr) * vec2(asp, 1.0);
+    float r = length(d);
+    vec2 radial = d / vec2(asp * max(r, 1e-4), max(r, 1e-4));
+    vec2 swirl = vec2(-d.y, d.x) / vec2(asp * max(r, 1e-4), max(r, 1e-4));
+    float ripple = sin(r * 22.0 - u_time * 3.2 - t * 6.2831853) * smoothstep(0.05, 0.58, r);
+    vec2 portal = (swirl * 0.016 + radial * (0.011 * ripple)) * env;
+
+    vec2 flow = morph_flow(v_uv, phase) * 0.020 + slope * 0.026 + portal;
+    vec2 uv_a = clamp(v_uv + flow * (t * env), 0.0, 1.0);
+    vec2 uv_b = clamp(v_uv - flow * ((1.0 - t) * env), 0.0, 1.0);
+
+    float spread = (0.0024 + 0.0014 * smoothstep(0.15, 0.72, r)) * env * env;
+    vec3 a = mix(texture(u_tex_a, uv_a).rgb, soft_tap(u_tex_a, uv_a, spread), env * 0.58);
+    vec3 b = mix(texture(u_tex_b, uv_b).rgb, soft_tap(u_tex_b, uv_b, spread), env * 0.58);
+    a = lit_by(a, v_uv, ga);
+    b = lit_by(b, v_uv, gb);
+
+    // Bright features guide the transition.
+    float luma_bias = clamp((morph_luma(b) - morph_luma(a)) * 0.28, -0.22, 0.22);
+    float w = smoother(clamp(t + luma_bias * env, 0.0, 1.0));
+    vec3 rim_col = (has_a && has_b)
+        ? mix(ga.tint, gb.tint, t)
+        : (has_a ? ga.tint : (has_b ? gb.tint : vec3(0.08, 0.22, 0.32)));
+    float horizon = exp(-pow((r - (0.10 + 0.42 * t)) * 6.0, 2.0)) * env * env;
+    return mix(a, b, w) + rim_col * (horizon * 0.34);
+}
+
 void main() {
     float raw = clamp(u_blend, 0.0, 1.0);
+    Gate ga = Gate(u_gate_a_center, u_gate_a_half, u_gate_a_round, u_gate_a_col, u_gate_a);
+    Gate gb = Gate(u_gate_b_center, u_gate_b_half, u_gate_b_round, u_gate_b_col, u_gate_b);
     vec3 col;
     if (raw >= 0.9999) {
-        col = texture(u_tex_b, v_uv).rgb;
+        col = lit_by(shot(u_tex_b, v_uv, gb.center, gb.state.w), v_uv, gb);
+    } else if (u_passage == 1) {
+        col = enter_gate(raw, ga, gb);
+    } else if (u_passage == 2) {
+        col = leave_tunnel(raw, ga, gb);
     } else if (raw <= 0.0001) {
-        col = texture(u_tex_a, v_uv).rgb;
+        col = lit_by(shot(u_tex_a, v_uv, ga.center, ga.state.w), v_uv, ga);
     } else {
-        float t = smoother(raw);
-        float env = sin(3.14159265 * t);
-        float phase = u_time * 0.22 + t * 1.8;
-
-        // Luminance gradient between outgoing and incoming frames guides the morph.
-        vec2 eps = vec2(0.012, 0.012);
-        float la_x = morph_luma(texture(u_tex_a, clamp(v_uv + vec2(eps.x, 0.0), 0.0, 1.0)).rgb)
-            - morph_luma(texture(u_tex_a, clamp(v_uv - vec2(eps.x, 0.0), 0.0, 1.0)).rgb);
-        float la_y = morph_luma(texture(u_tex_a, clamp(v_uv + vec2(0.0, eps.y), 0.0, 1.0)).rgb)
-            - morph_luma(texture(u_tex_a, clamp(v_uv - vec2(0.0, eps.y), 0.0, 1.0)).rgb);
-        float lb_x = morph_luma(texture(u_tex_b, clamp(v_uv + vec2(eps.x, 0.0), 0.0, 1.0)).rgb)
-            - morph_luma(texture(u_tex_b, clamp(v_uv - vec2(eps.x, 0.0), 0.0, 1.0)).rgb);
-        float lb_y = morph_luma(texture(u_tex_b, clamp(v_uv + vec2(0.0, eps.y), 0.0, 1.0)).rgb)
-            - morph_luma(texture(u_tex_b, clamp(v_uv - vec2(0.0, eps.y), 0.0, 1.0)).rgb);
-
-        vec2 flow = morph_flow(v_uv, phase) * 0.022 + vec2(lb_x - la_x, lb_y - la_y) * 0.028;
-        vec2 uv_a = clamp(v_uv + flow * (t * env), 0.0, 1.0);
-        vec2 uv_b = clamp(v_uv - flow * ((1.0 - t) * env), 0.0, 1.0);
-
-        float spread = 0.0022 * env * env;
-        vec3 a = mix(texture(u_tex_a, uv_a).rgb, soft_tap(u_tex_a, uv_a, spread), env * 0.55);
-        vec3 b = mix(texture(u_tex_b, uv_b).rgb, soft_tap(u_tex_b, uv_b, spread), env * 0.55);
-
-        // Bright features lead into the incoming scene before dark silhouettes settle.
-        float luma_bias = clamp((morph_luma(b) - morph_luma(a)) * 0.28, -0.22, 0.22);
-        float w = smoother(clamp(t + luma_bias * env, 0.0, 1.0));
-        col = mix(a, b, w);
+        col = morph(raw, ga, gb);
     }
     vec3 history = texture(u_history, v_uv).rgb;
     col = mix(col, history, clamp(u_history_weight, 0.0, 0.95));
-    frag_color = vec4(col, 1.0);
+    frag_color = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 "#;
 
@@ -205,6 +407,13 @@ uniform sampler2D u_spectrum;
 uniform sampler2D u_mask;
 uniform sampler2D u_backdrop;
 uniform sampler2D u_scene_mask;
+// The camera on the backdrop: its centre in backdrop UV and its zoom.
+uniform vec3 u_cam;
+// The gate in backdrop UV, and the scene-mask channels behind it.
+uniform vec2 u_cam_gate;
+uniform vec4 u_far_mask;
+// The color grade of a tunnel: rgb the tint, a its strength.
+uniform vec4 u_tint;
 
 const float PI = 3.14159265;
 const float TAU = 6.28318531;
@@ -217,14 +426,33 @@ float backdrop_aspect() {
     return u_backdrop_size.x / max(u_backdrop_size.y, 1.0);
 }
 
-// Aspect-preserving cover UV mapping for static scene backdrops and masks.
-vec2 backdrop_uv(vec2 uv) {
+// The share of the backdrop that covers the screen at zoom 1.
+vec2 backdrop_cover() {
     float view_a = aspect();
     float img_a = backdrop_aspect();
-    vec2 scale = (view_a > img_a)
+    return (view_a > img_a)
         ? vec2(1.0, img_a / max(view_a, 1e-4))
         : vec2(view_a / max(img_a, 1e-4), 1.0);
-    return clamp((uv - 0.5) * scale + 0.5, 0.0, 1.0);
+}
+
+float behind_gate(vec2 buv) {
+    return clamp(dot(textureLod(u_scene_mask, buv, 0.0), u_far_mask), 0.0, 1.0);
+}
+
+// Aspect-preserving cover UV mapping for static scene backdrops and masks,
+// as the camera sees them. What lies behind the gate comes closer more
+// slowly than the gate does.
+vec2 backdrop_uv(vec2 uv) {
+    float zoom = max(u_cam.z, 1.0);
+    vec2 buv = clamp(u_cam.xy + (uv - 0.5) * backdrop_cover() / zoom, 0.0, 1.0);
+    float depth = log(zoom) * 0.04;
+    if (depth > 0.0) {
+        vec2 o = vec2(0.006);
+        float far = 0.25 * (behind_gate(buv + o) + behind_gate(buv - o)
+            + behind_gate(buv + vec2(o.x, -o.y)) + behind_gate(buv + vec2(-o.x, o.y)));
+        buv = clamp(u_cam_gate + (buv - u_cam_gate) * (1.0 + depth * far), 0.0, 1.0);
+    }
+    return buv;
 }
 
 // The pixel in scene units: the height is 1 and the center is 0.
@@ -422,71 +650,470 @@ const COMP_MAIN: &str = r#"
 void main() {
     vec3 c = comp();
     bool bad = any(isnan(c)) || any(isinf(c));
-    frag_color = vec4(bad ? vec3(0.0) : clamp(c, 0.0, 1.0), 1.0);
+    c = bad ? vec3(0.0) : clamp(c, 0.0, 1.0);
+    vec3 graded = luma(c) * u_tint.rgb / max(luma(u_tint.rgb), 0.05);
+    c = mix(c, clamp(mix(c, graded, 0.5), 0.0, 1.0), u_tint.a);
+    frag_color = vec4(c, 1.0);
 }
 "#;
 
 pub(super) const PRESETS: [PartyPreset; PRESET_COUNT] = [
     PartyPreset {
         name: "Event Horizon",
+        kind: PresetKind::Gate,
+        helpers: "",
         body: EVENT_HORIZON_BODY,
         backdrop: None,
+        gate: None,
     },
     PartyPreset {
         name: "Mandala Engine",
+        kind: PresetKind::Gate,
+        helpers: "",
         body: MANDALA_ENGINE_BODY,
         backdrop: None,
+        gate: None,
     },
     PartyPreset {
         name: "Ink Flow",
+        kind: PresetKind::Gate,
+        helpers: "",
         body: INK_FLOW_BODY,
         backdrop: None,
+        gate: None,
     },
     PartyPreset {
         name: "Pulse Corridor",
+        kind: PresetKind::Gate,
+        helpers: "",
         body: PULSE_CORRIDOR_BODY,
         backdrop: None,
+        gate: None,
     },
     PartyPreset {
         name: "Harmonograph",
+        kind: PresetKind::Gate,
+        helpers: "",
         body: HARMONOGRAPH_BODY,
         backdrop: None,
+        gate: None,
     },
     PartyPreset {
         name: "Faceted Crystal",
+        kind: PresetKind::Gate,
+        helpers: "",
         body: FACETED_CRYSTAL_BODY,
         backdrop: None,
+        gate: None,
     },
     PartyPreset {
         name: "Aurora",
+        kind: PresetKind::Landscape,
+        helpers: "",
         body: winter_shaders::AURORA_BODY,
         backdrop: Some(BackdropFiles {
             color: "aurora.png",
             mask: "aurora-mask.png",
         }),
+        gate: Some(RealmGate {
+            uv: [0.409, 0.354],
+            half: [0.047, 0.094],
+            round: [1.0, 0.0],
+            color: [0.16, 0.96, 0.68],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.8, 0.0],
+        }),
     },
     PartyPreset {
         name: "Old Town",
+        kind: PresetKind::Landscape,
+        helpers: "",
         body: winter_shaders::OLD_TOWN_BODY,
         backdrop: Some(BackdropFiles {
             color: "old-town.png",
             mask: "old-town-mask.png",
         }),
+        gate: Some(RealmGate {
+            uv: [0.669, 0.284],
+            half: [0.045, 0.089],
+            round: [1.0, 0.0],
+            color: [1.0, 0.76, 0.34],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 0.0],
+        }),
     },
     PartyPreset {
         name: "New Town",
+        kind: PresetKind::Landscape,
+        helpers: "",
         body: winter_shaders::NEW_TOWN_BODY,
         backdrop: Some(BackdropFiles {
             color: "new-town.png",
             mask: "new-town-mask.png",
         }),
+        gate: Some(RealmGate {
+            uv: [0.5, 0.261],
+            half: [0.065, 0.065],
+            round: [1.0, 1.0],
+            color: [0.18, 0.9, 1.0],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 0.0],
+        }),
     },
     PartyPreset {
         name: "Zen Village",
+        kind: PresetKind::Landscape,
+        helpers: "",
         body: winter_shaders::ZEN_VILLAGE_BODY,
         backdrop: Some(BackdropFiles {
             color: "zen-village.png",
             mask: "zen-village-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.529, 0.532],
+            half: [0.055, 0.055],
+            round: [1.0, 1.0],
+            color: [1.0, 0.64, 0.72],
+            hue_drift: 0.0,
+            far: [0.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Stargate Wormhole",
+        kind: PresetKind::Gate,
+        helpers: gate_shaders::GATE_HELPERS,
+        body: gate_shaders::STARGATE_WORMHOLE_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Astral Conduit",
+        kind: PresetKind::Gate,
+        helpers: gate_shaders::GATE_HELPERS,
+        body: gate_shaders::ASTRAL_CONDUIT_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Chromatic Slipstream",
+        kind: PresetKind::Gate,
+        helpers: gate_shaders::GATE_HELPERS,
+        body: gate_shaders::CHROMATIC_SLIPSTREAM_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Quantum Aperture",
+        kind: PresetKind::Gate,
+        helpers: gate_shaders::GATE_HELPERS,
+        body: gate_shaders::QUANTUM_APERTURE_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Castle",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::CASTLE_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-castle.png",
+            mask: "homm-castle-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.242, 0.619],
+            half: [0.019, 0.038],
+            round: [1.0, 0.0],
+            color: [1.0, 0.82, 0.36],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Rampart",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::RAMPART_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-rampart.png",
+            mask: "homm-rampart-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.512, 0.324],
+            half: [0.039, 0.091],
+            round: [1.0, 0.0],
+            color: [0.5, 0.96, 0.4],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Tower",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::TOWER_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-tower.png",
+            mask: "homm-tower-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.531, 0.277],
+            half: [0.04, 0.097],
+            round: [1.0, 0.0],
+            color: [0.36, 0.52, 1.0],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Conflux",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::CONFLUX_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-conflux.png",
+            mask: "homm-conflux-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.549, 0.278],
+            half: [0.03, 0.042],
+            round: [1.0, 1.0],
+            color: [0.25, 0.78, 1.0],
+            hue_drift: 1.2,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Cove",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::COVE_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-cove.png",
+            mask: "homm-cove-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.59, 0.432],
+            half: [0.025, 0.054],
+            round: [1.0, 0.0],
+            color: [0.1, 0.85, 0.72],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Fortress",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::FORTRESS_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-fortress.png",
+            mask: "homm-fortress-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.664, 0.5426],
+            half: [0.032, 0.040],
+            round: [0.1, 0.0],
+            color: [0.55, 0.78, 0.22],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Stronghold",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::STRONGHOLD_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-stronghold.png",
+            mask: "homm-stronghold-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.6485, 0.469],
+            half: [0.021, 0.03],
+            round: [1.0, 0.0],
+            color: [1.0, 0.68, 0.28],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Factory",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::FACTORY_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-factory.png",
+            mask: "homm-factory-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.392, 0.314],
+            half: [0.036, 0.077],
+            round: [1.0, 0.0],
+            color: [1.0, 0.62, 0.18],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Bulwark",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::BULWARK_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-bulwark.png",
+            mask: "homm-bulwark-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.2206, 0.556],
+            half: [0.023, 0.04],
+            round: [1.0, 0.0],
+            color: [0.86, 0.94, 1.0],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Dungeon",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::DUNGEON_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-dungeon.png",
+            mask: "homm-dungeon-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.91, 0.42],
+            half: [0.022, 0.04],
+            round: [1.0, 0.4],
+            color: [1.0, 0.26, 0.62],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Inferno",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::INFERNO_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-inferno.png",
+            mask: "homm-inferno-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.714, 0.266],
+            half: [0.033, 0.099],
+            round: [1.0, 0.0],
+            color: [1.0, 0.38, 0.16],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Necropolis",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::NECROPOLIS_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-necropolis.png",
+            mask: "homm-necropolis-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.443, 0.348],
+            half: [0.076, 0.15],
+            round: [1.0, 0.0],
+            color: [0.7, 0.95, 0.24],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Knight",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::KNIGHT_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-knight.png",
+            mask: "homm-knight-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.196, 0.478],
+            half: [0.028, 0.045],
+            round: [1.0, 0.0],
+            color: [1.0, 0.7, 0.62],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Sorceress",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::SORCERESS_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-sorceress.png",
+            mask: "homm-sorceress-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.341, 0.189],
+            half: [0.013, 0.048],
+            round: [0.3, 0.0],
+            color: [0.4, 0.95, 0.8],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Wizard",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::WIZARD_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-wizard.png",
+            mask: "homm-wizard-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.1955, 0.619],
+            half: [0.022, 0.030],
+            round: [1.0, 0.0],
+            color: [0.62, 0.42, 1.0],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Warlock",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::WARLOCK_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-warlock.png",
+            mask: "homm-warlock-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.555, 0.414],
+            half: [0.022, 0.033],
+            round: [1.0, 0.0],
+            color: [0.95, 0.16, 0.2],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Necromancer",
+        kind: PresetKind::Landscape,
+        helpers: homm_shaders::HOMM_HELPERS,
+        body: homm_shaders::NECROMANCER_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "homm-necromancer.png",
+            mask: "homm-necromancer-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.56, 0.462],
+            half: [0.028, 0.044],
+            round: [1.0, 0.0],
+            color: [0.08, 0.78, 0.4],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
 ];
@@ -1073,17 +1700,116 @@ mod tests {
 
     #[test]
     fn winter_scenes_and_morph_transition_are_wired() {
-        assert_eq!(PRESET_COUNT, 10);
+        assert_eq!(PRESET_COUNT, 31);
         for (idx, name) in [
             (6, "Aurora"),
             (7, "Old Town"),
             (8, "New Town"),
             (9, "Zen Village"),
+            (10, "Stargate Wormhole"),
+            (13, "Quantum Aperture"),
+            (14, "Castle"),
+            (30, "Necromancer"),
         ] {
             assert_eq!(PRESETS[idx].name, name);
-            assert!(PRESETS[idx].backdrop.is_some(), "{name} needs a backdrop");
+        }
+        for preset in &PRESETS {
+            match preset.kind {
+                PresetKind::Landscape => assert!(preset.backdrop.is_some(), "{}", preset.name),
+                PresetKind::Gate => assert!(preset.backdrop.is_none(), "{}", preset.name),
+            }
         }
         assert!(COMPOSE_FRAG.contains("morph_flow"));
         assert!(COMPOSE_FRAG.contains("uniform float u_time;"));
+    }
+
+    #[test]
+    fn stargate_trip_cycles_cover_all_presets_without_duplicates() {
+        let mut seen = [false; PRESET_COUNT];
+        for &idx in &GATE_CYCLE {
+            assert_eq!(PRESETS[idx].kind, PresetKind::Gate, "{idx}");
+            assert!(!seen[idx], "duplicate gate preset {idx}");
+            seen[idx] = true;
+        }
+        for &idx in &LANDSCAPE_CYCLE {
+            assert_eq!(PRESETS[idx].kind, PresetKind::Landscape, "{idx}");
+            assert!(!seen[idx], "duplicate landscape preset {idx}");
+            seen[idx] = true;
+        }
+        for (idx, preset) in PRESETS.iter().enumerate() {
+            let toured = preset.kind == PresetKind::Landscape || GATE_CYCLE.contains(&idx);
+            assert_eq!(seen[idx], toured, "{}", preset.name);
+        }
+        // A trip tunnel travels forward; a still ornament does not.
+        for name in [
+            "Mandala Engine",
+            "Ink Flow",
+            "Harmonograph",
+            "Faceted Crystal",
+        ] {
+            assert!(!GATE_CYCLE.contains(&preset_index(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn all_landscapes_have_bounded_realm_gates_and_compose_has_portal_uniforms() {
+        for preset in &PRESETS {
+            match preset.kind {
+                PresetKind::Landscape => {
+                    let gate = preset.gate.expect(preset.name);
+                    assert!(
+                        (0.05..=0.95).contains(&gate.uv[0]) && (0.05..=0.95).contains(&gate.uv[1]),
+                        "{}: uv out of range {:?}",
+                        preset.name,
+                        gate.uv
+                    );
+                    let [half_width, half_height] = gate.half;
+                    assert!(
+                        (0.01..=0.09).contains(&half_width)
+                            && (half_width..=0.16).contains(&half_height),
+                        "{}: opening out of range {:?}",
+                        preset.name,
+                        gate.half
+                    );
+                    assert!(
+                        gate.round.iter().all(|share| (0.0..=1.0).contains(share)),
+                        "{}: rounding out of range {:?}",
+                        preset.name,
+                        gate.round
+                    );
+                    assert!(
+                        gate.color.iter().any(|&c| c > 0.2),
+                        "{}: dim gate color {:?}",
+                        preset.name,
+                        gate.color
+                    );
+                }
+                PresetKind::Gate => {
+                    assert!(preset.gate.is_none(), "{}: unexpected gate", preset.name);
+                }
+            }
+        }
+        for sym in [
+            "u_gate_a",
+            "u_gate_b",
+            "u_gate_a_col",
+            "u_gate_b_col",
+            "u_gate_a_half",
+            "u_gate_b_half",
+            "u_passage",
+            "u_aspect",
+            "gate_portal_glow",
+        ] {
+            assert!(COMPOSE_FRAG.contains(sym), "missing {sym}");
+        }
+        for line in COMPOSE_FRAG.lines() {
+            let code = line.split("//").next().unwrap();
+            for word in code.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+                assert!(
+                    !matches!(word, "active" | "common" | "partition"),
+                    "COMPOSE_FRAG reserved word {word}"
+                );
+            }
+        }
     }
 }

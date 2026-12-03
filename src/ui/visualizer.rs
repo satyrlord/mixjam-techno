@@ -11,10 +11,16 @@ use std::time::Instant;
 
 #[path = "visualizer/analyzer.rs"]
 pub(super) mod analyzer;
+#[path = "visualizer/backdrop_loader.rs"]
+mod backdrop_loader;
 #[path = "visualizer/drivers.rs"]
 mod drivers;
 #[path = "visualizer/fps.rs"]
 mod fps;
+#[path = "visualizer/gate_shaders.rs"]
+mod gate_shaders;
+#[path = "visualizer/homm_shaders.rs"]
+mod homm_shaders;
 #[path = "visualizer/keys.rs"]
 mod keys;
 #[path = "visualizer/party.rs"]
@@ -23,6 +29,8 @@ pub(super) mod party;
 mod placement;
 #[path = "visualizer/sample.rs"]
 pub(super) mod sample;
+#[path = "visualizer/sequencer.rs"]
+mod sequencer;
 #[path = "visualizer/shaders.rs"]
 mod shaders;
 #[path = "visualizer/winter_shaders.rs"]

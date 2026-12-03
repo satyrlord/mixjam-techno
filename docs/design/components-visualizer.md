@@ -28,7 +28,7 @@ plot.
 
 ## Sample mode
 
-Sample mode shares the OpenGL stage, 10 presets, bar-aligned auto-advance, and
+Sample mode shares the OpenGL stage, 31 presets, Stargate auto-advance, and
 toolbar controls of Party mode. It adds only live floating sample labels:
 
 - Left and right slots show a compact white two-letter category chip beside the
@@ -36,19 +36,41 @@ toolbar controls of Party mode. It adds only live floating sample labels:
   are no cards and no HUD chrome.
 - Labels fade smoothly in when a track outputs sound, stay steady across short
   rhythmic gaps, fade out once silent, and honor Mute and Solo.
+- Labels leave the Realm Gate open: they ease above or below it, and dim while
+  one picture passes into the next.
 
 ## Party mode
 
-Party mode renders audio-reactive GPU visuals through 10 original presets
-(`Event Horizon`, `Mandala Engine`, `Ink Flow`, `Pulse Corridor`,
-`Harmonograph`, `Faceted Crystal`, `Aurora`, `Old Town`, `New Town`, and
-`Zen Village`). The first six are abstract trails on a pitch-black background,
-with `Faceted Crystal` centering the MixJam Techno tribal mask; the last four
-are winter night scenes with still landscapes and music-reactive lighting,
-snow, water, fireworks, and drones. The kick moves the picture, and nothing
-lights the whole screen at once. Preset changes and bar-aligned auto-advance
-(`8`/`16`/`32` bars) use a slow, gradual optical morph between scenes. The
-optional FPS counter sits in a corner of the stage, below the toolbar, as a
-small monospace label on a dark plate. Fullscreen (`F11` or double-click) hides
-the toolbar so visuals fill the screen; `Esc` exits fullscreen or closes the
-window.
+Party mode renders audio-reactive GPU visuals through 31 original presets:
+
+- **Gate Travel & Abstract** (`0`–`5`, `10`–`13`): six trail shaders (`Event
+  Horizon`, `Mandala Engine`, `Ink Flow`, `Pulse Corridor`, `Harmonograph`,
+  `Faceted Crystal`) plus four Stargate wormhole shaders (`Stargate Wormhole`,
+  `Astral Conduit`, `Chromatic Slipstream`, `Quantum Aperture`).
+- **Winter Realms** (`6`–`9`): `Aurora`, `Old Town`, `New Town`, and
+  `Zen Village`.
+- **Heroes III & II Realms** (`14`–`30`): `Castle`, `Rampart`, `Tower`,
+  `Conflux`, `Cove`, `Fortress`, `Stronghold`, `Factory`, `Bulwark`, `Dungeon`,
+  `Inferno`, `Necropolis`, `Knight`, `Sorceress`, `Wizard`, `Warlock`, and
+  `Necromancer`.
+
+All 21 realm presets keep their painted landscapes sharp while they animate
+skies, water, steam, portals, magic runes, lightning, weather, and fire with
+the music. Each realm (`6`–`9` Winter, `14`–`30` HoMM) has a measured
+**Realm Gate**.
+
+- At rest, the painting fills the stage. The camera keeps the gate in view
+  when the window crops the landscape.
+- Before auto-advance leaves a realm, its gate shimmers on downbeats, ignites
+  with one burst and shock ring, and the camera pushes into it.
+- The gate-travel shader shows inside the opening, which grows past the frame.
+  It takes the colors of the realms on both sides of it.
+- The next realm shows inside the shape of its own gate, which grows from the
+  center of the screen.
+
+The timing of these steps is in
+[the Visualizer architecture](../architecture/visualizer.md#the-edit).
+
+The optional FPS counter appears in a corner of the stage below the toolbar.
+It uses a small monospace label on a dark plate. Fullscreen (`F11` or
+double-click) hides the toolbar. `Esc` exits fullscreen or closes the window.

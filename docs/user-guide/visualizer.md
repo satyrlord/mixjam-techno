@@ -12,17 +12,26 @@ To change the mode, use the top bar or press `1`, `2`, or `3`:
   filled **Average**, a **Max hold** trace, and a reference line (**Ref**). You
   can choose `Mid` or `Side`, the smoothing (`1/3`, `1/6`, or `1/12` octave),
   and the display tilt (`0`, `+3`, or `+4.5 dB/oct`).
-- **2 Sample**: the ten visuals and the controls of Party, with the names of
-  the sounds. A name fades in when its track outputs sound, and fades out when
+- **2 Sample**: the 31 visuals and controls of Party, with the names of the
+  sounds. A name fades in when its track outputs sound, and fades out when
   the track is silent. A muted track shows no name.
-- **3 Party**: ten visuals that move with the music (`Event Horizon`, `Mandala
-  Engine`, `Ink Flow`, `Pulse Corridor`, `Harmonograph`, `Faceted Crystal`,
-  `Aurora`, `Old Town`, `New Town`, and `Zen Village`). The winter scenes
-  include changing lights and fireworks. **Auto-advance** starts a gradual morph
-  at a bar line, after 8, 16, or 32 bars.
+- **3 Party**: 31 visuals that move with the music — ten abstract and
+  Stargate wormhole visuals (`Event Horizon` to `Faceted Crystal`, plus
+  `Stargate Wormhole`, `Astral Conduit`, `Chromatic Slipstream`, and
+  `Quantum Aperture`), four winter scenes (`Aurora`, `Old Town`, `New Town`,
+  and `Zen Village`), and 17 Heroes of Might and Magic II & III realms
+  (`Castle` through `Necromancer`).
+
+Each winter and Heroes realm has a **Realm Gate**. With **Auto-advance** on, the
+gate lights up on a downbeat, and the camera flies through it into a gate-travel
+visual. That visual lasts half as long as a realm. Then the next realm opens
+from the center of the screen. A manual change during playback starts on the
+next beat. If you interrupt a transition, the new visual fades in immediately
+from the picture on screen.
 
 **Reset on Play** clears the average and Max hold when playback starts. It is on
-by default. A seek keeps them. When playback stops, the last picture stays.
+by default. A seek keeps them. When playback stops, Analyzer keeps its last
+reading. Sample and Party continue to animate.
 
 The visuals show the sound that you hear when each frame is on the screen. The
 Visualizer allows for the delay of the audio device and of the display by

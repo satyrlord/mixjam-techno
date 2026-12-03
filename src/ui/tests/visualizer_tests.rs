@@ -137,7 +137,7 @@ fn agent_visualizer_takes_each_preset_and_names_the_range() {
     let settings = reserve_settings_folder();
     app.session = app.session.with_settings_root(settings.to_path_buf());
     separate_windows(&ctx);
-    for preset in 0..10 {
+    for preset in 0..31 {
         let reply = agent(
             &ctx,
             &mut app,
@@ -149,14 +149,14 @@ fn agent_visualizer_takes_each_preset_and_names_the_range() {
     }
     assert!(app.visualizer.open);
     assert_eq!(stored(&app).mode, VisualizerMode::Party);
-    assert_eq!(stored(&app).party_preset, 9);
-    let reply = agent(&ctx, &mut app, &port, &["visualizer", "preset=10"]);
+    assert_eq!(stored(&app).party_preset, 30);
+    let reply = agent(&ctx, &mut app, &port, &["visualizer", "preset=31"]);
     assert_eq!(reply["ok"], false, "{reply}");
     assert!(
-        reply["error"].as_str().unwrap().contains("0 through 9"),
+        reply["error"].as_str().unwrap().contains("0 through 30"),
         "{reply}"
     );
-    assert_eq!(stored(&app).party_preset, 9);
+    assert_eq!(stored(&app).party_preset, 30);
     let reply = agent(&ctx, &mut app, &port, &["visualizer", "action=close"]);
     assert_eq!(reply["ok"], true, "{reply}");
     assert!(!app.visualizer.open);

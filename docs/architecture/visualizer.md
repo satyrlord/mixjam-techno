@@ -91,11 +91,11 @@ Each Party and Sample frame goes through these passes:
 3. **Comp**: the preset's `comp()` grades the new feedback frame into an
    `RGBA8` display texture: bloom from the mip levels, a filmic tone curve,
    and a vignette. The comp is never fed back, so its glow does not build up.
-4. **Compose**: a curl field and the brightness gradients of both pictures warp
-   the images during a preset change. The morph lasts four bars on auto-advance
-   or 3.2 seconds on a manual switch. If another switch interrupts the morph,
-   it starts from the picture already on screen. With Frame blending, half of
-   the previous composed frame stays at 60 FPS. The share follows frame time.
+4. **Compose**: joins the outgoing and the incoming picture, and lights the
+   **Realm Gate** of each one. See [The edit](#the-edit) for the three
+   passages. A radial blur follows the speed of the camera push, if Shutter
+   motion blur is on. With Frame blending, half of the previous composed frame
+   stays at 60 FPS. The share follows frame time.
 5. **Present**: with Film grain, a monochrome Gaussian grain (Box-Muller,
    sigma 0.05 at full Grain opacity). It is strongest in the midtones and
    zero on black. Its cell follows the height of the window and its seed
@@ -107,6 +107,46 @@ slow band energy sets their brightness. Each preset is one GLSL body with a
 
 The Analyzer gets none of these passes. Uniform locations are cached when a
 program links.
+
+## The edit
+
+`src/ui/visualizer/sequencer.rs` decides which preset shows, when it changes,
+and where the camera stands. It has no GL calls, so its tests run without a
+window.
+
+Auto-advance tours the landscapes and the six gate-travel shaders that have a
+vanishing point (`GATE_CYCLE`), in turn. A
+landscape holds for the bar cadence and a gate-travel shader for half of it.
+Each swap has its midpoint on a downbeat of the half-cadence grid. The morph
+lasts one bar, or half a bar at the 8-bar cadence.
+
+Before the swap that leaves a landscape:
+
+1. From the middle of the hold, the Realm Gate shimmers faintly on downbeats.
+2. Three bars before the swap, the gate ignites on a downbeat.
+3. Two bars before the swap, the camera starts one push into the gate. Its zoom
+   grows evenly in its logarithm, until the opening fills most of the frame.
+
+The compose pass then uses one of three passages:
+
+- **Into the gate**: the gate-travel shader shows only inside the opening,
+  which grows past the frame.
+- **Out of the tunnel**: the next landscape shows inside the shape of its own
+  gate, which grows from the center of the screen.
+- **Morph**: all other pairs. A curl field, a radial swirl, and the brightness
+  gradients of both pictures warp them into one another.
+
+A visual picked by hand starts on the next beat and takes eight beats. While
+playback is stopped, it takes 6 seconds. A pick during a switch starts a
+1-second morph from the picture on screen.
+
+On a landscape, `backdrop_uv` shows the camera. The camera drifts forward a
+little after it arrives. During a push, the mask areas behind the gate come
+closer more slowly than the gate. The gate-travel shaders take a color grade
+that goes from the tint of the last realm to the tint of the next one.
+
+`src/ui/visualizer/backdrop_loader.rs` decodes the backdrop PNGs of the next
+landscape on its own thread, so the downbeat of the swap does not wait.
 
 ## Separate OS window and GL resources
 
@@ -121,15 +161,18 @@ route, and the exit of the application first write the edits that remain.
   readout (`Hz`, note, `dB`) and the `MIX ADVICE` panel.
 - **Sample** (`src/ui/visualizer/sample.rs`): shares the GL stage, presets, and
   controls of Party through `party::draw_backdrop_stage`. It adds labels that
-  `LiveTrackPeaks` and `SampleTrackMap` drive.
+  `LiveTrackPeaks` and `SampleTrackMap` drive. `StageGate` tells the labels
+  where the gate is: they move above or below it, and dim during a passage.
 - **Party** (`src/ui/visualizer/party.rs`, `src/ui/visualizer/shaders.rs`,
-  `src/ui/visualizer/winter_shaders.rs`): renders 10 original `#version 330
-  core` presets through `egui_glow::CallbackFn`, with the passes above, a
-  `64x1` spectrum texture, the bundled `1024x1024` tribal mask texture
-  (`u_mask`), runtime PNG backdrops and RGBA semantic masks from
-  `assets/visualizer/` (`u_backdrop`, `u_scene_mask`). Each winter preset loads
-  its pair on first use. If a pair cannot load, the stage shows the error and
-  the other presets remain available.
+  `src/ui/visualizer/gate_shaders.rs`, `src/ui/visualizer/winter_shaders.rs`,
+  `src/ui/visualizer/homm_shaders.rs`): renders 31 `#version 330 core` presets
+  through `egui_glow::CallbackFn`, with the passes above, a `64x1` spectrum
+  texture, the bundled `1024x1024` tribal mask texture (`u_mask`), and runtime
+  PNG backdrops and RGBA semantic masks from `assets/visualizer/` (`u_backdrop`,
+  `u_scene_mask`). Presets compile lazily on first use, the next one before its
+  swap. An LRU cache keeps at most four backdrop texture pairs on the GPU, and
+  never drops one that is on screen or next. If a preset cannot compile or
+  load, the stage shows the error and the other presets remain available.
 - **Drivers** (`src/ui/visualizer/drivers.rs`): the band values that the
   shaders get, and the energy that sets the speed of the shader clock.
 - **FPS counter** (`src/ui/visualizer/fps.rs`): counts the frames of the last

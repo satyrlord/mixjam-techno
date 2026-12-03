@@ -2,7 +2,7 @@
 
 use super::super::theme;
 use super::VisualizerAction;
-use super::party::{self, PartyGlHost, PartyStageState};
+use super::party::{self, PartyGlHost, PartyStageState, StageGate};
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Vec2};
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
 use mixjam_techno::application::options::VisualizerOptions;
@@ -17,6 +17,14 @@ const CLIP_HOLD_SEC: f32 = 0.70;
 const RELEASE_HOLD_SEC: f32 = 0.12;
 const FADE_IN_SEC: f32 = 0.85;
 const FADE_OUT_SEC: f32 = 0.85;
+/// Time constant of the labels' answer to the camera.
+const GATE_EASE_SEC: f32 = 0.2;
+/// The share of a label's strength that a passage takes away.
+const PASSAGE_DIM: f32 = 0.65;
+/// Room kept between a label and the gate.
+const GATE_MARGIN: f32 = 8.0;
+/// Side distance over which a label starts to give way to the gate.
+const GATE_SOFT_EDGE: f32 = 24.0;
 
 struct SlotAnchor {
     left_flank: bool,
@@ -102,6 +110,9 @@ pub(in super::super) struct SampleOverlayState {
     slots: [Option<ActiveLabel>; MAX_VISIBLE_LABELS],
     last_frame: Option<Instant>,
     elapsed_sec: f32,
+    /// The gate that the labels leave open, and how far they step back, both
+    /// eased.
+    gate: StageGate,
 }
 
 impl Default for SampleOverlayState {
@@ -111,6 +122,7 @@ impl Default for SampleOverlayState {
             slots: std::array::from_fn(|_| None),
             last_frame: None,
             elapsed_sec: 0.0,
+            gate: StageGate::default(),
         }
     }
 }
@@ -122,7 +134,7 @@ impl SampleOverlayState {
         tick: u32,
         peaks: &[f32; TRACK_COUNT],
         map: &SampleTrackMap,
-    ) {
+    ) -> f32 {
         let now = Instant::now();
         let dt = self
             .last_frame
@@ -130,6 +142,20 @@ impl SampleOverlayState {
             .clamp(0.001, 0.1);
         self.last_frame = Some(now);
         self.step(dt, playing_mix, tick, peaks, map);
+        dt
+    }
+
+    fn follow_gate(&mut self, dt: f32, gate: StageGate) {
+        let ease = 1.0 - (-dt / GATE_EASE_SEC).exp();
+        let toward = |from: Pos2, to: Pos2| from + (to - from) * ease;
+        self.gate.dim += (gate.dim - self.gate.dim) * ease;
+        self.gate.opening = match (self.gate.opening, gate.opening) {
+            (Some(old), Some(new)) => Some(Rect::from_min_max(
+                toward(old.min, new.min),
+                toward(old.max, new.max),
+            )),
+            (_, new) => new,
+        };
     }
 
     pub(super) fn step(
@@ -288,11 +314,11 @@ pub(in super::super) fn draw(
         opts,
         opts_changed,
         action,
-        |ui, area| draw_overlay_stage(ui, area, stage),
+        |ui, area, gate| draw_overlay_stage(ui, area, stage, gate),
     );
 }
 
-fn draw_overlay_stage(ui: &egui::Ui, area: Rect, stage: &SampleStageState<'_>) {
+fn draw_overlay_stage(ui: &egui::Ui, area: Rect, stage: &SampleStageState<'_>, gate: StageGate) {
     if area.width() < 240.0 || area.height() < 160.0 {
         return;
     }
@@ -302,12 +328,13 @@ fn draw_overlay_stage(ui: &egui::Ui, area: Rect, stage: &SampleStageState<'_>) {
         0.0
     };
     let mut overlay = stage.overlay.lock().unwrap();
-    overlay.step_now(
+    let dt = overlay.step_now(
         stage.playing_mix,
         stage.beat.tick,
         stage.track_peaks,
         stage.sample_map,
     );
+    overlay.follow_gate(dt, gate);
     let painter = ui.painter_at(area);
     draw_active_labels(&painter, area, &overlay, kick_punch);
 }
@@ -324,6 +351,7 @@ fn draw_active_labels(
         excl_r: area.height().min(area.width()) * 0.268,
         t: overlay.elapsed_sec,
         kick_punch,
+        gate: overlay.gate,
     };
     for (slot, anchor) in overlay.slots.iter().zip(&SLOT_ANCHORS) {
         if let Some(label) = slot.as_ref().filter(|label| label.alpha > 0.002) {
@@ -340,6 +368,7 @@ struct LabelStage {
     excl_r: f32,
     t: f32,
     kick_punch: f32,
+    gate: StageGate,
 }
 
 fn draw_floating_label(
@@ -354,8 +383,10 @@ fn draw_floating_label(
         excl_r,
         t,
         kick_punch,
+        gate,
     } = stage;
-    let fade = label.alpha * label.alpha * (3.0 - 2.0 * label.alpha);
+    let fade =
+        label.alpha * label.alpha * (3.0 - 2.0 * label.alpha) * (1.0 - PASSAGE_DIM * gate.dim);
     let depth_wave = (t * 0.55 + label.phase * 1.7).sin();
     let depth_scale = 1.0 + 0.11 * depth_wave;
     let scale = depth_scale * (1.0 + 0.045 * kick_punch);
@@ -476,6 +507,7 @@ fn label_screen_pos(stage: &LabelStage, anchor: &SlotAnchor, total: Vec2, phase:
         excl_r,
         t,
         kick_punch,
+        ..
     } = stage;
     let sway_x = (t * 0.42 + phase).sin() * 10.0;
     let sway_y = (t * 0.31 + phase * 1.4).cos() * 7.0;
@@ -496,7 +528,35 @@ fn label_screen_pos(stage: &LabelStage, anchor: &SlotAnchor, total: Vec2, phase:
     };
     let y_min = area.top() + margin;
     let y_max = (area.bottom() - margin - total.y).max(y_min);
-    Pos2::new(pushed.x.clamp(x_min, x_max), pushed.y.clamp(y_min, y_max))
+    let pos = Pos2::new(pushed.x.clamp(x_min, x_max), pushed.y.clamp(y_min, y_max));
+    let anchor_y = area.top() + area.height() * anchor.norm_y;
+    Pos2::new(pos.x, clear_of_gate(stage, anchor_y, pos, total))
+}
+
+/// Where a label's top goes so that it leaves the gate open: above it or
+/// below it, on the side of the label's anchor if that side has room. During
+/// a passage the labels dim instead of moving.
+fn clear_of_gate(stage: &LabelStage, anchor_y: f32, pos: Pos2, total: Vec2) -> f32 {
+    let Some(opening) = stage.gate.opening else {
+        return pos.y;
+    };
+    let gate = opening.expand(GATE_MARGIN);
+    let margin = 16.0;
+    let above = gate.top() - total.y;
+    let below = gate.bottom();
+    let fits_above = above >= stage.area.top() + margin;
+    let fits_below = below <= stage.area.bottom() - margin - total.y;
+    let target = if fits_above && (anchor_y < gate.center().y || !fits_below) {
+        pos.y.min(above)
+    } else if fits_below {
+        pos.y.max(below)
+    } else {
+        pos.y
+    };
+    let overlap = (pos.x + total.x).min(gate.right()) - pos.x.max(gate.left());
+    let weight =
+        ((overlap + GATE_SOFT_EDGE) / GATE_SOFT_EDGE).clamp(0.0, 1.0) * (1.0 - stage.gate.dim);
+    pos.y + (target - pos.y) * weight
 }
 
 fn paint_kick_chroma_text(
@@ -541,6 +601,68 @@ mod tests {
             name: name.into(),
             category: cat,
         }
+    }
+
+    #[test]
+    fn labels_leave_the_gate_open_and_stay_put_during_a_passage() {
+        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0));
+        let opening = Rect::from_min_max(Pos2::new(200.0, 200.0), Pos2::new(300.0, 360.0));
+        let mut stage = LabelStage {
+            area,
+            center: area.center(),
+            excl_r: 160.0,
+            t: 0.0,
+            kick_punch: 0.0,
+            gate: StageGate {
+                opening: Some(opening),
+                dim: 0.0,
+            },
+        };
+        let total = Vec2::new(120.0, 30.0);
+        let over = Pos2::new(190.0, 230.0);
+        assert_eq!(
+            clear_of_gate(&stage, 230.0, over, total),
+            200.0 - 8.0 - 30.0
+        );
+        let low = Pos2::new(190.0, 330.0);
+        assert_eq!(clear_of_gate(&stage, 330.0, low, total), 368.0);
+        // Beside the gate, or already clear of it, nothing moves.
+        let beside = Pos2::new(600.0, 230.0);
+        assert_eq!(clear_of_gate(&stage, 230.0, beside, total), 230.0);
+        let clear = Pos2::new(190.0, 90.0);
+        assert_eq!(clear_of_gate(&stage, 90.0, clear, total), 90.0);
+
+        stage.gate.dim = 1.0;
+        assert_eq!(clear_of_gate(&stage, 230.0, over, total), 230.0);
+        stage.gate = StageGate::default();
+        assert_eq!(clear_of_gate(&stage, 230.0, over, total), 230.0);
+    }
+
+    #[test]
+    fn the_labels_answer_to_the_camera_is_eased() {
+        let mut overlay = SampleOverlayState::default();
+        let small = Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(40.0, 60.0));
+        let wanted = StageGate {
+            opening: Some(small),
+            dim: 1.0,
+        };
+        overlay.follow_gate(0.016, wanted);
+        assert_eq!(overlay.gate.opening, Some(small));
+        assert!(overlay.gate.dim > 0.0 && overlay.gate.dim < 0.2);
+        let moved = small.translate(Vec2::new(500.0, 0.0));
+        for _ in 0..90 {
+            overlay.follow_gate(
+                0.016,
+                StageGate {
+                    opening: Some(moved),
+                    dim: 1.0,
+                },
+            );
+        }
+        assert!(overlay.gate.dim > 0.99);
+        assert!(overlay.gate.opening.unwrap().min.distance(moved.min) < 1.0);
+        overlay.follow_gate(0.016, StageGate::default());
+        assert_eq!(overlay.gate.opening, None);
     }
 
     #[test]
