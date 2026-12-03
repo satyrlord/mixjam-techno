@@ -183,7 +183,8 @@ impl MixJamApp {
         if self.panels.room.sounds {
             // An open Sounds panel keeps its least height above the board, so
             // a drag never folds one of them.
-            max_height = max_height.min((available - room::SOUNDS_MIN_HEIGHT).max(min_height));
+            let beside = available - room::SOUNDS_MIN_HEIGHT - room::SCORE_MIN_HEIGHT;
+            max_height = max_height.min(beside.max(min_height));
         }
         let panel = egui::TopBottomPanel::bottom(LOWER_PANEL_ID)
             .default_height(height)
@@ -209,16 +210,26 @@ impl MixJamApp {
                 }
             });
         help::note_board_rect(ctx, panel.response.rect);
-        Self::paint_lower_panel_grip(ctx, panel.response.rect);
+        Self::paint_panel_grip(
+            ctx,
+            egui::Id::new(LOWER_PANEL_ID),
+            panel.response.rect,
+            "Lower panel height",
+        );
     }
 
-    /// Paint the lower panel resize splitter and name its drag edge for screen readers.
-    fn paint_lower_panel_grip(ctx: &egui::Context, rect: Rect) {
-        let edge = egui::Id::new(LOWER_PANEL_ID).with("__resize");
+    /// Paint a bottom panel's resize splitter and name its drag edge for screen readers.
+    pub(in super::super) fn paint_panel_grip(
+        ctx: &egui::Context,
+        panel: egui::Id,
+        rect: Rect,
+        label: &str,
+    ) {
+        let edge = panel.with("__resize");
         if ctx.read_response(edge).is_some() {
             ctx.accesskit_node_builder(edge, |node| {
                 node.set_role(egui::accesskit::Role::Splitter);
-                node.set_label("Lower panel height");
+                node.set_label(label);
             });
         }
         let grip = Rect::from_center_size(

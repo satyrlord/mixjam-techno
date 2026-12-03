@@ -99,7 +99,8 @@ The capture cases include these views:
 - `boards-folded` folds the lower panel.
 - `maximised` hides the tool rail, the Sounds panel, the Inspector, and the
   lower panel, so the score fills the window.
-- `sounds-panel` opens the Sounds panel with the lower panel on Mixer.
+- `sounds-panel` opens the Sounds panel with the lower panel on Mixer. In a
+  short window, the lower panel then folds.
 - `overview-folded` folds the song overview to its bar.
 - `inspector-song`, `inspector-track`, `inspector-clip`, and `inspector-clips`
   open the Inspector on each of its pages.

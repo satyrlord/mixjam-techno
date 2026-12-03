@@ -389,8 +389,8 @@ priority:
 - 30pt status bar.
 - 84pt labeled (or 64pt icon-only) left tool rail.
 - Optional lower board panel.
-- 250pt collapsible Sounds panel and 280pt collapsible Inspector (28pt strips
-  when folded).
+- Full-width collapsible Sounds panel below the score, 288pt high by default,
+  and 280pt collapsible Inspector (28pt bar or strip when folded).
 - Arrangement canvas with a 60pt overview, toolbar, 26pt ruler, and 196pt lane
   headers.
 

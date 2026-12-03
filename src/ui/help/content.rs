@@ -80,6 +80,7 @@ pub(super) const SHORTCUTS: &[Block] = &[
     Heading("By keyboard"),
     Keys(&[
         ("Next control", &["Tab"], ""),
+        ("Choose a sound", &["Arrows"], "in the sound list"),
         (
             "Place sound",
             &["Enter"],
@@ -114,7 +115,8 @@ pub(super) const ARRANGE: &[Block] = &[
     Facts(&[
         "Drag a sound to a track, or select a sound and click a track. A song has up to 64 tracks.",
         "An outline shows where the sound lands. Esc, or a click on a clip, ends click placement.",
-        "By keyboard: Tab to a sound and press Enter. It lands on the recording track at the playhead.",
+        "Tab to the sound list. Up and Down move one sound. Left and Right move one column.",
+        "Press Enter to place the selected sound on the recording track at the playhead.",
         "Double-click a sound or a clip to preview it.",
     ]),
     Heading("Edit clips"),
@@ -393,7 +395,8 @@ pub(super) const WORKSPACE: &[Block] = &[
     ]),
     Heading("Panels"),
     Facts(&[
-        "Panels, in the status bar, shows or folds Tools, Boards, Sounds, Overview, and Inspector. In a small window the panels share the room, and the one you opened last shows.",
+        "Use the switches in the status bar to show or fold the workspace panels.",
+        "When Sounds and the lower board cannot both fit, the one you opened last stays visible.",
         "Ctrl+K lists every command with its shortcut.",
     ]),
     Heading("Files"),

@@ -9,7 +9,7 @@ page.
 ## Inspector
 
 The Inspector is a 280-point column at the right of the score, above the
-lower panel, on Panel fill with 12-point and 10-point margins. An uppercase
+Sounds panel, on Panel fill with 12-point and 10-point margins. An uppercase
 `INSPECTOR` heading and a fold chevron are at its top. Below them, one page
 scrolls. The selection chooses the page:
 
@@ -58,20 +58,15 @@ the Inspector. A maximised score hides both.
 
 ## Room for the panels
 
-The Sounds panel and the Inspector share the width of the score. The Sounds
-panel and the board of the lower panel share its height. Both side panels
-open together if 520 points stay between them. This is from 1134 points of
-window width (1114 with the icon rail). The Sounds panel stays open above a
-board when it keeps 330 points: its search, filters, chips, sort, and three
-rows.
+The Sounds panel and the board of the lower panel share the height of the
+window. Both open together if the Sounds panel can keep 184 points and the
+score 255 points above the board. 184 points hold the header, the chips, and
+two rows of tiles.
 
-If a pair does not fit, the panel that opened most recently shows. The other
-panel folds to its strip, or the lower panel folds away. The saved
-layout keeps each choice, so a larger window shows all the panels again. If a
-window is too narrow for both side panels, it starts with the Inspector
-folded. The Inspector stays folded until the user opens it. At 960x720 and
-1024x768, the Sounds list then gets the whole height, not one or two rows
-beside the Mixer.
+If they do not fit, the one that opened most recently shows. The other folds:
+the Sounds panel to its bar, or the lower panel away. The saved layout keeps
+each choice, so a larger window shows both again. The Inspector shares no room.
+It shows or folds as the user left it, in every window.
 
 ## Song overview
 

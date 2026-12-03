@@ -509,14 +509,13 @@ pub struct WorkspaceLayout {
     /// Inspector, and the lower panel hide, and their own settings above are
     /// kept for when it is restored.
     pub maximised: bool,
-    /// The Sounds panel at the left of the score is open; off, it folds to
-    /// a named strip.
+    /// The Sounds panel below the score is open; off, it folds to a named
+    /// bar.
     pub sounds: bool,
     /// The song overview shows above the score; off, it folds to a named bar.
     pub overview: bool,
     /// The Inspector at the right of the score is open; off, it folds to a
-    /// named strip. A window too narrow for it beside the Sounds panel
-    /// starts with it folded.
+    /// named strip.
     pub inspector: bool,
 }
 

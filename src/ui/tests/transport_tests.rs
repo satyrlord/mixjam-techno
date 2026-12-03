@@ -214,7 +214,7 @@ fn transport_controls_do_not_move_when_position_digits_change() {
 }
 
 #[test]
-fn score_toolbar_controls_fit_with_the_sounds_panel_open() {
+fn score_toolbar_controls_fit_with_sounds_and_both_inspector_states() {
     each_theme(|theme| {
         let (ctx, mut app) = fixture();
         ctx.enable_accesskit();
@@ -227,38 +227,55 @@ fn score_toolbar_controls_fit_with_the_sounds_panel_open() {
             Vec2::new(1024.0, 768.0),
             Vec2::new(1440.0, 1000.0),
         ] {
-            for _ in 0..3 {
-                frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+            for inspector_open in [false, true] {
+                app.set_layout(|layout| layout.inspector = inspector_open);
+                for _ in 0..4 {
+                    frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+                }
+                let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+                let panel =
+                    egui::containers::panel::PanelState::load(&ctx, egui::Id::new("sounds-panel"))
+                        .unwrap()
+                        .rect;
+                let inspector_id = if inspector_open {
+                    "inspector"
+                } else {
+                    "inspector-folded"
+                };
+                let inspector_panel =
+                    egui::containers::panel::PanelState::load(&ctx, egui::Id::new(inspector_id))
+                        .unwrap()
+                        .rect;
+                let controls = [
+                    "Automation lane",
+                    "Follow",
+                    "Sections",
+                    "Zoom",
+                    "Maximise the score",
+                ]
+                .map(|name| screen(&output).node(name).rect());
+                for rect in controls {
+                    assert!(
+                        rect.left() >= rail_width(app.session.layout().tool_names) + 18.0
+                            && rect.right() <= inspector_panel.left() - 18.0 + 0.5,
+                        "{theme:?}, {size:?}, Inspector open={inspector_open}: \
+                         {rect:?} must fit beside {inspector_panel:?}."
+                    );
+                    assert!(
+                        rect.bottom() <= panel.top(),
+                        "{theme:?}, {size:?}: {rect:?} must stay above the Sounds panel."
+                    );
+                    assert!(
+                        rect.bottom() <= app.score.rect.unwrap().top(),
+                        "The toolbar must stay above the lanes."
+                    );
+                }
+                for pair in controls.windows(2) {
+                    assert!(pair[0].right() <= pair[1].left(), "{pair:?}");
+                }
+                let lanes = app.score.drop_rect.unwrap();
+                assert!(lanes.height() >= 150.0, "{theme:?}, {size:?}: {lanes:?}");
             }
-            let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-            let panel =
-                egui::containers::panel::PanelState::load(&ctx, egui::Id::new("sounds-panel"))
-                    .unwrap()
-                    .rect;
-            let controls = [
-                "Automation lane",
-                "Follow",
-                "Sections",
-                "Zoom",
-                "Maximise the score",
-            ]
-            .map(|name| screen(&output).node(name).rect());
-            for rect in controls {
-                assert!(
-                    rect.left() >= panel.right() + 18.0
-                        && rect.right() <= size.x - inspector::INSPECTOR_STRIP_WIDTH - 18.0 + 0.5,
-                    "{theme:?}, {size:?}: {rect:?} must fit beside the Sounds panel."
-                );
-                assert!(
-                    rect.bottom() <= app.score.rect.unwrap().top(),
-                    "The toolbar must stay above the lanes."
-                );
-            }
-            for pair in controls.windows(2) {
-                assert!(pair[0].right() <= pair[1].left(), "{pair:?}");
-            }
-            let lanes = app.score.drop_rect.unwrap();
-            assert!(lanes.height() >= 150.0, "{theme:?}, {size:?}: {lanes:?}");
         }
     });
 }

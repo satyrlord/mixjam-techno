@@ -106,12 +106,71 @@ fn the_divider_stops_where_the_sounds_panel_keeps_its_height() {
     pointer(&ctx, &mut app, target, false, egui::Modifiers::NONE);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(app.panels.room.sounds && app.panels.room.boards);
-    assert!(panel().height() > before.height() + 100.0, "{:?}", panel());
+    assert!(panel().height() > before.height() + 40.0, "{:?}", panel());
     let id = egui::Id::new("sounds-panel");
     let sounds = egui::containers::panel::PanelState::load(&ctx, id)
         .unwrap()
         .rect;
     assert!(sounds.height() >= room::SOUNDS_MIN_HEIGHT, "{sounds:?}");
+}
+
+#[test]
+fn the_sounds_panel_spans_the_window_and_takes_a_new_height_back_after_a_board() {
+    let (ctx, mut app) = fixture();
+    with_more_sounds(&mut app);
+    app.set_layout(|layout| {
+        layout.boards = false;
+        layout.inspector = true;
+    });
+    app.open_sounds_panel();
+    ctx.enable_accesskit();
+    let size = Vec2::new(1440.0, 1000.0);
+    // The default height holds four tiles in each column.
+    for _ in 0..2 {
+        frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+    }
+    let output = frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
+    let (order, _) = app.palette_view();
+    let tile = |row: usize| {
+        let name = app.session.library().samples[order[row]].name.clone();
+        screen(&output).node(&name).rect()
+    };
+    assert_eq!(tile(0).left(), tile(3).left());
+    assert!(tile(4).left() > tile(0).right());
+    let draw = |app: &mut MixJamApp| {
+        for _ in 0..3 {
+            frame_at_size(&ctx, app, vec![], egui::Modifiers::NONE, size);
+        }
+        egui::containers::panel::PanelState::load(&ctx, egui::Id::new("sounds-panel"))
+            .unwrap()
+            .rect
+    };
+    let alone = draw(&mut app);
+    // From the rail to the right edge of the window, under the Inspector too.
+    assert!(alone.left() < 100.0, "{alone:?}");
+    assert!((alone.right() - size.x).abs() < 1.0, "{alone:?}");
+    // Drag the Sounds divider upward to give the tile list more rows.
+    let start = Pos2::new(alone.center().x, alone.top() + 1.0);
+    let target = start - Vec2::new(0.0, 60.0);
+    drag(&ctx, &mut app, start, target, egui::Modifiers::NONE);
+    let resized = draw(&mut app);
+    assert!(
+        resized.height() > alone.height() + 40.0,
+        "{resized:?} -> {alone:?}"
+    );
+    app.toggle_board(BottomModule::Mixer);
+    let squeezed = draw(&mut app);
+    assert!(app.panels.room.sounds && app.panels.room.boards);
+    assert!(
+        squeezed.height() < resized.height(),
+        "{squeezed:?} {resized:?}"
+    );
+    app.toggle_board(BottomModule::Mixer);
+    let restored = draw(&mut app);
+    assert!(
+        (restored.height() - resized.height()).abs() < 1.0,
+        "{restored:?} should restore {resized:?}"
+    );
 }
 
 #[test]
@@ -400,29 +459,12 @@ fn small_windows_give_the_sounds_list_room_and_the_panel_opened_last_wins() {
             app.panels.room.boards && !app.sounds_panel_open(),
             "{size:?}"
         );
-        // In a narrow window the Inspector starts folded, then takes the
-        // width from the Sounds panel when it is opened.
+        // The Inspector shares no room, so it shows beside the Sounds panel.
         app.open_sounds_panel();
-        app.set_layout(|layout| layout.inspector = true);
-        app.panels.inspector_opened = false;
-        app.panels.order = [
-            room::Panel::Sounds,
-            room::Panel::Boards,
-            room::Panel::Inspector,
-        ];
-        app.resolve_room();
-        frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        assert!(!app.panels.room.inspector, "{size:?}");
         app.open_inspector();
         frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         assert!(
-            app.panels.room.inspector && !app.sounds_panel_open(),
-            "{size:?}"
-        );
-        app.open_sounds_panel();
-        frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        assert!(
-            !app.panels.room.inspector && app.sounds_panel_open(),
+            app.panels.room.inspector && app.sounds_panel_open(),
             "{size:?}"
         );
     }

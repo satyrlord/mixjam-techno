@@ -52,8 +52,8 @@ exist, they control product behavior.
   of each theme.
 - Syncopate for the product name, uppercase titles in the heading face of the
   theme, and the text face of the theme for all other text.
-- A wide arrangement. The transport is above it. The tool rail and Sounds
-  panel are at the left, the Inspector is at the right, and the boards are
+- A wide arrangement. The transport is above it. The tool rail is at the left
+  and the Inspector is at the right. The Sounds panel and the boards are
   below.
 - Lime primary actions (amber in Vintage), category-colored clips, and coral
   recording signals.
@@ -65,8 +65,8 @@ The implementation is native Windows Rust with eframe/egui:
 - `src/ui/theme.rs` holds the theme roles.
 - `src/ui/mixer/` paints the Mixer.
 - `src/ui/sounds.rs`, `src/ui/inspector.rs`, `src/ui/overview.rs`, and
-  `src/ui/commands.rs` hold the side panels, the song overview, and the command
-  list. `src/ui/room.rs` decides which panels fit.
+  `src/ui/commands.rs` hold the Sounds panel, Inspector, song overview, and
+  command list. `src/ui/room.rs` decides which panels fit.
 - `src/ui/dialog.rs` owns every floating shell and its lifecycle.
 - `src/ui/controls/` owns the rendering and interaction of reusable controls.
 - `src/ui/stretch.rs`, `src/ui/effects.rs`, and `src/ui/sample_editor.rs`

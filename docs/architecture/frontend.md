@@ -136,9 +136,9 @@ rail icon has no registered command.
 
 In each frame, `src/ui/room.rs` decides which of these show: the Sounds panel,
 the Inspector, and the board of the lower panel. The saved layout holds the
-panels that the user wants. The measured window shows which panels fit
-together. If two panels do not fit, the panel that the user opened last shows.
-`src/ui/room.rs` never changes the saved layout.
+panels that the user wants. The measured window height shows whether the Sounds
+panel and the board fit together. If they do not, the one that the user opened
+last shows. `src/ui/room.rs` never changes the saved layout.
 
 `src/ui/inspector.rs` draws the Inspector, and `src/ui/inspector/clip/` its clip
 pages. Its page follows the clip and track selection. Its track page keeps the

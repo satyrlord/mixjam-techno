@@ -124,14 +124,19 @@ To use the list:
 
 ## Sounds panel
 
-The Sounds panel shows the sample library as a list. At the top of the panel
-are the search, the library and category filters, the category chips, and the
-sort. Each row of the list shows the name, the category, the length in bars,
-and the waveform of a sound.
+The Sounds panel is below the score. It shows the sample library as columns of
+tiles. A wider window shows more columns. At the top of the panel are the
+search, the library and category filters, the sort, and the category chips.
+Each tile shows the name, the category, the length in bars, and the waveform
+of a sound.
 
-To open the Sounds panel, select the strip named SOUNDS beside the rail. You
-can also select the **Sounds** switch in the status bar. To fold the panel,
-select the chevron at its top.
+To open the Sounds panel, select the bar named SOUNDS below the score. You can
+also select the **Sounds** switch in the status bar. To fold the panel, select
+the chevron at the right of its top row.
+
+To change the height of the panel, drag its top edge. A taller panel shows
+more sounds in each column. To scroll the list, turn the mouse wheel over it
+or drag its scroll bar.
 
 To use a sound:
 
@@ -147,7 +152,8 @@ press Tab until an outline shows on the list. Then use these keys:
 | Key | Result |
 | --- | --- |
 | Up, Down | Selects the previous or the next sound. |
-| Page Up, Page Down | Moves one page of the list. |
+| Left, Right | Moves one column. |
+| Page Up, Page Down | Moves by the sounds that are in view. |
 | Home, End | Selects the first or the last sound. |
 | Enter | Places the selected sound at the playhead on the recording track. |
 | Space | Plays or pauses the song. |
@@ -157,9 +163,9 @@ The **Sort** list sorts the sounds in library order, by name, by length, by
 BPM, or by category. The arrow beside the list reverses the order: for
 example, longest first or fastest first.
 
-The application keeps these choices for the next session. If **Starting
-module** is Sounds, the application starts with the Sounds panel open and the
-lower panel folded.
+The sort stays until you close the application. If **Starting module** is
+Sounds, the application starts with the Sounds panel open and the lower panel
+folded.
 
 ## Inspector
 
@@ -183,9 +189,9 @@ You can undo all changes that you make in the Inspector. To fold the Inspector
 to a strip, select the chevron at its top. You can also select the
 **Inspector** switch in the status bar.
 
-In a small window, the Sounds panel, the Inspector, and the lower panel share
-the space. The panel that you opened last shows, and the others fold until
-there is space for them.
+In a short window, the Sounds panel and the lower panel share the height. The
+one that you opened last shows, and the other folds until there is space for
+both.
 
 ## Song overview
 

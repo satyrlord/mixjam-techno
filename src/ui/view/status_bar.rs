@@ -806,7 +806,7 @@ const PANEL_SWITCHES: [(commands::Command, &str, &str); 5] = [
     (
         commands::Command::Sounds,
         "Sounds",
-        "Sounds panel beside the score, or its folded strip",
+        "Sounds panel below the score, or its folded bar",
     ),
     (
         commands::Command::Overview,

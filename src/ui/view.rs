@@ -362,7 +362,7 @@ impl MixJamApp {
         self.measure_room(ctx);
         self.side_rail(ctx);
         self.bottom(ctx);
-        self.sounds_side(ctx);
+        self.sounds_dock(ctx);
         self.inspector_side(ctx);
         egui::CentralPanel::default()
             .frame(

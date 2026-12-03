@@ -31,6 +31,88 @@ fn focused_sound_list_shows_its_focus_without_a_current_sound() {
 }
 
 #[test]
+fn focused_sound_list_shows_its_focus_when_the_current_sound_is_scrolled_out() {
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    with_more_sounds(&mut app);
+    app.open_sounds_panel();
+    let (order, _) = app.palette_view();
+    app.selection.sample = Some(app.session.library().samples[order[1]].id);
+    let name = app.session.library().samples[order[1]].name.clone();
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    focus_control(&ctx, &mut app, &output, "Sound list");
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let list = screen(&output).node("Sound list").rect();
+    let marked = |output: &egui::FullOutput| {
+        output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Rect(mark)
+                if mark.stroke.color == roles().accent
+                    && mark.stroke.width == 2.0
+                    && mark.rect == list)
+        })
+    };
+    assert!(has_control(&output, &name));
+    assert!(!marked(&output));
+    frame(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(list.center()),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, -900.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        egui::Modifiers::NONE,
+    );
+    for _ in 0..10 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(!has_control(&output, &name));
+    assert_eq!(focused_label(&output), Some("Sound list"));
+    assert!(marked(&output), "The focused list needs a visible outline.");
+}
+
+#[test]
+fn a_long_category_name_fits_in_the_compact_filter_menu() {
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    let mut sample = app.session.library().samples[0].clone();
+    sample.group_name = "Long category ".repeat(24);
+    let category = sample.group_name.clone();
+    app.session = Session::headless(
+        Arc::new(Library::fixture(vec![sample])),
+        app.session.project().clone(),
+    )
+    .unwrap();
+    app.open_sounds_panel();
+    let size = Vec2::new(960.0, 720.0);
+    let render =
+        |app: &mut MixJamApp, events| frame_at_size(&ctx, app, events, egui::Modifiers::NONE, size);
+    let output = render(&mut app, vec![]);
+    let target = accessible_node(&output, "Category filter").0;
+    render(
+        &mut app,
+        vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target,
+                data: None,
+            },
+        )],
+    );
+    render(&mut app, vec![]);
+    let output = render(&mut app, vec![]);
+    let option = screen(&output).node(&category).rect();
+    assert!(
+        Rect::from_min_size(Pos2::ZERO, size).contains_rect(option),
+        "{option:?}"
+    );
+}
+
+#[test]
 fn short_lists_show_whole_and_do_not_scroll() {
     type Setup = fn(&egui::Context, &mut MixJamApp);
     let sounds: Setup = |_, app| {
@@ -155,6 +237,63 @@ fn sound_list_keys_choose_sounds_and_enter_places_the_current_one() {
         clips + 1,
         "Enter places the current sound."
     );
+}
+
+#[test]
+fn left_and_right_move_the_current_sound_by_one_column() {
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    with_more_sounds(&mut app);
+    app.open_sounds_panel();
+    app.selection.sample = None;
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    focus_control(&ctx, &mut app, &output, "Sound list");
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let press = |app: &mut MixJamApp, key: egui::Key| {
+        frame(
+            &ctx,
+            app,
+            vec![key_event(key, egui::Modifiers::NONE)],
+            egui::Modifiers::NONE,
+        );
+        frame(&ctx, app, vec![], egui::Modifiers::NONE)
+    };
+    let (order, _) = app.palette_view();
+    let at = |app: &MixJamApp| {
+        order
+            .iter()
+            .position(|&index| {
+                Some(app.session.library().samples[index].id) == app.selection.sample
+            })
+            .unwrap()
+    };
+    press(&mut app, egui::Key::ArrowDown);
+    press(&mut app, egui::Key::ArrowLeft);
+    assert_eq!(at(&app), 0, "Left stays put in the first column.");
+    let output = press(&mut app, egui::Key::ArrowRight);
+    let rows = at(&app);
+    assert!(rows >= 2, "Right skips a whole column: {rows}");
+    // The tile it reached heads the second column, beside the first tile.
+    let name = |row: usize| app.session.library().samples[order[row]].name.clone();
+    let first = screen(&output).node(&name(0)).rect();
+    let next = screen(&output).node(&name(rows)).rect();
+    assert_eq!(first.top(), next.top());
+    assert!(next.left() >= first.right());
+    press(&mut app, egui::Key::ArrowLeft);
+    assert_eq!(at(&app), 0);
+    // The last column scrolls into view.
+    press(&mut app, egui::Key::End);
+    let output = press(&mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        at(&app),
+        order.len() - 1,
+        "Right stays put in the last column."
+    );
+    let list = screen(&output).node("Sound list").rect();
+    let last = screen(&output)
+        .node(&app.session.library().samples[order[order.len() - 1]].name)
+        .rect();
+    assert!(list.expand(1.0).contains_rect(last), "{list:?} {last:?}");
 }
 
 #[test]

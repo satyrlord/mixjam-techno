@@ -1,20 +1,28 @@
-//! The Sounds panel at the left of the score: the library's sounds as a list
+//! The Sounds panel below the score: the library's sounds as columns of tiles
 //! with waveform thumbnails, their search, filters, category chips, and sort,
 //! and the sound actions.
 use super::*;
 use mixjam_techno::application::PeakState;
 
-/// The open panel's width, and the folded strip's.
-pub(super) const SOUNDS_PANEL_WIDTH: f32 = 250.0;
-pub(super) const SOUNDS_STRIP_WIDTH: f32 = 28.0;
-/// One sound row and the gap below it.
+/// The panel's egui id; the open panel's height goes by it.
+pub(super) const SOUNDS_PANEL_ID: &str = "sounds-panel";
+/// The open panel's height until it is resized: four rows of tiles.
+const SOUNDS_DEFAULT_HEIGHT: f32 = 288.0;
+/// The folded bar's height.
+const SOUNDS_STRIP_HEIGHT: f32 = 28.0;
+/// One sound tile, and the gaps to the tiles below it and beside it.
+const TILE_WIDTH: f32 = 200.0;
 const ROW_HEIGHT: f32 = 44.0;
 const ROW_GAP: f32 = 4.0;
-/// The waveform thumbnail at a row's right end.
-const THUMBNAIL: Vec2 = Vec2::new(84.0, 30.0);
-/// Below this panel height the category chips share one scrolling row, so
-/// the list keeps room.
-const WRAPPED_CHIPS_HEIGHT: f32 = 440.0;
+const ROW_PITCH: f32 = ROW_HEIGHT + ROW_GAP;
+const COLUMN_PITCH: f32 = TILE_WIDTH + ROW_GAP;
+/// The room below the tiles for the scroll bar that floats over the list.
+const BAR_ROOM: f32 = 8.0;
+/// The waveform thumbnail at a tile's right end.
+const THUMBNAIL: Vec2 = Vec2::new(68.0, 30.0);
+/// The width of each menu in the header, and the search field's limits.
+const MENU_WIDTH: f32 = 108.0;
+const SEARCH_WIDTH: std::ops::RangeInclusive<f32> = 100.0..=320.0;
 /// The quietest peak a thumbnail scales up to full height; quieter sounds
 /// stay small rather than show their noise floor.
 const THUMBNAIL_FLOOR: f32 = 0.05;
@@ -29,10 +37,27 @@ pub(super) struct SoundsPanel {
     pub(super) descending: bool,
     pub(super) search: String,
     pub(super) cache: Option<PaletteCache>,
-    /// The list's scroll offset and viewport height in the last frame.
-    list_view: Option<(f32, f32)>,
-    /// The sound whose row the list scrolls into view in the next frame.
+    /// The list as it showed in the last frame.
+    list_view: Option<ListView>,
+    /// The sound whose tile the list scrolls into view in the next frame.
     reveal: Option<u32>,
+    /// The height that the divider was last dragged to.
+    height: Option<f32>,
+}
+
+/// The list's horizontal scroll offset, viewport width, and tiles per column.
+#[derive(Clone, Copy)]
+struct ListView {
+    offset: f32,
+    width: f32,
+    rows: usize,
+}
+
+impl ListView {
+    fn contains_tile(self, index: usize) -> bool {
+        let left = (index / self.rows) as f32 * COLUMN_PITCH - self.offset;
+        left < self.width && left + TILE_WIDTH > 0.0
+    }
 }
 
 impl MixJamApp {
@@ -42,8 +67,8 @@ impl MixJamApp {
         self.panels.room.sounds
     }
 
-    /// Open the Sounds panel. In a small window the Inspector or the lower
-    /// panel's board folds to make room.
+    /// Open the Sounds panel. In a small window the lower panel's board folds
+    /// to make room.
     pub(super) fn open_sounds_panel(&mut self) {
         self.set_layout(|layout| {
             layout.sounds = true;
@@ -52,67 +77,96 @@ impl MixJamApp {
         self.claim(super::room::Panel::Sounds);
     }
 
-    /// The Sounds panel at the left, or its folded strip. A maximised score
+    /// The Sounds panel below the score, or its folded bar. A maximised score
     /// hides both.
-    pub(super) fn sounds_side(&mut self, ctx: &egui::Context) {
+    pub(super) fn sounds_dock(&mut self, ctx: &egui::Context) {
         if self.session.layout().maximised {
             return;
         }
         if !self.sounds_panel_open() {
-            egui::SidePanel::left("sounds-folded")
-                .exact_width(SOUNDS_STRIP_WIDTH)
-                .resizable(false)
-                .frame(egui::Frame::new().fill(roles().panel))
-                .show(ctx, |ui| {
-                    if panel_strip(
-                        ui,
-                        "Show the Sounds panel",
-                        "SOUNDS",
-                        1.0,
-                        "Show the Sounds panel. In a small window the Inspector or the lower \
-                         panel's board folds to make room.",
-                    )
-                    .clicked()
-                    {
-                        self.open_sounds_panel();
-                    }
-                });
+            if self.sounds_bar_fits() {
+                self.sounds_folded(ctx);
+            }
             return;
         }
-        egui::SidePanel::left("sounds-panel")
-            .exact_width(SOUNDS_PANEL_WIDTH)
-            .resizable(false)
+        let id = egui::Id::new(SOUNDS_PANEL_ID);
+        let tallest = (ctx.available_rect().height() - super::room::SCORE_MIN_HEIGHT)
+            .max(super::room::SOUNDS_MIN_HEIGHT);
+        // egui keeps a panel's last height. Drop it, so that a height that the
+        // lower panel squeezed comes back when the board folds.
+        ctx.data_mut(|data| data.remove::<egui::containers::panel::PanelState>(id));
+        let panel = egui::TopBottomPanel::bottom(id)
+            .default_height(self.sounds.height.unwrap_or(SOUNDS_DEFAULT_HEIGHT))
+            .height_range(super::room::SOUNDS_MIN_HEIGHT..=tallest)
+            .resizable(true)
             .frame(
                 egui::Frame::new()
                     .fill(roles().panel)
-                    .inner_margin(egui::Margin::symmetric(12, 10)),
+                    .inner_margin(egui::Margin::symmetric(12, 8)),
             )
-            .show(ctx, |ui| self.sounds_panel(ui));
+            .show(ctx, |ui| {
+                ui.set_min_height(ui.available_height());
+                self.sounds_panel(ui);
+            });
+        if ctx
+            .read_response(id.with("__resize"))
+            .is_some_and(|edge| edge.dragged())
+        {
+            self.sounds.height = Some(panel.response.rect.height());
+        }
+        Self::paint_panel_grip(ctx, id, panel.response.rect, "Sounds panel height");
+    }
+
+    /// Whether the folded bar leaves the score its room above the board. If it
+    /// does not, the status bar's Sounds switch still opens the panel.
+    fn sounds_bar_fits(&self) -> bool {
+        let space = self.panels.space;
+        !self.panels.room.boards
+            || space.height - space.board - SOUNDS_STRIP_HEIGHT >= super::room::SCORE_MIN_HEIGHT
+    }
+
+    fn sounds_folded(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::bottom("sounds-folded")
+            .exact_height(SOUNDS_STRIP_HEIGHT)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(roles().panel))
+            .show(ctx, |ui| {
+                if panel_bar(
+                    ui,
+                    "Show the Sounds panel",
+                    "SOUNDS",
+                    "Show the Sounds panel. In a small window the lower panel's board folds to \
+                     make room.",
+                )
+                .clicked()
+                {
+                    self.open_sounds_panel();
+                }
+            });
     }
 
     fn sounds_panel(&mut self, ui: &mut egui::Ui) {
         let (samples, groups) = self.palette_view();
         let total = self.session.library().samples.len();
-        let tall = ui.available_height() >= WRAPPED_CHIPS_HEIGHT;
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-        self.sounds_header(ui, samples.len(), total);
-        self.sounds_filters(ui, &groups, tall);
+        // The wheel scrolls the chips and the tiles sideways.
+        ui.style_mut().always_scroll_the_only_direction = true;
+        self.sounds_header(ui, samples.len(), total, &groups);
+        self.sounds_category_chips(ui);
         if samples.is_empty() {
             self.no_sounds(ui);
             return;
         }
-        let row_width = ui.available_width();
-        ui.spacing_mut().item_spacing = Vec2::new(0.0, ROW_GAP);
-        // The list is one Tab stop; rows stay pointer and assistive targets.
+        // The list is one Tab stop; tiles stay pointer and assistive targets.
         let list_id = ui.id().with("sound-list");
         let focused = ui.memory(|memory| memory.has_focus(list_id));
         if focused {
             self.handle_sound_list_keys(ui, list_id, &samples);
         }
-        self.sound_list_scroll(ui, list_id, &samples, focused, row_width);
+        self.sound_list_scroll(ui, list_id, &samples, focused);
     }
 
-    fn sounds_header(&mut self, ui: &mut egui::Ui, shown: usize, total: usize) {
+    fn sounds_header(&mut self, ui: &mut egui::Ui, shown: usize, total: usize, groups: &[String]) {
         ui.horizontal(|ui| {
             ui.set_height(26.0);
             // Painted in the heading face, not a label: the status bar's switch
@@ -124,12 +178,11 @@ impl MixJamApp {
             );
             let (rect, _) = ui.allocate_exact_size(title.size(), Sense::hover());
             ui.painter().galley(rect.min, title, roles().text);
-            let fold_reserve = 30.0;
-            let count_max = (ui.available_width() - fold_reserve).max(40.0);
             ui.allocate_ui_with_layout(
-                Vec2::new(count_max, 26.0),
+                Vec2::new(86.0, 26.0),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
+                    ui.set_min_width(86.0);
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new(format!("{shown} of {total}"))
@@ -140,42 +193,32 @@ impl MixJamApp {
                     );
                 },
             );
+            // The search takes what the menus and the two buttons leave.
+            let gap = ui.spacing().item_spacing.x;
+            let menus = 3.0 * (MENU_WIDTH + 2.0 * ui.spacing().button_padding.x + gap);
+            let search = (ui.available_width() - menus - 2.0 * (24.0 + gap) - 12.0)
+                .clamp(*SEARCH_WIDTH.start(), *SEARCH_WIDTH.end());
+            self.sound_search(ui, search);
+            self.library_filter(ui, MENU_WIDTH);
+            self.category_filter(ui, MENU_WIDTH, groups);
+            self.sort_order(ui, MENU_WIDTH);
+            self.sort_direction(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if fold_button(ui, "Fold the Sounds panel", -1.0).clicked() {
+                if fold_button(ui, "Fold the Sounds panel", Vec2::DOWN).clicked() {
                     self.set_layout(|layout| layout.sounds = false);
                 }
             });
         });
     }
 
-    fn sounds_filters(&mut self, ui: &mut egui::Ui, groups: &[String], tall: bool) {
-        let width = ui.available_width();
-        self.sound_search(ui, width);
-        ui.horizontal(|ui| {
-            let half = (width - ui.spacing().item_spacing.x) / 2.0;
-            self.library_filter(ui, half - 18.0);
-            self.category_filter(ui, half - 18.0, groups);
-        });
-        self.sounds_category_chips(ui, tall);
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Sort").size(12.0).color(roles().muted));
-            self.sort_order(ui, 120.0);
-            self.sort_direction(ui);
-        });
-        ui.add_space(2.0);
-    }
-
-    fn sounds_category_chips(&mut self, ui: &mut egui::Ui, tall: bool) {
+    /// The category chips in one row, which scrolls in a narrow window.
+    fn sounds_category_chips(&mut self, ui: &mut egui::Ui) {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-            if tall {
-                ui.horizontal_wrapped(|ui| self.paint_category_chips(ui));
-            } else {
-                egui::ScrollArea::horizontal()
-                    .id_salt("sounds-panel-categories")
-                    .show(ui, |ui| ui.horizontal(|ui| self.paint_category_chips(ui)));
-                name_scroll_area(ui, "sounds-panel-categories", "Categories");
-            }
+            egui::ScrollArea::horizontal()
+                .id_salt("sounds-panel-categories")
+                .show(ui, |ui| ui.horizontal(|ui| self.paint_category_chips(ui)));
+            name_scroll_area(ui, "sounds-panel-categories", "Categories");
         });
     }
 
@@ -202,12 +245,13 @@ impl MixJamApp {
 
     fn handle_sound_list_keys(&mut self, ui: &egui::Ui, list_id: egui::Id, samples: &[usize]) {
         controls::keep_transport_key(ui.ctx(), list_id);
-        let page = self.sounds.list_view.map_or(1, |(_, height)| {
-            ((height / (ROW_HEIGHT + ROW_GAP)).floor() as usize).max(1)
+        let (rows, page) = self.sounds.list_view.map_or((1, 1), |view| {
+            let columns = ((view.width / COLUMN_PITCH).floor() as usize).max(1);
+            (view.rows, columns * view.rows)
         });
         let current = self.sample_row_index(samples, self.selection.sample);
-        if let Some(row) = list_keys(ui, list_id, current, samples.len(), page) {
-            let id = self.session.library().samples[samples[row]].id;
+        if let Some(index) = list_keys(ui, list_id, current, samples.len(), rows, page) {
+            let id = self.session.library().samples[samples[index]].id;
             self.selection.sample = Some(id);
             self.sounds.reveal = Some(id);
         }
@@ -222,8 +266,8 @@ impl MixJamApp {
         }
     }
 
-    fn configured_sound_scroll(&mut self, samples: &[usize]) -> egui::ScrollArea {
-        let mut scroll = egui::ScrollArea::vertical()
+    fn configured_sound_scroll(&mut self, samples: &[usize], rows: usize) -> egui::ScrollArea {
+        let mut scroll = egui::ScrollArea::horizontal()
             .id_salt("sounds-panel-list")
             .scroll_source(egui::scroll_area::ScrollSource {
                 drag: false,
@@ -231,37 +275,63 @@ impl MixJamApp {
             })
             .auto_shrink(false);
         let reveal = self.sounds.reveal.take();
-        if let Some(row) = self.sample_row_index(samples, reveal)
-            && let Some((offset, height)) = self.sounds.list_view
+        if let Some(index) = self.sample_row_index(samples, reveal)
+            && let Some(view) = self.sounds.list_view
         {
-            let top = row as f32 * (ROW_HEIGHT + ROW_GAP);
-            let bottom = top + ROW_HEIGHT;
-            if top < offset {
-                scroll = scroll.vertical_scroll_offset(top);
-            } else if bottom > offset + height {
-                scroll = scroll.vertical_scroll_offset((bottom - height).max(0.0));
+            let left = (index / rows) as f32 * COLUMN_PITCH;
+            let right = left + TILE_WIDTH;
+            if left < view.offset {
+                scroll = scroll.horizontal_scroll_offset(left);
+            } else if right > view.offset + view.width {
+                scroll = scroll.horizontal_scroll_offset((right - view.width).max(0.0));
             }
         }
         scroll
     }
 
+    /// The tiles, down each column and then to the right. Only the columns on
+    /// screen are laid out.
     fn sound_list_scroll(
         &mut self,
         ui: &mut egui::Ui,
         list_id: egui::Id,
         samples: &[usize],
         focused: bool,
-        row_width: f32,
     ) {
-        let scroll = self.configured_sound_scroll(samples);
-        let output = scroll.show_rows(ui, ROW_HEIGHT, samples.len(), |ui, rows| {
-            for row in rows {
-                self.paint_sound_list_row(ui, list_id, samples[row], focused, row_width);
+        let rows =
+            (((ui.available_height() - BAR_ROOM + ROW_GAP) / ROW_PITCH).floor() as usize).max(1);
+        let columns = samples.len().div_ceil(rows);
+        let scroll = self.configured_sound_scroll(samples, rows);
+        let output = scroll.show_viewport(ui, |ui, viewport| {
+            ui.set_width(columns as f32 * COLUMN_PITCH - ROW_GAP);
+            ui.set_height(rows as f32 * ROW_PITCH - ROW_GAP);
+            let origin = ui.max_rect().min;
+            let first = (viewport.min.x / COLUMN_PITCH).floor().max(0.0) as usize;
+            let end = ((viewport.max.x / COLUMN_PITCH).ceil().max(0.0) as usize).min(columns);
+            let on_screen = samples.iter().enumerate().take(end * rows);
+            for (index, &sample) in on_screen.skip(first * rows) {
+                let at = origin
+                    + Vec2::new(
+                        (index / rows) as f32 * COLUMN_PITCH,
+                        (index % rows) as f32 * ROW_PITCH,
+                    );
+                let tile = egui::UiBuilder::new()
+                    .id_salt(sample)
+                    .max_rect(Rect::from_min_size(at, Vec2::new(TILE_WIDTH, ROW_HEIGHT)));
+                ui.scope_builder(tile, |ui| {
+                    self.paint_sound_list_row(ui, list_id, sample, focused);
+                });
             }
+            viewport.min.x
         });
         name_scroll_area(ui, "sounds-panel-list", "Sound list");
-        self.sounds.list_view = Some((output.state.offset.y, output.inner_rect.height()));
-        self.sound_list_semantics(ui, list_id, output.inner_rect, samples);
+        let view = ListView {
+            offset: output.inner,
+            width: output.inner_rect.width(),
+            rows,
+        };
+        self.sounds.list_view = Some(view);
+        self.sound_list_semantics(ui, list_id, output.inner_rect, samples, view);
     }
 
     fn paint_sound_list_row(
@@ -270,9 +340,8 @@ impl MixJamApp {
         list_id: egui::Id,
         sample_index: usize,
         focused: bool,
-        row_width: f32,
     ) {
-        let (id, response) = self.render_sound_row(ui, sample_index, focused, row_width);
+        let (id, response) = self.render_sound_row(ui, sample_index, focused);
         let requested = ui.input(|input| {
             input.has_accesskit_action_request(response.id, egui::accesskit::Action::Focus)
         });
@@ -289,7 +358,6 @@ impl MixJamApp {
         ui: &mut egui::Ui,
         sample_index: usize,
         focused: bool,
-        row_width: f32,
     ) -> (u32, Response) {
         let sample = &self.session.library().samples[sample_index];
         let product = self.sample_product(sample.id);
@@ -297,7 +365,7 @@ impl MixJamApp {
         let selected = self.selection.sample == Some(sample.id);
         let response = ui
             .push_id(("sound-row", sample.id), |ui| {
-                sound_row(ui, sample, product, &peaks, selected, row_width)
+                sound_row(ui, sample, product, &peaks, selected, TILE_WIDTH)
             })
             .inner;
         if focused && selected {
@@ -320,14 +388,13 @@ impl MixJamApp {
         list_id: egui::Id,
         rect: Rect,
         samples: &[usize],
+        view: ListView,
     ) {
         let list = ui.interact(rect, list_id, Sense::FOCUSABLE);
         // Only focus and accessibility need the selection's row in this filtered list.
-        let current = std::cell::LazyCell::new(|| {
-            self.sample_row_index(samples, self.selection.sample)
-                .map(|row| self.session.library().samples[samples[row]].name.as_str())
-        });
-        if list.has_focus() && current.is_none() {
+        let current =
+            std::cell::LazyCell::new(|| self.sample_row_index(samples, self.selection.sample));
+        if list.has_focus() && !current.is_some_and(|index| view.contains_tile(index)) {
             ui.painter().rect_stroke(
                 rect,
                 roles().corner(5.0),
@@ -338,11 +405,11 @@ impl MixJamApp {
         list.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Sound list"));
         ui.ctx().accesskit_node_builder(list_id, |node| {
             node.set_description(
-                "Up and Down choose a sound, Page Up, Page Down, Home, and End move further, \
+                "The arrow keys choose a sound, Page Up, Page Down, Home, and End move further, \
                  and Enter places it at the playhead on the recording track.",
             );
-            if let Some(name) = *current {
-                node.set_value(name);
+            if let Some(index) = *current {
+                node.set_value(self.session.library().samples[samples[index]].name.as_str());
             }
         });
         if list.gained_focus() {
@@ -432,6 +499,8 @@ impl MixJamApp {
             .width(width)
             .truncate()
             .show_ui(ui, |ui| {
+                ui.set_max_width(ui.ctx().content_rect().width() * 0.5);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 ui.selectable_value(&mut self.sounds.group, None, "All sounds");
                 for name in groups {
                     ui.selectable_value(
@@ -487,55 +556,61 @@ impl MixJamApp {
     }
 }
 
-/// The focused sound list's keys: Up and Down move one row, Page Up and Page
-/// Down move `page` rows, and Home and End go to the ends. Without a current
-/// row, any of them starts at the first row. Returns the row to choose.
+/// The focused sound list's keys, over columns of `rows` tiles: Up and Down
+/// move one tile, Left and Right one column, Page Up and Page Down `page`
+/// tiles, and Home and End go to the ends. Without a current tile, any of them
+/// starts at the first except End, which chooses the last.
 fn list_keys(
     ui: &egui::Ui,
     id: egui::Id,
     current: Option<usize>,
     count: usize,
+    rows: usize,
     page: usize,
 ) -> Option<usize> {
     ui.memory_mut(|memory| {
         memory.set_focus_lock_filter(
             id,
             egui::EventFilter {
+                horizontal_arrows: true,
                 vertical_arrows: true,
                 ..Default::default()
             },
         )
     });
     let last = count.checked_sub(1)?;
+    use egui::Key;
+    let at = current.unwrap_or(0);
     let moves = [
-        (
-            egui::Key::ArrowUp,
-            current.map_or(0, |at| at.saturating_sub(1)),
-        ),
-        (
-            egui::Key::ArrowDown,
-            current.map_or(0, |at| (at + 1).min(last)),
-        ),
-        (
-            egui::Key::PageUp,
-            current.map_or(0, |at| at.saturating_sub(page)),
-        ),
-        (
-            egui::Key::PageDown,
-            current.map_or(0, |at| (at + page).min(last)),
-        ),
-        (egui::Key::Home, 0),
-        (egui::Key::End, last),
+        (Key::ArrowUp, at.saturating_sub(1)),
+        (Key::ArrowDown, (at + 1).min(last)),
+        (Key::ArrowLeft, at.checked_sub(rows).unwrap_or(at)),
+        (Key::ArrowRight, next_column(at, rows, last)),
+        (Key::PageUp, at.saturating_sub(page)),
+        (Key::PageDown, (at + page).min(last)),
+        (Key::Home, 0),
     ];
     ui.input_mut(|input| {
         let mut chosen = None;
-        for (key, row) in moves {
+        for (key, index) in moves {
             if input.consume_key(egui::Modifiers::NONE, key) {
-                chosen = Some(row);
+                chosen = Some(current.map_or(0, |_| index));
             }
+        }
+        if input.consume_key(egui::Modifiers::NONE, Key::End) {
+            chosen = Some(last);
         }
         chosen
     })
+}
+
+/// Keep the row when possible. A short final column ends at its last tile.
+fn next_column(at: usize, rows: usize, last: usize) -> usize {
+    if at / rows < last / rows {
+        (at + rows).min(last)
+    } else {
+        at
+    }
 }
 
 /// A category chip: a small square in the category's colour before its
@@ -695,9 +770,8 @@ fn paint_thumbnail(painter: &egui::Painter, rect: Rect, peaks: &PeakState, color
     painter.add(mesh);
 }
 
-/// A side panel's fold button: a chevron toward its edge (`direction` -1.0
-/// for the left edge, 1.0 for the right).
-pub(super) fn fold_button(ui: &mut egui::Ui, label: &str, direction: f32) -> Response {
+/// A panel's fold button: a chevron toward its edge (`direction`).
+pub(super) fn fold_button(ui: &mut egui::Ui, label: &str, direction: Vec2) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
     if response.hovered() || response.has_focus() {
         ui.painter()
@@ -718,6 +792,24 @@ pub(super) fn fold_button(ui: &mut egui::Ui, label: &str, direction: f32) -> Res
     response.hover_hint(label)
 }
 
+/// A folded bottom panel: a bar with an upward chevron and the panel's
+/// `title`. The whole bar opens it.
+fn panel_bar(ui: &mut egui::Ui, label: &str, title: &str, hint: &str) -> Response {
+    let (rect, response, color) = folded_panel_surface(ui, label);
+    chevron(
+        ui.painter(),
+        Pos2::new(rect.left() + 18.0, rect.center().y),
+        Vec2::UP,
+        color,
+    );
+    let galley = ui
+        .painter()
+        .layout_no_wrap(title.to_owned(), FontId::proportional(11.0), color);
+    let at = Pos2::new(rect.left() + 32.0, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(at, galley, color);
+    response.hover_hint(hint)
+}
+
 /// A folded side panel: a strip with a chevron toward the score (`direction`)
 /// and the panel's `title`, read top to bottom. The whole strip opens it.
 pub(super) fn panel_strip(
@@ -727,6 +819,25 @@ pub(super) fn panel_strip(
     direction: f32,
     hint: &str,
 ) -> Response {
+    let (rect, response, color) = folded_panel_surface(ui, label);
+    chevron(
+        ui.painter(),
+        Pos2::new(rect.center().x, rect.top() + 18.0),
+        Vec2::new(direction, 0.0),
+        color,
+    );
+    let galley = ui
+        .painter()
+        .layout_no_wrap(title.to_owned(), FontId::proportional(11.0), color);
+    // A quarter turn clockwise turns the galley's top edge to the right.
+    let at = Pos2::new(rect.center().x + galley.size().y / 2.0, rect.top() + 36.0);
+    ui.painter().add(
+        egui::epaint::TextShape::new(at, galley, color).with_angle(std::f32::consts::FRAC_PI_2),
+    );
+    response.hover_hint(hint)
+}
+
+fn folded_panel_surface(ui: &mut egui::Ui, label: &str) -> (Rect, Response, Color32) {
     let rect = ui.max_rect();
     let response = ui.allocate_rect(rect, Sense::click());
     if response.hovered() || response.has_focus() {
@@ -739,30 +850,16 @@ pub(super) fn panel_strip(
     } else {
         roles().muted
     };
-    chevron(
-        ui.painter(),
-        Pos2::new(rect.center().x, rect.top() + 18.0),
-        direction,
-        color,
-    );
-    let galley = ui
-        .painter()
-        .layout_no_wrap(title.to_owned(), FontId::proportional(11.0), color);
-    // A quarter turn clockwise turns the galley's top edge to the right.
-    let at = Pos2::new(rect.center().x + galley.size().y / 2.0, rect.top() + 36.0);
-    ui.painter().add(
-        egui::epaint::TextShape::new(at, galley, color).with_angle(std::f32::consts::FRAC_PI_2),
-    );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-    response.hover_hint(hint)
+    (rect, response, color)
 }
 
-/// A chevron centred on `at`, pointing right for a positive `direction` and
-/// left for a negative one.
-fn chevron(painter: &egui::Painter, at: Pos2, direction: f32, color: Color32) {
+/// A chevron centred on `at`, pointing along the unit vector `direction`.
+fn chevron(painter: &egui::Painter, at: Pos2, direction: Vec2, color: Color32) {
     let stroke = Stroke::new(1.5_f32, color);
-    let tip = at + Vec2::new(direction * 2.5, 0.0);
-    let back = tip - Vec2::new(direction * 5.0, 0.0);
-    painter.line_segment([back + Vec2::new(0.0, -5.0), tip], stroke);
-    painter.line_segment([back + Vec2::new(0.0, 5.0), tip], stroke);
+    let tip = at + direction * 2.5;
+    let back = tip - direction * 5.0;
+    let side = direction.rot90() * 5.0;
+    painter.line_segment([back - side, tip], stroke);
+    painter.line_segment([back + side, tip], stroke);
 }

@@ -141,7 +141,7 @@ const DESCRIPTIONS: &[(Command, &str)] = &[
         Command::Boards,
         "Show or fold Mixer, Mastering, FX returns and Step synth",
     ),
-    (Command::Sounds, "The sound list beside the score"),
+    (Command::Sounds, "The sound list below the score"),
     (
         Command::Overview,
         "The whole song in one strip above the score",

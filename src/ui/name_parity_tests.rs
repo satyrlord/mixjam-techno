@@ -21,6 +21,8 @@ const ALBUM_DATA: &[&str] = &["Open review: ", "Artist filter: ", "Genre filter:
 
 /// Approved renames: an old `role<TAB>name` line and the line that replaces it.
 const RENAMED: &[(&str, &str)] = &[
+    // The horizontal Sounds panel's sort menu stands without its caption.
+    ("label\tSort", "combo_box\tSort order"),
     // Effect Studio / Step Synth Upgrade Phase 1: 6-bay rack, non-destructive switches,
     // and tails.
     (
@@ -256,6 +258,12 @@ fn every_name() -> BTreeSet<String> {
         names(&context, &mut app, &mut found);
     }
     app.score_tools.return_lane = None;
+
+    // With the Sounds panel folded, the score has room for the open overview.
+    app.set_layout(|layout| layout.sounds = false);
+    names(&context, &mut app, &mut found);
+    app.set_layout(|layout| layout.sounds = true);
+    app.claim(room::Panel::Boards);
 
     for module in BottomModule::ALL {
         app.boards.module = module;

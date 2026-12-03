@@ -12,10 +12,11 @@ spans the space that the later panels share:
    [Tool rail](components-shell.md#tool-rail)).
 4. The lower panel, from the edge of the rail to the right edge of the window,
    when it is open.
-5. The Sounds panel after the rail, above the lower panel. It is 250 points
-   when open, or a 28-point strip that names it when folded (see
+5. The Sounds panel above the lower panel, from the edge of the rail to the
+   right edge of the window. It is 288 points high when first opened, or a
+   28-point bar that names it when folded (see
    [Sounds panel](components-shell.md#sounds-panel)).
-6. The Inspector at the right, above the lower panel: 280 points when open,
+6. The Inspector at the right, above the Sounds panel: 280 points when open,
    or a 28-point strip (see [Inspector](components-score.md#inspector)).
 7. The score in the remaining space, inside 18-point side margins and 14-point
    top and bottom margins. From the top, the score holds:
@@ -57,10 +58,11 @@ The board then scrolls. Mastering scrolls its chip strip below the pedals.
 When there is space, the maximum panel height leaves 290 points for the score
 toolbar, the ruler, and the lanes. At the minimum client height, the largest
 board minimum wins over that reserve. While the Sounds panel shows, the
-divider stops where the Sounds panel keeps its 330 points, unless the minimum
-of the board is larger. A 400-point Mixer panel gives the physical gain rail
-96 points. A short panel can reduce the rail to 68 points. The drag area
-extends 16 points past each end of the rail, to include the fader cap.
+divider also leaves the Sounds panel 184 points and the score 255 points,
+unless the minimum of the board is larger. A 400-point Mixer panel gives the
+physical gain rail 96 points. A short panel can reduce the rail to 68 points.
+The drag area extends 16 points past each end of the rail, to include the
+fader cap.
 
 The lower panel has 18-point side margins, 10 points above the top row, and
 6 points below its content. Each board starts 8 points under the top row, so

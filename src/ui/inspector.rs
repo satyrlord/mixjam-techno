@@ -108,8 +108,7 @@ impl MixJamApp {
                     "Show the Inspector",
                     "INSPECTOR",
                     -1.0,
-                    "Show the Inspector: the song, the selected track, or the selected clips. In \
-                     a narrow window the Sounds panel folds to make room.",
+                    "Show the Inspector: the song, the selected track, or the selected clips.",
                 )
                 .clicked()
                 {
@@ -131,7 +130,7 @@ impl MixJamApp {
             let (rect, _) = ui.allocate_exact_size(heading.size(), Sense::hover());
             ui.painter().galley(rect.min, heading, roles().text);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if fold_button(ui, "Fold the Inspector", 1.0).clicked() {
+                if fold_button(ui, "Fold the Inspector", Vec2::RIGHT).clicked() {
                     self.set_layout(|layout| layout.inspector = false);
                 }
             });

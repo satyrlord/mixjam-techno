@@ -17,7 +17,7 @@ If the score is narrower than 600 points, the heading and counts hide. Then
 every action stays within the score. If less than 700 points remain after the
 heading and counts, the row spacing tightens to 4 points. The side padding of
 its buttons tightens to 6 points. The menu keeps its accessible name. All
-actions stay on one row beside the Sounds panel, so the lane viewport keeps its
+actions stay on one row beside the Inspector, so the lane viewport keeps its
 height.
 
 The Automation menu lists Off and all 15 lanes in three groups, under small

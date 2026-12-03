@@ -181,13 +181,13 @@ The main window regions are flat in all themes, except the transport. See
 
 ### M4: Sounds panel
 
-- **Opens**: the SOUNDS strip beside the rail, or the Sounds switch.
+- **Opens**: the SOUNDS bar below the score, or the Sounds switch.
 - **Palette**: workspace roles.
-- **Holds**: the search, the library and category filters, the category
-  chips, the sort and its direction arrow, and the sound list. Each row has
-  the name, the category, the length, and the waveform. It also holds the
-  empty states (Open sample libraries, Clear filters), the sound tooltip, and
-  the folded 28-point strip.
+- **Holds**: the search, the library and category filters, the sort and its
+  direction arrow, the category chips, and the columns of sound tiles. Each
+  tile has the name, the category, the length, and the waveform. It also holds
+  the height divider, the empty states (Open sample libraries, Clear filters),
+  the sound tooltip, and the folded 28-point bar.
 - **Edge**: the Sample libraries window (U2). A sound that you drag onto the
   score belongs to M9 when it drops.
 - **Code**: `src/ui/sounds.rs`, `src/ui/palette.rs`.
@@ -897,7 +897,7 @@ apply to it.
 | Maximised score | M2, M4, M9, M11, B0 | `maximised` |
 | Lower panel folded | B0, M9 | `boards-folded` |
 | Rail with icons only | M2 | `rail-icons` |
-| Small window: panels share the room | M4, M11, B0 | `sounds-panel` at 960x720 |
+| Small window: panels share the room | M4, B0 | `sounds-panel` at 960x720 |
 | Missing audio | M9, T1, T2, T3, B4.1, U6 | `missing`, `missing-edit`, `missing-stretch`, `missing-effects`, `missing-step-synth`, `missing-details` |
 | Collapsed window | T1 to T6, U1 to U7, D2 to D7 | None |
 | Unapplied Options changes | U1.1 to U1.3 | `options-unapplied` |

@@ -583,7 +583,6 @@ fn capture_selection_and_panels(
             .collect(),
         _ => BTreeSet::new(),
     };
-    let inspector_capture = capture_view.starts_with("inspector");
     let selection = selection::SelectionState {
         sample: selected_sample,
         clip: capture_clips.iter().next().copied(),
@@ -591,28 +590,13 @@ fn capture_selection_and_panels(
         track: (capture_view == "inspector-track").then_some(0),
         ..Default::default()
     };
-    let order = if inspector_capture {
-        [
-            room::Panel::Inspector,
-            room::Panel::Boards,
-            room::Panel::Sounds,
-        ]
-    } else if matches!(capture_view, "sounds-panel" | "sample-details") {
-        [
-            room::Panel::Sounds,
-            room::Panel::Boards,
-            room::Panel::Inspector,
-        ]
+    let latest = if matches!(capture_view, "sounds-panel" | "sample-details") {
+        room::Panel::Sounds
     } else {
-        [
-            room::Panel::Boards,
-            room::Panel::Sounds,
-            room::Panel::Inspector,
-        ]
+        room::Panel::Boards
     };
     let panels = room::Panels {
-        order,
-        inspector_opened: inspector_capture,
+        latest,
         ..Default::default()
     };
     (selection, panels)

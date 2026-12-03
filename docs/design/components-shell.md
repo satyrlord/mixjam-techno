@@ -108,22 +108,27 @@ actions.
 
 ## Sounds panel
 
-The Sounds panel lists the library beside the score. From the top, its
-250-point column holds:
+The Sounds panel lists the library below the score, from the tool rail to the
+right edge of the window. A wider window thus shows more sounds at once. From
+the top, it holds:
 
-1. The painted Sounds title, a muted count ("N of total"), and the fold
-   chevron.
-2. The search field across the full width.
-3. The library and category menus, side by side. The library menu shows all
-   its rows and does not scroll.
-4. The category chips.
-5. The sort menu with its direction arrow.
+1. One header row: the painted Sounds title, a muted count ("N of total"), the
+   search field, the library, category, and sort menus, the sort direction
+   arrow, and the fold chevron at the right. The search field takes the width
+   that is left, from 100 to 320 points. The library menu shows all its rows
+   and does not scroll. Long category names wrap in the category menu.
+2. The category chips, in one row.
+3. The sound list.
 
 Chips are 22 points high: a 6-point square in the category color before a
 12-point name. An unselected chip uses Panel fill, Muted text, and a Hover
-border. The chosen chip uses Hover fill, Text, and a Muted border. In a panel
-shorter than 440 points, the chips share one row that scrolls sideways. Then
-the list keeps its room. Otherwise the chips wrap.
+border. The chosen chip uses Hover fill, Text, and a Muted border. In a narrow
+window, the chip row scrolls sideways.
+
+Drag the top divider to change the height. A centered grip marks the divider.
+The panel is 288 points high when first opened, which holds four sounds in each
+column. It is never less than 184 points, and a drag leaves the score 255
+points. The panel keeps its height for the current session.
 
 The sort menu orders the filtered sounds by library order, name, length, BPM,
 or category. The arrow beside it reverses the sort direction and exposes the
@@ -131,16 +136,19 @@ current direction as an accessible value. Equal sort keys keep library order
 in either direction. Sort order and direction are view state for the current
 session.
 
-Each sound is a 44-point row with a 4-point gap and a 20% category tint. The
-whole row carries the tint, and there is no category dot. The row shows:
+Each sound is a 200 by 44-point tile with a 20% category tint and 4-point
+gaps. The tiles fill each column from the top, and the columns go from left to
+right. The panel height sets the number of tiles in a column. The list scrolls
+sideways, also with the mouse wheel. The whole tile carries the tint, and
+there is no category dot. The tile shows:
 
 - the name, on one line,
 - below it, the category and bar count at 90% Text. If space is short, only
   the bar count shows.
-- at the right, an 84 by 30-point waveform.
+- at the right, a 68 by 30-point waveform.
 
-Hover or selection uses the Tile hover fill. Selection or keyboard focus adds a
-one-point border in the category color. One tooltip groups these facts:
+Hover or selection uses the Tile hover fill. Selection adds a one-point border
+in the category color. One tooltip groups these facts:
 
 - the full name, product, category, and code,
 - sample IDs and source tempo,
@@ -153,19 +161,22 @@ Nominal bars and audio duration stay separate facts.
 The waveform shows the lowest and highest sample of the sound per point, in
 its category color. Its scale follows the peak of the sound. It sits over a
 center line in the category color at 45% opacity. If the waveform has no data
-yet, or the application cannot read the file, the row shows only the center
-line. The list draws only the rows on screen, and only those rows request
+yet, or the application cannot read the file, the tile shows only the center
+line. The list draws only the columns on screen, and only those tiles request
 waveforms.
 
 The list is one Tab stop. While it has focus, an Accent outline marks the
 current sound. If the list shows no current sound, the outline marks the list
-itself. Up and Down choose a sound, and Page Up, Page Down, Home, and
-End move further. Enter places the current sound on the recording track at
-the playhead. Delete removes the selected clips, as it does when no control
-has focus. A click selects a sound for placement. A double-click previews it.
-A drag carries the sound to a lane.
+itself. Up and Down move one sound, and Left and Right one column. Page Up and
+Page Down move by the sounds in view, and Home and End go to the ends. Enter
+places the current sound on the recording track at the playhead. Delete removes
+the selected clips, as it does when no control has focus. A click selects a
+sound for placement. A double-click previews it. A drag carries the sound to a
+lane.
 
 The panel is the only sound list of the library. If the Starting module is
 Sounds, the application starts with the panel open and the lower panel folded.
-The folded strip shows a chevron and SOUNDS, read top to bottom. A click
-anywhere on the strip opens the panel. A maximised score hides both.
+The folded panel is a 28-point bar with a chevron and SOUNDS. A click anywhere
+on the bar opens the panel. If a board leaves the score no room for the bar,
+the bar hides, and the Sounds switch of the status bar still opens the panel. A
+maximised score hides both.
