@@ -208,15 +208,15 @@ impl MixJamApp {
             return;
         }
         use commands::Command;
-        let save = if ctx.input(|i| i.modifiers.shift) {
-            Command::SaveAs
+        let (save, open) = if ctx.input(|i| i.modifiers.shift) {
+            (Command::SaveAs, Command::RecentFiles)
         } else {
-            Command::Save
+            (Command::Save, Command::Open)
         };
         for (key, command) in [
             (egui::Key::S, save),
             (egui::Key::N, Command::New),
-            (egui::Key::O, Command::Open),
+            (egui::Key::O, open),
             (egui::Key::A, Command::SelectAll),
             (egui::Key::D, Command::Duplicate),
         ] {

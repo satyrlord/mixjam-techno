@@ -11,6 +11,7 @@ use mixjam_techno::application::{automation::Lane, fx};
 pub(super) enum Command {
     New,
     Open,
+    RecentFiles,
     Save,
     SaveAs,
     Import,
@@ -45,7 +46,7 @@ pub(super) enum Command {
 }
 
 /// The rail's groups and their tools, top to bottom: Mix holds the boards,
-/// Sound the windows that make a new sample. Options and All
+/// Sound the windows that make a new sample. Recent files, Options and All
 /// commands lead the status bar.
 pub(super) const RAIL: [(&str, &[Command]); 6] = [
     (
@@ -89,6 +90,7 @@ pub(super) const PANELS: [Command; 5] = [
 const DESCRIPTIONS: &[(Command, &str)] = &[
     (Command::New, "Start an empty song"),
     (Command::Open, "Open a song file"),
+    (Command::RecentFiles, "Open one of the last ten songs"),
     (Command::Save, "Save this song"),
     (Command::SaveAs, "Save the song to a new file"),
     (Command::Import, "Bring in a WAV file as a sound"),
@@ -178,6 +180,13 @@ impl Command {
             .iter()
             .flat_map(|(_, tools)| tools.iter().copied())
             .collect();
+        // Recent files has its button in the status bar and is listed in the
+        // File group, after Open.
+        let after_open = all
+            .iter()
+            .position(|command| *command == Self::Open)
+            .map_or(all.len(), |at| at + 1);
+        all.insert(after_open, Self::RecentFiles);
         all.extend([
             Self::Options,
             Self::Help,
@@ -200,6 +209,7 @@ impl Command {
     const ICONS: &'static [(Self, RailIcon)] = &[
         (Self::New, RailIcon::New),
         (Self::Open, RailIcon::Open),
+        (Self::RecentFiles, RailIcon::Recent),
         (Self::Save, RailIcon::Save),
         (Self::SaveAs, RailIcon::SaveAs),
         (Self::Import, RailIcon::Import),
@@ -237,6 +247,7 @@ impl Command {
     const SHORTCUTS: &'static [(Self, &'static str)] = &[
         (Self::New, "Ctrl+N"),
         (Self::Open, "Ctrl+O"),
+        (Self::RecentFiles, "Ctrl+Shift+O"),
         (Self::Save, "Ctrl+S"),
         (Self::SaveAs, "Ctrl+Shift+S"),
         (Self::Visualizer, "F9"),
@@ -266,6 +277,7 @@ impl Command {
             return group;
         }
         match self {
+            Self::RecentFiles => "File",
             Self::Options | Self::Help => "Application",
             Self::PlayPause | Self::StepSynthListen => "Transport",
             Self::Undo | Self::Redo | Self::Duplicate | Self::SelectAll => "Edit",
@@ -369,6 +381,7 @@ impl MixJamApp {
         match command {
             Command::New => self.request_action(PendingAction::New, ctx),
             Command::Open => self.request_action(PendingAction::Open, ctx),
+            Command::RecentFiles => self.show_recent_files(ctx),
             Command::Save => self.save(false),
             Command::SaveAs => self.save(true),
             Command::Import => self.ask_path(FileRequest::ImportSound),

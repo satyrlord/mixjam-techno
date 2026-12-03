@@ -85,7 +85,7 @@ impl Session {
             return Ok(());
         }
         self.layout = layout;
-        if self.layout_saves {
+        if self.settings_loaded {
             crate::options::save_layout(&self.settings_root, layout)?;
         }
         Ok(())
@@ -93,7 +93,8 @@ impl Session {
 
     pub(super) fn load_options(&mut self) {
         self.layout = crate::options::load_layout(&self.settings_root);
-        self.layout_saves = true;
+        self.recent_files = crate::project_io::load_recent_files(&self.settings_root);
+        self.settings_loaded = true;
         let loaded = crate::options::load(&self.settings_root);
         self.options = loaded.values;
         self.options_error = loaded.error;

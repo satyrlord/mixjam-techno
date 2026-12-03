@@ -119,6 +119,7 @@ fewer.
 | [D4](#d4-sample-conflicts) | Sample conflicts | Blocking dialog |
 | [D5](#d5-import-sound) | Import sound | Blocking dialog |
 | [D6](#d6-choose-path) | Choose path | Blocking dialog |
+| [D7](#d7-recent-files) | Recent files | Blocking dialog |
 | [P1](#p1-clip-menu) | Clip menu | Popup |
 | [P2](#p2-section-menu-and-rename-field) | Section menu and rename field | Popup |
 | [P3](#p3-automation-menu) | Automation menu | Popup |
@@ -167,12 +168,12 @@ The main window regions are flat in all themes, except the transport. See
 
 - **Opens**: always shows.
 - **Palette**: workspace roles.
-- **Holds**: Options (the gear), All commands (the magnifier), the status
-  text with its clock mark and error count, the Sample conflicts and Import
-  details notices, the panel switches (Tools, Boards, Sounds, Inspector,
-  Overview), and the version link.
-- **Edge**: the message history (P4), Options (U1), and the command list
-  (D1).
+- **Holds**: Recent files (the clock with an arrow), Options (the gear), All
+  commands (the magnifier), the status text with its clock mark and error
+  count, the Sample conflicts and Import details notices, the panel switches
+  (Tools, Boards, Sounds, Inspector, Overview), and the version link.
+- **Edge**: the message history (P4), Options (U1), the command list (D1),
+  and Recent files (D7).
 - **Code**: `src/ui/view/status_bar.rs`.
 - **Spec**: [Status bar](design/components-commands-and-status.md#status-bar),
   [layout](design/layout.md#status-bar).
@@ -707,7 +708,7 @@ same as the matching U4 page.
 
 ## Blocking dialogs
 
-A blocking dialog stops input to the window behind it. D2 to D6 use the
+A blocking dialog stops input to the window behind it. D2 to D7 use the
 shared shell (S1). D1 has its own frame.
 
 ### D1: Command list
@@ -724,8 +725,8 @@ shared shell (S1). D1 has its own frame.
 
 ### D2: Save your changes?
 
-- **Opens**: New, Open, a dropped song file, or a close of the application
-  while the song has unsaved changes.
+- **Opens**: New, Open, a recent song, a dropped song file, or a close of the
+  application while the song has unsaved changes.
 - **Palette**: Utility.
 - **Holds**: the message, Save changes, Discard changes, and Cancel.
 - **Code**: `src/ui/modals.rs`, `src/ui/actions.rs`.
@@ -772,6 +773,19 @@ shared shell (S1). D1 has its own frame.
   path field, Confirm path, and Cancel.
 - **Code**: `src/ui/paths.rs`.
 - **Spec**: [Agent control](AGENT-CONTROL.md).
+- **Captures**: None.
+
+### D7: Recent files
+
+- **Opens**: the clock with an arrow in the status bar, Ctrl+Shift+O, or the
+  command list.
+- **Palette**: Utility.
+- **Holds**: one row for each of the last ten songs (file name over folder),
+  the disabled "File not found" row, the empty message, Clear list, and
+  Cancel.
+- **Code**: `src/ui/recent_files.rs`.
+- **Spec**: [Recent files list](design/components-commands-and-status.md#recent-files-list),
+  [guide](user-guide/interface.md#recent-files).
 - **Captures**: None.
 
 ## Popups and menus
@@ -885,7 +899,7 @@ apply to it.
 | Rail with icons only | M2 | `rail-icons` |
 | Small window: panels share the room | M4, M11, B0 | `sounds-panel` at 960x720 |
 | Missing audio | M9, T1, T2, T3, B4.1, U6 | `missing`, `missing-edit`, `missing-stretch`, `missing-effects`, `missing-step-synth`, `missing-details` |
-| Collapsed window | T1 to T6, U1 to U7, D2 to D6 | None |
+| Collapsed window | T1 to T6, U1 to U7, D2 to D7 | None |
 | Unapplied Options changes | U1.1 to U1.3 | `options-unapplied` |
 | Mastering board on bypass | B2, B1 Master strip | `master-bypass` |
 
@@ -901,12 +915,12 @@ capture all views.
 
 | ID | Part | Used by | Code | Spec |
 | --- | --- | --- | --- | --- |
-| S1 | Window shell: header, collapse, resize, focus, modal names | T1 to T6, U1 to U7, D2 to D6 | `src/ui/dialog.rs` | [Windows](design/layout.md#windows), [shared shell](design/components-boards.md#shared-shell-and-controls) |
+| S1 | Window shell: header, collapse, resize, focus, modal names | T1 to T6, U1 to U7, D2 to D7 | `src/ui/dialog.rs` | [Windows](design/layout.md#windows), [shared shell](design/components-boards.md#shared-shell-and-controls) |
 | S2 | Shared controls: buttons, header icons, rotaries, sliders, value fields, switches, footer status text | All screens | `src/ui/controls.rs`, `src/ui/controls/` | [shared controls](design/components-boards.md#shared-shell-and-controls) |
 | S3 | Studio hardware painters: panels, knobs, keys, faders, lamps, displays | M1, B1 to B4.2, T1 to T6.4, U7, V1 in Studio | `src/ui/hardware.rs`, `src/ui/hardware/` | [Overview](DESIGN.md#overview) |
 | S4 | Themes, materials, and grain | All screens | `src/ui/theme.rs`, `src/ui/grain.rs`, `src/ui/mixer/material.rs`, `src/ui/master/enclosure.rs` | [Themes](design/themes.md), [Colors](design/colors.md), [Typography](design/typography.md), [Elevation and shapes](design/elevation-and-shapes.md) |
 | S5 | Effect bays and response scopes | T3, B4.2 | `src/ui/effects_rack.rs` | [Effect Studio](design/components-tools.md#effect-studio) |
-| S6 | Brand mark and rail icons (prepared PNGs) | M1, M2 | `assets/` | [Visual assets](DEVELOPMENT.md#visual-assets) |
+| S6 | Brand mark and rail icons (prepared PNGs) | M1, M2, M3, B4.1, B4.2 | `assets/` | [Visual assets](DEVELOPMENT.md#visual-assets) |
 
 ## Outside the inventory
 

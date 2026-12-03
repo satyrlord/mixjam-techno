@@ -1,5 +1,5 @@
-//! The status bar at the foot of the window: Options and All commands, the
-//! notices, the status line, the panel switches, and the version.
+//! The status bar at the foot of the window: Recent files, Options and All
+//! commands, the notices, the status line, the panel switches, and the version.
 use super::*;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -29,8 +29,9 @@ const STATUS_TEXT: f32 = 12.0;
 /// Space between the panel switches and the version link.
 const STATUS_VERSION_GAP: f32 = 14.0;
 
-/// Space between Options and All commands and the status that follows.
-const STATUS_ICONS_GAP: f32 = 10.0;
+/// Space between the three icon buttons and the status that follows. The
+/// buttons touch, so the status keeps its room at the narrowest window.
+const STATUS_ICONS_GAP: f32 = 8.0;
 
 /// Space on each side of a notice's text.
 const NOTICE_PAD: f32 = 6.0;
@@ -125,7 +126,36 @@ struct Notices {
     reduced: bool,
 }
 
+type NoticeParts = Vec<(Notice, Vec<(String, Color32)>)>;
+
 impl Notices {
+    /// Shorten the notice chips first, then the idle hint if space is still tight.
+    fn fit(&self, ui: &egui::Ui, status: &str, room: f32) -> (NoticeParts, bool) {
+        let gap = ui.spacing().item_spacing.x;
+        let wanted = if !status.is_empty() && status != DEFAULT_STATUS {
+            text_width(ui, status).min(STATUS_MESSAGE_ROOM)
+        } else {
+            0.0
+        };
+        // The first level at which the notices and the message fit, or the
+        // shortest. The level's notices are laid out once.
+        let mut level = 0;
+        let (parts, shown_notices) = loop {
+            let parts = self.parts(level);
+            let width: f32 = parts
+                .iter()
+                .map(|(_, parts)| notice_width(ui, parts) + gap)
+                .sum();
+            if level == 3 || width + wanted <= room {
+                break (parts, width);
+            }
+            level += 1;
+        };
+        // The idle text takes its short form where the whole does not fit.
+        let short_idle = status == DEFAULT_STATUS && text_width(ui, status) > room - shown_notices;
+        (parts, short_idle)
+    }
+
     /// The text parts of each shown notice at `level`: 0 is the full form,
     /// and each level after it is shorter, so a message keeps its room.
     fn parts(&self, level: usize) -> Vec<(Notice, Vec<(String, Color32)>)> {
@@ -256,30 +286,10 @@ impl MixJamApp {
         let logged = !self.status_log.entries.is_empty();
         // The clock, or in its place the count of unread errors.
         let room = left.width()
-            - 2.0 * (28.0 + gap)
+            - 3.0 * 28.0
             - STATUS_ICONS_GAP
             - if logged { STATUS_MARK_WIDTH + gap } else { 0.0 };
-        let wanted = if !status.is_empty() && status != DEFAULT_STATUS {
-            text_width(ui, status).min(STATUS_MESSAGE_ROOM)
-        } else {
-            0.0
-        };
-        // The first level at which the notices and the message fit, or the
-        // shortest. The level's notices are laid out once.
-        let mut level = 0;
-        let (parts, shown_notices) = loop {
-            let parts = notices.parts(level);
-            let width: f32 = parts
-                .iter()
-                .map(|(_, parts)| notice_width(ui, parts) + gap)
-                .sum();
-            if level == 3 || width + wanted <= room {
-                break (parts, width);
-            }
-            level += 1;
-        };
-        // The idle text takes its short form where the whole does not fit.
-        let short_idle = status == DEFAULT_STATUS && text_width(ui, status) > room - shown_notices;
+        let (parts, short_idle) = notices.fit(ui, status, room);
 
         ui.scope_builder(
             egui::UiBuilder::new()
@@ -353,25 +363,36 @@ impl MixJamApp {
         }
     }
 
-    /// Options and All commands lead the bar, so the rail's whole height goes
-    /// to the tools.
+    /// Recent files, Options and All commands lead the bar, so the rail's
+    /// whole height goes to the tools.
     fn status_icons(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let icons = self.icons(ctx);
+        let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);
+        let art = |icon: RailIcon| {
+            let icons = &icons;
+            move |ui: &egui::Ui, centre: Pos2, color: Color32| {
+                if let Some(icons) = icons {
+                    icons.paint(ui, icon, centre, color);
+                }
+            }
+        };
+        if status_icon_button(
+            ui,
+            RailIcon::Recent.label(),
+            RailIcon::Recent.hint(),
+            None,
+            art(RailIcon::Recent),
+        )
+        .clicked()
+        {
+            self.run_command(commands::Command::RecentFiles, ctx);
+        }
         let options = status_icon_button(
             ui,
             RailIcon::Options.label(),
             RailIcon::Options.hint(),
             Some(self.options.is_some()),
-            |ui, centre, color| {
-                if let Some(icons) = &icons {
-                    ui.painter().image(
-                        icons.texture_id(RailIcon::Options),
-                        icons.icon_rect(ui.ctx(), centre),
-                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                        color,
-                    );
-                }
-            },
+            art(RailIcon::Options),
         );
         if options.clicked() {
             self.run_command(commands::Command::Options, ctx);
@@ -388,6 +409,7 @@ impl MixJamApp {
             self.commands = Some(commands::CommandList::default());
         }
         ui.add_space(STATUS_ICONS_GAP);
+        ui.spacing_mut().item_spacing.x = spacing;
     }
 
     /// The notices that the song and the options raise, each a chip that

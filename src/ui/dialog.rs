@@ -1010,6 +1010,7 @@ pub(super) fn modal<R>(
         "Sample conflicts" => Vec2::new(760.0, 520.0),
         "Choose path" => Vec2::new(700.0, 330.0),
         "Save your changes?" => Vec2::new(470.0, 160.0),
+        "Recent files" => Vec2::new(560.0, 520.0),
         _ => Vec2::new(470.0, 190.0),
     };
     let result = show_shell(

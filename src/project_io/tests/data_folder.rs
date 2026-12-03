@@ -2,7 +2,7 @@
 use super::*;
 use crate::test_folder::TestFolder;
 use crate::{engine::Project, library::Library};
-use std::fs;
+use std::{fs, path::PathBuf};
 
 #[test]
 fn a_headless_open_reuses_and_extends_the_scan_cache() {
@@ -201,4 +201,47 @@ fn oversized_folder_settings_do_not_replace_a_readable_list() {
     assert!(error.contains("size limit"), "{error}");
     assert_eq!(fs::read(&file).unwrap(), before);
     assert_eq!(load_wave_config_in(&settings), Ok(Some(expected)));
+}
+
+#[test]
+fn an_oversized_recent_files_record_is_empty() {
+    let root = TestFolder::new("mixjam-recent-files-size");
+    let settings = root.join("settings");
+    fs::create_dir_all(&settings).unwrap();
+    let mut record = serde_json::to_vec(&[root.join("song.mixjam")]).unwrap();
+    record.resize(1024 * 1024 + 1, b' ');
+    fs::write(settings.join("recent-files.json"), record).unwrap();
+
+    assert!(load_recent_files(&settings).is_empty());
+}
+
+#[test]
+fn recent_files_load_only_ten_unique_absolute_song_paths() {
+    let root = TestFolder::new("mixjam-recent-files-sanitize");
+    let settings = root.join("settings");
+    fs::create_dir_all(&settings).unwrap();
+    let mut entries = vec![
+        root.join("first.mix").to_path_buf(),
+        root.join("FIRST.MIX").to_path_buf(),
+        root.join("take.wav").to_path_buf(),
+        PathBuf::from("relative.mixjam"),
+    ];
+    entries.extend((0..12).map(|index| root.join(format!("song-{index}.mixjam"))));
+    fs::write(
+        settings.join("recent-files.json"),
+        serde_json::to_vec(&entries).unwrap(),
+    )
+    .unwrap();
+
+    let loaded = load_recent_files(&settings);
+    assert_eq!(loaded.len(), 10);
+    assert_eq!(loaded[0], root.join("first.mix"));
+    assert!(loaded.iter().all(|path| path.is_absolute()));
+    assert!(loaded.iter().all(|path| {
+        path.extension().is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("mix") || extension.eq_ignore_ascii_case("mixjam")
+        })
+    }));
+    assert_eq!(loaded[1], root.join("song-0.mixjam"));
+    assert_eq!(loaded[9], root.join("song-8.mixjam"));
 }

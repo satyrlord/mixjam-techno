@@ -200,6 +200,92 @@ pub fn save_song_folder(data_root: &Path, folder: &Path) -> Result<(), String> {
     crate::atomic_file::write(&data_root.join("song-folder.json"), &bytes)
 }
 
+/// The most songs that the recent files record keeps.
+pub const RECENT_FILES_LIMIT: usize = 10;
+const MAX_RECENT_FILES_BYTES: u64 = 1024 * 1024;
+const RECENT_FILES_LOCK: &str = "recent-files.lock";
+
+/// The songs opened or saved most recently, newest first. A missing, oversized, or
+/// unreadable record is an empty one.
+pub fn load_recent_files(data_root: &Path) -> Vec<PathBuf> {
+    let Ok(file) = fs::File::open(data_root.join("recent-files.json")) else {
+        return Vec::new();
+    };
+    let mut bytes = Vec::new();
+    // A settings file that exceeds the bound is not one, even when its first
+    // MiB happens to contain a complete JSON value.
+    if file
+        .take(MAX_RECENT_FILES_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() as u64 > MAX_RECENT_FILES_BYTES
+    {
+        return Vec::new();
+    }
+    let files: Vec<PathBuf> = serde_json::from_slice(&bytes).unwrap_or_default();
+    sanitize_recent_files(files)
+}
+
+fn sanitize_recent_files(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    files
+        .into_iter()
+        .filter(|path| is_recent_file_path(path))
+        .filter(|path| seen.insert(path.to_string_lossy().to_lowercase()))
+        .take(RECENT_FILES_LIMIT)
+        .collect()
+}
+
+pub(crate) fn is_recent_file_path(path: &Path) -> bool {
+    path.is_absolute()
+        && path.extension().is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("mixjam") || extension.eq_ignore_ascii_case("mix")
+        })
+}
+
+pub(crate) fn add_recent_file(files: &mut Vec<PathBuf>, path: PathBuf) {
+    let key = path.to_string_lossy().to_lowercase();
+    files.retain(|other| other.to_string_lossy().to_lowercase() != key);
+    files.insert(0, path);
+    files.truncate(RECENT_FILES_LIMIT);
+}
+
+/// Add a song to the shared MRU record while holding a cross-process lock.
+/// Returns the merged record so the session reflects updates from other windows.
+pub fn record_recent_file(data_root: &Path, path: &Path) -> Result<Vec<PathBuf>, String> {
+    if !is_recent_file_path(path) {
+        return Err("The recent file needs an absolute .mixjam or .mix path.".into());
+    }
+    let _lock = lock_recent_files(data_root)?;
+    let mut files = load_recent_files(data_root);
+    add_recent_file(&mut files, path.to_path_buf());
+    write_recent_files(data_root, &files)?;
+    Ok(files)
+}
+
+/// Clear the shared MRU record while holding a cross-process lock.
+pub fn clear_recent_files(data_root: &Path) -> Result<(), String> {
+    let _lock = lock_recent_files(data_root)?;
+    write_recent_files(data_root, &[])
+}
+
+fn lock_recent_files(data_root: &Path) -> Result<fs::File, String> {
+    fs::create_dir_all(data_root).map_err(|e| e.to_string())?;
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data_root.join(RECENT_FILES_LOCK))
+        .map_err(crate::atomic_file::error_text)?;
+    file.lock().map_err(crate::atomic_file::error_text)?;
+    Ok(file)
+}
+
+fn write_recent_files(data_root: &Path, files: &[PathBuf]) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(files).map_err(|e| e.to_string())?;
+    crate::atomic_file::write(&data_root.join("recent-files.json"), &bytes)
+}
+
 /// Whether the arrangement shows section bookmarks. They show until the user
 /// hides them; an unreadable setting shows them.
 pub fn load_section_bookmarks(data_root: &Path) -> bool {

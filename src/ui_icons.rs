@@ -57,10 +57,11 @@ pub(crate) enum RailIcon {
     AlbumReview,
     FxReturns,
     Visualizer,
+    Recent,
 }
 
 impl RailIcon {
-    pub(crate) const ALL: [Self; 22] = [
+    pub(crate) const ALL: [Self; 23] = [
         Self::Open,
         Self::Save,
         Self::SaveAs,
@@ -83,6 +84,7 @@ impl RailIcon {
         Self::AlbumReview,
         Self::FxReturns,
         Self::Visualizer,
+        Self::Recent,
     ];
 
     pub(crate) fn label(self) -> &'static str {
@@ -133,7 +135,7 @@ struct RailIconMeta {
     bytes: &'static [u8],
 }
 
-const RAIL_ICON_META: [RailIconMeta; 22] = [
+const RAIL_ICON_META: [RailIconMeta; 23] = [
     RailIconMeta {
         label: "Open",
         hint: "Open a song (Ctrl+O)",
@@ -244,6 +246,11 @@ const RAIL_ICON_META: [RailIconMeta; 22] = [
         hint: "Visualizer: open or close the Visualizer window (F9)",
         bytes: rail_png!("visualizer"),
     },
+    RailIconMeta {
+        label: "Recent files",
+        hint: "Recent files: open one of the last ten songs (Ctrl+Shift+O)",
+        bytes: rail_png!("recent"),
+    },
 ];
 
 pub(crate) struct RailIcons {
@@ -294,6 +301,22 @@ impl RailIcons {
 
     pub(crate) fn icon_rect(&self, ctx: &egui::Context, center: egui::Pos2) -> egui::Rect {
         pixel_rect(center, ICON_PIXELS, ctx.pixels_per_point())
+    }
+
+    /// Paint `icon` in `color`, centred on `center`.
+    pub(crate) fn paint(
+        &self,
+        ui: &egui::Ui,
+        icon: RailIcon,
+        center: egui::Pos2,
+        color: egui::Color32,
+    ) {
+        ui.painter().image(
+            self.texture_id(icon),
+            self.icon_rect(ui.ctx(), center),
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+            color,
+        );
     }
 
     pub(crate) fn brand_image(&self, ui: &mut egui::Ui) -> egui::Response {

@@ -88,8 +88,8 @@ Edit opens the Sample Editor, Stretch opens the Time Stretcher, and Effects
 opens Effect Studio. With names, each group has an uppercase 10-point muted
 heading with 0.6-point letter spacing. A heading has 12 points of space above
 it (4 above the first heading) and 6 points below it. With icons only,
-recessed separators divide the groups. The rail holds only the tools. Options
-and All commands start the status bar.
+recessed separators divide the groups. The rail holds only the tools. Recent
+files, Options, and All commands start the status bar.
 
 If the window is too short for every tool under its heading, the rail becomes
 compact. The names stay. The targets shrink to 68 by 34 points. The icon

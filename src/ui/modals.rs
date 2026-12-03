@@ -48,35 +48,38 @@ pub(super) struct SampleConflicts {
 impl MixJamApp {
     /// Pending file choices suspend their parent confirmation, even while collapsed.
     pub(super) fn blocking_modal(&self, ctx: &egui::Context) -> Option<&'static str> {
+        self.file_modal(ctx)
+            .or_else(|| {
+                (self.recent_files.is_some() && !dialog::is_collapsed(ctx, recent_files::TITLE))
+                    .then_some(recent_files::TITLE)
+            })
+            .or_else(|| self.commands.as_ref().map(|_| "All commands"))
+    }
+
+    pub(super) fn file_modal(&self, ctx: &egui::Context) -> Option<&'static str> {
+        let expanded = |identity| !dialog::is_collapsed(ctx, identity);
         if self.files.path_prompt.is_some() {
-            return if dialog::is_collapsed(ctx, "Choose path") {
-                self.commands.as_ref().map(|_| "All commands")
-            } else {
-                Some("Choose path")
-            };
+            expanded("Choose path").then_some("Choose path")
+        } else {
+            [
+                (self.files.pending_action.is_some(), "Save your changes?"),
+                (self.sample_conflicts_open(), "Sample conflicts"),
+                (self.sample_import.path.is_some(), "Import sound"),
+                (
+                    self.options
+                        .as_ref()
+                        .is_some_and(|draft| draft.confirm_discard),
+                    options::DISCARD,
+                ),
+            ]
+            .into_iter()
+            .find_map(|(open, title)| (open && expanded(title)).then_some(title))
         }
-        if self.files.pending_action.is_some() && !dialog::is_collapsed(ctx, "Save your changes?") {
-            return Some("Save your changes?");
-        }
-        if self.sample_conflicts_open() && !dialog::is_collapsed(ctx, "Sample conflicts") {
-            return Some("Sample conflicts");
-        }
-        if self.sample_import.path.is_some() && !dialog::is_collapsed(ctx, "Import sound") {
-            return Some("Import sound");
-        }
-        if self
-            .options
-            .as_ref()
-            .is_some_and(|draft| draft.confirm_discard)
-            && !dialog::is_collapsed(ctx, options::DISCARD)
-        {
-            return Some(options::DISCARD);
-        }
-        self.commands.as_ref().map(|_| "All commands")
     }
 
     pub(super) fn dialogs(&mut self, ctx: &egui::Context) {
         self.save_changes_dialog(ctx);
+        self.recent_files_dialog(ctx);
         self.help_windows(ctx);
     }
 

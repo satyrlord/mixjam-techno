@@ -34,6 +34,7 @@ impl Session {
         self.prepare_ahead();
         // Save replaces a song. An import or earlier JSON project asks for a new file.
         self.file = song.then(|| path.to_path_buf());
+        self.record_recent_file(path);
         Ok(())
     }
     pub fn save(&mut self, path: &Path) -> Result<(), String> {
@@ -63,6 +64,7 @@ impl Session {
         self.gesture = None;
         self.file = Some(path.to_path_buf());
         self.unsaved = false;
+        self.record_recent_file(path);
         Ok(())
     }
     /// A current prepared mix that meets the export quality requirements.

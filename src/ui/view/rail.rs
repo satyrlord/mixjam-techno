@@ -259,12 +259,7 @@ pub(in super::super) fn rail_tool(
     form: RailForm,
 ) -> Response {
     let response = rail_item(ui, form, active, icon.rail_name(), |ui, centre, color| {
-        ui.painter().image(
-            icons.texture_id(icon),
-            icons.icon_rect(ui.ctx(), centre),
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            color,
-        );
+        icons.paint(ui, icon, centre, color);
     });
     response.widget_info(|| {
         if icon.is_toggle() {

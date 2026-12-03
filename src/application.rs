@@ -110,6 +110,7 @@ mod edit;
 mod files;
 mod gesture;
 mod library;
+mod recent_files;
 mod recording;
 mod references;
 mod render_worker;
@@ -163,10 +164,13 @@ pub struct Session {
     options_error: Option<String>,
     options_invalid: bool,
     options_future: bool,
-    /// Which workspace panels are open; saved in `layout.json` once the
-    /// settings folder is loaded, so headless sessions never write it.
+    /// Which workspace panels are open; saved in `layout.json`.
     layout: crate::options::WorkspaceLayout,
-    layout_saves: bool,
+    /// The songs opened or saved most recently, newest first.
+    recent_files: Vec<PathBuf>,
+    /// Whether the settings folder is loaded. Headless sessions never write
+    /// the layout or the recent files record.
+    settings_loaded: bool,
     editor: Editor,
     player: Option<Player>,
     /// The prepared mix of the current revision. With audio output, each
@@ -241,7 +245,8 @@ impl Session {
             options_invalid: false,
             options_future: false,
             layout: crate::options::WorkspaceLayout::default(),
-            layout_saves: false,
+            recent_files: Vec::new(),
+            settings_loaded: false,
             editor: Editor::new(project),
             player: None,
             render: None,

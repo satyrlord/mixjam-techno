@@ -35,6 +35,7 @@ pub(super) const SHORTCUTS: &[Block] = &[
     Keys(&[
         ("New song", &["Ctrl+N"], ""),
         ("Open", &["Ctrl+O"], "MIX, MIXJAM, or JSON"),
+        ("Recent files", &["Ctrl+Shift+O"], "the last ten songs"),
         ("Save", &["Ctrl+S"], "MIXJAM"),
         ("Save as", &["Ctrl+Shift+S"], "a new file"),
         ("Undo", &["Ctrl+Z"], ""),

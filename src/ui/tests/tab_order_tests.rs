@@ -90,13 +90,13 @@ fn tab_walks_the_rail_top_to_bottom_and_reaches_the_panel_switches_last() {
         toolbar.as_slice(),
         "{order:?}"
     );
-    // The status bar leads with Options and All commands.
+    // The status bar leads with Recent files, Options and All commands.
     let options = order.iter().position(|name| name == "Options");
     assert!(
-        options.is_some()
+        options.is_some_and(|at| at > 0 && order[at - 1] == "Recent files")
             && order.get(options.unwrap() + 1).map(String::as_str) == Some("All commands")
             && options < order.iter().position(|name| name == "Tools"),
-        "Options and All commands lead the status bar: {order:?}"
+        "Recent files, Options and All commands lead the status bar: {order:?}"
     );
     let tools = order.iter().position(|name| name == "Tools");
     let boards = order.iter().position(|name| name == "Boards");
@@ -509,6 +509,11 @@ fn every_tab_stop_of_every_window_modal_and_menu_has_a_name() {
                     focused: false,
                 });
             }),
+        ),
+        (
+            "Recent files",
+            "Cancel",
+            Box::new(|ctx, app| app.show_recent_files(ctx)),
         ),
         (
             "All commands",

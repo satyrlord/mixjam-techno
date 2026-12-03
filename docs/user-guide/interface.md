@@ -80,6 +80,24 @@ button folds the panel.
 The **Boards** switch in the status bar also folds the lower panel. To open the
 panel again, select **Boards** again, or select a board in the rail.
 
+## Recent files
+
+To open a recent song, select the clock with an arrow at the
+left end of the status bar, or press **Ctrl+Shift+O**. The Recent files list
+shows the last ten MIXJAM and MIX songs that you opened or saved, the newest
+first.
+Each row shows the file name and its folder.
+
+Select a row to open the song. If the song that is open has unsaved changes,
+the application asks you to save them first.
+
+A row that shows **File not found** is not available. Its file was moved,
+renamed, or deleted, or its drive is not connected. **Clear list** empties the
+list. It does not delete files. To close the list, press Esc.
+
+A song goes into the list when you open it, save it, or save it with **Save
+As**.
+
 ## Command list
 
 To open the command list, press **Ctrl+K**. You can also select the magnifier
@@ -87,7 +105,7 @@ beside the Options gear at the left end of the status bar. The list holds all
 that the application can do:
 
 - The tools of the rail.
-- Options and Help.
+- Recent files, Options, and Help.
 - Playback, Undo, Redo, and the other edits.
 - Maximise.
 - The panel switches of the status bar.

@@ -160,11 +160,12 @@ fn check_rail_state(names: bool, size: Vec2) {
             "{label} sits in the top bar, not the rail ({state}): {rect:?}."
         );
     }
-    // Options and All commands lead the 30-point status bar, under the rail.
-    for label in ["Options", "All commands"] {
+    // Recent files, Options and All commands lead the 30-point status bar,
+    // under the rail.
+    for label in ["Recent files", "Options", "All commands"] {
         let rect = screen(&output).node(label).rect();
         assert!(
-            rect.top() >= size.y - 30.0 && rect.left() >= 18.0 && rect.right() <= 18.0 + 64.0,
+            rect.top() >= size.y - 30.0 && rect.left() >= 18.0 && rect.right() <= 18.0 + 84.0,
             "{label} leads the status bar ({state}): {rect:?}."
         );
     }

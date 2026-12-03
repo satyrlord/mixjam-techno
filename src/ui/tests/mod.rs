@@ -42,6 +42,7 @@ mod options_window_tests;
 mod overview_tests;
 mod panel_board_tests;
 mod rail_tests;
+mod recent_files_tests;
 mod sample_conflicts_tests;
 mod sample_editor_tests;
 mod sounds_tests;

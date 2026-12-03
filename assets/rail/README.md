@@ -4,7 +4,7 @@ These UI areas use the PNG files in this directory:
 
 - the left-hand tool rail
 - the header (recording destination, Undo, Redo, and Help)
-- the status bar (Options)
+- the status bar (Recent files and Options)
 - the Step synth board (Open, Save, Undo, and Redo)
 
 Each PNG is 96 by 96 pixels with a transparent background, antialiased edges,
@@ -50,6 +50,7 @@ the straight strokes on pixel boundaries of the 20-pixel display size.
 | `album-review` | Record with its tonearm, for Album Review |
 | `fx-returns` | Square-cornered loop that leaves a baseline and returns into it, the return to the mix |
 | `visualizer` | Four spectrum bars over a baseline |
+| `recent` | Clock whose rim runs back into an arrow, for Recent files |
 
 ## Update and check
 

@@ -2,6 +2,7 @@ use super::*;
 
 mod conflicts;
 mod preferences;
+mod recent_files;
 mod state;
 mod stretch;
 

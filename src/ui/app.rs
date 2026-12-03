@@ -86,6 +86,8 @@ pub struct MixJamApp {
     pub(super) sounds: sounds::SoundsPanel,
     /// The command list (Ctrl+K) while it is open.
     pub(super) commands: Option<commands::CommandList>,
+    /// The Recent files list while it is open.
+    pub(super) recent_files: Option<recent_files::RecentList>,
     /// The tool rail's icons, once loaded, or why they could not load.
     pub(super) rail_icons: Option<Result<Arc<RailIcons>, String>>,
     /// The Options window and its draft while it is open.
@@ -270,6 +272,7 @@ impl MixJamApp {
             step_synth,
             sounds: Default::default(),
             commands: (capture_view == "command-list").then(commands::CommandList::default),
+            recent_files: None,
             rail_icons: None,
             options: options_window,
             libraries: libraries::LibrariesState {

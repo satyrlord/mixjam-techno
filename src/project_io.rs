@@ -14,6 +14,9 @@ pub use data_folder::{
     reference_samples_root, save_library_config, save_scan_cache, save_song_folder,
     save_wave_config_in,
 };
+pub(crate) use data_folder::{
+    add_recent_file, clear_recent_files, is_recent_file_path, load_recent_files, record_recent_file,
+};
 pub use open::{detect_product, open, open_song, resolve};
 pub(crate) use retained::retain_manual_wave;
 #[cfg(test)]

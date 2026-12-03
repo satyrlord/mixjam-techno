@@ -38,15 +38,40 @@ workspace controls, arrangement requests, and song drops. A file or
 confirmation modal closes the command list before the list can take more
 input.
 
+## Recent files list
+
+Recent files is a blocking modal. The status bar button, Ctrl+Shift+O, and the
+command list open it. It lists the last ten MIXJAM and MIX songs that were
+opened or saved, newest first. A song is in the list once, whatever the case of
+its path. Open, Save, and Save As record a song. An export does not.
+
+Each row is a 38-point button: the file name in Text over the folder in Muted.
+A long line ends in an ellipsis, and the tooltip holds the whole path. The
+accessible name is the file name, "in", and the folder. The application checks
+the files once, when the list opens. A row whose file is gone is disabled and
+shows "File not found".
+
+A row closes the list and opens its song through the unsaved-changes flow of
+Open. Clear list empties the record and keeps the list open. Cancel, Esc, and
+the close button close the list. Without songs, the list says so, and Clear
+list is disabled.
+
+The record is `recent-files.json` beside `options.json`. A missing,
+oversized, or unreadable record is an empty list. Windows that share a settings
+folder merge their updates. If Clear list fails, the rows stay available for
+another attempt.
+
 ## Status bar
 
-The left end of the status bar holds Options and All commands. They are bare 28
-by 24-point buttons, 10 points before the status text. Their Muted icons
-brighten to Text under the pointer. Options is the gear PNG. While the window is
-open, its icon takes the accent. A second activation focuses the open window and
-keeps its draft. All commands draws a magnifier with the painter (no icon
-asset). The magnifier uses the 24-unit grid of the rail icons, with their 2-unit
-stroke.
+The left end of the status bar holds Recent files, Options, and All commands.
+They are bare 28 by 24-point buttons that touch each other, 8 points before the
+status text. Their Muted icons brighten to Text under the pointer. Recent files
+is the PNG of a clock whose rim runs back into an arrow. It opens the
+[Recent files list](#recent-files-list). Options is the gear PNG. While the
+window is open, its icon takes the accent. A second activation focuses the open
+window and keeps its draft. All commands draws a magnifier with the painter (no
+icon asset). The magnifier uses the 24-unit grid of the rail icons, with their
+2-unit stroke.
 
 The idle status is a usage hint in Muted: "Space plays the song. Drag a sound
 from the Sounds panel onto the score. Ctrl+K lists every command." While the

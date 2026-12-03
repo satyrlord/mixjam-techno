@@ -66,6 +66,8 @@ use palette::*;
 #[path = "ui/paths.rs"]
 mod paths;
 use paths::*;
+#[path = "ui/recent_files.rs"]
+mod recent_files;
 #[path = "ui/room.rs"]
 mod room;
 #[path = "ui/sample_editor.rs"]
