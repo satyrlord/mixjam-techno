@@ -42,9 +42,9 @@ pub mod eq {
 pub mod options {
     pub use crate::options::{
         AppOptions, DriveOversampling, LaneHeight, MeterDisplayRate, Oversampling,
-        PlaybackBufferTarget, SampleQuality, ScreenCorner, SongFolderMode, StartingModule, Theme,
-        VISUALIZER_PRESETS, VisualizerFrameRate, VisualizerMode, VisualizerOptions,
-        WorkspaceLayout,
+        PARTY_AUTO_ADVANCE_CHOICES, PlaybackBufferTarget, SampleQuality, ScreenCorner,
+        SongFolderMode, StartingModule, Theme, VISUALIZER_PRESETS, VisualizerFrameRate,
+        VisualizerMode, VisualizerOptions, WorkspaceLayout,
     };
     /// The message when the active options changed after a draft was taken.
     pub const STALE_DRAFT: &str =
@@ -123,7 +123,8 @@ mod transport;
 mod visualizer;
 mod wave_scan;
 pub use edit::{ClipSound, EditCommand, TrackSwitch};
-use files::Export;
+pub use files::LoadingState;
+use files::{Export, OpenJob};
 use gesture::{GESTURE_GAP, Gesture};
 pub use library::LibraryView;
 use render_worker::RenderWorker;
@@ -135,6 +136,19 @@ pub use visualizer::{
 };
 use wave_scan::WaveScan;
 pub use wave_scan::WaveScanStatus;
+
+#[derive(Clone, Copy)]
+struct SongBeatBounds {
+    song_end_bar: Option<f32>,
+    opening_fade_bars: f32,
+    closing_fade_bars: f32,
+}
+
+#[derive(Clone, Copy)]
+struct SongBeatBoundsCache {
+    token: (u64, u64),
+    bounds: SongBeatBounds,
+}
 
 /// Owns project history, sources, audio transport, rendering, recording, and persistence.
 /// No mutable project, catalog, device, or renderer is exposed to a frontend.
@@ -149,6 +163,12 @@ pub struct Session {
     pending_open: Option<(PathBuf, u64, u64)>,
     /// The deferred song, once opened, until a frontend reports it.
     opened_after_scan: Option<PathBuf>,
+    /// A song currently reading from disk on a worker thread.
+    open_job: Option<OpenJob>,
+    /// A song opened asynchronously, until a frontend resets views and announces it.
+    opened_song: Option<PathBuf>,
+    /// `(path, revision)` while a freshly opened song prepares audio until playable.
+    loading_audio_for: Option<(PathBuf, u64)>,
     /// A successful folder adoption, until the frontend resets its source selection.
     wave_folder_adopted: bool,
     export: Option<Export>,
@@ -182,6 +202,8 @@ pub struct Session {
     /// Waveform peaks of library sounds, filled by their own worker thread.
     peaks: std::cell::RefCell<crate::peaks::PeakStore>,
     revision: u64,
+    /// Bounds passed to the live Visualizer, keyed by project revision and editor generation.
+    beat_bounds_cache: Option<SongBeatBoundsCache>,
     requested_revision: Option<u64>,
     /// Whether each revision is prepared before Play asks for it.
     prepares_ahead: bool,
@@ -233,6 +255,9 @@ impl Session {
             catalog_rescan_needed: false,
             pending_open: None,
             opened_after_scan: None,
+            open_job: None,
+            opened_song: None,
+            loading_audio_for: None,
             wave_folder_adopted: false,
             export: None,
             stretch_job: None,
@@ -255,6 +280,7 @@ impl Session {
             render_worker: RenderWorker::new()?,
             peaks: Default::default(),
             revision: 0,
+            beat_bounds_cache: None,
             requested_revision: None,
             prepares_ahead: false,
             failed_revision: None,
@@ -351,6 +377,7 @@ impl Session {
         self.revision = self.revision.wrapping_add(1);
         self.render = None;
         self.render_dirty = true;
+        self.loading_audio_for = None;
     }
     fn changed(&mut self) {
         self.gesture = None;
@@ -418,7 +445,10 @@ impl Session {
     pub fn poll(&mut self) -> Option<u64> {
         self.poll_capture();
         self.poll_stretch();
-        let scan_delay = min_delay(self.poll_wave_scan(), self.poll_export());
+        let scan_delay = min_delay(
+            min_delay(self.poll_wave_scan(), self.poll_export()),
+            self.poll_open_job(),
+        );
         self.poll_render();
         let peaks_pending = self.peaks.get_mut().poll();
         self.prepare_ahead();
@@ -428,6 +458,7 @@ impl Session {
         self.report_priority_failure();
         let busy = self.render_worker.current_revision.is_some()
             || self.stretch_job.is_some()
+            || self.open_job.is_some()
             || peaks_pending;
         let playing = self.playing_mix() || self.is_previewing();
         poll_delay_ms(

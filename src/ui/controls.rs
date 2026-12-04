@@ -30,7 +30,7 @@ pub(super) use clip_fields::{
 };
 pub(super) use knobs::{DialSize, RotarySpec, rotary, wheel};
 pub(super) use readouts::{
-    disclosure, number, progress, radio, status_text, value_font, value_style,
+    disclosure, number, progress, radio, spinner, status_text, value_font, value_style,
 };
 pub(super) use sliders::{horizontal_slider_inset, slider, stepped_slider};
 pub(super) use surfaces::{

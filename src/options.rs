@@ -147,6 +147,13 @@ impl ScreenCorner {
 
 /// The shaders that Sample and Party modes can show.
 pub const VISUALIZER_PRESETS: usize = 31;
+/// Auto-advance timing choices shared by the Visualizer toolbar and Options page.
+pub const PARTY_AUTO_ADVANCE_CHOICES: [(Option<u32>, &str); 4] = [
+    (None, "Sections"),
+    (Some(8), "8 bars"),
+    (Some(16), "16 bars"),
+    (Some(32), "32 bars"),
+];
 
 /// The film grain's opacity when the options file does not give one.
 pub const DEFAULT_GRAIN_OPACITY: f32 = 0.35;
@@ -166,6 +173,9 @@ pub struct VisualizerOptions {
     #[serde(deserialize_with = "preset_in_range")]
     pub party_preset: usize,
     pub party_auto_advance: bool,
+    /// Saved Visualizer settings before Sections mode used a fixed cadence.
+    #[serde(default)]
+    pub party_auto_advance_sections: bool,
     pub party_auto_advance_bars: u32,
     pub frame_rate: VisualizerFrameRate,
     pub film_grain: bool,
@@ -199,6 +209,7 @@ impl Default for VisualizerOptions {
             reset_on_play: analyzer.reset_on_play,
             party_preset: 0,
             party_auto_advance: false,
+            party_auto_advance_sections: true,
             party_auto_advance_bars: 16,
             frame_rate: VisualizerFrameRate::Fps60,
             film_grain: false,
@@ -229,6 +240,7 @@ impl VisualizerOptions {
         Self {
             reset_on_play: page.reset_on_play,
             party_auto_advance: page.party_auto_advance,
+            party_auto_advance_sections: page.party_auto_advance_sections,
             party_auto_advance_bars: page.party_auto_advance_bars,
             frame_rate: page.frame_rate,
             film_grain: page.film_grain,
@@ -238,6 +250,26 @@ impl VisualizerOptions {
             fps_counter: page.fps_counter,
             fps_counter_corner: page.fps_counter_corner,
             ..self.clone()
+        }
+    }
+
+    /// Effective auto-advance cadence: `None` follows `.mixjam` sections (with
+    /// a 16-bar fallback), and `Some(bars)` uses a fixed bar grid.
+    pub fn party_auto_advance_cadence(&self) -> Option<u32> {
+        (!self.party_auto_advance_sections).then_some(self.party_auto_advance_bars)
+    }
+
+    /// Update the auto-advance cadence from a single UI selector choice.
+    pub fn set_party_auto_advance_cadence(&mut self, cadence: Option<u32>) {
+        match cadence {
+            None => {
+                self.party_auto_advance_sections = true;
+                self.party_auto_advance_bars = 16;
+            }
+            Some(bars) => {
+                self.party_auto_advance_sections = false;
+                self.party_auto_advance_bars = bars;
+            }
         }
     }
 
@@ -793,6 +825,7 @@ mod tests {
                 reset_on_play: false,
                 party_preset: 3,
                 party_auto_advance: true,
+                party_auto_advance_sections: false,
                 party_auto_advance_bars: 32,
                 frame_rate: VisualizerFrameRate::Fps30,
                 film_grain: true,
@@ -810,6 +843,10 @@ mod tests {
         assert_eq!(reloaded.values, custom);
 
         let mut legacy_val = serde_json::to_value(&custom).unwrap();
+        legacy_val["visualizer"]
+            .as_object_mut()
+            .unwrap()
+            .remove("partyAutoAdvanceSections");
         legacy_val["visualizer"]["samplePreset"] = serde_json::json!(7);
         fs::write(
             root.join("options.json"),

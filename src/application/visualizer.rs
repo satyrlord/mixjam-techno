@@ -60,6 +60,9 @@ pub struct LiveBeatClock {
     frames_per_tick: f64,
     bpm: f64,
     sections: Arc<[Section]>,
+    song_end_bar: Option<f32>,
+    opening_fade_bars: f32,
+    closing_fade_bars: f32,
     /// The device's clock, which places the sound in the device's queue.
     flight: Option<Arc<Flight>>,
     /// The analyzer's features, stamped with the ring frames of their sound.
@@ -91,7 +94,11 @@ impl LiveBeatClock {
             .map_or(self.fallback_tick, |frame| {
                 (frame as f64 / self.frames_per_tick) as u32
             });
-        BeatClock::from_tick(tick, self.bpm, &self.sections)
+        BeatClock::from_tick(tick, self.bpm, &self.sections).with_song_bounds(
+            self.song_end_bar,
+            self.opening_fade_bars,
+            self.closing_fade_bars,
+        )
     }
 
     /// The song as the device plays it `lead` from now: the frame that is
@@ -112,7 +119,12 @@ impl LiveBeatClock {
                 &self.sections,
             ),
             None => BeatClock::from_tick(self.fallback_tick, self.bpm, &self.sections),
-        };
+        }
+        .with_song_bounds(
+            self.song_end_bar,
+            self.opening_fade_bars,
+            self.closing_fade_bars,
+        );
         let bands = ring_frame.and_then(|frame| {
             let timeline = self.timeline.as_ref()?.lock().ok()?;
             timeline.at(frame).cloned()
@@ -275,6 +287,27 @@ pub fn sample_category_code(group_name: &str, sample_name: &str) -> [char; 2] {
 }
 
 impl Session {
+    fn project_beat_bounds(project: &crate::engine::Project) -> super::SongBeatBounds {
+        super::SongBeatBounds {
+            song_end_bar: (!project.clips.is_empty())
+                .then(|| project.end_tick() as f32 / crate::engine::TICKS_PER_BAR as f32),
+            opening_fade_bars: project.opening_fade_bars(),
+            closing_fade_bars: project.closing_fade_bars(),
+        }
+    }
+
+    fn song_beat_bounds(&mut self) -> super::SongBeatBounds {
+        let token = self.project_change_token();
+        if let Some(cache) = self.beat_bounds_cache
+            && cache.token == token
+        {
+            return cache.bounds;
+        }
+        let bounds = Self::project_beat_bounds(self.project());
+        self.beat_bounds_cache = Some(super::SongBeatBoundsCache { token, bounds });
+        bounds
+    }
+
     /// Start the background spectrum analyzer worker if it is not running.
     /// It goes on from the analysis of a window that closed before.
     pub fn open_visualizer(&mut self) -> Result<(), String> {
@@ -306,6 +339,7 @@ impl Session {
 
     /// Atomic playback clock handle so Visualizer updates beats without waiting on `ROOT`.
     pub fn live_beat_clock(&mut self) -> LiveBeatClock {
+        let bounds = self.song_beat_bounds();
         let project = self.editor.project();
         if *self.visualizer.sections != *project.sections {
             self.visualizer.sections = Arc::from(project.sections.as_slice());
@@ -323,6 +357,9 @@ impl Session {
             frames_per_tick: self.playback_frames_per_tick.max(1.0),
             bpm: project.bpm,
             sections: Arc::clone(&self.visualizer.sections),
+            song_end_bar: bounds.song_end_bar,
+            opening_fade_bars: bounds.opening_fade_bars,
+            closing_fade_bars: bounds.closing_fade_bars,
             flight,
             timeline: self
                 .visualizer
@@ -374,7 +411,16 @@ impl Session {
 
     pub fn beat_clock(&self) -> BeatClock {
         let project = self.project();
-        BeatClock::from_tick(self.cursor_tick(), project.bpm, &project.sections)
+        let token = self.project_change_token();
+        let bounds = self
+            .beat_bounds_cache
+            .filter(|cache| cache.token == token)
+            .map_or_else(|| Self::project_beat_bounds(project), |cache| cache.bounds);
+        BeatClock::from_tick(self.cursor_tick(), project.bpm, &project.sections).with_song_bounds(
+            bounds.song_end_bar,
+            bounds.opening_fade_bars,
+            bounds.closing_fade_bars,
+        )
     }
 
     /// Lock-free handle for reading live per-track output peaks in Sample mode.

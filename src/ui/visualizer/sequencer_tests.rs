@@ -39,6 +39,7 @@ impl Rig {
             changed: false,
             auto: AutoAdvanceConfig {
                 enabled: true,
+                sections: false,
                 bars: cadence,
             },
             playing: true,
@@ -342,7 +343,7 @@ fn short_cadences_hand_the_arrival_pull_into_the_next_departure_continuously() {
         let mut rig = Rig::new(10, cadence);
         let arrival = 1.0; // Each tunnel lasts one bar at these cadences.
         let departure = arrival + cadence as f32;
-        let span = push_bars(LANDSCAPE_CYCLE[0], cadence);
+        let span = push_bars_for_hold(hold_bars_for(LANDSCAPE_CYCLE[0], cadence) as f32);
         rig.play(0.0, departure, |bar, seq| {
             if bar < arrival {
                 return;
@@ -468,6 +469,7 @@ fn a_switch_by_hand_while_stopped_takes_six_seconds() {
     let mut preset = 14;
     let auto = AutoAdvanceConfig {
         enabled: false,
+        sections: false,
         bars: 16,
     };
     let beat = BeatClock::default();
@@ -499,6 +501,7 @@ fn a_timed_morph_uses_elapsed_time_when_a_frame_is_stalled() {
     let mut preset = 1;
     let auto = AutoAdvanceConfig {
         enabled: false,
+        sections: false,
         bars: 16,
     };
     let beat = BeatClock::default();
@@ -525,6 +528,7 @@ fn a_new_timed_morph_does_not_consume_a_stall_before_the_pick() {
     let mut preset = 1;
     let auto = AutoAdvanceConfig {
         enabled: false,
+        sections: false,
         bars: 16,
     };
     seq.update_beat(&mut preset, auto, &mut false, &BeatClock::default(), false);
@@ -540,6 +544,7 @@ fn an_interrupted_morph_catches_up_from_a_snapshot_in_one_second() {
     };
     let auto = AutoAdvanceConfig {
         enabled: false,
+        sections: false,
         bars: 16,
     };
     let beat = BeatClock::default();
@@ -603,4 +608,340 @@ fn a_tunnel_goes_from_the_departed_realm_to_the_next_one_in_color() {
     assert!(first[0] > 0.95 && first[2] < 0.05, "{first:?}");
     assert!(last[2] > 0.85 && last[0] < 0.15, "{last:?}");
     assert!(tints.windows(2).all(|pair| pair[1][0] <= pair[0][0] + 1e-5));
+}
+
+#[test]
+fn sections_mode_arrives_on_each_section_downbeat_and_holds_last_section() {
+    use mixjam_techno::application::{Section, TICKS_PER_BAR};
+
+    let sections = vec![
+        Section {
+            start_tick: 0,
+            name: "Intro".into(),
+        },
+        Section {
+            start_tick: 16 * TICKS_PER_BAR,
+            name: "Madness".into(),
+        },
+        Section {
+            start_tick: 48 * TICKS_PER_BAR,
+            name: "Bridge".into(),
+        },
+        Section {
+            start_tick: 56 * TICKS_PER_BAR,
+            name: "Outro".into(),
+        },
+    ];
+    let mut seq = PartySequencer::default();
+    let mut preset = 6;
+    seq.jump_to(preset);
+    let auto = AutoAdvanceConfig {
+        enabled: true,
+        sections: true,
+        bars: 16,
+    };
+    let mut arrivals = Vec::new();
+    let mut departures = Vec::new();
+    let mut prev_preset = preset;
+    for step in 0..=(80 * 32) {
+        let bar = step as f32 / 32.0;
+        let beat =
+            BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 140.0, &sections)
+                .with_song_bounds(Some(80.0), 0.0, 0.0);
+        seq.update_beat(&mut preset, auto, &mut false, &beat, true);
+        if preset != prev_preset {
+            match kind_of(preset) {
+                PresetKind::Gate => departures.push(bar),
+                PresetKind::Landscape => arrivals.push((bar, seq.passage())),
+            }
+            prev_preset = preset;
+        }
+    }
+    // Departures lead into each section boundary by the section's wormhole length
+    // (16-bar -> 4-bar wormhole at 12, 32-bar -> 8-bar at 40, 8-bar -> 2-bar at 54).
+    assert_eq!(departures.len(), 3, "departures={departures:?}");
+    assert!((departures[0] - 11.5).abs() < 0.05, "{departures:?}");
+    assert!((departures[1] - 39.5).abs() < 0.05, "{departures:?}");
+    assert!((departures[2] - 53.75).abs() < 0.05, "{departures:?}");
+
+    // Arrivals open each new landscape right on the section boundary (16, 48, 56),
+    // and the final Outro section holds its single landscape to bar 80.
+    assert_eq!(arrivals.len(), 3, "arrivals={arrivals:?}");
+    assert!((arrivals[0].0 - 15.5).abs() < 0.05, "{arrivals:?}");
+    assert!((arrivals[1].0 - 47.5).abs() < 0.05, "{arrivals:?}");
+    assert!((arrivals[2].0 - 55.75).abs() < 0.05, "{arrivals:?}");
+    assert!(arrivals.iter().all(|(_, p)| *p == Passage::OutOfTunnel));
+    assert_eq!(kind_of(preset), PresetKind::Landscape);
+}
+
+#[test]
+fn sections_mode_falls_back_to_16_bars_without_sections() {
+    let mut rig = Rig::new(6, 8);
+    rig.auto.sections = true;
+    let mut swapped_at = None;
+    rig.play(0.0, 20.0, |bar, seq| {
+        if seq.outgoing.is_some() && swapped_at.is_none() {
+            swapped_at = Some(bar);
+        }
+    });
+    // Fallback is 16 bars (dissolve starts at 15.5), not the unused 8-bar setting.
+    let bar = swapped_at.expect("fallback swap must trigger");
+    assert!((bar - 15.5).abs() < 0.05, "swapped at {bar}");
+}
+
+#[test]
+fn sections_mode_morphs_cleanly_across_very_short_sections() {
+    use mixjam_techno::application::{Section, TICKS_PER_BAR};
+
+    let sections = vec![
+        Section {
+            start_tick: 0,
+            name: "Tag".into(),
+        },
+        Section {
+            start_tick: 4 * TICKS_PER_BAR,
+            name: "Drop".into(),
+        },
+    ];
+    let mut seq = PartySequencer::default();
+    let mut preset = 6;
+    seq.jump_to(preset);
+    let auto = AutoAdvanceConfig {
+        enabled: true,
+        sections: true,
+        bars: 16,
+    };
+    let mut saw_morph = false;
+    for step in 0..=(8 * 32) {
+        let bar = step as f32 / 32.0;
+        let beat =
+            BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 140.0, &sections);
+        seq.update_beat(&mut preset, auto, &mut false, &beat, true);
+        if seq.outgoing == Some(6) {
+            saw_morph = true;
+            assert_eq!(seq.passage(), Passage::Morph);
+            assert_eq!(kind_of(preset), PresetKind::Landscape);
+        }
+    }
+    assert!(saw_morph);
+    assert_ne!(preset, 6);
+}
+
+#[test]
+fn smooth_pads_glide_slower_than_percussive_drops() {
+    use super::super::drivers::Drivers;
+    use mixjam_techno::application::analysis::BandFeatures;
+
+    let pad = Drivers::of(&BandFeatures {
+        fast: [0.35, 0.45, 0.40, 0.25],
+        slow: [0.35, 0.45, 0.40, 0.25],
+        punch: [0.02, 0.02, 0.01, 0.01],
+        level: 0.55,
+        flux: 0.04,
+        spectrum_64: vec![0.3; 64],
+    });
+    let drop = Drivers::of(&BandFeatures {
+        fast: [0.90, 0.65, 0.70, 0.75],
+        slow: [0.70, 0.55, 0.50, 0.55],
+        punch: [0.88, 0.55, 0.60, 0.70],
+        level: 0.85,
+        flux: 0.82,
+        spectrum_64: vec![0.7; 64],
+    });
+    assert!(pad.smoothness() > 0.85);
+    assert!(drop.smoothness() < 0.30);
+    assert!(pad.motion_drive() * 2.0 < drop.motion_drive());
+
+    let beat = BeatClock::default().with_song_bounds(Some(64.0), 0.0, 0.0);
+    let mid_beat = BeatClock {
+        bar_index: 20,
+        ..beat.clone()
+    };
+    let mut seq_pad = PartySequencer::default();
+    let mut seq_drop = PartySequencer::default();
+    for _ in 0..120 {
+        seq_pad.advance_offline_motion(
+            1.0 / 60.0,
+            pad.motion_drive(),
+            pad.smoothness(),
+            pad.level,
+            &mid_beat,
+            true,
+        );
+        seq_drop.advance_offline_motion(
+            1.0 / 60.0,
+            drop.motion_drive(),
+            drop.smoothness(),
+            drop.level,
+            &mid_beat,
+            true,
+        );
+    }
+    assert!(
+        seq_pad.last_speed * 1.8 < seq_drop.last_speed,
+        "pad={} drop={}",
+        seq_pad.last_speed,
+        seq_drop.last_speed
+    );
+}
+
+#[test]
+fn fades_open_from_black_and_close_to_black_while_mid_song_breaks_stay_visible() {
+    use mixjam_techno::application::{Section, TICKS_PER_BAR};
+
+    let sections = vec![
+        Section {
+            start_tick: 0,
+            name: "Fade In".into(),
+        },
+        Section {
+            start_tick: 8 * TICKS_PER_BAR,
+            name: "Breakdown".into(),
+        },
+        Section {
+            start_tick: 16 * TICKS_PER_BAR,
+            name: "Fade Out".into(),
+        },
+    ];
+    let mut seq = PartySequencer::default();
+    let step_at = |seq: &mut PartySequencer, bar: f32, level: f32, playing: bool| {
+        let beat =
+            BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 120.0, &sections)
+                .with_song_bounds(Some(24.0), 8.0, 8.0);
+        seq.advance_offline_motion(1.0 / 30.0, level * 0.4, 0.9, level, &beat, playing);
+    };
+
+    // Opening frame in Fade In starts at black and slow speed.
+    step_at(&mut seq, 0.0, 0.0, true);
+    assert!(seq.fade_visibility < 0.05, "start={}", seq.fade_visibility);
+    assert!(seq.last_speed < 0.10, "start_speed={}", seq.last_speed);
+
+    // Ramp through the 8-bar Fade In.
+    for i in 1..=240 {
+        let p = i as f32 / 240.0;
+        step_at(&mut seq, p * 8.0, p * 0.6, true);
+    }
+    assert!(
+        seq.fade_visibility > 0.85,
+        "after_in={}",
+        seq.fade_visibility
+    );
+
+    // Mid-song quiet Breakdown (zero level) slows down gently without blacking out.
+    for i in 0..180 {
+        step_at(&mut seq, 8.0 + (i as f32 / 180.0) * 7.5, 0.0, true);
+    }
+    assert!(
+        seq.fade_visibility > 0.95,
+        "mid_break={}",
+        seq.fade_visibility
+    );
+
+    // Explicit Fade Out section glides smoothly to black and near-still speed.
+    for i in 0..240 {
+        let p = i as f32 / 240.0;
+        step_at(&mut seq, 16.0 + p * 8.0, (1.0 - p) * 0.5, true);
+    }
+    assert!(seq.fade_visibility < 0.12, "end={}", seq.fade_visibility);
+    assert!(seq.last_speed < 0.10, "end_speed={}", seq.last_speed);
+
+    // Stopping live playback restores full visibility for browsing presets.
+    for _ in 0..90 {
+        step_at(&mut seq, 24.0, 0.0, false);
+    }
+    assert!(
+        seq.fade_visibility > 0.98,
+        "stopped={}",
+        seq.fade_visibility
+    );
+}
+
+#[test]
+fn long_closing_clip_fade_uses_its_full_declared_span() {
+    use mixjam_techno::application::{Section, TICKS_PER_BAR};
+
+    let sections = [Section {
+        start_tick: 0,
+        name: "Outro".into(),
+    }];
+    let beat = |bar: f32| {
+        BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 120.0, &sections)
+            .with_song_bounds(Some(100.0), 0.0, 40.0)
+    };
+    assert_eq!(super::closing_fade_target(&beat(59.0), 59.0, 0.0), None);
+    assert_eq!(
+        super::closing_fade_target(&beat(60.0), 60.0, 0.0),
+        Some(1.0)
+    );
+    let middle = super::closing_fade_target(&beat(80.0), 80.0, 1.0).unwrap();
+    assert!((middle - 0.5).abs() < 1e-5, "middle={middle}");
+    let quiet = super::closing_fade_target(&beat(80.0), 80.0, 0.0).unwrap();
+    assert!(quiet > 0.0 && quiet < middle);
+    assert_eq!(
+        super::closing_fade_target(&beat(100.0), 100.0, 1.0),
+        Some(0.0)
+    );
+}
+
+#[test]
+fn a_short_quiet_song_finishes_its_opening_before_the_closing_clip_fade() {
+    let mut seq = PartySequencer::default();
+    let beat = BeatClock::default().with_song_bounds(Some(8.0), 0.0, 4.0);
+    assert_eq!(seq.fade_target(&beat, 4.0), 1.0);
+    assert!(seq.fade_target(&beat, 6.0) < 0.5);
+    assert_eq!(seq.fade_target(&beat, 8.0), 0.0);
+}
+
+#[test]
+fn opening_fade_progress_is_not_reset_for_each_frame_in_the_first_quarter_bar() {
+    use mixjam_techno::application::{Section, TICKS_PER_BAR};
+
+    let sections = [Section {
+        start_tick: 0,
+        name: "Fade In".into(),
+    }];
+    let mut seq = PartySequencer::default();
+    let mut visibility = Vec::new();
+    for bar in [0.0_f32, 0.1, 0.2] {
+        let beat =
+            BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 120.0, &sections);
+        seq.advance_offline_motion(1.0 / 30.0, 0.0, 1.0, 0.0, &beat, true);
+        visibility.push(seq.fade_visibility);
+    }
+    assert!(visibility[1] > visibility[0], "{visibility:?}");
+    assert!(visibility[2] > visibility[1], "{visibility:?}");
+}
+
+#[test]
+fn seeking_back_to_the_opening_rearms_the_fade_once() {
+    use mixjam_techno::application::{Section, TICKS_PER_BAR};
+
+    let sections = [Section {
+        start_tick: 0,
+        name: "Fade In".into(),
+    }];
+    let auto = AutoAdvanceConfig {
+        enabled: false,
+        sections: false,
+        bars: 16,
+    };
+    let mut seq = PartySequencer::default();
+    let mut preset = 0;
+    let mut changed = false;
+    for bar in [0.5_f32, 0.1, 0.2] {
+        let beat =
+            BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 120.0, &sections);
+        seq.advance_offline_motion(1.0 / 30.0, 0.0, 1.0, 0.0, &beat, true);
+        seq.update_beat(&mut preset, auto, &mut changed, &beat, true);
+        if bar == 0.1 {
+            assert!(seq.fade_visibility < 0.1, "seek={}", seq.fade_visibility);
+        }
+        if bar == 0.2 {
+            assert!(
+                seq.fade_visibility > 0.0,
+                "progress={}",
+                seq.fade_visibility
+            );
+        }
+    }
 }

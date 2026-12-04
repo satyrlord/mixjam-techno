@@ -546,6 +546,66 @@ fn scan_labels_format_the_path_and_agent_status_keeps_its_spelling() {
 }
 
 #[test]
+fn loading_overlay_shows_animated_progress_during_scan_and_clears_when_ready() {
+    let (ctx, mut app, root) = isolated_fixture();
+    let folder = root.join("samples");
+    sound_folder(&folder);
+    app.libraries.open = false;
+    assert_eq!(app.session.loading_state(), None);
+
+    app.try_scan_library_folders(vec![folder], 140.0).unwrap();
+    let loading = app
+        .session
+        .loading_state()
+        .expect("active scan reports loading");
+    assert_eq!(loading.title, "Scanning sample library…");
+    assert!(loading.cancellable_scan);
+    app.capture.path = Some(root.join("after-scan.bmp"));
+    let screenshot_requested = |app: &mut MixJamApp| {
+        ctx.run(Default::default(), |ctx| app.capture(ctx))
+            .viewport_output
+            .values()
+            .any(|viewport| {
+                viewport
+                    .commands
+                    .iter()
+                    .any(|cmd| matches!(cmd, egui::ViewportCommand::Screenshot(_)))
+            })
+    };
+    for _ in 0..4 {
+        assert!(!screenshot_requested(&mut app));
+    }
+    assert_eq!(app.blocking_modal(&ctx), Some("Loading"));
+    app.libraries.open = true;
+    assert_eq!(app.blocking_modal(&ctx), None);
+    app.libraries.open = false;
+
+    let draw_overlay = |app: &mut MixJamApp| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 900.0))),
+                ..Default::default()
+            },
+            |ctx| app.loading_overlay(ctx),
+        )
+    };
+    draw_overlay(&mut app);
+    let output = draw_overlay(&mut app);
+    assert!(screen(&output).shows("Scanning sample library…"));
+    assert!(screen(&output).shows("Cancel scan"));
+    let update = output.platform_output.accesskit_update.as_ref().unwrap();
+    assert!(
+        agent::nodes(update).iter().any(|node| {
+            node.label == "Cancel scan" && node.window.as_deref() == Some("Loading")
+        })
+    );
+
+    finish_scan(&ctx, &mut app);
+    assert_eq!(app.session.loading_state(), None);
+    assert!(screenshot_requested(&mut app));
+}
+
+#[test]
 fn register_file_keeps_original_folder_category() {
     let dir = reserve_settings_folder();
     let drum_dir = dir.join("Drum");

@@ -13,6 +13,18 @@ pub struct BeatClock {
     pub bar_phase: f32,
     pub section_index: Option<usize>,
     pub section_name: Option<String>,
+    #[serde(default)]
+    pub has_sections: bool,
+    #[serde(default)]
+    pub section_start_bar: Option<f32>,
+    #[serde(default)]
+    pub next_section_bar: Option<f32>,
+    #[serde(default)]
+    pub song_end_bar: Option<f32>,
+    #[serde(default)]
+    pub opening_fade_bars: f32,
+    #[serde(default)]
+    pub closing_fade_bars: f32,
 }
 
 impl Default for BeatClock {
@@ -22,6 +34,19 @@ impl Default for BeatClock {
 }
 
 impl BeatClock {
+    /// Attach the song's total length and clip fade envelopes, in bars.
+    pub fn with_song_bounds(
+        mut self,
+        song_end_bar: Option<f32>,
+        opening_fade_bars: f32,
+        closing_fade_bars: f32,
+    ) -> Self {
+        self.song_end_bar = song_end_bar;
+        self.opening_fade_bars = opening_fade_bars.max(0.0);
+        self.closing_fade_bars = closing_fade_bars.max(0.0);
+        self
+    }
+
     /// The beat clock between ticks: the phases go on smoothly within a tick.
     pub fn from_ticks(ticks: f64, bpm: f64, sections: &[Section]) -> Self {
         let ticks = ticks.clamp(0.0, f64::from(u32::MAX));
@@ -45,6 +70,12 @@ impl BeatClock {
             .partition_point(|section| section.start_tick <= tick)
             .checked_sub(1);
         let section_name = section_index.map(|idx| sections[idx].name.clone());
+        let to_bars = |t: u32| t as f32 / TICKS_PER_BAR as f32;
+        let section_start_bar = section_index.map(|idx| to_bars(sections[idx].start_tick));
+        let next_section_bar = match section_index {
+            Some(idx) => sections.get(idx + 1).map(|s| to_bars(s.start_tick)),
+            None => sections.first().map(|s| to_bars(s.start_tick)),
+        };
         Self {
             tick,
             bpm,
@@ -54,6 +85,12 @@ impl BeatClock {
             bar_phase,
             section_index,
             section_name,
+            has_sections: !sections.is_empty(),
+            section_start_bar,
+            next_section_bar,
+            song_end_bar: None,
+            opening_fade_bars: 0.0,
+            closing_fade_bars: 0.0,
         }
     }
 }

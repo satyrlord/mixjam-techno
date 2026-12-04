@@ -43,9 +43,9 @@ toolbar controls of Party mode. It adds only live floating sample labels:
 
 Party mode renders audio-reactive GPU visuals through 31 original presets:
 
-- **Gate Travel & Abstract** (`0`–`5`, `10`–`13`): six trail shaders (`Event
-  Horizon`, `Mandala Engine`, `Ink Flow`, `Pulse Corridor`, `Harmonograph`,
-  `Faceted Crystal`) plus four Stargate wormhole shaders (`Stargate Wormhole`,
+- **Gate Travel & Abstract** (`0`–`5`, `10`–`13`): five trail shaders (`Event
+  Horizon`, `Mandala Engine`, `Ink Flow`, `Harmonograph`, `Faceted Crystal`)
+  plus five Stargate wormhole shaders (`Celestial Vortex`, `Stargate Wormhole`,
   `Astral Conduit`, `Chromatic Slipstream`, `Quantum Aperture`).
 - **Winter Realms** (`6`–`9`): `Aurora`, `Old Town`, `New Town`, and
   `Zen Village`.

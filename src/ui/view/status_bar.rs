@@ -226,6 +226,14 @@ struct StatusLine {
 /// The width of the history mark beside the status.
 const STATUS_MARK_WIDTH: f32 = 14.0;
 
+fn status_message_room(left_width: f32, busy_spinner: bool, logged: bool, gap: f32) -> f32 {
+    left_width
+        - 3.0 * 28.0
+        - STATUS_ICONS_GAP
+        - if busy_spinner { 16.0 + gap } else { 0.0 }
+        - if logged { STATUS_MARK_WIDTH + gap } else { 0.0 }
+}
+
 impl MixJamApp {
     /// Keep the status bar's row across the whole window, under the rail.
     /// Its controls are drawn by `status_bar` after the rest of the window,
@@ -282,13 +290,11 @@ impl MixJamApp {
             missing,
             reduced: self.session.options().quality_reduced(),
         };
+        let busy_spinner = self.status_busy();
         // The history mark leads the status once there is a message to show.
         let logged = !self.status_log.entries.is_empty();
         // The clock, or in its place the count of unread errors.
-        let room = left.width()
-            - 3.0 * 28.0
-            - STATUS_ICONS_GAP
-            - if logged { STATUS_MARK_WIDTH + gap } else { 0.0 };
+        let room = status_message_room(left.width(), busy_spinner, logged, gap);
         let (parts, short_idle) = notices.fit(ui, status, room);
 
         ui.scope_builder(
@@ -298,6 +304,9 @@ impl MixJamApp {
             |ui| {
                 self.status_icons(ui, ctx);
                 self.notice_chips(ui, ctx, parts, missing);
+                if busy_spinner {
+                    controls::spinner(ui, 5.5);
+                }
                 // A clock mark leads to the earlier messages whenever there
                 // are any, also when the line itself has nothing to say.
                 if !line.text.is_empty() || logged {
@@ -311,6 +320,12 @@ impl MixJamApp {
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| self.panel_switches(ui, ctx, panels, &version, gap),
         );
+    }
+
+    pub(crate) fn status_busy(&self) -> bool {
+        self.session.loading_state().is_some()
+            || self.session.is_exporting()
+            || self.is_video_exporting()
     }
 
     /// The message: a logged one settles back to the idle text after a

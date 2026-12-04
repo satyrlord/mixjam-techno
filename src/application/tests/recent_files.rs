@@ -76,6 +76,68 @@ fn a_failed_open_leaves_the_record() {
 }
 
 #[test]
+fn asynchronous_open_discards_a_result_after_the_project_changes() {
+    let root = manual_fixture_dir();
+    let song = root.join("replacement.json");
+    Project {
+        title: "Replacement".into(),
+        ..Project::default()
+    }
+    .save(&song)
+    .unwrap();
+
+    let mut session = session();
+    // Exercise the GUI's background-open path without requiring an audio device.
+    session.prepares_ahead = true;
+    assert!(!session.start_open(&song).unwrap());
+    session.edit(EditCommand::SetTempo(160.0)).unwrap();
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while session.is_opening_song() && std::time::Instant::now() < deadline {
+        session.poll();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+
+    assert!(!session.is_opening_song(), "open worker did not finish");
+    assert_eq!(session.project().title, crate::engine::DEFAULT_TITLE);
+    assert_eq!(session.project().bpm, 160.0);
+    assert_eq!(session.take_opened_song(), None);
+    let (notice, error) = session.take_notice().unwrap();
+    assert!(error && notice.contains("current mix changed"), "{notice}");
+}
+
+#[test]
+fn asynchronous_open_discards_a_result_after_library_replacement() {
+    let root = manual_fixture_dir();
+    let song = root.join("replacement.json");
+    Project {
+        title: "Replacement".into(),
+        ..Project::default()
+    }
+    .save(&song)
+    .unwrap();
+
+    let mut session = session();
+    session.prepares_ahead = true;
+    let token = session.project_change_token();
+    assert!(!session.start_open(&song).unwrap());
+    session.set_library(Library::empty());
+    assert_eq!(session.project_change_token(), token);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while session.is_opening_song() && std::time::Instant::now() < deadline {
+        session.poll();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+
+    assert!(!session.is_opening_song(), "open worker did not finish");
+    assert_eq!(session.project().title, crate::engine::DEFAULT_TITLE);
+    assert_eq!(session.take_opened_song(), None);
+    let (notice, error) = session.take_notice().unwrap();
+    assert!(error && notice.contains("current mix changed"), "{notice}");
+}
+
+#[test]
 fn only_song_files_are_recorded_and_file_name_case_is_one_song() {
     let root = manual_fixture_dir();
     let mut session = session().with_settings_root(root.clone());

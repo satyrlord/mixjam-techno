@@ -99,10 +99,12 @@ the draft does not change.
 | Grain opacity | 35% | 0% to 100% in whole percent. The strength of Film grain; 100% is a standard deviation of 0.05. Disabled while Film grain is off. |
 | Shutter motion blur | Off | Party and Sample only. Draws each frame as the average of four sub-frames over half the frame time (a 180 degree shutter). Costs about four times the GPU time of a frame. Adds no delay. |
 | Frame blending | Off | Party and Sample only. Mixes each frame with the frames before it. Half of the last frame stays at 60 FPS, and the share follows the frame time. Can be on together with Shutter motion blur. |
-| Auto-advance, Bars | Off, 16 | The same values as the Visualizer toolbar. |
+| Auto-advance, Advance timing | Off, Sections | The same values as the Visualizer toolbar (`Sections`, `8 bars`, `16 bars`, or `32 bars`). |
 | FPS counter | Off | Shows the frames drawn in the last second in a corner of the Visualizer, in every mode. The number changes twice a second. |
 | FPS counter position | Top right | Choices: `Top left`, `Top right`, `Bottom left`, `Bottom right`. Disabled while FPS counter is off. |
 | Reset on Play | On | The same value as the Analyzer toolbar. |
+
+Existing Visualizer settings keep their saved bar cadence on upgrade.
 
 The Analyzer gets no grain and no blur. The Visualizer toolbar changes its
 values at once. When it changes one while Options is open, the draft is stale.

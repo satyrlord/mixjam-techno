@@ -130,6 +130,38 @@ fn loading_status_keeps_text_above_visible_rail() {
 }
 
 #[test]
+fn spinner_paints_rotating_arc_and_requests_repaint() {
+    let ctx = egui::Context::default();
+    let output = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            apply_palette(ui, Palette::Utility);
+            spinner(ui, 10.0);
+        });
+    });
+    assert!(
+        output
+            .shapes
+            .iter()
+            .any(|shape| matches!(shape.shape, egui::Shape::Circle(_))),
+        "Spinner must paint its recessed track circle."
+    );
+    assert!(
+        output
+            .shapes
+            .iter()
+            .any(|shape| matches!(shape.shape, egui::Shape::Path(_))),
+        "Spinner must paint its rotating accent arc."
+    );
+    assert!(
+        output
+            .viewport_output
+            .values()
+            .any(|vp| vp.repaint_delay <= std::time::Duration::from_millis(50)),
+        "Spinner must schedule animation repaints."
+    );
+}
+
+#[test]
 fn numeric_text_fits_and_centers_in_its_own_container() {
     for theme in theme::Theme::ALL {
         theme::paint_as(theme);

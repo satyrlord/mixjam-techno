@@ -66,8 +66,10 @@ estimate thread CPU time from a calibrated cycle counter.
 
 `tools/verify-ui.ps1` captures the built native executable at the three
 supported window sizes: 1440x1000, 1024x768, and 960x720. It makes synthetic WAV
-and project fixtures, and uses isolated settings. The app waits for visible
-waveforms to load. A sound with unavailable audio keeps its placeholder.
+and project fixtures, and uses isolated settings. The app opens the fixture
+before configuring its view. Capture waits for loading, playback preparation,
+and visible waveforms to finish. A sound with unavailable audio keeps its
+placeholder.
 A fixture setup or image write error fails the capture. The verifier checks
 the BMP format, dimensions, and pixel data length. Inspect each capture visually.
 The script has these parameters:

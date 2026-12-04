@@ -355,6 +355,7 @@ out vec4 frag_color;
 uniform sampler2D u_image;
 uniform float u_grain;
 uniform float u_grain_px;
+uniform float u_fade;
 uniform uint u_seed;
 uniform int u_flip_y;
 "#;
@@ -374,7 +375,7 @@ float gaussian(uvec2 cell) {
 
 void main() {
     vec2 uv = u_flip_y != 0 ? vec2(v_uv.x, 1.0 - v_uv.y) : v_uv;
-    vec3 col = clamp(texture(u_image, uv).rgb, 0.0, 1.0);
+    vec3 col = clamp(texture(u_image, uv).rgb, 0.0, 1.0) * clamp(u_fade, 0.0, 1.0);
     // Grain is strongest in the midtones, as on film. Black stays black.
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float weight = smoothstep(0.0, 0.12, luma) * (0.35 + 2.6 * luma * (1.0 - luma));
@@ -685,10 +686,10 @@ pub(super) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         gate: None,
     },
     PartyPreset {
-        name: "Pulse Corridor",
+        name: "Celestial Vortex",
         kind: PresetKind::Gate,
-        helpers: "",
-        body: PULSE_CORRIDOR_BODY,
+        helpers: gate_shaders::GATE_HELPERS,
+        body: gate_shaders::CELESTIAL_VORTEX_BODY,
         backdrop: None,
         gate: None,
     },
@@ -1305,51 +1306,6 @@ vec3 comp() {
 }
 "#;
 
-/// A corridor of frames that steps toward you on each beat, each frame lit
-/// by its own part of the spectrum.
-const PULSE_CORRIDOR_BODY: &str = r#"
-vec3 scene() {
-    vec2 p = scene_pos();
-    float k = kick();
-    // One frame passes on each beat, with a fast start and a soft stop.
-    float travel = u_beat_index + (1.0 - pow(1.0 - u_beat_phase, 3.0));
-    float f = fract(travel);
-    float base = floor(travel);
-
-    vec3 col = prev_at(warp_from(p, 1.006 + 0.012 * k, 0.0), 0.70);
-    vec2 sway = vec2(sin(u_time * 0.13), cos(u_time * 0.11)) * 0.06;
-    const float FRAMES = 12.0;
-    for (int i = 0; i < 12; i++) {
-        float fi = float(i);
-        float z = (fi + 1.0 - f) / FRAMES;
-        float id = base + fi;
-        vec2 q = rot(0.10 * sin(u_time * 0.07 + id * 0.45)) * (p - sway * (1.0 - z));
-        float half_h = 0.055 / z;
-        float d = abs(max(abs(q.x) / aspect(), abs(q.y)) - half_h);
-        float line = fade_out(0.0, min(0.0022 / z, 0.03), d);
-        float band = sample_spec(0.04 + 0.85 * fract(id * 0.137));
-        float fade = fade_out(0.55, 1.0, z) * smoothstep(0.03, 0.14, z);
-        vec3 hue = cosine_palette(
-            id * 0.071 + 0.55,
-            vec3(0.5), vec3(0.5), vec3(1.0), vec3(0.0, 0.10, 0.20)
-        );
-        col += hue * line * fade * (0.12 + 1.4 * band);
-    }
-    // The far end glows with the music's energy.
-    col += vec3(0.35, 0.55, 1.0) * fade_out(0.0, 0.10, length(p - sway)) * 0.12 * energy();
-    return col;
-}
-
-vec3 comp() {
-    vec2 uv = v_uv;
-    vec2 d = uv - 0.5;
-    float split = 0.001 + 0.004 * kick();
-    vec3 c = vec3(img(uv + d * split).r, img(uv).g, img(uv - d * split).b);
-    c += bloom(uv) * 0.75;
-    return tonemap(c) * vignette(uv);
-}
-"#;
-
 /// A neon curve of turning harmonics, shaped by the spectrum, whose echoes
 /// fall into the center in rainbow colors.
 const HARMONOGRAPH_BODY: &str = r#"
@@ -1639,6 +1595,8 @@ mod tests {
     fn nothing_flashes_and_grain_is_only_on_the_screen() {
         let present = present_fragment_source();
         assert!(present.contains("u_grain"));
+        assert!(present.contains("u_fade"));
+        assert!(!COMPOSE_FRAG.contains("u_fade"));
         assert!(present.contains("uint hash_u(uint x)"));
         assert!(!present.contains("flash"));
         assert!(!COMPOSE_FRAG.contains("u_grain"));

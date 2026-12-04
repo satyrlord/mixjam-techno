@@ -140,7 +140,8 @@ folders and scans them, as the Sample libraries window does. One folder can be
 text: `folders=D:\drums`. `fallback_bpm=N` sets the tempo for files without
 one, from 1 to 999. If you omit it, the tempo does not change. The sounds
 change when the scan ends. Send `wait idle=true` before you use them. `state`
-also has the folders under `song.library`.
+also has the folders under `song.library`. After opening a song, the same
+wait covers file loading and preparation of its playback audio.
 
 `reviews`, `review`, and `review_tracks` read the Album Review folder.
 `add_review` and `update_review` write it. They do not need the Album Review

@@ -48,6 +48,9 @@ pub(super) struct SampleConflicts {
 impl MixJamApp {
     /// Pending file choices suspend their parent confirmation, even while collapsed.
     pub(super) fn blocking_modal(&self, ctx: &egui::Context) -> Option<&'static str> {
+        if self.workspace_loading().is_some() {
+            return Some("Loading");
+        }
         self.file_modal(ctx)
             .or_else(|| {
                 (self.recent_files.is_some() && !dialog::is_collapsed(ctx, recent_files::TITLE))

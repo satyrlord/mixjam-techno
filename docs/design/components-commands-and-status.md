@@ -128,6 +128,12 @@ notices shorten in steps. They show "1 missing", then the count without "Import
 details", then "Conflicts" and "Reduced". The idle text does not make the
 notices shorten.
 
+A spinner beside the status shows when a song opens, a library scan runs,
+audio is being prepared, or an export is in progress. The loading dialog
+blocks workspace input and shows progress. During a scan, **Cancel scan**
+stops the scan. If Sample libraries is open, it shows scan progress and the
+cancel button in the window.
+
 The right end of the status bar holds a PANELS heading, five panel switches, and
 the version link. The heading has the style of the rail group headings: 10-point
 muted uppercase with 0.6-point tracking. The switches are:

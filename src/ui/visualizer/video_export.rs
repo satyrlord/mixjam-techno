@@ -422,6 +422,7 @@ impl VideoExportGpu {
         };
         let auto = AutoAdvanceConfig {
             enabled: self.options.party_auto_advance,
+            sections: self.options.party_auto_advance_sections,
             bars: self.options.party_auto_advance_bars,
         };
         let picture = Picture::of(&self.options);

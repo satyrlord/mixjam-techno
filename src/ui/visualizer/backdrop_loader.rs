@@ -137,6 +137,21 @@ mod tests {
     }
 
     #[test]
+    fn old_town_mask_keeps_tree_and_market_light_channels() {
+        let files = PRESETS[7].backdrop.unwrap();
+        let mask = decode(files).unwrap().mask;
+        let pixels = mask.rgba.as_chunks::<4>().0;
+        assert!(
+            pixels.iter().any(|pixel| pixel[1] > 0),
+            "tree mask is empty"
+        );
+        assert!(
+            pixels.iter().any(|pixel| pixel[2] > 0),
+            "market mask is empty"
+        );
+    }
+
+    #[test]
     fn a_mask_from_another_backdrop_size_is_rejected() {
         let texels = |width, height| Texels {
             width,

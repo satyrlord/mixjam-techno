@@ -378,10 +378,83 @@ impl MixJamApp {
         self.command_list(ctx);
         self.sample_conflicts_dialog(ctx);
         self.path_prompt_dialog(ctx);
+        self.loading_overlay(ctx);
         name_open_menus(ctx);
         self.draw_visualizer(ctx);
         self.poll_video_export(ctx);
         self.agent_keep_alive(ctx);
         self.capture(ctx);
     }
+
+    pub(super) fn workspace_loading(&self) -> Option<mixjam_techno::application::LoadingState> {
+        self.session
+            .loading_state()
+            .filter(|loading| !(loading.cancellable_scan && self.libraries.open))
+    }
+
+    pub(super) fn loading_overlay(&mut self, ctx: &egui::Context) {
+        let Some(loading) = self.workspace_loading() else {
+            return;
+        };
+        if draw_loading_card(ctx, &loading) {
+            self.session.cancel_wave_scan();
+            self.sync_notice();
+        }
+    }
+}
+
+fn draw_loading_card(
+    ctx: &egui::Context,
+    loading: &mixjam_techno::application::LoadingState,
+) -> bool {
+    egui::Modal::new(egui::Id::new("workspace-loading-card"))
+        .frame(loading_card_frame())
+        .backdrop_color(Color32::from_black_alpha(120))
+        .show(ctx, |ui| {
+            name_dialog(ui, "Loading");
+            theme::without_hardware(|| loading_card_body(ui, loading))
+        })
+        .inner
+}
+
+fn loading_card_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(controls::Palette::Utility.body())
+        .stroke(Stroke::new(1.0_f32, roles().line))
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin::symmetric(22, 18))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 8],
+            blur: 24,
+            spread: 0,
+            color: Color32::from_black_alpha(120),
+        })
+}
+
+fn loading_card_body(
+    ui: &mut egui::Ui,
+    loading: &mixjam_techno::application::LoadingState,
+) -> bool {
+    controls::apply_palette(ui, controls::Palette::Utility);
+    ui.set_min_width(340.0);
+    ui.horizontal(|ui| {
+        controls::spinner(ui, 11.0);
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(&loading.title)
+                .size(15.0)
+                .strong()
+                .color(roles().legend),
+        );
+    });
+    ui.add_space(10.0);
+    controls::progress(ui, &loading.detail, loading.fraction, 320.0);
+    if !loading.cancellable_scan {
+        return false;
+    }
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        controls::button(ui, "Cancel scan", controls::ButtonRole::Secondary).clicked()
+    })
+    .inner
 }

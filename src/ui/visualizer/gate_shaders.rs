@@ -1,5 +1,6 @@
-//! Stargate-inspired gate-travel Visualizer shaders (`Stargate Wormhole`,
-//! `Astral Conduit`, `Chromatic Slipstream`, and `Quantum Aperture`).
+//! Stargate-inspired gate-travel Visualizer shaders (`Celestial Vortex`,
+//! `Stargate Wormhole`, `Astral Conduit`, `Chromatic Slipstream`, and
+//! `Quantum Aperture`).
 //!
 //! Pure dynamic algorithmic GLSL shaders (no static backdrop) that interleave
 //! between landscapes in the Visualizer's continuous Stargate trip.
@@ -249,5 +250,94 @@ vec3 scene() {
 
 vec3 comp() {
     return gate_radial_comp(v_uv, kick(), 0.008, 0.70);
+}
+"#;
+
+/// Organic multi-layered circular cosmic wormhole with curved singularity,
+/// domain-warped spiral plasma currents, rippled torus halos, and orbiting astrolabe rings.
+pub(super) const CELESTIAL_VORTEX_BODY: &str = r#"
+vec3 scene() {
+    vec2 p = scene_pos();
+    float t = u_time;
+    float e = energy();
+    float k = kick();
+
+    // Gently banking orbital singularity so the wormhole curves organically.
+    vec2 sway = vec2(sin(t * 0.21), cos(t * 0.17)) * 0.032;
+    vec2 pc = p - sway;
+    float r = length(pc);
+    float a = polar_angle(pc);
+
+    vec2 q = warp_from(p, 1.026 + 0.038 * k, 0.011 * sin(t * 0.29));
+    vec3 trail = prev_at(q, 0.87);
+
+    // Dual counter-twisting domain-warped spiral plasma currents.
+    vec3 tun = gate_tunnel(pc, t * 0.24, 0.46 * sin(t * 0.31) + 0.16, 0.40);
+    float flow_z = tun.y - t * 2.05;
+    float warp1 = vnoise(vec2(tun.x * 14.0 + sin(flow_z * 0.45), flow_z * 1.9));
+    float warp2 = vnoise(vec2(tun.x * 28.0 - warp1 * 2.4, flow_z * 3.8 - t * 0.65));
+    float warp3 = vnoise(vec2(tun.x * 48.0 + warp2 * 2.0, flow_z * 6.4 + t * 0.4));
+    float plasma = clamp(warp1 * 0.48 + warp2 * 0.36 + warp3 * 0.26, 0.0, 1.0);
+    float filament = pow(1.0 - abs(plasma * 2.0 - 1.0), 5.0);
+    float spec = sample_spec(0.05 + 0.88 * abs(tun.x * 2.0 - 1.0));
+    float depth_mask = smoothstep(0.03, 0.24, r);
+
+    vec3 deep_col = mix(
+        vec3(0.07, 0.28, 0.86),
+        vec3(0.58, 0.16, 0.92),
+        smoothstep(0.18, 0.82, warp1)
+    );
+    vec3 vein_col = mix(
+        vec3(0.14, 0.94, 0.88),
+        vec3(1.00, 0.72, 0.32),
+        smoothstep(0.18, 0.82, plasma)
+    );
+    vec3 col = deep_col * pow(plasma, 1.6) * depth_mask * (0.45 + 1.05 * e + 0.65 * spec);
+    col += vein_col * filament * depth_mask * (0.65 + 1.20 * e + 0.70 * spec);
+
+    // Seven receding organically rippled circular torus halos.
+    for (int i = 0; i < 7; i++) {
+        float fi = float(i);
+        float z = fract(fi / 7.0 - t * 0.34);
+        float base_r = mix(0.032, 0.62, z * z);
+        float ripple = sin(a * 5.0 + z * 5.0 - t * 2.4 + fi * 1.1) * 0.014 * z
+            + cos(a * 3.0 - z * 3.5 + t * 1.7) * 0.010 * z;
+        float ring_d = abs(r - (base_r + ripple));
+        float halo = fade_out(0.0, 0.0055 + 0.010 * z, ring_d) * smoothstep(0.04, 0.20, z);
+        float band = sample_spec(0.04 + fi * 0.12);
+        vec3 hue = cosine_palette(
+            fi * 0.13 + z * 0.45 + t * 0.05,
+            vec3(0.52), vec3(0.48), vec3(1.0), vec3(0.05, 0.36, 0.70)
+        );
+        col += hue * halo * (0.38 + 0.95 * e + 0.75 * band + 0.45 * k);
+    }
+
+    // Counter-rotating circular astrolabe rings and orbiting plasma nodes.
+    float astro_in = gate_chevron_ring(pc, 0.235 + 0.018 * k, 0.0085, t * 0.34, 12.0, 0.54);
+    float astro_out = gate_chevron_ring(pc, 0.365 - 0.014 * k, 0.0065, -t * 0.23, 18.0, 0.42);
+    col += vec3(0.26, 0.96, 1.00) * astro_in * (0.62 + 1.15 * u_fast.y + 0.55 * k);
+    col += vec3(1.00, 0.62, 0.88) * astro_out * (0.48 + 0.95 * u_fast.z);
+
+    for (int j = 0; j < 6; j++) {
+        float fj = float(j);
+        float oa = fj * (TAU / 6.0) + t * 0.48 + u_bar_phase * 0.65;
+        float orad = 0.295 + 0.028 * sin(t * 0.9 + fj * 1.7) + 0.018 * k;
+        vec2 node = vec2(cos(oa), sin(oa)) * orad;
+        float glow = fade_out(0.0, 0.018 + 0.008 * u_fast.w, length(pc - node));
+        col += vec3(1.00, 0.88, 0.58) * glow * (0.55 + 1.05 * u_fast.w);
+    }
+
+    float stars = gate_star_streaks(pc, t, 3.7, e, 0.79);
+    col += vec3(0.90, 0.96, 1.00) * stars * (0.55 + 0.95 * u_fast.w);
+
+    // Luminous circular corona singularity eye.
+    float corona = fade_out(0.0, 0.085 + 0.025 * k, r);
+    col += mix(vec3(0.42, 0.94, 1.00), vec3(1.00, 0.96, 0.92), fade_out(0.0, 0.038, r))
+        * corona * (0.55 + 0.70 * e);
+    return mix(col, max(col, trail), keep(0.56));
+}
+
+vec3 comp() {
+    return gate_radial_comp(v_uv, kick(), 0.0085, 0.72);
 }
 "#;

@@ -134,7 +134,10 @@ pub(super) struct CaptureState {
 
 impl CaptureState {
     fn ready_to_request(&self, session: &Session) -> bool {
-        !self.requested && self.pass >= 3 && !session.visible_peaks_pending()
+        !self.requested
+            && self.pass >= 3
+            && session.loading_state().is_none()
+            && !session.visible_peaks_pending()
     }
 }
 
@@ -352,7 +355,11 @@ impl MixJamApp {
         }
         let noticed = self.sync_notice();
         self.update_playback_status(noticed);
-        if let Some(path) = self.session.take_opened_after_scan() {
+        if let Some(path) = self
+            .session
+            .take_opened_after_scan()
+            .or_else(|| self.session.take_opened_song())
+        {
             self.forget_song_views();
             if !self.status_error {
                 self.message(with_import_summary(

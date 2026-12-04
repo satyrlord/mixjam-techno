@@ -28,13 +28,29 @@ impl Session {
     /// already running is abandoned. The library changes only when `poll`
     /// receives the result; `wave_scan` reports progress until then.
     pub fn start_wave_scan(&mut self, roots: &[PathBuf], source_bpm: f64) -> Result<(), String> {
+        self.check_wave_scan_request(roots, source_bpm)?;
+        self.prepare_wave_scan_replacement();
+        self.spawn_wave_scan(roots, source_bpm)
+    }
+
+    fn check_wave_scan_request(&self, roots: &[PathBuf], source_bpm: f64) -> Result<(), String> {
         if self.is_recording() {
             return Err("Stop recording before you change the sample folder.".into());
+        }
+        if self.is_opening_song() {
+            return Err(
+                "Wait for the current song to finish loading before you change the sample folder."
+                    .into(),
+            );
         }
         if !source_bpm.is_finite() || source_bpm <= 0.0 {
             return Err("The source tempo must be finite and positive.".into());
         }
         crate::library::check_library_folders(roots)?;
+        Ok(())
+    }
+
+    fn prepare_wave_scan_replacement(&mut self) {
         if let Some(path) = self.abandon_wave_scan() {
             self.error(format!(
                 "{} was not opened because another folder was selected.",
@@ -46,6 +62,9 @@ impl Session {
             self.catalog_rescan_needed = true;
             self.report_catalog_reload(problems);
         }
+    }
+
+    fn spawn_wave_scan(&mut self, roots: &[PathBuf], source_bpm: f64) -> Result<(), String> {
         let progress = Arc::new(crate::library::ScanProgress::default());
         let (sender, receiver) = mpsc::channel();
         let worker_progress = Arc::clone(&progress);
@@ -215,7 +234,13 @@ impl Session {
         if let Some(path) = song {
             // Opening stops the transport, which is no news at startup.
             let notice = self.notice.take();
-            if let Err(error) = self.open_after_scan(path) {
+            let result = if std::env::var_os("MIXJAM_TECHNO_CAPTURE_TO").is_some() {
+                // Capture views configure track and clip state before their first frame.
+                self.open_after_scan(path)
+            } else {
+                self.start_open(path).map(|_| ())
+            };
+            if let Err(error) = result {
                 errors.push(format!("Cannot open {}: {error}", path.display()));
             }
             self.notice = notice;
@@ -237,6 +262,11 @@ impl Session {
             }
         };
         let scan = self.wave_scan.take()?;
+        self.finish_wave_scan(scan, result);
+        None
+    }
+
+    fn finish_wave_scan(&mut self, scan: WaveScan, result: Result<Library, String>) {
         let pending = self.pending_open.take();
         let project_changed = pending.as_ref().is_some_and(|(_, revision, generation)| {
             // Pedalboard and FX bus edits change editor history without
@@ -245,44 +275,66 @@ impl Session {
                 || *generation != self.editor.generation()
                 || self.has_recorded_take()
         });
-        match result
-            .and_then(|library| self.adopt_wave_folder(library, &scan.roots, scan.source_bpm))
-        {
-            Ok(warnings) => {
-                self.catalog_rescan_needed = false;
-                let count = self.library.samples.len();
-                let mut notice = format!("Sample libraries loaded: {count} sounds.");
-                let mut error = !warnings.is_empty();
-                if !warnings.is_empty() {
-                    notice.push_str(&format!(" {}", warnings.join(" ")));
-                }
-                if let Some((path, _, _)) = pending {
-                    if project_changed {
-                        notice.push_str(&format!(
-                            " {} was not opened because the current mix changed or has an unsaved \
-                             take.",
-                            path.display()
-                        ));
-                    } else {
-                        match self.open(&path) {
-                            Ok(()) => self.opened_after_scan = Some(path),
-                            Err(cause) => {
-                                error = true;
-                                notice
-                                    .push_str(&format!(" Cannot open {}: {cause}", path.display()));
-                            }
-                        }
-                    }
-                }
-                self.notice = Some((notice, error));
-            }
-            Err(error) => match pending {
-                Some((path, _, _)) => {
-                    self.error(format!("{error} {} was not opened.", path.display()))
-                }
-                None => self.error(error),
-            },
+        let result = result
+            .and_then(|library| self.adopt_wave_folder(library, &scan.roots, scan.source_bpm));
+        match result {
+            Ok(warnings) => self.finish_scan_success(warnings, pending, project_changed),
+            Err(error) => self.finish_scan_failure(error, pending),
         }
-        None
+    }
+
+    fn finish_scan_success(
+        &mut self,
+        warnings: Vec<String>,
+        pending: Option<(PathBuf, u64, u64)>,
+        project_changed: bool,
+    ) {
+        self.catalog_rescan_needed = false;
+        let mut notice = format!(
+            "Sample libraries loaded: {} sounds.",
+            self.library.samples.len()
+        );
+        let mut error = !warnings.is_empty();
+        if !warnings.is_empty() {
+            notice.push_str(&format!(" {}", warnings.join(" ")));
+        }
+        let (open_notice, open_error) = self.finish_scanned_open(pending, project_changed);
+        notice.push_str(&open_notice);
+        error |= open_error;
+        self.notice = Some((notice, error));
+    }
+
+    fn finish_scanned_open(
+        &mut self,
+        pending: Option<(PathBuf, u64, u64)>,
+        project_changed: bool,
+    ) -> (String, bool) {
+        let Some((path, _, _)) = pending else {
+            return (String::new(), false);
+        };
+        if project_changed {
+            return (
+                format!(
+                    " {} was not opened because the current mix changed or has an unsaved take.",
+                    path.display()
+                ),
+                false,
+            );
+        }
+        match self.start_open(&path) {
+            Ok(true) => {
+                self.opened_after_scan = Some(path);
+                (String::new(), false)
+            }
+            Ok(false) => (String::new(), false),
+            Err(cause) => (format!(" Cannot open {}: {cause}", path.display()), true),
+        }
+    }
+
+    fn finish_scan_failure(&mut self, error: String, pending: Option<(PathBuf, u64, u64)>) {
+        match pending {
+            Some((path, _, _)) => self.error(format!("{error} {} was not opened.", path.display())),
+            None => self.error(error),
+        }
     }
 }

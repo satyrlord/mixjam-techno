@@ -30,6 +30,24 @@ fn open_on(ctx: &egui::Context, app: &mut MixJamApp, page: Page) -> egui::FullOu
 }
 
 #[test]
+fn visualizer_options_show_a_saved_custom_cadence() {
+    let (ctx, mut app, _root) = isolated_fixture();
+    open_on(&ctx, &mut app, Page::Visualizer);
+    app.options
+        .as_mut()
+        .unwrap()
+        .draft
+        .values
+        .visualizer
+        .set_party_auto_advance_cadence(Some(12));
+    let output = frame(&ctx, &mut app, vec![], NONE);
+    assert_eq!(
+        screen(&output).node(AUTO_ADVANCE_BARS).value(),
+        Some("12 bars")
+    );
+}
+
+#[test]
 fn options_keyboard_edits_applies_restores_and_cancels() {
     let (ctx, mut app, _root) = isolated_fixture();
     frame(&ctx, &mut app, vec![], NONE);

@@ -25,6 +25,41 @@ impl Project {
             .max(self.loop_region.map_or(0, |[_, b]| b))
     }
 
+    /// Length of the song's opening clip fade-in, in bars, when every clip
+    /// that starts on bar 1 fades in.
+    pub fn opening_fade_bars(&self) -> f32 {
+        let mut max_ticks = 0;
+        for clip in self.clips.iter().filter(|clip| clip.start_tick == 0) {
+            if clip.fades.fade_in.ticks == 0 {
+                return 0.0;
+            }
+            max_ticks = max_ticks.max(clip.fades.fade_in.ticks);
+        }
+        max_ticks as f32 / TICKS_PER_BAR as f32
+    }
+
+    /// Length of the song's closing clip fade-out, in bars, when every clip
+    /// reaching the song's final bar fades out.
+    pub fn closing_fade_bars(&self) -> f32 {
+        if self.clips.is_empty() {
+            return 0.0;
+        }
+        let end = self.end_tick();
+        let cutoff = end.saturating_sub(TICKS_PER_BAR);
+        let mut max_ticks = 0;
+        for clip in self
+            .clips
+            .iter()
+            .filter(|clip| clip.start_tick.saturating_add(clip.length_ticks) > cutoff)
+        {
+            if clip.fades.fade_out.ticks == 0 {
+                return 0.0;
+            }
+            max_ticks = max_ticks.max(clip.fades.fade_out.ticks);
+        }
+        max_ticks as f32 / TICKS_PER_BAR as f32
+    }
+
     /// The span of the section that plays at `tick`, as `[start, end)`. Before
     /// the first section, the span is the lead-in up to it. `None` without
     /// sections.

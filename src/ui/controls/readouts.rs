@@ -146,6 +146,34 @@ pub(crate) fn progress(ui: &mut egui::Ui, label: &str, fraction: Option<f32>, wi
     });
 }
 
+/// Rotating vector studio arc indicator for active loads, scans, and renders.
+pub(crate) fn spinner(ui: &mut egui::Ui, radius: f32) {
+    let diameter = (radius * 2.0 + 4.0).max(10.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::hover());
+    let center = rect.center();
+    let stroke_w = (radius * 0.24).clamp(1.75, 3.0);
+    let track_col = roles().ink.gamma_multiply(0.85);
+    let arc_col = print_color(ui);
+    let painter = ui.painter();
+    painter.circle_stroke(center, radius, Stroke::new(stroke_w, track_col));
+    let time = ui.input(|input| input.time);
+    let start = (time * 4.4) as f32;
+    let sweep = std::f32::consts::TAU * 0.68;
+    let segments = 24_usize;
+    let points: Vec<Pos2> = (0..=segments)
+        .map(|i| {
+            let angle = start + sweep * (i as f32 / segments as f32);
+            Pos2::new(
+                center.x + angle.cos() * radius,
+                center.y + angle.sin() * radius,
+            )
+        })
+        .collect();
+    painter.add(egui::Shape::line(points, Stroke::new(stroke_w, arc_col)));
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(25));
+}
+
 /// The font of a value of `size`: the fixed-width Value face across all themes.
 pub(crate) fn value_font(size: f32) -> FontId {
     FontId::new(size, theme::value_family())

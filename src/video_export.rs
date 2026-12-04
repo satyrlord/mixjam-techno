@@ -142,13 +142,20 @@ pub struct VideoAudioPlan {
     pub frames: Vec<BandFeatures>,
     pub bpm: f64,
     pub sections: Vec<Section>,
+    pub song_end_bar: f32,
+    pub opening_fade_bars: f32,
+    pub closing_fade_bars: f32,
     pub encoder: VideoEncoder,
 }
 
 impl VideoAudioPlan {
     /// Musical beat and bar position at video frame `frame_index`.
     pub fn beat_at(&self, frame_index: usize) -> BeatClock {
-        beat_at_frame(frame_index, self.config.fps, self.bpm, &self.sections)
+        beat_at_frame(frame_index, self.config.fps, self.bpm, &self.sections).with_song_bounds(
+            Some(self.song_end_bar),
+            self.opening_fade_bars,
+            self.closing_fade_bars,
+        )
     }
 
     pub fn total_frames(&self) -> usize {
@@ -176,6 +183,13 @@ pub fn analyze_pcm_frames(pcm: &Pcm, fps: u32) -> Vec<BandFeatures> {
     let video_frames = (total_audio as u128 * u128::from(fps)).div_ceil(rate_wide);
     let total_video = video_frames.max(1) as usize;
     sample_timeline(&timeline, total_video, rate, fps)
+}
+
+fn pcm_duration_bars(pcm: &Pcm, bpm: f64) -> f32 {
+    let channels = usize::from(pcm.channels.max(1));
+    let audio_frames = pcm.samples.len() / channels;
+    let audio_seconds = audio_frames as f64 / f64::from(pcm.sample_rate.max(1));
+    (audio_seconds * (bpm / 240.0)) as f32
 }
 
 fn build_band_timeline(pcm: &Pcm, channels: usize, rate: u32) -> Vec<(u64, BandFeatures)> {
@@ -292,7 +306,15 @@ fn prepare_plan(
     sections: Vec<Section>,
     source: AudioSource,
 ) -> Result<VideoAudioPlan, String> {
+    let (opening_fade_bars, closing_fade_bars) = match &source {
+        AudioSource::ExternalWav(_) => (0.0, 0.0),
+        AudioSource::ProjectMix(mix) => (
+            mix.project.opening_fade_bars(),
+            mix.project.closing_fade_bars(),
+        ),
+    };
     let (pcm, mux_audio, temp_wav) = load_or_render_audio(&config.output, source)?;
+    let song_end_bar = pcm_duration_bars(&pcm, bpm);
     let frames = analyze_pcm_frames(&pcm, config.fps);
     drop(pcm);
     let encoder = match VideoEncoder::start(&config, &mux_audio, temp_wav.clone()) {
@@ -307,6 +329,9 @@ fn prepare_plan(
         frames,
         bpm,
         sections,
+        song_end_bar,
+        opening_fade_bars,
+        closing_fade_bars,
         encoder,
     })
 }
@@ -994,6 +1019,20 @@ mod tests {
         assert!(out[5].level < 0.01);
         assert!(out[50].level > 0.25);
         assert!(out[50].fast[0] > out[50].fast[3]);
+    }
+
+    #[test]
+    fn offline_song_end_uses_audio_duration_when_low_fps_rounds_up_a_frame() {
+        let pcm = Pcm {
+            sample_rate: 48_000,
+            channels: 1,
+            samples: vec![0.0; 4_800], // 0.1 seconds
+        };
+
+        // At 1 FPS the analyzer emits one frame, but that does not make the
+        // 0.1-second source one second long.
+        assert_eq!(analyze_pcm_frames(&pcm, 1).len(), 1);
+        assert!((pcm_duration_bars(&pcm, 120.0) - 0.05).abs() < 1e-6);
     }
 
     #[test]

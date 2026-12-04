@@ -308,15 +308,11 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
     ui.separator();
     section(ui, PARTY_AND_SAMPLE);
     switch(ui, AUTO_ADVANCE, &mut values.party_auto_advance);
-    choice(
-        ui,
-        AUTO_ADVANCE_BARS,
-        &mut values.party_auto_advance_bars,
-        &AUTO_ADVANCE_BAR_CHOICES,
-    );
+    advance_timing(ui, values);
     help(
         ui,
-        "A realm holds for this many bars of playback, a gate-travel visual for half as many.",
+        "Sections syncs each new realm to the song's section boundaries (16 bars if none). \
+         A fixed bar count holds each realm for that many bars and gate travel for half as many.",
     );
     ui.separator();
     section(ui, ANALYZER);
@@ -330,6 +326,32 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
         "The Visualizer window's toolbar sets the same values, and changes there apply \
          at once.",
     );
+}
+
+/// Include a valid saved cadence even when it is outside the preset list.
+fn advance_timing(ui: &mut egui::Ui, values: &mut VisualizerOptions) {
+    let current = values.party_auto_advance_cadence();
+    let mut cadence = current;
+    if let Some(bars) = current
+        && !AUTO_ADVANCE_BAR_CHOICES
+            .iter()
+            .any(|(key, _)| *key == current)
+    {
+        let label = format!("{bars} bars");
+        let mut choices = AUTO_ADVANCE_BAR_CHOICES.to_vec();
+        choices.push((current, &label));
+        choice(ui, AUTO_ADVANCE_BARS, &mut cadence, &choices);
+    } else {
+        choice(
+            ui,
+            AUTO_ADVANCE_BARS,
+            &mut cadence,
+            &AUTO_ADVANCE_BAR_CHOICES,
+        );
+    }
+    if cadence != current {
+        values.set_party_auto_advance_cadence(cadence);
+    }
 }
 
 /// The grain's opacity in percent, which only the grain uses.

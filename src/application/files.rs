@@ -2,9 +2,28 @@
 use super::{Project, Session};
 use crate::audio;
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
 };
+
+/// Active loading work shown with an animated indicator until the app or song is ready.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoadingState {
+    pub title: String,
+    pub detail: String,
+    pub fraction: Option<f32>,
+    pub cancellable_scan: bool,
+}
+
+/// A song opening on its own thread so the window stays responsive while
+/// reading the file and resolving its samples.
+pub(super) struct OpenJob {
+    pub(super) path: PathBuf,
+    project_token: (u64, u64),
+    catalog_revision: u64,
+    receiver: mpsc::Receiver<Result<(Project, crate::library::Library, bool), String>>,
+    thread: std::thread::JoinHandle<()>,
+}
 
 /// An export running on its own thread. It reports the finished status
 /// line, or an error that `failure` introduces.
@@ -15,27 +34,222 @@ pub(super) struct Export {
 }
 
 impl Drop for Session {
-    /// Let a running export finish its file before the application exits.
+    /// Let an export or a compatibility import finish publishing its files.
     fn drop(&mut self) {
         if let Some(export) = self.export.take() {
             let _ = export.thread.join();
         }
+        if let Some(job) = self.open_job.take() {
+            let _ = job.thread.join();
+        }
     }
 }
 
+fn file_label(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 impl Session {
-    pub fn open(&mut self, path: &Path) -> Result<(), String> {
+    fn check_open_allowed(&self) -> Result<(), String> {
+        if self.open_job.is_some() {
+            return Err("Wait for the current song to finish loading.".into());
+        }
         self.require_idle_recording()?;
+        Ok(())
+    }
+
+    fn open_now(&mut self, path: &Path) -> Result<(), String> {
         let (project, library, song) = crate::project_io::open_song(path, &self.library)?;
+        self.finish_open(path, project, library, song);
+        Ok(())
+    }
+
+    pub fn open(&mut self, path: &Path) -> Result<(), String> {
+        self.check_open_allowed()?;
+        self.open_now(path)
+    }
+
+    /// Open `path` on a background thread when the session prepares audio ahead
+    /// of playback, returning `Ok(false)` while loading continues; headless
+    /// sessions open synchronously and return `Ok(true)`.
+    pub fn start_open(&mut self, path: &Path) -> Result<bool, String> {
+        self.check_open_allowed()?;
+        if self.wave_scan.is_some() {
+            self.open_after_scan(path)?;
+            return Ok(false);
+        }
+        if !self.prepares_ahead {
+            self.open_now(path)?;
+            return Ok(true);
+        }
+        let target = path.to_path_buf();
+        let project_token = self.project_change_token();
+        let catalog_revision = self.catalog_revision;
+        let library = self.library.clone();
+        let (sender, receiver) = mpsc::channel();
+        let worker_path = target.clone();
+        let thread = std::thread::Builder::new()
+            .name("mixjam-techno-open".into())
+            .spawn(move || {
+                let result = crate::project_io::open_song(&worker_path, &library);
+                let _ = sender.send(result);
+            })
+            .map_err(|error| format!("Cannot start loading the song: {error}"))?;
+        self.open_job = Some(OpenJob {
+            path: target,
+            project_token,
+            catalog_revision,
+            receiver,
+            thread,
+        });
+        Ok(false)
+    }
+
+    /// Whether a song is currently loading from disk on its worker thread.
+    pub fn is_opening_song(&self) -> bool {
+        self.open_job.is_some()
+    }
+
+    /// The path of a song that finished loading asynchronously, once.
+    pub fn take_opened_song(&mut self) -> Option<PathBuf> {
+        self.opened_song.take()
+    }
+
+    /// Describe any blocking load or background audio preparation that should
+    /// display an animated loading state until the app or song is ready.
+    pub fn loading_state(&self) -> Option<LoadingState> {
+        if let Some(job) = &self.open_job {
+            return Some(LoadingState {
+                title: format!("Loading {}…", file_label(&job.path)),
+                detail: "Reading song and resolving samples…".into(),
+                fraction: None,
+                cancellable_scan: false,
+            });
+        }
+        if let Some(scan) = self.wave_scan() {
+            return Some(self.scan_loading_state(&scan));
+        }
+        self.audio_loading_state()
+    }
+
+    fn audio_loading_state(&self) -> Option<LoadingState> {
+        let preparing = self.render_dirty || self.render.is_none();
+        if !preparing {
+            return None;
+        }
+        if let Some((path, rev)) = &self.loading_audio_for
+            && *rev == self.revision
+        {
+            return Some(LoadingState {
+                title: format!("Preparing {}…", file_label(path)),
+                detail: "Rendering tracks and effects until playback is ready…".into(),
+                fraction: None,
+                cancellable_scan: false,
+            });
+        }
+        self.wants_playback.then(|| LoadingState {
+            title: "Preparing mix audio…".into(),
+            detail: "Rendering tracks and effects until playback starts…".into(),
+            fraction: None,
+            cancellable_scan: false,
+        })
+    }
+
+    fn scan_loading_state(&self, scan: &super::WaveScanStatus) -> LoadingState {
+        let fraction =
+            (scan.files_total > 0).then(|| scan.files_done as f32 / scan.files_total as f32);
+        let progress = if scan.files_total == 0 {
+            "Listing audio files…".to_string()
+        } else {
+            format!("{} of {} WAVs scanned", scan.files_done, scan.files_total)
+        };
+        if let Some((pending, _, _)) = &self.pending_open {
+            LoadingState {
+                title: format!("Loading {}…", file_label(pending)),
+                detail: format!("Scanning sample library first ({progress})"),
+                fraction,
+                cancellable_scan: true,
+            }
+        } else {
+            LoadingState {
+                title: "Scanning sample library…".into(),
+                detail: progress,
+                fraction,
+                cancellable_scan: true,
+            }
+        }
+    }
+
+    pub(super) fn poll_open_job(&mut self) -> Option<u64> {
+        let job = self.open_job.as_ref()?;
+        let result = match job.receiver.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return Some(20),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err("Loading the song stopped unexpectedly.".into())
+            }
+        };
+        let job = self.open_job.take()?;
+        let OpenJob {
+            path,
+            project_token,
+            catalog_revision,
+            thread,
+            ..
+        } = job;
+        let _ = thread.join();
+        self.finish_open_result(path, project_token, catalog_revision, result);
+        None
+    }
+
+    fn finish_open_result(
+        &mut self,
+        path: PathBuf,
+        project_token: (u64, u64),
+        catalog_revision: u64,
+        result: Result<(Project, crate::library::Library, bool), String>,
+    ) {
+        match result {
+            Ok((project, library, song)) => {
+                if project_token != self.project_change_token()
+                    || catalog_revision != self.catalog_revision
+                    || self.is_recording()
+                    || self.has_recorded_take()
+                {
+                    self.error(format!(
+                        "{} was not opened because the current mix changed or has an unsaved take.",
+                        path.display()
+                    ));
+                } else {
+                    self.finish_open(&path, project, library, song);
+                    self.opened_song = Some(path);
+                }
+            }
+            Err(error) => self.error(format!("Cannot open mix: {error}")),
+        }
+    }
+
+    fn finish_open(
+        &mut self,
+        path: &Path,
+        project: Project,
+        library: crate::library::Library,
+        song: bool,
+    ) {
         self.stop();
         self.set_library(library);
         self.replace_project(project);
         self.unsaved = false;
+        if self.prepares_ahead && !self.project().clips.is_empty() {
+            self.loading_audio_for = Some((path.to_path_buf(), self.revision));
+        }
         self.prepare_ahead();
         // Save replaces a song. An import or earlier JSON project asks for a new file.
         self.file = song.then(|| path.to_path_buf());
         self.record_recent_file(path);
-        Ok(())
     }
     pub fn save(&mut self, path: &Path) -> Result<(), String> {
         // A new song, or one named after its earlier file, takes the new

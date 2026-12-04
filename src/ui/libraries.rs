@@ -219,7 +219,8 @@ impl MixJamApp {
                     Some(scan.files_done as f32 / scan.files_total as f32),
                 )
             };
-            let width = (ui.available_width() - 170.0).clamp(80.0, 300.0);
+            let width = (ui.available_width() - 196.0).clamp(80.0, 300.0);
+            controls::spinner(ui, 8.0);
             controls::progress(ui, &text, fraction, width);
             if library_button(ui, "Cancel library scan", "Cancel library scan", true, "").clicked()
             {

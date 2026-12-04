@@ -123,6 +123,7 @@ impl Session {
             // Wait for Play to retry if a worker could not be started.
             if self.request_render().is_err() {
                 self.failed_revision = Some(self.revision);
+                self.loading_audio_for = None;
             }
         }
     }
@@ -203,6 +204,7 @@ impl Session {
             return;
         }
         self.requested_revision = None;
+        self.loading_audio_for = None;
         match result.mix {
             Ok(mix) => {
                 self.sync_cursor_tick();

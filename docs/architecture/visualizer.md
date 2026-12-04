@@ -105,7 +105,9 @@ Each Party and Sample frame goes through these passes:
    passages. A radial blur follows the speed of the camera push, if Shutter
    motion blur is on. With Frame blending, half of the previous composed frame
    stays at 60 FPS. The share follows frame time.
-5. **Present**: with Film grain, a monochrome Gaussian grain (Box-Muller,
+5. **Present**: applies the song fade after frame blending, so the stored
+   picture retains its brightness. With Film grain, it adds monochrome
+   Gaussian grain (Box-Muller,
    sigma 0.05 at full Grain opacity). It is strongest in the midtones and
    zero on black. Its cell follows the height of the window and its seed
    changes each frame.
@@ -124,10 +126,18 @@ and where the camera stands. It has no GL calls, so its tests run without a
 window.
 
 Auto-advance tours the landscapes and the six gate-travel shaders that have a
-vanishing point (`GATE_CYCLE`), in turn. A
-landscape holds for the bar cadence and a gate-travel shader for half of it.
-Each swap has its midpoint on a downbeat of the half-cadence grid. The morph
-lasts one bar, or half a bar at the 8-bar cadence.
+vanishing point (`GATE_CYCLE`), in turn. In **Sections** mode, each new realm
+opens on the next song section's downbeat. Sections shorter than six bars
+morph directly to the next landscape. The final section holds its landscape to
+the end. Songs without sections use the 16-bar cadence. At a
+fixed bar cadence, a landscape holds for that cadence and a gate-travel shader
+for half of it, with each swap midpoint on the half-cadence grid. The morph
+lasts one bar, or half a bar at the 8-bar cadence or short sections.
+
+The shader clock speed follows a smoothed blend of loudness and transient
+activity (`flux` and `punch`) so sustained pads glide slowly and percussive
+drops accelerate. Opening fade-ins, closing fade-outs, and explicit `Fade`
+sections fade from or to black while mid-song quiet breaks stay visible.
 
 Before the swap that leaves a landscape:
 

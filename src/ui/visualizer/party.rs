@@ -19,12 +19,11 @@ use eframe::egui::{self, Color32, Rect, Sense};
 use eframe::egui_glow::{self, glow};
 use eframe::glow::HasContext as _;
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
-use mixjam_techno::application::options::VisualizerOptions;
+use mixjam_techno::application::options::{PARTY_AUTO_ADVANCE_CHOICES, VisualizerOptions};
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-const AUTO_ADVANCE_CHOICES: [u32; 3] = [8, 16, 32];
 /// Maximum number of full-resolution scene backdrop+mask GPU texture pairs kept resident.
 const MAX_RESIDENT_BACKDROPS: usize = 4;
 
@@ -113,6 +112,7 @@ pub(super) struct PartyUniformFrame {
     outgoing_preset: Option<usize>,
     outgoing_snapshot_id: Option<u64>,
     blend: f32,
+    fade: f32,
     passage: Passage,
     /// The outgoing preset's camera and gate light, and the active one's.
     side_a: Side,
@@ -232,10 +232,32 @@ enum FrameTiming {
 }
 
 impl FrameTiming {
-    fn advance(self, sequencer: &mut PartySequencer, energy: f32) -> f64 {
+    fn advance(
+        self,
+        sequencer: &mut PartySequencer,
+        drivers: Drivers,
+        beat: &BeatClock,
+        playing_mix: bool,
+    ) -> f64 {
+        let drive = drivers.motion_drive();
+        let smoothness = drivers.smoothness();
         match self {
-            Self::Live(now) => sequencer.advance_time(now, energy),
-            Self::Offline(dt) => sequencer.advance_time_dt(dt, energy),
+            Self::Live(now) => sequencer.advance_live_motion(
+                now,
+                drive,
+                smoothness,
+                drivers.level,
+                beat,
+                playing_mix,
+            ),
+            Self::Offline(dt) => sequencer.advance_offline_motion(
+                dt,
+                drive,
+                smoothness,
+                drivers.level,
+                beat,
+                playing_mix,
+            ),
         }
     }
 
@@ -274,6 +296,7 @@ pub(super) fn draw_backdrop_stage(
 
     let auto_advance = AutoAdvanceConfig {
         enabled: opts.party_auto_advance,
+        sections: opts.party_auto_advance_sections,
         bars: opts.party_auto_advance_bars,
     };
     let mut preset = opts.party_preset;
@@ -421,7 +444,7 @@ impl PartyGlHost {
             &silence
         };
         let drivers = Drivers::of(bands);
-        let time_sec = timing.advance(&mut self.sequencer, drivers.energy());
+        let time_sec = timing.advance(&mut self.sequencer, drivers, stage.beat, stage.playing_mix);
         self.sequencer.update_beat(
             preset,
             auto_advance,
@@ -451,6 +474,7 @@ impl PartyGlHost {
             outgoing_preset: sequencer.outgoing,
             outgoing_snapshot_id: sequencer.outgoing_snapshot_id,
             blend: sequencer.blend,
+            fade: sequencer.fade_visibility,
             passage: sequencer.passage(),
             side_a: Side {
                 shot: sequencer.outgoing_shot,
@@ -635,19 +659,20 @@ fn draw_auto_advance_controls(
     if !opts.party_auto_advance {
         return;
     }
+    let current = opts.party_auto_advance_cadence();
+    let selected = match current {
+        None => "Sections".to_string(),
+        Some(bars) => format!("{bars} bars"),
+    };
     egui::ComboBox::from_id_salt("visualizer-party-bars")
-        .selected_text(format!("{} bars", opts.party_auto_advance_bars))
-        .width(74.0)
+        .selected_text(selected)
+        .width(84.0)
         .show_ui(ui, |ui| {
             theme::without_hardware(|| {
                 ui.spacing_mut().interact_size.y = 26.0;
-                for bars in AUTO_ADVANCE_CHOICES {
-                    let label = format!("{bars} bars");
-                    if ui
-                        .selectable_label(opts.party_auto_advance_bars == bars, label)
-                        .clicked()
-                    {
-                        opts.party_auto_advance_bars = bars;
+                for (choice, label) in PARTY_AUTO_ADVANCE_CHOICES {
+                    if ui.selectable_label(current == choice, label).clicked() {
+                        opts.set_party_auto_advance_cadence(choice);
                         *opts_changed = true;
                         ui.close();
                     }
@@ -1143,6 +1168,7 @@ struct PresentProgram {
     program: glow::Program,
     grain: Option<glow::UniformLocation>,
     grain_px: Option<glow::UniformLocation>,
+    fade: Option<glow::UniformLocation>,
     seed: Option<glow::UniformLocation>,
     flip_y: Option<glow::UniformLocation>,
 }
@@ -1156,6 +1182,7 @@ impl PresentProgram {
                 program,
                 grain: at("u_grain"),
                 grain_px: at("u_grain_px"),
+                fade: at("u_fade"),
                 seed: at("u_seed"),
                 flip_y: at("u_flip_y"),
             }
@@ -1868,6 +1895,7 @@ impl PartyGlResources {
             gl.bind_texture(glow::TEXTURE_2D, Some(image));
             gl.uniform_1_f32(present.grain.as_ref(), frame.grain);
             gl.uniform_1_f32(present.grain_px.as_ref(), grain_px);
+            gl.uniform_1_f32(present.fade.as_ref(), frame.fade);
             gl.uniform_1_u32(present.seed.as_ref(), frame.seed);
             gl.uniform_1_i32(present.flip_y.as_ref(), i32::from(target.flip_y));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
@@ -2184,6 +2212,7 @@ mod tests {
         };
         let auto = AutoAdvanceConfig {
             enabled: false,
+            sections: false,
             bars: 16,
         };
         let picture = Picture {
@@ -2259,6 +2288,7 @@ mod tests {
             &mut 0,
             AutoAdvanceConfig {
                 enabled: false,
+                sections: false,
                 bars: 16,
             },
             Picture {

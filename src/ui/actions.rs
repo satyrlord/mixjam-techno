@@ -117,14 +117,15 @@ impl MixJamApp {
             }
             return;
         }
-        match self.session.open(path) {
-            Ok(()) => {
+        match self.session.start_open(path) {
+            Ok(true) => {
                 self.forget_song_views();
                 self.message(with_import_summary(
                     format!("Opened {}.", path.display()),
                     self.session.project(),
                 ));
             }
+            Ok(false) => self.message(format!("Loading {}…", path.display())),
             Err(error) => self.error(format!("Cannot open mix: {error}")),
         }
     }

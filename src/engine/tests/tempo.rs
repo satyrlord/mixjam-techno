@@ -52,6 +52,37 @@ fn sounds_play_in_the_octave_nearest_the_song_tempo() {
 }
 
 #[test]
+fn closing_fade_ignores_a_clip_that_ends_at_the_final_bar_boundary() {
+    let clip = |start_tick, length_ticks, fade_out_ticks| Clip {
+        id: u64::from(start_tick) + 1,
+        sample_id: 1,
+        track: 0,
+        start_tick,
+        length_ticks,
+        offset_frames: 0,
+        gain: 1.0,
+        fades: Fades {
+            fade_in: Fade::default(),
+            fade_out: Fade {
+                ticks: fade_out_ticks,
+                curve: FadeCurve::Linear,
+            },
+        },
+        pitch_cents: 0,
+        reverse: false,
+    };
+    let project = Project {
+        clips: vec![
+            clip(0, TICKS_PER_BAR, 0),
+            clip(TICKS_PER_BAR, TICKS_PER_BAR, TICKS_PER_BAR / 4),
+        ],
+        ..Project::default()
+    };
+
+    assert_eq!(project.closing_fade_bars(), 0.25);
+}
+
+#[test]
 fn exact_source_tempos_need_adapter_provenance_or_a_saved_span_policy() {
     let source = ImportedSample {
         id: 1_000_000,

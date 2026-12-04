@@ -23,11 +23,15 @@ To change the mode, use the top bar or press `1`, `2`, or `3`:
   (`Citadel` through `Shadow Ruins`).
 
 Each winter and landscape realm has a **Realm Gate**. With **Auto-advance** on,
-the gate lights up on a downbeat, and the camera flies through it into a
-gate-travel visual. That visual lasts half as long as a realm. Then the camera
-pulls back from the next realm's glowing gate. A manual change during playback
-starts on the next beat. If you interrupt a transition, the new visual fades in
-immediately from the picture on screen.
+**Sections** timing opens the next realm on the next section's downbeat.
+Sections shorter than six bars blend directly into the next realm. Songs
+without sections use a 16-bar cadence. With a fixed timing of `8`, `16`, or
+`32` bars, gate travel lasts half as long as a realm.
+
+Opening fade-ins, closing fade-outs, and `Fade` sections fade from or to
+black. Sustained sounds move more slowly than percussive drops. A manual
+change during playback starts on the next beat. If you interrupt a transition,
+the new visual fades in immediately from the picture on screen.
 
 **Reset on Play** clears the average and Max hold when playback starts. It is on
 by default. A seek keeps them. When playback stops, Analyzer keeps its last

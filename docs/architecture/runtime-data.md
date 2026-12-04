@@ -35,6 +35,11 @@ scan that starts again for a catalog change keeps it. If that scan cannot start,
 the error names the song. Each reading stays valid for the remainder of the
 process. Thus identities that the catalog returned never dangle.
 
+The native window loads a song and resolves its samples on a worker thread.
+The session adopts the result only while the project and library still match
+the request and there is no active recording or unsaved take. A failed open
+keeps the active song. The loading dialog also covers playback preparation.
+
 Releases of one product merge into one identity list when they agree on audio
 and timing for each native ID that they share. The loader keeps alternative
 label keys and the strongest available audio digest. These files do not load,
