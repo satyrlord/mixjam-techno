@@ -19,14 +19,14 @@ To change the mode, use the top bar or press `1`, `2`, or `3`:
   Stargate wormhole visuals (`Event Horizon` to `Faceted Crystal`, plus
   `Stargate Wormhole`, `Astral Conduit`, `Chromatic Slipstream`, and
   `Quantum Aperture`), four winter scenes (`Aurora`, `Old Town`, `New Town`,
-  and `Zen Village`), and 17 Heroes of Might and Magic II & III realms
-  (`Castle` through `Necromancer`).
+  and `Zen Village`), and 17 landscape realms
+  (`Citadel` through `Shadow Ruins`).
 
-Each winter and Heroes realm has a **Realm Gate**. With **Auto-advance** on, the
-gate lights up on a downbeat, and the camera flies through it into a gate-travel
-visual. That visual lasts half as long as a realm. Then the camera pulls back
-from the next realm's glowing gate. A manual change during playback starts on
-the next beat. If you interrupt a transition, the new visual fades in
+Each winter and landscape realm has a **Realm Gate**. With **Auto-advance** on,
+the gate lights up on a downbeat, and the camera flies through it into a
+gate-travel visual. That visual lasts half as long as a realm. Then the camera
+pulls back from the next realm's glowing gate. A manual change during playback
+starts on the next beat. If you interrupt a transition, the new visual fades in
 immediately from the picture on screen.
 
 **Reset on Play** clears the average and Max hold when playback starts. It is on

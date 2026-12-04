@@ -117,7 +117,7 @@ patch, edit only the patch, and composite only the archway onto the untouched
    `VISUALIZER_PRESETS` and `LANDSCAPE_CYCLE`.
    Completion criterion: Code references `<stem>.png`, `<stem>-mask.png`, and
    the measured `RealmGate`.
-3. Record the file name, license, author, and source URL in
+3. Record the file name, license, author, and source URL in `CREDITS.md` and
    `assets/visualizer/README.md`. Update changed preset names in
    `docs/design/components-visualizer.md`, `docs/user-guide/visualizer.md`,
    and `src/ui/help/content.rs`.

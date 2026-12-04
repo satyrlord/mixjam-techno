@@ -253,13 +253,13 @@ vec3 tree_lights(vec2 buv, float img_a, float tree_mask, float t, float e, float
     return acc * tree_mask;
 }
 
-// Chasing Edison bulbs along the painted festoon garlands + breathing iron street lanterns.
+// Warm glowing village lights driven by the scene's light emitter mask (`c.m.b`).
 vec3 market_lights(vec2 buv, float img_a, float light_mask, float t, float e, float k) {
     vec3 acc = vec3(0.0);
 
     if (light_mask > 0.02) {
-        float side_dist = abs(buv.x - 0.50);
-        float gx = side_dist * 54.0;
+        float side_dist = abs(buv.x - 0.50) * img_a;
+        float gx = side_dist * 34.0;
         float gi = floor(gx);
         float gf = fract(gx) - 0.5;
         float wave = 0.5 + 0.5 * sin(u_bar_phase * TAU * 2.0 - gi * 0.65 + t * 1.4);
@@ -267,21 +267,7 @@ vec3 market_lights(vec2 buv, float img_a, float light_mask, float t, float e, fl
         float bulb = exp(-gf * gf * 18.0);
         float glow = 0.22 + 0.72 * wave * e + 0.65 * spec + 0.25 * k;
         vec3 edison = mix(vec3(1.0, 0.62, 0.18), vec3(1.0, 0.90, 0.58), wave * 0.65);
-        acc += edison * light_mask * (0.20 + 1.05 * bulb) * glow;
-    }
-
-    const vec2 LANTERNS[8] = vec2[8](
-        vec2(0.072, 0.502), vec2(0.187, 0.405), vec2(0.225, 0.382), vec2(0.313, 0.340),
-        vec2(0.925, 0.492), vec2(0.831, 0.402), vec2(0.788, 0.388), vec2(0.706, 0.342)
-    );
-    for (int i = 0; i < 8; i++) {
-        float fi = float(i);
-        vec2 d = vec2((buv.x - LANTERNS[i].x) * img_a, buv.y - LANTERNS[i].y);
-        float r = length(d);
-        float flicker = 0.84 + 0.16 * sin(t * 2.8 + fi * 2.3) * sin(t * 4.1 - fi * 1.7);
-        float breath = (0.30 + 0.65 * u_slow.x + 0.45 * u_slow.y + 0.30 * k) * flicker;
-        float halo = exp(-r * (54.0 + 14.0 * mod(fi, 4.0)));
-        acc += vec3(1.0, 0.56, 0.16) * halo * breath * 0.92;
+        acc += edison * light_mask * (0.24 + 0.95 * bulb) * glow;
     }
     return acc;
 }

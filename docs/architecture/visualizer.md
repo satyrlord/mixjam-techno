@@ -176,7 +176,7 @@ route, and the exit of the application first write the edits that remain.
   where the gate is: they move above or below it, and dim during a passage.
 - **Party** (`src/ui/visualizer/party.rs`, `src/ui/visualizer/shaders.rs`,
   `src/ui/visualizer/gate_shaders.rs`, `src/ui/visualizer/winter_shaders.rs`,
-  `src/ui/visualizer/homm_shaders.rs`): renders 31 `#version 330 core` presets
+  `src/ui/visualizer/realm_shaders.rs`): renders 31 `#version 330 core` presets
   through `egui_glow::CallbackFn`, with the passes above, a `64x1` spectrum
   texture, the bundled `1024x1024` tribal mask texture (`u_mask`), and runtime
   PNG backdrops and RGBA semantic masks from `assets/visualizer/` (`u_backdrop`,

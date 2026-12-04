@@ -19,14 +19,14 @@ mod drivers;
 mod fps;
 #[path = "visualizer/gate_shaders.rs"]
 mod gate_shaders;
-#[path = "visualizer/homm_shaders.rs"]
-mod homm_shaders;
 #[path = "visualizer/keys.rs"]
 mod keys;
 #[path = "visualizer/party.rs"]
 pub(super) mod party;
 #[path = "visualizer/placement.rs"]
 mod placement;
+#[path = "visualizer/realm_shaders.rs"]
+mod realm_shaders;
 #[path = "visualizer/sample.rs"]
 pub(super) mod sample;
 #[path = "visualizer/sequencer.rs"]

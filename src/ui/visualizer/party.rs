@@ -38,7 +38,7 @@ const GRAIN_SIGMA: f32 = 0.05;
 /// blending.
 const FRAME_BLEND_KEEP: f32 = 0.5;
 /// A backdrop's size until its own is known.
-const BACKDROP_SIZE: [f32; 2] = [1920.0, 1080.0];
+const BACKDROP_SIZE: [f32; 2] = [3840.0, 2160.0];
 /// The longest radial smear of a push, as a share of the way to the gate.
 const MAX_ZOOM_BLUR: f32 = 0.12;
 
@@ -608,16 +608,10 @@ fn draw_preset_controls(ui: &mut egui::Ui, preset: &mut usize, opts_changed: &mu
                     current,
                     preset,
                     opts_changed,
-                    "Heroes III Realms",
-                    &[14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
-                );
-                draw_preset_group(
-                    ui,
-                    current,
-                    preset,
-                    opts_changed,
-                    "Heroes II Realms",
-                    &[26, 27, 28, 29, 30],
+                    "Landscape Realms",
+                    &[
+                        14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
+                    ],
                 );
             });
         });
@@ -2446,8 +2440,8 @@ mod tests {
         let rest = still.stage_gate(stage, |_| BACKDROP_SIZE);
         assert_eq!(rest.dim, 0.0);
         let opening = rest.opening.unwrap();
-        // Castle's gate: left of the centre and above it.
-        assert!(opening.center().distance(egui::pos2(333.0, 292.5)) < 1.0);
+        // Citadel's gate: right of the centre and below it.
+        assert!(opening.center().distance(egui::pos2(858.9, 534.9)) < 1.0);
         assert!(opening.height() > opening.width());
 
         still.side_b.shot.push = 1.0;
@@ -2475,23 +2469,23 @@ mod tests {
         assert_eq!(slot.failure_message(), None);
         slot.backdrop_error = Some("OpenGL texture upload failed (0x0501).".into());
         assert_eq!(slot.failure_message(), slot.backdrop_error);
-        slot.compile_error = Some("Castle shader failed to compile".into());
+        slot.compile_error = Some("Citadel shader failed to compile".into());
         assert_eq!(
             slot.failure_message().as_deref(),
-            Some("Castle shader failed to compile")
+            Some("Citadel shader failed to compile")
         );
     }
 
     #[test]
     fn a_prismatic_gate_turns_its_hue_and_the_others_keep_theirs() {
         assert_eq!(gate_color(14, 3.0), gate_of(14).unwrap().color);
-        let conflux = gate_of(17).unwrap();
-        assert!(conflux.hue_drift > 0.0);
-        let later = gate_color(17, std::f32::consts::TAU / 3.0 / conflux.hue_drift);
+        let aurora_canyon = gate_of(17).unwrap();
+        assert!(aurora_canyon.hue_drift > 0.0);
+        let later = gate_color(17, std::f32::consts::TAU / 3.0 / aurora_canyon.hue_drift);
         // A third of a turn moves each channel to the next one.
         for i in 0..3 {
             assert!(
-                (later[(i + 1) % 3] - conflux.color[i]).abs() < 1e-3,
+                (later[(i + 1) % 3] - aurora_canyon.color[i]).abs() < 1e-3,
                 "{later:?}"
             );
         }

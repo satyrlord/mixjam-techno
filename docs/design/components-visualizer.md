@@ -49,14 +49,15 @@ Party mode renders audio-reactive GPU visuals through 31 original presets:
   `Astral Conduit`, `Chromatic Slipstream`, `Quantum Aperture`).
 - **Winter Realms** (`6`–`9`): `Aurora`, `Old Town`, `New Town`, and
   `Zen Village`.
-- **Heroes III & II Realms** (`14`–`30`): `Castle`, `Rampart`, `Tower`,
-  `Conflux`, `Cove`, `Fortress`, `Stronghold`, `Factory`, `Bulwark`, `Dungeon`,
-  `Inferno`, `Necropolis`, `Knight`, `Sorceress`, `Wizard`, `Warlock`, and
-  `Necromancer`.
+- **Landscape Realms** (`14`–`30`): `Citadel`, `Emerald Falls`, `Glacier Peak`,
+  `Aurora Canyon`, `Starlit Cove`, `Misty Bayou`, `Red Mesa`, `Iron Gorge`,
+  `Arctic Fjord`, `Crystal Cavern`, `Volcanic Caldera`, `Moonlit Abbey`,
+  `Harbor Keep`, `Sunlit Glade`, `Azure Cliffs`, `Storm Crag`, and
+  `Shadow Ruins`.
 
-All 21 realm presets keep their painted landscapes sharp while they animate
-skies, water, steam, portals, magic runes, lightning, weather, and fire with
-the music. Each realm (`6`–`9` Winter, `14`–`30` HoMM) has a measured
+All 21 landscape presets keep their 4K backgrounds sharp while they animate
+skies, water, stars, auroras, portals, lightning, weather, and embers with
+the music. Each realm (`6`–`9` Winter, `14`–`30` Landscape) has a measured
 **Realm Gate**.
 
 - At rest, the painting fills the stage. The camera keeps the gate in view
