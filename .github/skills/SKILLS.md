@@ -23,6 +23,7 @@ first sentence of that description. If you change a description, change its row.
 | [operate-app](operate-app/SKILL.md) | Operate the running MixJam Techno window through its agent control channel. |
 | [run-quality-gate](run-quality-gate/SKILL.md) | Run or repair MixJam Techno's documented Rust and native-artifact checks. |
 | [song-review](song-review/SKILL.md) | Review, rate, or master a song made with MixJam Techno. |
+| [visualizer-backdrop](visualizer-backdrop/SKILL.md) | Build or replace a Visualizer landscape backdrop with a legal 4K photo, a crop-and-composite Realm Gate archway, an RGBA semantic mask, and calibrated shader metadata. |
 
 The writing policy for all skills is in the Writing policy: ASD-STE100 section
 of [deslop/PROSE.md](deslop/PROSE.md).
