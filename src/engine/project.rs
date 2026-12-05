@@ -197,18 +197,31 @@ impl Project {
 
     /// The tracks, from 0, that hold a clip or are soloed, in order. A solo
     /// silences the other tracks, so its switch must stay visible even on an
-    /// empty track. Views ask for this each frame, so it is one pass with a
-    /// flag per track.
-    pub fn occupied_tracks(&self) -> Vec<usize> {
-        let mut occupied: Vec<bool> = self.tracks.iter().map(|track| track.solo).collect();
-        for clip in &self.clips {
-            if let Some(flag) = occupied.get_mut(clip.track) {
-                *flag = true;
+    /// empty track. Views ask for this each frame, so it builds a `u64` mask
+    /// and unpacks into a stack buffer with zero heap allocations.
+    pub fn occupied_tracks(&self) -> OccupiedTracks {
+        const { assert!(TRACK_COUNT <= 64) };
+        let limit = self.tracks.len().min(TRACK_COUNT);
+        let mut mask = 0_u64;
+        for (track, state) in self.tracks.iter().enumerate().take(limit) {
+            if state.solo {
+                mask |= 1_u64 << track;
             }
         }
-        (0..occupied.len())
-            .filter(|&track| occupied[track])
-            .collect()
+        for clip in &self.clips {
+            if clip.track < limit {
+                mask |= 1_u64 << clip.track;
+            }
+        }
+        let mut tracks = [0_usize; TRACK_COUNT];
+        let mut len = 0;
+        while mask != 0 {
+            let track = mask.trailing_zeros() as usize;
+            tracks[len] = track;
+            len += 1;
+            mask &= mask - 1;
+        }
+        OccupiedTracks { tracks, len }
     }
 
     /// Remove choices that no longer affect the arrangement before saving or relinking.
@@ -254,5 +267,59 @@ impl Project {
             }
         }
         keys
+    }
+}
+
+/// Stack-allocated ordered list of occupied track indices (0..[`TRACK_COUNT`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OccupiedTracks {
+    tracks: [usize; TRACK_COUNT],
+    len: usize,
+}
+
+impl OccupiedTracks {
+    #[inline]
+    pub fn as_slice(&self) -> &[usize] {
+        &self.tracks[..self.len]
+    }
+}
+
+impl std::ops::Deref for OccupiedTracks {
+    type Target = [usize];
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
+}
+
+impl AsRef<[usize]> for OccupiedTracks {
+    #[inline]
+    fn as_ref(&self) -> &[usize] {
+        self.as_slice()
+    }
+}
+
+impl<const N: usize> PartialEq<[usize; N]> for OccupiedTracks {
+    fn eq(&self, other: &[usize; N]) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl PartialEq<[usize]> for OccupiedTracks {
+    fn eq(&self, other: &[usize]) -> bool {
+        self.as_slice() == other
+    }
+}
+
+impl PartialEq<&[usize]> for OccupiedTracks {
+    fn eq(&self, other: &&[usize]) -> bool {
+        self.as_slice() == *other
+    }
+}
+
+impl PartialEq<Vec<usize>> for OccupiedTracks {
+    fn eq(&self, other: &Vec<usize>) -> bool {
+        self.as_slice() == other.as_slice()
     }
 }

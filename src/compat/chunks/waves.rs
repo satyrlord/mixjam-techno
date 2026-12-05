@@ -8,9 +8,7 @@ use super::{
     layout::{SENTINEL, WaveReference, first_text},
 };
 use crate::{
-    compat::import_support::saved_drive_file,
-    engine::{MAX_TICKS, TICKS_PER_BAR},
-    library::Library,
+    compat::import_support::saved_drive_file, engine::TICKS_PER_BAR, library::Library,
     products::Product,
 };
 use std::{
@@ -56,102 +54,127 @@ pub(super) fn read_wave_extension(
     lane: usize,
     product: Product,
 ) -> Result<WaveReference, String> {
-    let mut metadata = BTreeMap::new();
     let raw = reader.block()?;
-    if !(12..=260).contains(&raw.len()) {
-        return Err("The native WAV path has an unsupported length.".into());
-    }
-    let path = first_text(raw);
-    if product == Product::D2 && !raw.ends_with(&[0, 1]) {
-        return Err("The D2 imported-audio path is not framed correctly.".into());
-    }
-    let packed = product == Product::D2 && path.to_ascii_lowercase().ends_with(".pxd");
-    if path.as_bytes().get(1) != Some(&b':')
-        || !(packed || path.to_ascii_lowercase().ends_with(".wav"))
-    {
-        return Err("The native audio reference is invalid.".into());
-    }
-    // House saves this layout too when the path is framed and two nonempty
-    // framed labels follow, as in the album song "Salon": the file name, then
-    // its original path. Its 12-byte `02 00 00 01` extension starts like an
-    // empty label, so empty labels do not select this layout.
-    let framed_labels_follow = || {
-        let mut peek = Reader::at(reader.bytes(), reader.offset());
-        (0..2).all(|_| {
-            peek.block()
-                .is_ok_and(|label| (3..=262).contains(&label.len()) && label.ends_with(&[0, 1]))
-        }) && peek.take(8).is_ok()
-    };
-    // T3 saves this layout for every imported WAV, as D3 does: the album
-    // songs "Infinitrip" and "Storm" save `0c 00 09 00 00 00 00 00` and
-    // `0c 00 20 00 00 00 00 00` after the labels. Read as an optional text
-    // token, a bar count of 9 (a tab) or 32 to 126 (printable) consumed six
-    // bytes of the next event, whose sample ID's high byte (39 or 41) then
-    // read as an unsupported source. D4 saves it too: all 282 records in
-    // seven saved songs.
+    let path = validate_wave_extension_path(raw, product)?;
+    // T3 saves this layout for every imported WAV, as D3 and D4 do. House saves
+    // it when the path is framed and two nonempty framed labels follow.
     let labelled = match product {
         Product::D2 | Product::D3 | Product::D4 | Product::T3 => true,
-        Product::H1 => framed_labels_follow(),
+        Product::H1 => framed_labels_follow(reader),
         _ => false,
     };
     if labelled && raw.ends_with(&[0, 1]) {
-        // D2, D3, D4, and T3 save two labels followed by eight bytes of source metadata.
-        // A metadata value can look like a text length, including an empty label.
-        for index in 0..2 {
-            let label = reader.block()?;
-            if !(2..=262).contains(&label.len()) || !label.ends_with(&[0, 1]) {
-                return Err("The native imported-audio label is invalid.".into());
-            }
-            metadata.insert(format!("Native label {}", index + 1), first_text(label));
-        }
-        metadata.insert("Native metadata word 1".into(), reader.u16()?.to_string());
-        // The original extent calculation multiplies this stored bar count by
-        // 128 native units. PCM can end before the nominal tile does.
-        let bars = reader.u32()?;
-        metadata.insert("Declared bars".into(), bars.to_string());
-        let declared_ticks = bars
-            .checked_mul(TICKS_PER_BAR)
-            .filter(|ticks| (1..=MAX_TICKS).contains(ticks))
-            .ok_or("The native imported-audio span exceeds the supported timeline.")?;
-        metadata.insert("Native metadata word 2".into(), reader.u16()?.to_string());
-        return Ok(WaveReference {
-            path,
-            declared_ticks: Some(declared_ticks),
-            metadata,
-        });
+        return read_labelled_wave_extension(reader, path);
     }
-    // Known path extensions can carry up to three additional text tokens.
+    let mut metadata = BTreeMap::new();
+    read_optional_labels(reader, &mut metadata);
+    read_extension_tail(reader, lane, product, &mut metadata)?;
+    Ok(WaveReference {
+        path,
+        declared_ticks: None,
+        metadata,
+    })
+}
+
+fn validate_wave_extension_path(raw: &[u8], product: Product) -> Result<String, String> {
+    if !(12..=260).contains(&raw.len()) {
+        return Err("The native WAV path has an unsupported length.".into());
+    }
+    if product == Product::D2 && !raw.ends_with(&[0, 1]) {
+        return Err("The D2 imported-audio path is not framed correctly.".into());
+    }
+    let path = first_text(raw);
+    let lower = path.to_ascii_lowercase();
+    let valid_ext = lower.ends_with(".wav") || (product == Product::D2 && lower.ends_with(".pxd"));
+    if path.as_bytes().get(1) != Some(&b':') || !valid_ext {
+        return Err("The native audio reference is invalid.".into());
+    }
+    Ok(path)
+}
+
+fn framed_labels_follow(reader: &Reader<'_>) -> bool {
+    // House's 12-byte `02 00 00 01` extension starts like an empty label, so
+    // empty labels do not select the framed layout.
+    let mut peek = Reader::at(reader.bytes(), reader.offset());
+    (0..2).all(|_| {
+        peek.block()
+            .is_ok_and(|label| (3..=262).contains(&label.len()) && label.ends_with(&[0, 1]))
+    }) && peek.take(8).is_ok()
+}
+
+fn read_labelled_wave_extension(
+    reader: &mut Reader<'_>,
+    path: String,
+) -> Result<WaveReference, String> {
+    let mut metadata = BTreeMap::new();
+    for index in 0..2 {
+        let label = reader.block()?;
+        if !(2..=262).contains(&label.len()) || !label.ends_with(&[0, 1]) {
+            return Err("The native imported-audio label is invalid.".into());
+        }
+        metadata.insert(format!("Native label {}", index + 1), first_text(label));
+    }
+    let declared_ticks = crate::compat::import_support::read_wave_trailer(
+        &mut reader.0,
+        &mut metadata,
+        "The native song record is truncated.",
+        "The native imported-audio span exceeds the supported timeline.",
+    )?;
+    Ok(WaveReference {
+        path,
+        declared_ticks: Some(declared_ticks),
+        metadata,
+    })
+}
+
+fn next_optional_label(bytes: &[u8], saved: usize) -> Option<(&[u8], usize)> {
+    let header = bytes.get(saved..saved + 2)?;
+    let length = u16::from_le_bytes(header.try_into().unwrap()) as usize;
+    if !(4..=260).contains(&length) {
+        return None;
+    }
+    let end = saved + 2 + length;
+    let token = bytes.get(saved + 2..end)?;
+    let text = token.split(|byte| *byte == 0).next().unwrap_or_default();
+    if text.is_empty() || text.iter().any(|byte| !matches!(*byte, 9 | 32..=126)) {
+        return None;
+    }
+    Some((token, end))
+}
+
+fn read_optional_labels(reader: &mut Reader<'_>, metadata: &mut BTreeMap<String, String>) {
     for index in 0..3 {
-        let saved = reader.offset();
-        if saved + 2 > reader.bytes().len() {
+        let Some((token, next_offset)) = next_optional_label(reader.bytes(), reader.offset())
+        else {
             break;
-        }
-        let length =
-            u16::from_le_bytes(reader.bytes()[saved..saved + 2].try_into().unwrap()) as usize;
-        if !(4..=260).contains(&length) || saved + 2 + length > reader.bytes().len() {
-            break;
-        }
-        let token = &reader.bytes()[saved + 2..saved + 2 + length];
-        let text = token.split(|byte| *byte == 0).next().unwrap_or_default();
-        if text.is_empty() || text.iter().any(|byte| !matches!(*byte, 9 | 32..=126)) {
-            break;
-        }
+        };
         metadata.insert(format!("Native label {}", index + 1), first_text(token));
-        reader.set_offset(saved + 2 + length);
+        reader.set_offset(next_offset);
     }
+}
+
+fn read_extension_tail(
+    reader: &mut Reader<'_>,
+    lane: usize,
+    product: Product,
+    metadata: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
     let tail = &reader.bytes()[reader.offset()..];
     if tail.starts_with(&[2, 0, 0, 1]) {
         metadata.insert(
             "Native extension bytes".into(),
             format!("{:02x?}", reader.take(12)?),
         );
-    } else if tail.len() >= 8 && matches!(u16::from_le_bytes(tail[..2].try_into().unwrap()), 6 | 12)
-    {
+        return Ok(());
+    }
+    if tail.len() >= 8 && matches!(u16::from_le_bytes(tail[..2].try_into().unwrap()), 6 | 12) {
         metadata.insert(
             "Native extension bytes".into(),
             format!("{:02x?}", reader.take(8)?),
         );
-    } else if tail.len() >= 6 {
+        return Ok(());
+    }
+    if tail.len() >= 6 {
         let kind = u16::from_le_bytes(tail[..2].try_into().unwrap());
         let count = u32::from_le_bytes(tail[2..6].try_into().unwrap());
         if (1..=32).contains(&kind) && (1..=10_000).contains(&count) {
@@ -162,11 +185,7 @@ pub(super) fn read_wave_extension(
             ));
         }
     }
-    Ok(WaveReference {
-        path,
-        declared_ticks: None,
-        metadata,
-    })
+    Ok(())
 }
 
 pub(super) struct Wave<'a> {
@@ -616,6 +635,17 @@ pub(super) fn d2_source_wave<'a>(
     catalog_packed_wave(path, &normalized, library)
 }
 
+fn matches_d1_catalog_code(sample: &crate::library::Sample, normalized: &str) -> bool {
+    if !matches!(Product::sample_key(sample.id), Some((Product::D1, _))) {
+        return false;
+    }
+    let code = normalize_saved_path(&sample.code);
+    normalized == code
+        || normalized
+            .strip_suffix(&code)
+            .is_some_and(|prefix| prefix.ends_with('/'))
+}
+
 fn catalog_packed_wave(
     path: &str,
     normalized: &str,
@@ -626,20 +656,13 @@ fn catalog_packed_wave(
     let matches: Vec<_> = library
         .samples
         .iter()
-        .filter(|sample| {
-            if !matches!(Product::sample_key(sample.id), Some((Product::D1, _))) {
-                return false;
-            }
-            let code = normalize_saved_path(&sample.code);
-            normalized == code || normalized.ends_with(&format!("/{code}"))
-        })
+        .filter(|sample| matches_d1_catalog_code(sample, normalized))
         .collect();
-    if matches.len() != 1 {
+    let [sample] = matches.as_slice() else {
         return Err(format!(
             "Imported PXD {path} is missing or has no unique catalog identity."
         ));
-    }
-    let sample = matches[0];
+    };
     let pcm = library.read_original_pcm(sample.id)?;
     Ok(Wave {
         source_path: path.into(),

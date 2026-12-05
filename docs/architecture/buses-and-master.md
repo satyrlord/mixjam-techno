@@ -90,6 +90,11 @@ positions. Each read head limits its own modulation during the transition.
 When the old positions stop their fade, the modulation returns to the
 requested depth, within the bounds of the new space.
 
+In live playback, the bus ducker uses a 220-frame (~5 ms) lookahead, so delay
+times and reverb pre-delays below ~5 ms are clamped to the live floor instead
+of playing ahead of the dry path. Offline export uses zero lookahead
+compensation and plays sub-5 ms times at their exact offset.
+
 ## Master pedalboard
 
 The [master pedalboard](master-pedalboard.md#master-pedalboard) and its meters

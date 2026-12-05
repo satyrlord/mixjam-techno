@@ -605,3 +605,108 @@ fn lost_import_reserves_its_identity_and_retains_available_library_metadata() {
         .unwrap();
     assert_ne!(new_sample.id, missing.id);
 }
+
+#[cfg(windows)]
+#[test]
+fn native_resolve_refuses_network_device_and_reserved_paths_and_preserves_saved_text() {
+    use crate::products::{IMPORTED_ID_START, LibraryBinding, Product};
+
+    for (index, raw_path) in [
+        r"\\192.0.2.1\share\kick.wav",
+        r"\\?\UNC\192.0.2.1\share\kick.wav",
+        r"\\.\COM1",
+        r"\\?\GLOBALROOT\Device\HarddiskVolume1\kick.wav",
+        r"C:\music\COM1.wav",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = IMPORTED_ID_START + index as u32;
+        let mut project = Project::default();
+        project.libraries.push(LibraryBinding {
+            product: Product::T1,
+            root: PathBuf::from(r"\\192.0.2.1\share\lib"),
+        });
+        project.imported_samples.push(ImportedSample {
+            id,
+            name: "Unsafe".into(),
+            group_name: "Wave".into(),
+            path: PathBuf::from(raw_path),
+            source_bpm: 140.0,
+            source_sample_rate: Some(44_100),
+            origin: None,
+        });
+        project.clips.push(crate::engine::Clip {
+            id: 1,
+            sample_id: id,
+            track: 0,
+            start_tick: 0,
+            length_ticks: 16,
+            offset_frames: 0,
+            gain: 1.0,
+            fades: Default::default(),
+            pitch_cents: 0,
+            reverse: false,
+        });
+        let (opened, _) = resolve(project, &Library::empty()).unwrap();
+        assert!(opened.imported_samples.is_empty(), "{raw_path}");
+        let missing = opened
+            .missing_sample(id)
+            .expect("unsafe sample becomes missing");
+        assert!(
+            matches!(
+                &missing.reference,
+                crate::engine::MissingReference::External { path, .. }
+                if path == Path::new(raw_path)
+            ),
+            "{raw_path}: {:?}",
+            missing.reference
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_mixjam_network_reference_relinks_to_a_selected_local_wave() {
+    let root = TestFolder::new("mixjam-local-relink");
+    let moved = root.join("kick.wav");
+    write_wave(&moved);
+    let library = Library::open_wav_folder(&root, 140.0).unwrap();
+    let mut imported = library.imported_samples().remove(0);
+    imported.group_name = "MixJam".into();
+    imported.path = PathBuf::from(r"\\192.0.2.1\share\kick.wav");
+    let mut editor = crate::engine::Editor::new(Project {
+        imported_samples: vec![imported.clone()].into(),
+        ..Project::default()
+    });
+    editor.place(imported.id, 0, 0, 256).unwrap();
+    let song = root.join("song.mixjam");
+    save(editor.project(), &song).unwrap();
+    let (opened, _, _) = open_song(&song, &library).unwrap();
+    assert!(opened.missing_samples.is_empty());
+    let used = opened
+        .imported_samples
+        .iter()
+        .find(|sample| sample.id == opened.clips[0].sample_id)
+        .unwrap();
+    assert_eq!(used.path, fs::canonicalize(moved).unwrap());
+}
+
+#[cfg(windows)]
+#[test]
+fn only_known_network_waves_can_be_opened_as_saved_references() {
+    let root = TestFolder::new("mixjam-known-network-wave");
+    write_wave(&root.join("kick.wav"));
+    let scanned = Library::open_wav_folder(&root, 140.0).unwrap();
+    let known = PathBuf::from(r"\\?\UNC\192.0.2.1\share\kick.wav");
+    let mut sample = scanned.samples[0].clone();
+    sample.wav_path = Some(known.clone());
+    let library = Library::fixture(vec![sample]);
+    assert!(library.allows_import_path(&known));
+    assert!(library.allows_import_path(Path::new(r"\\192.0.2.1\share\kick.wav")));
+    assert!(library.allows_import_path(Path::new(r"\\?\UNC\192.0.2.1\SHARE\Kick.wav")));
+    assert!(!library.allows_import_path(Path::new(r"\\192.0.2.1\share\sub\..\kick.wav")));
+    assert!(!library.allows_import_path(Path::new("//./pipe/kick.wav")));
+    assert!(!Library::empty().allows_import_path(&known));
+    assert!(!library.allows_import_path(&known.with_file_name("hat.wav")));
+}

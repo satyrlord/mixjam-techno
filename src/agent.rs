@@ -11,7 +11,7 @@ mod tests;
 mod views;
 
 pub use album::album_reply;
-pub use client::{request_line, run_client, send};
+pub use client::{request_line, run_client, run_client_on, send};
 pub use reply::{
     ArrangementView, Body, BusView, Busy, ClipView, ConflictView, LibraryState, MissingView,
     Outcome, PathPromptView, ProviderView, ReviewProblem, SampleView, ScanView, SectionArgs,

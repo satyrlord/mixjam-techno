@@ -87,11 +87,7 @@ impl Query {
                 collection::fold(&review.artist).contains(&collection::fold(artist.trim()))
             })
             && self.search.as_ref().is_none_or(|search| {
-                collection::Filter {
-                    search: search.clone(),
-                    ..Default::default()
-                }
-                .matches(review)
+                collection::matches_search(review, &collection::fold(search.trim()))
             })
     }
 

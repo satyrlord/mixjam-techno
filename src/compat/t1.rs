@@ -15,8 +15,6 @@ use legacy_format::{
 };
 use std::{
     collections::HashMap,
-    fs,
-    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -377,17 +375,10 @@ fn import_reference_path(raw: &ByteText, base: &Path) -> Result<PathBuf, String>
     if raw.0.is_empty() || raw.0.iter().any(|byte| *byte < 32 || *byte == 127) {
         return Err("The T1 imported sample path is empty or contains a control byte.".into());
     }
-    super::import_support::saved_path(
+    super::import_support::resolve_project_path(
         &decode_1252(&raw.0),
-        || {
-            if base.is_absolute() {
-                Ok(base.to_path_buf())
-            } else {
-                std::env::current_dir()
-                    .map(|dir| dir.join(base))
-                    .map_err(|error| format!("Cannot resolve the T1 project folder: {error}"))
-            }
-        },
+        base,
+        "T1",
         "The T1 imported sample needs an absolute drive or a relative project path.",
     )
 }
@@ -401,18 +392,7 @@ fn resolve_import_path(
     super::import_support::find_file(path, &reference, library)
 }
 
-fn read_bounded(path: &Path, limit: usize, kind: &str) -> Result<Vec<u8>, String> {
-    let file = fs::File::open(path)
-        .map_err(|error| format!("Cannot open {kind} {}: {error}", path.display()))?;
-    let mut bytes = Vec::new();
-    file.take(limit as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("Cannot read {kind} {}: {error}", path.display()))?;
-    if bytes.len() > limit {
-        return Err(format!("The {kind} exceeds its supported file-size limit."));
-    }
-    Ok(bytes)
-}
+use super::song_file::read_bounded_file as read_bounded;
 
 #[cfg(test)]
 mod tests;

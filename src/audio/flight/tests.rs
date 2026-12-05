@@ -226,6 +226,7 @@ fn a_capture_writes_both_rings_and_the_state() {
     assert_eq!(state["device"]["name"], "test device");
     assert_eq!(state["callback"]["non_finite_samples_replaced"], 1);
     assert_eq!(state["files"]["frames"], 2000);
+    assert_eq!(state["files"]["channels"], reader.spec().channels);
     assert_eq!(state["last_half_second"].as_array().unwrap().len(), 2);
     assert!(
         state["not_recorded"]
@@ -647,4 +648,35 @@ fn the_stamp_places_the_sound_that_the_device_plays() {
     // The system default's queue is two periods.
     flight.set_requested_buffer(None);
     assert_eq!(flight.device_time().unwrap().latency_frames, 3 * 480);
+}
+
+#[test]
+fn eight_channel_device_allocates_only_stereo_flight_ring() {
+    let flight = Flight::with_seconds(8, 48_000, 1, 1);
+    assert_eq!(flight.channels, 2);
+    assert_eq!(flight.ring.len(), 2 * 48_000 * 2);
+    let mut writer = flight.writer();
+    let mut out = Vec::new();
+    // Feed 2 frames of 8-channel interleaved samples: only L/R should be recorded.
+    let samples = [
+        0.1_f32, 0.2, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.3, 0.4, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9,
+    ];
+    for s in samples {
+        writer.sample(Some(s), s);
+    }
+    writer.finish(0);
+    flight.copy_source(2, &mut out);
+    assert_eq!(out, vec![0.1, 0.2, 0.3, 0.4]);
+
+    // A short callback write resets channel phase on finish so the next callback stays aligned.
+    writer.sample(Some(0.5), 0.5);
+    writer.finish(0);
+    writer.sample(Some(0.7), 0.7);
+    writer.sample(Some(0.8), 0.8);
+    for _ in 2..8 {
+        writer.sample(Some(0.9), 0.9);
+    }
+    writer.finish(0);
+    flight.copy_source(1, &mut out);
+    assert_eq!(out, vec![0.7, 0.8]);
 }

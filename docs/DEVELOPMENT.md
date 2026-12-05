@@ -53,7 +53,7 @@ change. Saved `.mixjam` songs use the same version. The installed application
 does not need Git.
 
 Cargo needs a semantic package version. Thus `tools/runtime/cargo.ps1` writes
-the same version in that form to `Cargo.toml` and `Cargo.lock` before each run:
+the same version in that form to the root `Cargo.toml` and `Cargo.lock`:
 `1.005` is `1.5.0`. It replaces a file whole, and only if the version in the
 file is different. The major number of the package version must be equal to
 `APP_MAJOR_VERSION`.
@@ -150,7 +150,7 @@ equals `1`.
 | --- | --- | --- |
 | cargo-llvm-cov | 0.9.2 | Explicit-only line coverage of the default run |
 | rust-code-analysis-cli | 0.0.25 | The cyclomatic complexity of each function |
-| jscpd | 5.4.3 | Copied token runs of 50 tokens or more in `src/` |
+| jscpd | 5.4.3 | Copied token runs of 50 tokens or more in `src/` and `ui/src/` |
 
 `tools/measure-change.py` compares the worktree with `HEAD`, and includes the
 untracked Rust files. In default fast mode it checks cyclomatic complexity

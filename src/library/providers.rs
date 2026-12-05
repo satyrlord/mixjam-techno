@@ -237,7 +237,7 @@ impl Library {
             .filter(|(id, _)| owned(**id))
             .map(|(id, path)| (*id, path.clone()))
             .collect();
-        if self.archive_path.starts_with(&binding.root) {
+        if super::scan::is_within(&self.archive_path, &binding.root) {
             provider.archive_path = self.archive_path.clone();
         }
         provider

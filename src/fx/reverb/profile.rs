@@ -1,5 +1,6 @@
 //! The decay curves and early reflections that the Deep Edit scope draws.
-use super::{ER_TAPS, HIGH_CUT_DECAY, LINES, TREBLE_DECAY_CORNER, VINTAGE_HIGH_CUT_DECAY};
+use super::LINES;
+use super::primitives::{ER_TAPS, HIGH_CUT_DECAY, TREBLE_DECAY_CORNER, VINTAGE_HIGH_CUT_DECAY};
 use crate::fx::{Aetherform, ReverbCharacter, SpaceModel};
 
 /// The points of each decay curve.

@@ -16,6 +16,16 @@ fn status_color(error: bool) -> Color32 {
     }
 }
 
+pub(crate) fn clipped_top_down_child(ui: &mut egui::Ui, rect: Rect) -> egui::Ui {
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    child
+}
+
 /// A tool footer's status text in `rect`, centered while it fits and scrolled
 /// from its top when it does not. A new message scrolls back to the top. Screen
 /// readers hear each change politely, and an error with an "Error:" prefix.
@@ -28,12 +38,7 @@ pub(crate) fn status_text(
     error: bool,
     hover: &str,
 ) {
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let mut child = clipped_top_down_child(ui, rect);
     let previous_id = ui.id().with("previous-status");
     let changed = ui
         .ctx()

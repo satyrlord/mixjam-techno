@@ -46,12 +46,31 @@ impl FilterCore {
     };
 
     #[inline]
-    fn step_svf(&mut self, x: f64, mode: FilterMode, cutoff: f64, res: f64, rate: f64) -> f64 {
+    fn svf_coeffs(cutoff: f64, res: f64, rate: f64) -> (f64, f64, f64, f64) {
         let g = (PI * cutoff / rate).tan();
         let k = SQRT_2 * (SVF_MIN_K / SQRT_2).powf(res.clamp(0.0, 1.0));
         let a1 = 1.0 / (1.0 + g * (g + k));
         let a2 = g * a1;
         let a3 = g * a2;
+        (k, a1, a2, a3)
+    }
+
+    #[inline]
+    fn step_svf(&mut self, x: f64, mode: FilterMode, cutoff: f64, res: f64, rate: f64) -> f64 {
+        let (k, a1, a2, a3) = Self::svf_coeffs(cutoff, res, rate);
+        self.step_svf_coeffs(x, mode, k, a1, a2, a3)
+    }
+
+    #[inline]
+    fn step_svf_coeffs(
+        &mut self,
+        x: f64,
+        mode: FilterMode,
+        k: f64,
+        a1: f64,
+        a2: f64,
+        a3: f64,
+    ) -> f64 {
         let v3 = x - self.ic2;
         let v1 = a1 * self.ic1 + a2 * v3;
         let v2 = self.ic2 + a2 * self.ic1 + a3 * v3;
@@ -81,11 +100,6 @@ impl FilterCore {
         let out = self.ladder[3].tick(s2, g);
         self.lp_soft = out;
         out
-    }
-
-    #[inline]
-    fn step(&mut self, x: f64, mode: FilterMode, cutoff: f64, res: f64, rate: f64) -> f64 {
-        self.step_at(x, mode, cutoff, res, rate, needs_decramp(cutoff, rate))
     }
 
     /// One SVF step at the base rate, or at twice the rate through the
@@ -182,13 +196,26 @@ fn apply_svf(
     if filter.drive > 0.0 {
         run_oversampled_16x(driven, looped, drive_curve(filter.drive));
     }
+    let decramp = needs_decramp(base_hz, rate);
+    let eff_rate = if decramp { rate * 2.0 } else { rate };
+    let (k, a1, a2, a3) = FilterCore::svf_coeffs(base_hz, res, eff_rate);
+    let mut step = |x: f64| -> f64 {
+        if decramp {
+            let mut d = core.decramp;
+            let y = d.process(x, |up| core.step_svf_coeffs(up, filter.mode, k, a1, a2, a3));
+            core.decramp = d;
+            y
+        } else {
+            core.step_svf_coeffs(x, filter.mode, k, a1, a2, a3)
+        }
+    };
     for _ in 0..warm_frames.div_ceil(driven.len()) {
         for &x in driven.iter() {
-            core.step(x, filter.mode, base_hz, res, rate);
+            step(x);
         }
     }
     for x in driven {
-        *x = core.step(*x, filter.mode, base_hz, res, rate);
+        *x = step(*x);
     }
 }
 

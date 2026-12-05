@@ -54,6 +54,7 @@ impl MixJamApp {
     pub(super) fn forget_song_views(&mut self) {
         self.clear_selection();
         self.eq_track = None;
+        self.clip_paint = ClipPaintCache::default();
         if self.files.path_prompt.as_ref().is_some_and(|prompt| {
             matches!(prompt.request, super::paths::FileRequest::ResolveMissing(_))
         }) {

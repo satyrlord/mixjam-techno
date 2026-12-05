@@ -249,7 +249,7 @@ impl Library {
     pub fn wav_root_of(&self, path: &Path) -> Option<&Path> {
         self.wav_roots
             .iter()
-            .find(|root| path.starts_with(root))
+            .find(|root| scan::is_within(path, root))
             .map(PathBuf::as_path)
     }
 

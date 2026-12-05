@@ -631,38 +631,65 @@ mod tests {
         assert!(AppOptions::default().audio_changed(&low));
     }
 
-    #[test]
-    fn theme_persists_older_files_load_studio_and_it_is_not_an_audio_change() {
-        let root = root();
-        assert_eq!(AppOptions::default().theme, Theme::Studio);
-        // A schema 1 file saved before the setting existed.
+    struct EnumOptionCase<'a, T> {
+        field: &'a str,
+        default_val: T,
+        all: &'a [T],
+        build: fn(T) -> AppOptions,
+        read: fn(&AppOptions) -> T,
+        expected_json_fragment: &'a str,
+        bad_values: [serde_json::Value; 2],
+    }
+
+    fn assert_enum_option_roundtrip<T>(root: &Path, case: EnumOptionCase<'_, T>)
+    where
+        T: Copy + Eq + std::fmt::Debug,
+    {
         let mut raw = serde_json::to_value(AppOptions::default()).unwrap();
-        raw.as_object_mut().unwrap().remove("theme").unwrap();
+        raw.as_object_mut().unwrap().remove(case.field).unwrap();
         fs::write(root.join("options.json"), serde_json::to_vec(&raw).unwrap()).unwrap();
-        let loaded = load(&root);
+        let loaded = load(root);
         assert!(loaded.error.is_none() && !loaded.invalid && !loaded.future);
-        assert_eq!(loaded.values.theme, Theme::Studio);
-        for theme in Theme::ALL {
-            let values = AppOptions {
-                theme,
-                ..AppOptions::default()
-            };
-            save(&root, &values).unwrap();
-            let loaded = load(&root);
+        assert_eq!((case.read)(&loaded.values), case.default_val);
+        for &val in case.all {
+            let values = (case.build)(val);
+            save(root, &values).unwrap();
+            let loaded = load(root);
             assert!(loaded.error.is_none());
             assert_eq!(loaded.values, values);
             assert!(!AppOptions::default().audio_changed(&values));
         }
         let text = String::from_utf8(fs::read(root.join("options.json")).unwrap()).unwrap();
-        assert!(text.contains("\"theme\": \"vintage\""));
-        for value in [serde_json::json!("Aero"), serde_json::json!(1)] {
+        assert!(text.contains(case.expected_json_fragment), "{text}");
+        for value in case.bad_values {
             let mut raw = serde_json::to_value(AppOptions::default()).unwrap();
-            raw["theme"] = value;
+            raw[case.field] = value;
             fs::write(root.join("options.json"), serde_json::to_vec(&raw).unwrap()).unwrap();
-            let loaded = load(&root);
+            let loaded = load(root);
             assert!(loaded.invalid);
             assert_eq!(loaded.values, AppOptions::default());
         }
+    }
+
+    #[test]
+    fn theme_persists_older_files_load_studio_and_it_is_not_an_audio_change() {
+        let root = root();
+        assert_eq!(AppOptions::default().theme, Theme::Studio);
+        assert_enum_option_roundtrip(
+            &root,
+            EnumOptionCase {
+                field: "theme",
+                default_val: Theme::Studio,
+                all: &Theme::ALL,
+                build: |theme| AppOptions {
+                    theme,
+                    ..AppOptions::default()
+                },
+                read: |opts| opts.theme,
+                expected_json_fragment: "\"theme\": \"vintage\"",
+                bad_values: [serde_json::json!("Aero"), serde_json::json!(1)],
+            },
+        );
         // A future schema stays blocked even with a theme this version knows.
         let mut raw = serde_json::to_value(AppOptions::default()).unwrap();
         raw["schemaVersion"] = serde_json::json!(2);
@@ -679,35 +706,22 @@ mod tests {
     fn lane_height_persists_older_files_load_30px_and_it_is_not_an_audio_change() {
         let root = root();
         assert_eq!(AppOptions::default().lane_height, LaneHeight::Px30);
-        // A schema 1 file saved before the setting existed.
-        let mut raw = serde_json::to_value(AppOptions::default()).unwrap();
-        raw.as_object_mut().unwrap().remove("laneHeight").unwrap();
-        fs::write(root.join("options.json"), serde_json::to_vec(&raw).unwrap()).unwrap();
-        let loaded = load(&root);
-        assert!(loaded.error.is_none() && !loaded.invalid && !loaded.future);
-        assert_eq!(loaded.values.lane_height, LaneHeight::Px30);
-        for lane_height in LaneHeight::ALL {
-            let values = AppOptions {
-                lane_height,
-                ..AppOptions::default()
-            };
-            save(&root, &values).unwrap();
-            let loaded = load(&root);
-            assert!(loaded.error.is_none());
-            assert_eq!(loaded.values, values);
-            assert!(!AppOptions::default().audio_changed(&values));
-        }
-        let text = String::from_utf8(fs::read(root.join("options.json")).unwrap()).unwrap();
-        assert!(text.contains("\"laneHeight\": \"40px\""));
+        assert_enum_option_roundtrip(
+            &root,
+            EnumOptionCase {
+                field: "laneHeight",
+                default_val: LaneHeight::Px30,
+                all: &LaneHeight::ALL,
+                build: |lane_height| AppOptions {
+                    lane_height,
+                    ..AppOptions::default()
+                },
+                read: |opts| opts.lane_height,
+                expected_json_fragment: "\"laneHeight\": \"40px\"",
+                bad_values: [serde_json::json!("36px"), serde_json::json!(30)],
+            },
+        );
         assert_eq!(LaneHeight::ALL.map(LaneHeight::points), [20.0, 30.0, 40.0]);
-        for value in [serde_json::json!("36px"), serde_json::json!(30)] {
-            let mut raw = serde_json::to_value(AppOptions::default()).unwrap();
-            raw["laneHeight"] = value;
-            fs::write(root.join("options.json"), serde_json::to_vec(&raw).unwrap()).unwrap();
-            let loaded = load(&root);
-            assert!(loaded.invalid);
-            assert_eq!(loaded.values, AppOptions::default());
-        }
     }
 
     #[test]

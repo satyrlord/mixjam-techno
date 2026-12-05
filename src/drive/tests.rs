@@ -1,3 +1,4 @@
+use super::adaa::*;
 use super::*;
 use std::f64::consts::TAU;
 
@@ -127,10 +128,8 @@ fn initial_silence_fast_path_matches_full_processing_bit_for_bit() {
                     ..on()
                 });
                 let mut state = State::new(&run);
-                let mut full = State {
-                    started: true,
-                    ..State::new(&run)
-                };
+                let mut full = State::new(&run);
+                full.started = true;
                 let mut actual = input.clone();
                 let mut expected = input.clone();
                 // A prefix can end inside a block or at its boundary.

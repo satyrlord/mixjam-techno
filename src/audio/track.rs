@@ -91,8 +91,11 @@ impl Voice {
         // Under a Pitch lane, the read moves by the lane's clock instead of
         // the frames. Reversed, it reaches the clip's offset at its end.
         let origin = self.varispeed_origin();
+        let source_frames = self.source.frames() as usize;
         for frame in from..to {
-            let Some(read) = self.read_frame_sample(frame, origin, slice, fixed_scale) else {
+            let Some(read) =
+                self.read_frame_sample(frame, origin, slice, fixed_scale, source_frames)
+            else {
                 // Reversed, the frames past the source's end come first.
                 if self.reverse {
                     continue;
@@ -135,9 +138,9 @@ impl Voice {
         origin: Option<f64>,
         slice: &[f32],
         fixed_scale: f32,
+        source_frames: usize,
     ) -> Option<[f32; 2]> {
         let source = &*self.source;
-        let source_frames = source.frames() as usize;
         let source_channels = source.channels as usize;
         let along = self.frame_along(frame, origin);
         let pos = self.offset_frames as f64 + along * self.step;

@@ -28,6 +28,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import shutil
 import subprocess
@@ -143,33 +144,48 @@ def functions(space):
     return found
 
 
+INLINE_ATTRIBUTES = re.compile(r'^(?:\s*#\[[^\]]*\]\s*)+')
+
+
 def cfg_test_items(lines):
-    """For each #[cfg(test)] item: the 0-based attribute line, the 0-based item
-    line, the attribute indent, the item text, and the attribute lines."""
+    """For each #[cfg(test)] item: the 0-based first attribute line, the 0-based
+    item line, the attribute indent, the item text, and the attribute lines."""
     for index, text in enumerate(lines):
         match = CFG_TEST.match(text)
         if not match:
             continue
-        if match.group(2):
-            yield index, index, match.group(1), match.group(2), [text]
+        start = index
+        while start > 0 and ATTRIBUTE.match(lines[start - 1]):
+            start -= 1
+        rest = INLINE_ATTRIBUTES.sub('', match.group(2))
+        if rest:
+            yield start, index, match.group(1), rest, lines[start:index + 1]
             continue
         item = index + 1
         while item < len(lines) and ATTRIBUTE.match(lines[item]):
             item += 1
         if item < len(lines):
-            yield index, item, match.group(1), lines[item], lines[index:item]
+            item_body = INLINE_ATTRIBUTES.sub('', lines[item])
+            yield start, item, match.group(1), item_body or lines[item], lines[start:item + 1]
+
+
+def strip_line_comment(text):
+    return re.sub(r'//.*$', '', text).rstrip()
 
 
 def item_end(lines, item, indent):
     """The 0-based last line of the item that starts at `item`, or None."""
     for line in range(item, len(lines)):
-        text = lines[line]
+        text = strip_line_comment(lines[line])
         if '{' in text:
             if text.count('{') == text.count('}'):
                 return line
             closings = (indent + '}', indent + '};')
-            return next((end for end in range(line + 1, len(lines)) if lines[end] in closings), None)
-        if text.rstrip().endswith(';'):
+            return next(
+                (end for end in range(line + 1, len(lines)) if strip_line_comment(lines[end]) in closings),
+                None,
+            )
+        if text.endswith(';'):
             return line
     return None
 
@@ -206,7 +222,7 @@ def test_module_files(sources):
                 continue
             explicit = [match.group(1) for match in map(PATH_ATTRIBUTE.search, attributes) if match]
             if explicit:
-                files.add((PurePosixPath(path).parent / explicit[0]).as_posix())
+                files.add(posixpath.normpath((PurePosixPath(path).parent / explicit[-1]).as_posix()))
             else:
                 folder = module_folder(path) / module.group(1)
                 files.update({f'{folder}.rs', f'{folder}/mod.rs'})

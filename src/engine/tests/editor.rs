@@ -73,7 +73,7 @@ fn history_entries_share_the_import_list_until_an_edit_changes_it() {
     }));
     e.transact(|p| p.imported_samples.push(sample(1_000_001)))
         .unwrap();
-    let before = e.undo.last().unwrap();
+    let before = e.undo.back().unwrap();
     assert!(!std::sync::Arc::ptr_eq(
         &before.imported_samples.0,
         &e.project.imported_samples.0

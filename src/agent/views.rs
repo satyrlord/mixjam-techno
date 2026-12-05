@@ -16,11 +16,14 @@ pub fn position_tick(bar: Option<f64>, tick: Option<u32>) -> Result<u32, String>
         (Some(_), Some(_)) => Err("Give a bar or a tick, not both.".into()),
         (None, Some(tick)) => Ok(tick),
         (Some(bar), None) => {
+            if !bar.is_finite() || bar < 1.0 {
+                return Err("Bars count from 1.".into());
+            }
             let tick = ((bar - 1.0) * f64::from(TICKS_PER_BAR)).round();
-            if bar.is_finite() && (0.0..=f64::from(u32::MAX)).contains(&tick) {
+            if tick <= f64::from(u32::MAX) {
                 Ok(tick as u32)
             } else {
-                Err("Bars count from 1.".into())
+                Err("The bar position exceeds the supported timeline range.".into())
             }
         }
         (None, None) => Err("Give a bar or a tick.".into()),
@@ -91,8 +94,12 @@ fn track_views(project: &Project) -> Vec<TrackView> {
         .collect()
 }
 
-fn clip_view(session: &Session, clip: &Clip) -> ClipView {
-    let missing = session.missing_sample(clip.sample_id);
+fn clip_view(
+    session: &Session,
+    clip: &Clip,
+    missing_by_id: &std::collections::HashMap<u32, &crate::application::MissingSample>,
+) -> ClipView {
+    let missing = missing_by_id.get(&clip.sample_id).copied();
     let name = missing.map_or_else(
         || {
             session
@@ -148,6 +155,11 @@ fn library_state(session: &Session) -> LibraryState {
 
 pub fn song_view(session: &Session) -> SongView {
     let project = session.project();
+    let missing_by_id: std::collections::HashMap<u32, _> = session
+        .missing_samples()
+        .iter()
+        .map(|missing| (missing.id, missing))
+        .collect();
     SongView {
         title: project.title.clone(),
         file: session.file().map(PathBuf::from),
@@ -175,7 +187,7 @@ pub fn song_view(session: &Session) -> SongView {
         clips: project
             .clips
             .iter()
-            .map(|clip| clip_view(session, clip))
+            .map(|clip| clip_view(session, clip, &missing_by_id))
             .collect(),
         fx_buses: project
             .fx

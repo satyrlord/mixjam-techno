@@ -17,6 +17,19 @@ pub(crate) fn read_song_file(path: &Path) -> Result<Vec<u8>, String> {
     read_bounded(file, size, MIX_BYTE_LIMIT)
 }
 
+pub(crate) fn read_bounded_file(path: &Path, limit: usize, kind: &str) -> Result<Vec<u8>, String> {
+    let file = File::open(path)
+        .map_err(|error| format!("Cannot open {kind} {}: {error}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Cannot read {kind} {}: {error}", path.display()))?;
+    if bytes.len() > limit {
+        return Err(format!("The {kind} exceeds its supported file-size limit."));
+    }
+    Ok(bytes)
+}
+
 fn read_bounded(reader: impl Read, size: u64, limit: usize) -> Result<Vec<u8>, String> {
     if size > limit as u64 {
         return Err(SIZE_ERROR.into());

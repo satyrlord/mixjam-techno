@@ -118,6 +118,8 @@ pub struct MixJamApp {
     pub(super) capture: CaptureState,
     /// The agent control channel, when the application was started with one.
     pub(super) agent: Option<agent::Driver>,
+    /// Error slot populated if writing a UI verification capture fails.
+    pub(super) capture_error: Option<Arc<std::sync::Mutex<Option<String>>>>,
 }
 
 /// A UI capture: where it goes, its progress, and the views it prepares.
@@ -186,18 +188,22 @@ fn options_for_capture(session: &Session, view: &str) -> Option<options::Options
 
 impl MixJamApp {
     #[cfg_attr(test, allow(dead_code))]
-    pub fn new(cc: &eframe::CreationContext<'_>, mut session: Session) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, mut session: Session) -> Result<Self, String> {
         theme::adopt(&cc.egui_ctx, session.options().theme);
         let (status, status_error) = startup_status(&mut session);
-        let app = Self::with_capture(session, status, status_error, capture_env())
-            .unwrap_or_else(|error| panic!("Cannot prepare the UI capture. {error}"));
+        let app = Self::with_capture(session, status, status_error, capture_env())?;
         if app.capture.path.is_some() {
             cc.egui_ctx.style_mut(|style| {
                 style.animation_time = 0.0;
                 style.scroll_animation = egui::style::ScrollAnimation::none();
             });
         }
-        app
+        Ok(app)
+    }
+
+    #[cfg_attr(test, allow(dead_code))]
+    pub fn set_capture_error_slot(&mut self, slot: Arc<std::sync::Mutex<Option<String>>>) {
+        self.capture_error = Some(slot);
     }
 
     /// Show the fallback tempo that the current sample folder was scanned with.
@@ -323,6 +329,7 @@ impl MixJamApp {
                 ..Default::default()
             },
             agent: None,
+            capture_error: None,
         };
         app.resolve_room();
         Ok(app)
@@ -355,11 +362,9 @@ impl MixJamApp {
         }
         let noticed = self.sync_notice();
         self.update_playback_status(noticed);
-        if let Some(path) = self
-            .session
-            .take_opened_after_scan()
-            .or_else(|| self.session.take_opened_song())
-        {
+        let opened_after_scan = self.session.take_opened_after_scan();
+        let opened_song = self.session.take_opened_song();
+        if let Some(path) = opened_after_scan.or(opened_song) {
             self.forget_song_views();
             if !self.status_error {
                 self.message(with_import_summary(
@@ -453,9 +458,14 @@ impl MixJamApp {
         }
         self.capture.pass += 1;
         if let Some(image) = screenshot_image(ctx) {
-            write_bmp(&path, &image).unwrap_or_else(|error| {
-                panic!("Cannot save UI capture to {}: {error}", path.display())
-            });
+            if let Err(error) = write_bmp(&path, &image) {
+                let message = format!("Cannot save UI capture to {}: {error}", path.display());
+                if let Some(slot) = &self.capture_error {
+                    *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(message);
+                } else {
+                    self.error(message);
+                }
+            }
             self.files.allow_close = true;
             self.capture.path = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

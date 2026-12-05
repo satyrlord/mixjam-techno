@@ -2,6 +2,7 @@ use super::*;
 use crate::products::IMPORTED_ID_START;
 use crate::test_folder::TestFolder;
 use legacy_format::imports::{ImportedSample as NativeImport, KitRegion};
+use std::fs;
 
 fn text(value: &str) -> ByteText {
     ByteText::from_text(value).unwrap()

@@ -41,6 +41,7 @@ pub(super) struct VisualizerSession {
     analysis_epoch: u32,
     /// The next playback run is a seek, which keeps the accumulation.
     pub(super) preserve_run: bool,
+    last_sent_transport: Option<(bool, u32, u32, Option<usize>)>,
     sections: Arc<[Section]>,
     track_map: Option<CachedTrackMap>,
 }
@@ -313,6 +314,7 @@ impl Session {
 
     /// Stop the background spectrum analyzer worker and keep its analysis.
     pub fn close_visualizer(&mut self) {
+        self.visualizer.last_sent_transport = None;
         if let Some(worker) = self.visualizer.worker.take() {
             self.visualizer.snapshot = worker.snapshot();
             self.visualizer.parked = worker.park();
@@ -459,20 +461,48 @@ impl Session {
             visualizer.preserve_run = false;
         }
         if let Some(worker) = &visualizer.worker {
-            worker.send(WorkerMessage::Transport {
+            let flight = self.player.as_ref().map(|player| player.flight());
+            let key = (
                 playing_mix,
                 master_run,
-                analysis_epoch: visualizer.analysis_epoch,
-                flight: self.player.as_ref().map(|player| player.flight()),
-            });
+                visualizer.analysis_epoch,
+                flight.as_ref().map(|f| Arc::as_ptr(f) as usize),
+            );
+            if visualizer.last_sent_transport != Some(key) {
+                visualizer.last_sent_transport = Some(key);
+                worker.send(WorkerMessage::Transport {
+                    playing_mix,
+                    master_run,
+                    analysis_epoch: visualizer.analysis_epoch,
+                    flight,
+                });
+            }
             visualizer.snapshot = worker.snapshot();
         }
     }
 }
 
 #[cfg(test)]
-mod asset_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn closing_the_visualizer_forgets_the_parked_workers_transport() {
+        let mut session = Session::headless(
+            Arc::new(Library::empty()),
+            crate::engine::Project::default(),
+        )
+        .unwrap();
+        session.open_visualizer().unwrap();
+        let sent = session.visualizer.last_sent_transport;
+        assert!(sent.is_some());
+
+        session.close_visualizer();
+        assert!(session.visualizer.last_sent_transport.is_none());
+
+        session.open_visualizer().unwrap();
+        assert_eq!(session.visualizer.last_sent_transport, sent);
+    }
 
     #[test]
     fn scene_assets_require_a_plain_file_name() {

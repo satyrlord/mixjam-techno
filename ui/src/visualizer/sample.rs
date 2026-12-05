@@ -3,7 +3,10 @@
 use super::super::theme;
 use super::VisualizerAction;
 use super::party::{self, PartyGlHost, PartyStageState, StageGate};
-use eframe::egui::{self, Color32, FontId, Pos2, Rect, Vec2};
+use eframe::egui::{
+    self, Color32, FontId, Galley, Pos2, Rect, Vec2,
+    text::{LayoutJob, TextWrapping},
+};
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
 use mixjam_techno::application::options::VisualizerOptions;
 use mixjam_techno::application::{SampleClipTag, SampleTrackMap, TRACK_COUNT};
@@ -92,7 +95,7 @@ struct TrackGate {
     silence_sec: f32,
     name: String,
     category: [char; 2],
-    sample_id: u32,
+    sample_id: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -256,19 +259,23 @@ fn update_one_gate(
     peak: f32,
     clip_now: Option<&SampleClipTag>,
 ) {
-    sync_gate_metadata(gate, track, clip_now);
     let active = playing && audible;
     step_gate_hold(gate, dt, active, clip_now.is_some(), peak);
+    sync_gate_metadata(gate, track, clip_now.filter(|_| active));
 }
 
 fn sync_gate_metadata(gate: &mut TrackGate, track: usize, clip_now: Option<&SampleClipTag>) {
     if let Some(tag) = clip_now {
-        if gate.sample_id != tag.sample_id || gate.name != tag.name {
-            gate.sample_id = tag.sample_id;
+        if gate.sample_id != Some(tag.sample_id)
+            || gate.name != tag.name
+            || gate.category != tag.category
+        {
+            gate.sample_id = Some(tag.sample_id);
             gate.name = tag.name.clone();
             gate.category = tag.category;
         }
-    } else if gate.name.is_empty() {
+    } else if gate.name.is_empty() || (!gate.sounding && gate.sample_id.is_some()) {
+        gate.sample_id = None;
         gate.name = format!("Track {}", track + 1);
         gate.category = ['T', 'R'];
     }
@@ -327,7 +334,7 @@ fn draw_overlay_stage(ui: &egui::Ui, area: Rect, stage: &SampleStageState<'_>, g
     } else {
         0.0
     };
-    let mut overlay = stage.overlay.lock().unwrap();
+    let mut overlay = super::lock_ok(stage.overlay);
     let dt = overlay.step_now(
         stage.playing_mix,
         stage.beat.tick,
@@ -336,16 +343,7 @@ fn draw_overlay_stage(ui: &egui::Ui, area: Rect, stage: &SampleStageState<'_>, g
     );
     overlay.follow_gate(dt, gate);
     let painter = ui.painter_at(area);
-    draw_active_labels(&painter, area, &overlay, kick_punch);
-}
-
-fn draw_active_labels(
-    painter: &egui::Painter,
-    area: Rect,
-    overlay: &SampleOverlayState,
-    kick_punch: f32,
-) {
-    let stage = LabelStage {
+    let stage_info = LabelStage {
         area,
         center: area.center(),
         excl_r: area.height().min(area.width()) * 0.268,
@@ -355,7 +353,7 @@ fn draw_active_labels(
     };
     for (slot, anchor) in overlay.slots.iter().zip(&SLOT_ANCHORS) {
         if let Some(label) = slot.as_ref().filter(|label| label.alpha > 0.002) {
-            draw_floating_label(painter, &stage, anchor, label);
+            draw_floating_label(&painter, &stage_info, anchor, label);
         }
     }
 }
@@ -406,13 +404,8 @@ fn draw_floating_label(
     let max_name_w =
         flank_max_name_width(area, center, excl_r, anchor.left_flank, chip_size.x + gap);
     let name_font = FontId::new(font_size, egui::FontFamily::Proportional);
-    let display_name = fit_name_to_width(painter, &label.name, &name_font, max_name_w);
+    let name_galley = layout_label_name(painter, &label.name, name_font, max_name_w);
     let name_alpha = (252.0 * fade) as u8;
-    let name_galley = painter.layout_no_wrap(
-        display_name.clone(),
-        name_font.clone(),
-        Color32::from_rgba_unmultiplied(255, 255, 255, name_alpha),
-    );
 
     let total_w = chip_size.x + gap + name_galley.size().x;
     let total_h = chip_size.y.max(name_galley.size().y);
@@ -434,25 +427,12 @@ fn draw_floating_label(
         Color32::from_rgba_unmultiplied(6, 3, 12, shadow_alpha),
     );
     if kick_punch > 0.22 {
-        paint_kick_chroma_text(
-            painter,
-            text_pos,
-            center,
-            &display_name,
-            &name_font,
-            fade,
-            kick_punch,
-        );
+        paint_kick_chroma_text(painter, text_pos, center, &name_galley, fade, kick_punch);
     }
-    let shadow_galley = painter.layout_no_wrap(
-        display_name,
-        name_font,
-        Color32::from_rgba_unmultiplied(6, 3, 12, shadow_alpha),
-    );
-    painter.galley(
+    painter.galley_with_override_text_color(
         text_pos + Vec2::new(1.5, 2.0),
-        shadow_galley,
-        Color32::WHITE,
+        Arc::clone(&name_galley),
+        Color32::from_rgba_unmultiplied(6, 3, 12, shadow_alpha),
     );
     painter.rect_filled(
         chip_rect,
@@ -460,7 +440,11 @@ fn draw_floating_label(
         Color32::from_rgba_unmultiplied(255, 255, 255, (245.0 * fade) as u8),
     );
     painter.galley(chip_rect.left_top() + chip_pad, chip_galley, Color32::WHITE);
-    painter.galley(text_pos, name_galley, Color32::WHITE);
+    painter.galley_with_override_text_color(
+        text_pos,
+        name_galley,
+        Color32::from_rgba_unmultiplied(255, 255, 255, name_alpha),
+    );
 }
 
 fn flank_max_name_width(
@@ -479,25 +463,10 @@ fn flank_max_name_width(
     (span - chip_plus_gap).max(80.0)
 }
 
-fn fit_name_to_width(painter: &egui::Painter, name: &str, font: &FontId, max_w: f32) -> String {
-    let g = painter.layout_no_wrap(name.to_owned(), font.clone(), Color32::WHITE);
-    if g.size().x <= max_w {
-        return name.to_owned();
-    }
-    let mut trimmed = String::from(name);
-    while trimmed.chars().count() > 4 {
-        trimmed.pop();
-        let candidate = format!("{trimmed}...");
-        if painter
-            .layout_no_wrap(candidate.clone(), font.clone(), Color32::WHITE)
-            .size()
-            .x
-            <= max_w
-        {
-            return candidate;
-        }
-    }
-    trimmed
+fn layout_label_name(painter: &egui::Painter, name: &str, font: FontId, max_w: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(name.to_owned(), font, Color32::WHITE);
+    job.wrap = TextWrapping::truncate_at_width(max_w);
+    painter.layout_job(job)
 }
 
 fn label_screen_pos(stage: &LabelStage, anchor: &SlotAnchor, total: Vec2, phase: f32) -> Pos2 {
@@ -563,31 +532,42 @@ fn paint_kick_chroma_text(
     painter: &egui::Painter,
     text_pos: Pos2,
     center: Pos2,
-    text: &str,
-    font: &FontId,
+    name: &Arc<Galley>,
     fade: f32,
     kick_punch: f32,
 ) {
     let dir = (text_pos - center).normalized();
     let offset = dir * (3.2 * kick_punch);
     let ca_alpha = (135.0 * fade * kick_punch) as u8;
-    let cyan = painter.layout_no_wrap(
-        text.to_owned(),
-        font.clone(),
+    painter.galley_with_override_text_color(
+        text_pos - offset,
+        Arc::clone(name),
         Color32::from_rgba_unmultiplied(40, 230, 255, ca_alpha),
     );
-    let magenta = painter.layout_no_wrap(
-        text.to_owned(),
-        font.clone(),
+    painter.galley_with_override_text_color(
+        text_pos + offset,
+        Arc::clone(name),
         Color32::from_rgba_unmultiplied(255, 46, 166, ca_alpha),
     );
-    painter.galley(text_pos - offset, cyan, Color32::WHITE);
-    painter.galley(text_pos + offset, magenta, Color32::WHITE);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_label_refits_the_same_width_when_its_font_grows() {
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            let painter = ctx.debug_painter();
+            let name = "Acid Lead";
+            let small = layout_label_name(&painter, name, FontId::proportional(14.0), 80.0);
+            let large = layout_label_name(&painter, name, FontId::proportional(30.0), 80.0);
+            assert!(!small.elided);
+            assert!(large.elided);
+            assert!(large.size().x <= 80.0);
+        });
+    }
 
     fn test_map(tracks: Vec<Vec<SampleClipTag>>, audible: Vec<bool>) -> SampleTrackMap {
         SampleTrackMap { tracks, audible }
@@ -718,5 +698,45 @@ mod tests {
         }
         assert!(overlay.slots[0].is_none());
         assert_eq!(overlay.slots[1].as_ref().unwrap().track, 1);
+    }
+
+    #[test]
+    fn sync_gate_metadata_clears_stale_sample_name_when_clip_is_absent() {
+        let mut gate = TrackGate::default();
+        let tag = SampleClipTag {
+            sample_id: 42,
+            name: "Acid Lead".into(),
+            category: ['L', 'D'],
+            start_tick: 0,
+            end_tick: 960,
+        };
+        sync_gate_metadata(&mut gate, 0, Some(&tag));
+        assert_eq!(gate.name, "Acid Lead");
+        sync_gate_metadata(&mut gate, 0, None);
+        assert_eq!(gate.sample_id, None);
+        assert_eq!(gate.name, "Track 1");
+    }
+
+    #[test]
+    fn clipless_fade_preserves_the_sample_label_until_the_next_onset() {
+        let map = test_map(
+            vec![vec![tag(42, 0, 960, "Acid Lead", ['L', 'D'])]],
+            vec![true],
+        );
+        let mut overlay = SampleOverlayState::default();
+        let mut peaks = [0.0; TRACK_COUNT];
+        peaks[0] = 0.1;
+        overlay.step(0.1, true, 0, &peaks, &map);
+        overlay.step(0.1, true, 0, &peaks, &map);
+        peaks[0] = 0.0;
+        for _ in 0..3 {
+            overlay.step(0.05, true, 960, &peaks, &map);
+            let label = overlay.slots[0].as_ref().unwrap();
+            assert_eq!(label.name, "Acid Lead");
+            assert_eq!(label.category, ['L', 'D']);
+        }
+        peaks[0] = 0.1;
+        overlay.step(0.05, true, 960, &peaks, &map);
+        assert_eq!(overlay.slots[0].as_ref().unwrap().name, "Track 1");
     }
 }

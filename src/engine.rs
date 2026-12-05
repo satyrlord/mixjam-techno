@@ -10,7 +10,7 @@ mod validate;
 pub use editor::Editor;
 pub(crate) use editor::ensure_space;
 pub use load::normalize_import;
-pub use project::Project;
+pub use project::{OccupiedTracks, Project};
 pub use samples::{
     ImportNotice, ImportedSample, ImportedSamples, MissingReference, MissingSample, SampleConflict,
     rescale_trim, validate_import_metadata,

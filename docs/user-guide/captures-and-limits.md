@@ -2,8 +2,8 @@
 
 ## Audio captures
 
-The application keeps the last 30 seconds that playback sent to the audio
-device. To save them, do one of these steps:
+The application keeps the last 30 seconds that playback sent to the first two
+channels of the audio device. To save them, do one of these steps:
 
 - Press **F12** anywhere in the window.
 - On the Audio page of Options, open **Device details** and select **Save audio
@@ -83,3 +83,6 @@ Other limits:
   fades of MixJam v7. The master bus and the return effects of MixJam v7 play
   through the mastering pedals and FX buses of this application. The importer
   shows a notice about this.
+- In live playback, FX delay times and reverb pre-delays below ~5 ms play at
+  the ~5 ms live lookahead floor; offline export renders them at the exact
+  requested time.

@@ -19,10 +19,10 @@ pub struct LoadingState {
 /// reading the file and resolving its samples.
 pub(super) struct OpenJob {
     pub(super) path: PathBuf,
-    project_token: (u64, u64),
-    catalog_revision: u64,
-    receiver: mpsc::Receiver<Result<(Project, crate::library::Library, bool), String>>,
-    thread: std::thread::JoinHandle<()>,
+    pub(super) project_token: (u64, u64),
+    pub(super) catalog_revision: u64,
+    pub(super) receiver: mpsc::Receiver<Result<(Project, crate::library::Library, bool), String>>,
+    pub(super) thread: std::thread::JoinHandle<()>,
 }
 
 /// An export running on its own thread. It reports the finished status
@@ -91,9 +91,13 @@ impl Session {
         let library = self.library.clone();
         let (sender, receiver) = mpsc::channel();
         let worker_path = target.clone();
+        #[cfg(any(test, feature = "test-support"))]
+        let test_root = crate::project_io::test_data_root_handle();
         let thread = std::thread::Builder::new()
             .name("mixjam-techno-open".into())
             .spawn(move || {
+                #[cfg(any(test, feature = "test-support"))]
+                crate::project_io::inherit_test_data_root(test_root);
                 let result = crate::project_io::open_song(&worker_path, &library);
                 let _ = sender.send(result);
             })
@@ -430,5 +434,61 @@ impl Session {
         self.file = None;
         self.unsaved = false;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        engine::{Editor, ImportedSample, MissingSample, SOURCE_BPM, TICKS_PER_BAR},
+        library::Library,
+        products::{IMPORTED_ID_START, Product},
+        test_folder::TestFolder,
+    };
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_background_open_keeps_restored_audio_after_the_worker_exits() {
+        let folder = TestFolder::new("mixjam-background-open");
+        let packed = folder.join("source.pxd");
+        // A D2 source with one opcode repeating the initial predictor.
+        std::fs::write(&packed, b"tPxD\0T\x05\0\0\0\xa9\x03\0").unwrap();
+        let source = ImportedSample {
+            id: IMPORTED_ID_START,
+            name: "Packed source".into(),
+            group_name: "Imported".into(),
+            path: packed,
+            source_bpm: SOURCE_BPM,
+            source_sample_rate: None,
+            origin: Some(Product::D2),
+        };
+        let mut editor = Editor::new(Project {
+            missing_samples: vec![MissingSample::external(
+                &source,
+                TICKS_PER_BAR,
+                "The source was missing.".into(),
+            )],
+            ..Project::default()
+        });
+        editor.place(source.id, 0, 0, TICKS_PER_BAR).unwrap();
+        let song = folder.join("song.json");
+        editor.into_project().save(&song).unwrap();
+
+        let mut session =
+            Session::headless(Arc::new(Library::empty()), Project::default()).unwrap();
+        session.prepares_ahead = true;
+        assert!(!session.start_open(&song).unwrap());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while session.is_opening_song() && Instant::now() < deadline {
+            session.poll_open_job();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+
+        assert_eq!(session.take_opened_song(), Some(song));
+        assert!(session.project().missing_samples.is_empty());
+        let retained = &session.project().imported_samples[0].path;
+        assert!(retained.starts_with(crate::project_io::data_root()));
+        assert_eq!(session.library.read_pcm(source.id).unwrap().frames(), 6);
     }
 }

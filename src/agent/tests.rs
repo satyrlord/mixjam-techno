@@ -667,3 +667,80 @@ fn visualizer_analyzer_and_screenshot_target_requests_parse_and_encode() {
     assert_eq!(reply["sample_rate"], 44_100);
     assert_eq!(reply["fitted_slope_db_per_oct"], -4.5);
 }
+
+#[test]
+fn server_replies_invalid_request_on_non_utf8_and_drains_wrong_key() {
+    let dir = key_folder("utf8-and-wrong-key");
+    let server = Server::start(0, &dir).unwrap();
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
+    writeln!(stream, "wrong-key").unwrap();
+    writeln!(stream, "extra unread bytes").unwrap();
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut reply = String::new();
+    reader.read_line(&mut reply).unwrap();
+    assert!(reply.contains("session key is wrong"), "{reply}");
+
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
+    writeln!(stream, "{}", server.key()).unwrap();
+    stream.write_all(b"\xff\xfe\n").unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut reply = String::new();
+    reader.read_line(&mut reply).unwrap();
+    assert!(reply.contains("Invalid request"), "{reply}");
+}
+
+#[test]
+fn client_preserves_quoted_strings_and_reports_missing_port_and_range_errors() {
+    let words = client::parsed_words(r#"type text="1.50""#);
+    assert_eq!(words.len(), 2);
+    assert!(words[1].quoted);
+    assert_eq!(
+        super::client::request_line_words(&words).unwrap(),
+        r#"{"command":"type","text":"1.50"}"#
+    );
+    assert_eq!(
+        request_line(&strings(&["type", "text=1.50"])).unwrap(),
+        r#"{"command":"type","text":"1.50"}"#
+    );
+    assert_eq!(
+        super::client::request_line_words(&client::parsed_words(
+            r#"move_clips clips="[1, 2]" bars=1"#
+        ))
+        .unwrap(),
+        r#"{"bars":1,"clips":[1,2],"command":"move_clips"}"#
+    );
+    assert_eq!(
+        super::client::request_line_words(&client::parsed_words(r#"key key=K modifiers=["ctrl"]"#))
+            .unwrap(),
+        r#"{"command":"key","key":"K","modifiers":["ctrl"]}"#
+    );
+    assert_eq!(
+        super::client::request_line_words(&client::parsed_words(
+            r#"set_sections sections=[{"bar":1,"name":"Big Drop"}]"#
+        ))
+        .unwrap(),
+        r#"{"command":"set_sections","sections":[{"bar":1,"name":"Big Drop"}]}"#
+    );
+    assert_eq!(
+        super::client::request_line_words(&client::parsed_words(
+            r#"set_libraries folders=["D:/drums","E:/loops"]"#
+        ))
+        .unwrap(),
+        r#"{"command":"set_libraries","folders":["D:/drums","E:/loops"]}"#
+    );
+    assert!(client::run_client(&["--help".into()]).unwrap());
+    let err = client::run_client(&["--port".into()]).unwrap_err();
+    assert_eq!(err, "--port needs a port number.");
+
+    let folder = key_folder("album-neither");
+    let mut shelf = album_review::Shelf::open(Some(folder.to_path_buf()));
+    let neither = Request::AddReview {
+        review: None,
+        file: None,
+    };
+    let msg = album_reply(&mut shelf, &neither).unwrap().unwrap_err();
+    assert!(!msg.contains("not both"), "{msg}");
+
+    let range_err = views::position_tick(Some(1e12), None).unwrap_err();
+    assert!(range_err.contains("exceeds"), "{range_err}");
+}

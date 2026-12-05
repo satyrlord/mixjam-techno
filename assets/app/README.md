@@ -3,7 +3,7 @@
 The product name header, the native window, and the Windows executable use the
 canonical 256 by 256 transparent RGBA image `mixjam-techno.png`. Edit this
 source with raster tools. `ui/src/main.rs` embeds the PNG in the native viewport.
-`build.rs` links the ICO into the executable. The ICO contains 16, 24, 32, 48,
+`ui/build.rs` links the ICO into the executable. The ICO contains 16, 24, 32, 48,
 64, 128, and 256 pixel images. It covers the window, taskbar, and Windows file
 icons.
 

@@ -61,54 +61,57 @@ impl<'a> ReferenceResolver<'a> {
     }
 
     fn resolve_uncached(&mut self, reference: &str) -> Result<Vec<PathBuf>, String> {
-        let normalized = reference.replace('\\', "/");
-        let absolute = Path::new(reference).is_absolute();
-        let parts: Vec<_> = normalized
-            .split('/')
-            .filter(|part| !part.is_empty())
-            .collect();
-        if reference.trim() != reference
-            || reference.chars().any(char::is_control)
-            || parts.is_empty()
-            || parts.iter().any(|part| *part == "." || *part == "..")
-            || (!absolute && (normalized.contains(':') || normalized.split('/').any(str::is_empty)))
-            || !Path::new(&normalized)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
-        {
-            return Err("The MixJam WAV reference is invalid or contains a parent folder.".into());
-        }
-        if absolute && regular_file(Path::new(reference)) {
-            return fs::canonicalize(reference)
-                .map(|path| vec![path])
-                .map_err(|error| error.to_string());
+        let (absolute, parts) = parse_reference_parts(reference)?;
+        let saved = Path::new(reference);
+        let local = ensure_supported_reference_path(saved)?;
+        if absolute && local && regular_file(saved) {
+            return canonical_single(saved);
         }
         let parents = self.legacy_parents();
-        if !absolute {
-            let relative = parts.iter().collect::<PathBuf>();
-            for roots in [self.library.wav_roots(), parents.as_slice()] {
-                let mut matches: Vec<_> = roots
-                    .iter()
-                    .filter_map(|root| exact_file(root, &relative))
-                    .collect();
-                matches.sort();
-                matches.dedup();
-                if !matches.is_empty() {
-                    return Ok(matches);
-                }
-            }
+        if !absolute
+            && let Some(matches) =
+                exact_relative_matches(&parts, self.library.wav_roots(), &parents)
+        {
+            return Ok(matches);
         }
+        let candidates = self.gather_candidates(&parts, parents)?;
+        best_suffix_matches(reference, &parts, candidates)
+    }
+
+    fn selected_wav_index(&mut self) -> &Index {
+        let library = self.library;
+        self.selected
+            .get_or_insert_with(|| build_library_wav_index(library))
+    }
+
+    fn gather_candidates(
+        &mut self,
+        parts: &[&str],
+        parents: Vec<PathBuf>,
+    ) -> Result<Vec<PathBuf>, String> {
         let name = parts.last().unwrap().to_lowercase();
-        let selected = self.selected.get_or_insert_with(|| {
-            let mut index = Index::new();
-            for path in self.library.wav_paths() {
-                insert(&mut index, path.to_path_buf());
-            }
-            index
-        });
         // An absolute path that moved, even to another library folder,
         // matches by its longest path suffix.
-        let mut candidates = selected.get(&name).cloned().unwrap_or_default();
+        let mut candidates = self
+            .selected_wav_index()
+            .get(&name)
+            .cloned()
+            .unwrap_or_default();
+        let scan_error = self.extend_parent_candidates(&name, parents, &mut candidates);
+        if candidates.is_empty()
+            && let Some(error) = scan_error
+        {
+            return Err(error);
+        }
+        Ok(candidates)
+    }
+
+    fn extend_parent_candidates(
+        &mut self,
+        name: &str,
+        parents: Vec<PathBuf>,
+        candidates: &mut Vec<PathBuf>,
+    ) -> Option<String> {
         let mut scan_error = None;
         for root in parents {
             match self
@@ -116,7 +119,7 @@ impl<'a> ReferenceResolver<'a> {
                 .entry(root)
                 .or_insert_with_key(|root| scan(root))
             {
-                Ok(index) => candidates.extend(index.get(&name).into_iter().flatten().cloned()),
+                Ok(index) => candidates.extend(index.get(name).into_iter().flatten().cloned()),
                 // The library folders' own matches remain usable without the
                 // containing-directory scan.
                 Err(error) => {
@@ -124,42 +127,123 @@ impl<'a> ReferenceResolver<'a> {
                 }
             }
         }
-        if candidates.is_empty()
-            && let Some(error) = scan_error
-        {
-            return Err(error);
-        }
-        let mut best_score = 0;
-        let mut best = HashSet::new();
-        for path in candidates {
-            if !regular_file(&path) {
-                continue;
-            }
-            let candidate = path.to_string_lossy().replace('\\', "/");
-            let score = parts
-                .iter()
-                .rev()
-                .zip(candidate.split('/').rev())
-                .take_while(|(left, right)| left.eq_ignore_ascii_case(right))
-                .count();
-            if score == 0 || score < best_score {
-                continue;
-            }
-            if score > best_score {
-                best.clear();
-                best_score = score;
-            }
-            best.insert(fs::canonicalize(&path).map_err(|error| error.to_string())?);
-        }
-        let mut best: Vec<_> = best.into_iter().collect();
-        best.sort();
-        if best.is_empty() {
-            return Err(format!(
-                "MixJam WAV sample {reference} is missing from the available sample folders."
-            ));
-        }
-        Ok(best)
+        scan_error
     }
+}
+
+fn ensure_supported_reference_path(saved: &Path) -> Result<bool, String> {
+    if crate::safe_path::is_safe_local_path(saved) {
+        return Ok(true);
+    }
+    if crate::safe_path::is_network_path(saved) && !crate::safe_path::names_device(saved) {
+        return Ok(false);
+    }
+    Err("The MixJam WAV reference uses an unsupported network or device path.".into())
+}
+
+fn canonical_single(saved: &Path) -> Result<Vec<PathBuf>, String> {
+    fs::canonicalize(saved)
+        .map(|path| vec![path])
+        .map_err(|error| error.to_string())
+}
+
+fn build_library_wav_index(library: &Library) -> Index {
+    let mut index = Index::new();
+    for path in library.wav_paths() {
+        insert(&mut index, path.to_path_buf());
+    }
+    index
+}
+
+fn has_valid_wav_parts(normalized: &str, absolute: bool, parts: &[&str]) -> bool {
+    !parts.is_empty()
+        && !parts.iter().any(|part| *part == "." || *part == "..")
+        && (absolute || (!normalized.contains(':') && !normalized.split('/').any(str::is_empty)))
+        && Path::new(normalized)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+}
+
+fn parse_reference_parts(reference: &str) -> Result<(bool, Vec<&str>), String> {
+    if reference.trim() != reference || reference.chars().any(char::is_control) {
+        return Err("The MixJam WAV reference is invalid or contains a parent folder.".into());
+    }
+    let normalized = reference.replace('\\', "/");
+    let absolute = Path::new(reference).is_absolute();
+    let split: Vec<_> = normalized
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
+    if !has_valid_wav_parts(&normalized, absolute, &split) {
+        return Err("The MixJam WAV reference is invalid or contains a parent folder.".into());
+    }
+    // Slice substrings from `reference` so returned `&str` parts borrow `reference`.
+    let parts: Vec<&str> = reference
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    Ok((absolute, parts))
+}
+
+fn exact_relative_matches(
+    parts: &[&str],
+    wav_roots: &[PathBuf],
+    parents: &[PathBuf],
+) -> Option<Vec<PathBuf>> {
+    let relative: PathBuf = parts.iter().collect();
+    for roots in [wav_roots, parents] {
+        let mut matches: Vec<_> = roots
+            .iter()
+            .filter_map(|root| exact_file(root, &relative))
+            .collect();
+        matches.sort();
+        matches.dedup();
+        if !matches.is_empty() {
+            return Some(matches);
+        }
+    }
+    None
+}
+
+fn suffix_score(parts: &[&str], candidate: &Path) -> usize {
+    let candidate = candidate.to_string_lossy().replace('\\', "/");
+    parts
+        .iter()
+        .rev()
+        .zip(candidate.split('/').rev())
+        .take_while(|(left, right)| left.eq_ignore_ascii_case(right))
+        .count()
+}
+
+fn best_suffix_matches(
+    reference: &str,
+    parts: &[&str],
+    candidates: Vec<PathBuf>,
+) -> Result<Vec<PathBuf>, String> {
+    let mut best_score = 0;
+    let mut best = HashSet::new();
+    for path in candidates {
+        if !regular_file(&path) {
+            continue;
+        }
+        let score = suffix_score(parts, &path);
+        if score == 0 || score < best_score {
+            continue;
+        }
+        if score > best_score {
+            best.clear();
+            best_score = score;
+        }
+        best.insert(fs::canonicalize(&path).map_err(|error| error.to_string())?);
+    }
+    let mut best: Vec<_> = best.into_iter().collect();
+    best.sort();
+    if best.is_empty() {
+        return Err(format!(
+            "MixJam WAV sample {reference} is missing from the available sample folders."
+        ));
+    }
+    Ok(best)
 }
 
 fn legacy_parent(root: &Path) -> Option<&Path> {

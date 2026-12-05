@@ -47,12 +47,7 @@ pub(super) fn note_grid(
     columns: Columns,
     editor: &mut Editor,
 ) {
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let mut child = controls::clipped_top_down_child(ui, rect);
     form_style(&mut child);
     scroll_style(&mut child);
     // Open on the notes: the octave nearest their middle, scrolled to it.
@@ -63,206 +58,298 @@ pub(super) fn note_grid(
         .auto_shrink([false, false])
         .max_height(rect.height())
         .show(&mut child, |ui| {
-            let (content, _) = ui.allocate_exact_size(
-                Vec2::new(rect.width() - 10.0, f32::from(2 * ROWS as u8 + 1) * ROW),
-                Sense::hover(),
-            );
-            let rows = Rows::at(editor.octave, content.top());
-            if let Some(note) = centre {
-                ui.scroll_to_rect(
-                    Rect::from_min_size(
-                        Pos2::new(content.left(), rows.row_top(note)),
-                        Vec2::new(content.width(), ROW),
-                    ),
-                    Some(egui::Align::Center),
-                );
-            }
-            // The grid is one Tab stop. It holds keyboard focus and moves a
-            // cursor among its cells, which stay pointer targets.
-            let id = ui.id();
-            let cell_id = move |note: i8, step: usize| id.with(("note", note, step));
-            let cursor_id = ui.id().with("note-cursor");
-            let mut cursor = ui
-                .ctx()
-                .data(|data| data.get_temp::<(i8, usize)>(cursor_id))
-                .unwrap_or((12 * editor.octave, columns.first));
-            cursor.1 = editor.step;
-            cursor.0 = cursor.0.clamp(rows.bottom_note, rows.top_note);
-            cursor.1 = cursor.1.clamp(columns.first, columns.last());
-            let before = cursor;
-            let grid = ui.interact(content, ui.id().with("pitch-grid"), Sense::FOCUSABLE);
-            // Assistive technology can focus any cell directly.
-            let requested = ui.input(|input| {
-                use egui::accesskit::Action;
-                let any = input.events.iter().any(|event| {
-                    matches!(event, egui::Event::AccessKitActionRequest(request)
-                        if request.action == Action::Focus)
-                });
-                any.then(|| {
-                    (rows.bottom_note..=rows.top_note)
-                        .flat_map(|note| {
-                            (columns.first..columns.end()).map(move |step| (note, step))
-                        })
-                        .find(|(note, step)| {
-                            input.has_accesskit_action_request(cell_id(*note, *step), Action::Focus)
-                        })
-                })
-                .flatten()
-            });
-            if let Some(target) = requested {
-                cursor = target;
-                grid.request_focus();
-            }
-            if grid.has_focus() {
-                keys = grid_keys(
-                    ui,
-                    &grid,
-                    rows,
-                    columns,
-                    usize::from(state.length),
-                    &mut cursor,
-                );
-            }
-            let reveal = requested.is_some()
-                || (grid.has_focus() && (cursor != before || grid.gained_focus()));
-            grid.widget_info(|| {
-                egui::WidgetInfo::labeled(
-                    egui::WidgetType::Other,
-                    true,
-                    format!("Pitch grid: step {}, {}", cursor.1 + 1, semitones(cursor.0)),
-                )
-            });
-            let painter = ui.painter().clone();
-            let covers = pattern::covers(&state.steps);
-            let modifiers = ui.input(|input| input.modifiers);
-            let drag_id = ui.id().with("tie-drag");
-            let (held, reset, pointer) = ui.input(|input| {
-                use egui::PointerButton::Primary;
-                let reset = input.key_pressed(egui::Key::Escape);
-                let pointer = (input.pointer.primary_down()
-                    || input.pointer.button_released(Primary))
-                .then(|| input.pointer.latest_pos())
-                .flatten();
-                (
-                    input.pointer.primary_down(),
-                    reset || input.pointer.button_pressed(Primary),
-                    pointer,
-                )
-            });
-            let previous = ui.data_mut(|data| data.remove_temp::<(usize, Vec<Step>)>(drag_id));
-            let mut tying = previous.filter(|_| !reset);
-            let mut edit = None;
-            for note in (rows.bottom_note..=rows.top_note).rev() {
-                let y = rows.row_top(note);
-                let in_scale = state.scale.contains(state.root, note);
-                row_label(&painter, content.left(), y, note, in_scale);
-                for (step, cover) in covers
-                    .iter()
-                    .enumerate()
-                    .take(columns.end())
-                    .skip(columns.first)
-                {
-                    let cell = columns
-                        .span(step, step + 1, y + 1.0, y + 1.0 + CELL_HEIGHT)
-                        .shrink2(Vec2::new(1.0, 0.0));
-                    let held = cover.filter(|(_, pitch)| *pitch == note);
-                    let response =
-                        ui.interact(cell, cell_id(note, step), Sense::CLICK | Sense::DRAG);
-                    if response.clicked() {
-                        cursor = (note, step);
-                        grid.request_focus();
-                    }
-                    let current = grid.has_focus() && cursor == (note, step);
-                    let fill = if response.hovered() && held.is_none() {
-                        roles().cell_hover
-                    } else if in_scale {
-                        roles().face
-                    } else {
-                        roles().cell_alternate
-                    };
-                    painter.rect_filled(cell, 2.0, fill);
-                    painter.rect_stroke(
-                        cell,
-                        2.0,
-                        Stroke::new(1.0_f32, roles().cell_edge),
-                        egui::StrokeKind::Inside,
-                    );
-                    let label = format!("Step {}, {}", step + 1, semitones(note));
-                    response.widget_info(|| {
-                        egui::WidgetInfo::selected(
-                            egui::WidgetType::Checkbox,
-                            response.enabled(),
-                            held.is_some(),
-                            &label,
-                        )
-                    });
-                    ui.ctx().accesskit_node_builder(response.id, |node| {
-                        node.add_action(egui::accesskit::Action::Focus);
-                        // The name keeps the semitones; the note name and
-                        // the scale are the description.
-                        node.set_description(format!(
-                            "Note {}, {}.",
-                            pattern::ROOTS[usize::from(note.rem_euclid(12) as u8)],
-                            if in_scale { "in scale" } else { "not in scale" }
-                        ));
-                    });
-                    focus(ui, &response, current, roles().legend);
-                    if cursor == (note, step) && reveal {
-                        ui.scroll_to_rect(cell, None);
-                    }
-                    // A drag that starts on a note's last step ties it on.
-                    let start = controls::primary_drag_start(ui, &response);
-                    if tying.is_none()
-                        && start.is_some()
-                        && let Some((head, _)) = held
-                        && pattern::note_end(&state.steps, head) == step
-                    {
-                        tying = Some((head, state.steps.clone()));
-                    }
-                    let clicked = controls::primary_clicked(ui, &response.hover_hint(label))
-                        || (current && keys.toggle);
-                    if clicked {
-                        edit = Some(match held {
-                            Some((head, _)) if modifiers.alt => pattern::NoteEdit::Slide(head),
-                            Some((head, _)) if modifiers.shift => pattern::NoteEdit::Accent(head),
-                            Some((head, _)) => pattern::NoteEdit::Clear(head),
-                            None => pattern::NoteEdit::Place { step, note },
-                        });
-                    }
-                }
-            }
-            if let Some((head, snapshot)) = tying {
-                if held {
-                    ui.data_mut(|data| data.insert_temp(drag_id, (head, snapshot.clone())));
-                }
-                edit = pointer.map(|pointer| pattern::NoteEdit::Tie {
-                    snapshot,
-                    head,
-                    end: columns.at(pointer.x).max(head),
-                });
-            }
-            paint_notes(ui, &painter, content, state, rows, columns, editor);
-            if let Some(edit) = edit {
-                editor.edit(match edit {
-                    pattern::NoteEdit::Tie { .. } => "the tie edit",
-                    pattern::NoteEdit::Slide(_) => "the slide edit",
-                    pattern::NoteEdit::Accent(_) => "the accent edit",
-                    _ => "the note edit",
-                });
-                edit.apply(state);
-            }
-            ui.ctx()
-                .data_mut(|data| data.insert_temp(cursor_id, cursor));
-            editor.step = cursor.1;
+            show_note_grid_body(ui, rect.width(), centre, state, columns, editor, &mut keys);
         });
+    label_note_grid_scroll(ui, scroll.id);
+    apply_grid_key_paging(&keys, editor, view_bar, columns);
+}
+
+#[derive(Clone, Copy)]
+struct NoteGridFrame {
+    content: Rect,
+    rows: Rows,
+    columns: Columns,
+}
+
+fn note_cell_id(grid_id: egui::Id, note: i8, step: usize) -> egui::Id {
+    grid_id.with(("note", note, step))
+}
+
+fn show_note_grid_body(
+    ui: &mut egui::Ui,
+    width: f32,
+    centre: Option<i8>,
+    state: &mut StepSynthState,
+    columns: Columns,
+    editor: &mut Editor,
+    keys: &mut GridKeys,
+) {
+    let frame = allocate_note_grid_frame(ui, width, editor.octave, columns, centre);
+    let cursor_id = ui.id().with("note-cursor");
+    let (grid, mut cursor, reveal) = prepare_grid_focus(
+        ui,
+        frame,
+        usize::from(state.length),
+        editor,
+        cursor_id,
+        keys,
+    );
+    let painter = ui.painter().clone();
+    let focus_state = GridFocus {
+        grid: &grid,
+        cursor: &mut cursor,
+        reveal,
+        toggle: keys.toggle,
+    };
+    let edit = show_grid_rows(ui, &painter, frame, state, focus_state);
+    paint_notes(
+        ui,
+        &painter,
+        frame.content,
+        state,
+        frame.rows,
+        frame.columns,
+        editor,
+    );
+    apply_note_edit(edit, state, editor);
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(cursor_id, cursor));
+    editor.step = cursor.1;
+}
+
+fn allocate_note_grid_frame(
+    ui: &mut egui::Ui,
+    width: f32,
+    octave: i8,
+    columns: Columns,
+    centre: Option<i8>,
+) -> NoteGridFrame {
+    let (content, _) = ui.allocate_exact_size(
+        Vec2::new(width - 10.0, f32::from(2 * ROWS as u8 + 1) * ROW),
+        Sense::hover(),
+    );
+    let rows = Rows::at(octave, content.top());
+    if let Some(note) = centre {
+        ui.scroll_to_rect(
+            Rect::from_min_size(
+                Pos2::new(content.left(), rows.row_top(note)),
+                Vec2::new(content.width(), ROW),
+            ),
+            Some(egui::Align::Center),
+        );
+    }
+    NoteGridFrame {
+        content,
+        rows,
+        columns,
+    }
+}
+
+fn prepare_grid_focus(
+    ui: &mut egui::Ui,
+    frame: NoteGridFrame,
+    length: usize,
+    editor: &Editor,
+    cursor_id: egui::Id,
+    keys: &mut GridKeys,
+) -> (Response, (i8, usize), bool) {
+    // The grid is one Tab stop. It holds keyboard focus and moves a
+    // cursor among its cells, which stay pointer targets.
+    let grid_id = ui.id();
+    let cell_id = move |note: i8, step: usize| note_cell_id(grid_id, note, step);
+    let mut cursor = load_grid_cursor(ui, cursor_id, editor, frame);
+    let before = cursor;
+    let grid = ui.interact(frame.content, ui.id().with("pitch-grid"), Sense::FOCUSABLE);
+    // Assistive technology can focus any cell directly.
+    let requested = accesskit_focus_target(ui, frame.rows, frame.columns, &cell_id);
+    if let Some(target) = requested {
+        cursor = target;
+        grid.request_focus();
+    }
+    if grid.has_focus() {
+        *keys = grid_keys(ui, &grid, frame.rows, frame.columns, length, &mut cursor);
+    }
+    let reveal = compute_cursor_reveal(requested.is_some(), &grid, cursor != before);
+    describe_pitch_grid(&grid, cursor);
+    (grid, cursor, reveal)
+}
+
+fn load_grid_cursor(
+    ui: &egui::Ui,
+    cursor_id: egui::Id,
+    editor: &Editor,
+    frame: NoteGridFrame,
+) -> (i8, usize) {
+    let mut cursor = ui
+        .ctx()
+        .data(|data| data.get_temp::<(i8, usize)>(cursor_id))
+        .unwrap_or((12 * editor.octave, frame.columns.first));
+    cursor.1 = editor.step;
+    cursor.0 = cursor.0.clamp(frame.rows.bottom_note, frame.rows.top_note);
+    cursor.1 = cursor.1.clamp(frame.columns.first, frame.columns.last());
+    cursor
+}
+
+fn compute_cursor_reveal(requested: bool, grid: &Response, moved: bool) -> bool {
+    if requested {
+        return true;
+    }
+    grid.has_focus() && (moved || grid.gained_focus())
+}
+
+fn describe_pitch_grid(grid: &Response, cursor: (i8, usize)) {
+    grid.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Other,
+            true,
+            format!("Pitch grid: step {}, {}", cursor.1 + 1, semitones(cursor.0)),
+        )
+    });
+}
+
+struct GridFocus<'a> {
+    grid: &'a Response,
+    cursor: &'a mut (i8, usize),
+    reveal: bool,
+    toggle: bool,
+}
+
+#[derive(Clone, Copy)]
+struct TiePointer {
+    held: bool,
+    reset: bool,
+    pointer: Option<Pos2>,
+}
+
+fn read_tie_pointer(ui: &egui::Ui) -> TiePointer {
+    ui.input(|input| {
+        use egui::PointerButton::Primary;
+        let reset = input.key_pressed(egui::Key::Escape) || input.pointer.button_pressed(Primary);
+        let active = input.pointer.primary_down() || input.pointer.button_released(Primary);
+        let pointer = if active {
+            input.pointer.latest_pos()
+        } else {
+            None
+        };
+        TiePointer {
+            held: input.pointer.primary_down(),
+            reset,
+            pointer,
+        }
+    })
+}
+
+fn take_active_tie(
+    ui: &mut egui::Ui,
+    drag_id: egui::Id,
+    reset: bool,
+) -> Option<(usize, Vec<Step>)> {
+    let previous = ui.data_mut(|data| data.remove_temp::<(usize, Vec<Step>)>(drag_id));
+    if reset { None } else { previous }
+}
+
+fn finish_tie_drag(
+    ui: &mut egui::Ui,
+    drag_id: egui::Id,
+    tying: Option<(usize, Vec<Step>)>,
+    tie_ptr: TiePointer,
+    columns: Columns,
+    edit: &mut Option<pattern::NoteEdit>,
+) {
+    let Some((head, snapshot)) = tying else {
+        return;
+    };
+    if tie_ptr.held {
+        ui.data_mut(|data| data.insert_temp(drag_id, (head, snapshot.clone())));
+    }
+    *edit = tie_ptr.pointer.map(|pointer| pattern::NoteEdit::Tie {
+        snapshot,
+        head,
+        end: columns.at(pointer.x).max(head),
+    });
+}
+
+fn show_grid_rows(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    frame: NoteGridFrame,
+    state: &StepSynthState,
+    focus_state: GridFocus<'_>,
+) -> Option<pattern::NoteEdit> {
+    let covers = pattern::covers(&state.steps);
+    let modifiers = ui.input(|input| input.modifiers);
+    let drag_id = ui.id().with("tie-drag");
+    let tie_ptr = read_tie_pointer(ui);
+    let mut tying = take_active_tie(ui, drag_id, tie_ptr.reset);
+    let mut edit = None;
+    let grid_id = ui.id();
+    let cell_id = move |note: i8, step: usize| note_cell_id(grid_id, note, step);
+    let mut cell_ctx = NoteCellCtx {
+        painter,
+        steps: &state.steps,
+        columns: frame.columns,
+        grid: focus_state.grid,
+        cursor: focus_state.cursor,
+        reveal: focus_state.reveal,
+        modifiers,
+        toggle: focus_state.toggle,
+        tying: &mut tying,
+        edit: &mut edit,
+        cell_id: &cell_id,
+    };
+    for note in (frame.rows.bottom_note..=frame.rows.top_note).rev() {
+        let y = frame.rows.row_top(note);
+        let in_scale = state.scale.contains(state.root, note);
+        row_label(painter, frame.content.left(), y, note, in_scale);
+        for (step, cover) in covers
+            .iter()
+            .enumerate()
+            .take(frame.columns.end())
+            .skip(frame.columns.first)
+        {
+            note_cell(
+                ui,
+                NoteRowPos {
+                    note,
+                    step,
+                    y,
+                    in_scale,
+                },
+                *cover,
+                &mut cell_ctx,
+            );
+        }
+    }
+    finish_tie_drag(ui, drag_id, tying, tie_ptr, frame.columns, &mut edit);
+    edit
+}
+
+fn apply_note_edit(
+    edit: Option<pattern::NoteEdit>,
+    state: &mut StepSynthState,
+    editor: &mut Editor,
+) {
+    let Some(edit) = edit else {
+        return;
+    };
+    editor.edit(match edit {
+        pattern::NoteEdit::Tie { .. } => "the tie edit",
+        pattern::NoteEdit::Slide(_) => "the slide edit",
+        pattern::NoteEdit::Accent(_) => "the accent edit",
+        _ => "the note edit",
+    });
+    edit.apply(state);
+}
+
+fn label_note_grid_scroll(ui: &egui::Ui, scroll_id: egui::Id) {
     // egui leaves the scroll bar unnamed; its vertical bar's id is the
     // area's id with axis 1.
     ui.ctx()
-        .accesskit_node_builder(scroll.id.with(1_usize), |node| {
+        .accesskit_node_builder(scroll_id.with(1_usize), |node| {
             node.set_label("Pitch grid scroll bar")
         });
     // Its drag surface is a Tab stop too, while the rows overflow.
-    let surface = scroll.id.with("area");
+    let surface = scroll_id.with("area");
     if ui
         .ctx()
         .read_response(surface)
@@ -273,6 +360,14 @@ pub(super) fn note_grid(
             node.set_label("Pitch grid drag to scroll");
         });
     }
+}
+
+fn apply_grid_key_paging(
+    keys: &GridKeys,
+    editor: &mut Editor,
+    view_bar: &mut usize,
+    columns: Columns,
+) {
     if keys.octave_change != 0 {
         editor.octave =
             (editor.octave + keys.octave_change).clamp(*OCTAVES.start(), *OCTAVES.end());
@@ -286,6 +381,193 @@ pub(super) fn note_grid(
         if bar / bars != *view_bar / bars {
             *view_bar = bar;
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct NoteRowPos {
+    note: i8,
+    step: usize,
+    y: f32,
+    in_scale: bool,
+}
+
+struct NoteCellCtx<'a, F> {
+    painter: &'a egui::Painter,
+    steps: &'a [Step],
+    columns: Columns,
+    grid: &'a Response,
+    cursor: &'a mut (i8, usize),
+    reveal: bool,
+    modifiers: egui::Modifiers,
+    toggle: bool,
+    tying: &'a mut Option<(usize, Vec<Step>)>,
+    edit: &'a mut Option<pattern::NoteEdit>,
+    cell_id: &'a F,
+}
+
+fn accesskit_focus_target(
+    ui: &egui::Ui,
+    rows: Rows,
+    columns: Columns,
+    cell_id: &impl Fn(i8, usize) -> egui::Id,
+) -> Option<(i8, usize)> {
+    ui.input(|input| {
+        use egui::accesskit::Action;
+        let any = input.events.iter().any(|event| {
+            matches!(event, egui::Event::AccessKitActionRequest(request)
+                if request.action == Action::Focus)
+        });
+        any.then(|| {
+            (rows.bottom_note..=rows.top_note)
+                .flat_map(|note| (columns.first..columns.end()).map(move |step| (note, step)))
+                .find(|(note, step)| {
+                    input.has_accesskit_action_request(cell_id(*note, *step), Action::Focus)
+                })
+        })
+        .flatten()
+    })
+}
+
+fn note_cell<F: Fn(i8, usize) -> egui::Id>(
+    ui: &mut egui::Ui,
+    pos: NoteRowPos,
+    cover: Option<(usize, i8)>,
+    ctx: &mut NoteCellCtx<'_, F>,
+) {
+    let cell = ctx
+        .columns
+        .span(
+            pos.step,
+            pos.step + 1,
+            pos.y + 1.0,
+            pos.y + 1.0 + CELL_HEIGHT,
+        )
+        .shrink2(Vec2::new(1.0, 0.0));
+    let held = matching_held_note(cover, pos.note);
+    let response = ui.interact(
+        cell,
+        (ctx.cell_id)(pos.note, pos.step),
+        Sense::CLICK | Sense::DRAG,
+    );
+    if response.clicked() {
+        *ctx.cursor = (pos.note, pos.step);
+        ctx.grid.request_focus();
+    }
+    let current = ctx.grid.has_focus() && *ctx.cursor == (pos.note, pos.step);
+    paint_note_cell_box(
+        ctx.painter,
+        cell,
+        response.hovered(),
+        held.is_some(),
+        pos.in_scale,
+    );
+    describe_note_cell(ui, &response, pos, held.is_some());
+    focus(ui, &response, current, roles().legend);
+    if *ctx.cursor == (pos.note, pos.step) && ctx.reveal {
+        ui.scroll_to_rect(cell, None);
+    }
+    maybe_start_tie_drag(ui, &response, ctx.steps, held, pos.step, ctx.tying);
+    let response = with_note_hover_hint(response, pos);
+    if is_note_cell_activated(ui, &response, current, ctx.toggle) {
+        *ctx.edit = Some(note_click_edit(held, ctx.modifiers, pos));
+    }
+}
+
+fn matching_held_note(cover: Option<(usize, i8)>, note: i8) -> Option<(usize, i8)> {
+    let pair = cover?;
+    (pair.1 == note).then_some(pair)
+}
+
+fn paint_note_cell_box(
+    painter: &egui::Painter,
+    cell: Rect,
+    hovered: bool,
+    is_held: bool,
+    in_scale: bool,
+) {
+    let fill = if hovered && !is_held {
+        roles().cell_hover
+    } else if in_scale {
+        roles().face
+    } else {
+        roles().cell_alternate
+    };
+    painter.rect_filled(cell, 2.0, fill);
+    painter.rect_stroke(
+        cell,
+        2.0,
+        Stroke::new(1.0_f32, roles().cell_edge),
+        egui::StrokeKind::Inside,
+    );
+}
+
+fn describe_note_cell(ui: &egui::Ui, response: &Response, pos: NoteRowPos, is_held: bool) {
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Checkbox,
+            response.enabled(),
+            is_held,
+            format!("Step {}, {}", pos.step + 1, semitones(pos.note)),
+        )
+    });
+    let scale_desc = if pos.in_scale {
+        "in scale"
+    } else {
+        "not in scale"
+    };
+    let root_name = pattern::ROOTS[usize::from(pos.note.rem_euclid(12) as u8)];
+    ui.ctx().accesskit_node_builder(response.id, move |node| {
+        node.add_action(egui::accesskit::Action::Focus);
+        // The name keeps the semitones; the note name and
+        // the scale are the description.
+        node.set_description(format!("Note {root_name}, {scale_desc}."));
+    });
+}
+
+fn maybe_start_tie_drag(
+    ui: &egui::Ui,
+    response: &Response,
+    steps: &[Step],
+    held: Option<(usize, i8)>,
+    step: usize,
+    tying: &mut Option<(usize, Vec<Step>)>,
+) {
+    // A drag that starts on a note's last step ties it on.
+    if tying.is_none()
+        && controls::primary_drag_start(ui, response).is_some()
+        && let Some((head, _)) = held
+        && pattern::note_end(steps, head) == step
+    {
+        *tying = Some((head, steps.to_vec()));
+    }
+}
+
+fn with_note_hover_hint(response: Response, pos: NoteRowPos) -> Response {
+    if response.hovered() {
+        response.hover_hint(format!("Step {}, {}", pos.step + 1, semitones(pos.note)))
+    } else {
+        response
+    }
+}
+
+fn is_note_cell_activated(ui: &egui::Ui, response: &Response, current: bool, toggle: bool) -> bool {
+    controls::primary_clicked(ui, response) || (current && toggle)
+}
+
+fn note_click_edit(
+    held: Option<(usize, i8)>,
+    modifiers: egui::Modifiers,
+    pos: NoteRowPos,
+) -> pattern::NoteEdit {
+    match held {
+        Some((head, _)) if modifiers.alt => pattern::NoteEdit::Slide(head),
+        Some((head, _)) if modifiers.shift => pattern::NoteEdit::Accent(head),
+        Some((head, _)) => pattern::NoteEdit::Clear(head),
+        None => pattern::NoteEdit::Place {
+            step: pos.step,
+            note: pos.note,
+        },
     }
 }
 
@@ -310,44 +592,59 @@ fn grid_keys(
     length: usize,
     cursor: &mut (i8, usize),
 ) -> GridKeys {
-    let mut keys = GridKeys::default();
     lock_arrows(ui, grid);
     let last = columns.last();
     let last_played = last.min(length.saturating_sub(1)).max(columns.first);
     ui.input_mut(|input| {
-        let mut pressed = |key| input.consume_key(egui::Modifiers::NONE, key);
-        if pressed(egui::Key::ArrowUp) {
-            cursor.0 = (cursor.0 + 1).min(rows.top_note);
-        }
-        if pressed(egui::Key::ArrowDown) {
-            cursor.0 = (cursor.0 - 1).max(rows.bottom_note);
-        }
-        if pressed(egui::Key::ArrowLeft) {
-            cursor.1 = cursor.1.saturating_sub(1).max(columns.first);
-        }
-        if pressed(egui::Key::ArrowRight) {
-            cursor.1 = (cursor.1 + 1).min(last);
-        }
-        if pressed(egui::Key::Home) {
-            cursor.1 = columns.first;
-        }
-        if pressed(egui::Key::End) {
-            cursor.1 = last_played;
-        }
-        if pressed(egui::Key::PageUp) {
-            keys.octave_change = 1;
-        }
-        if pressed(egui::Key::PageDown) {
-            keys.octave_change = -1;
-        }
-        keys.toggle = pressed(egui::Key::Enter) | pressed(egui::Key::Space);
-        if input.consume_key(egui::Modifiers::COMMAND, egui::Key::ArrowLeft) {
-            keys.bar_change = -1;
-        }
-        if input.consume_key(egui::Modifiers::COMMAND, egui::Key::ArrowRight) {
-            keys.bar_change = 1;
-        }
-    });
+        apply_grid_cursor_keys(input, rows, columns, last_played, cursor);
+        read_grid_command_keys(input)
+    })
+}
+
+fn apply_grid_cursor_keys(
+    input: &mut egui::InputState,
+    rows: Rows,
+    columns: Columns,
+    last_played: usize,
+    cursor: &mut (i8, usize),
+) {
+    let last = columns.last();
+    if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+        cursor.0 = (cursor.0 + 1).min(rows.top_note);
+    }
+    if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+        cursor.0 = (cursor.0 - 1).max(rows.bottom_note);
+    }
+    if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft) {
+        cursor.1 = cursor.1.saturating_sub(1).max(columns.first);
+    }
+    if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight) {
+        cursor.1 = (cursor.1 + 1).min(last);
+    }
+    if input.consume_key(egui::Modifiers::NONE, egui::Key::Home) {
+        cursor.1 = columns.first;
+    }
+    if input.consume_key(egui::Modifiers::NONE, egui::Key::End) {
+        cursor.1 = last_played;
+    }
+}
+
+fn read_grid_command_keys(input: &mut egui::InputState) -> GridKeys {
+    let mut keys = GridKeys::default();
+    if input.consume_key(egui::Modifiers::NONE, egui::Key::PageUp) {
+        keys.octave_change = 1;
+    }
+    if input.consume_key(egui::Modifiers::NONE, egui::Key::PageDown) {
+        keys.octave_change = -1;
+    }
+    keys.toggle = input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+        | input.consume_key(egui::Modifiers::NONE, egui::Key::Space);
+    if input.consume_key(egui::Modifiers::COMMAND, egui::Key::ArrowLeft) {
+        keys.bar_change = -1;
+    }
+    if input.consume_key(egui::Modifiers::COMMAND, egui::Key::ArrowRight) {
+        keys.bar_change = 1;
+    }
     keys
 }
 

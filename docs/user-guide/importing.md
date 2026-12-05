@@ -77,6 +77,11 @@ resolved paths stay after you save the song as `.mixjam` and open it again.
 The application does not change an imported v7 `.mixjam`, `.mix`, or JSON file.
 **Save** asks for a new `.mixjam` file.
 
+Native `.mixjam` songs refuse saved device paths and reserved device names
+before file access. A saved network WAV can resolve through an already selected
+library. If no selected sample matches, the clip shows a missing sample. The
+application ignores network and device paths for library roots saved in a song.
+
 ## Products that share sounds
 
 `d2` songs can also contain packed samples in the original compressed sample

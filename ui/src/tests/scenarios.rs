@@ -214,7 +214,11 @@ pub(super) fn missing_fixture() -> (egui::Context, MixJamApp) {
 
 pub(super) fn sample_conflicts_fixture(
     tag: &str,
-) -> (egui::Context, MixJamApp, mixjam_techno::test_folder::TestFolder) {
+) -> (
+    egui::Context,
+    MixJamApp,
+    mixjam_techno::test_folder::TestFolder,
+) {
     let (context, mut app) = fixture();
     let dir = mixjam_techno::test_folder::TestFolder::new(&format!("mixjam-ui-conflicts-{tag}"));
     let mut candidates = Vec::new();

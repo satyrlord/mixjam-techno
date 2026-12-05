@@ -1,13 +1,13 @@
 //! The editor: validated edits to a project with undo and redo.
 use super::{Clip, ImportedSample, MAX_TICKS, Project, TRACK_COUNT};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
 };
 
 pub struct Editor {
     pub(super) project: Project,
-    pub(super) undo: Vec<Project>,
+    pub(super) undo: VecDeque<Project>,
     pub(super) redo: Vec<Project>,
     generation: u64,
 }
@@ -15,7 +15,7 @@ impl Editor {
     pub fn new(project: Project) -> Self {
         Self {
             project,
-            undo: Vec::new(),
+            undo: VecDeque::new(),
             redo: Vec::new(),
             generation: 0,
         }
@@ -54,9 +54,9 @@ impl Editor {
             return Err(e);
         }
         if previous != self.project {
-            self.undo.push(previous);
+            self.undo.push_back(previous);
             if self.undo.len() > 100 {
-                self.undo.remove(0);
+                self.undo.pop_front();
             }
             self.redo.clear();
             self.generation += 1;
@@ -199,7 +199,7 @@ impl Editor {
         !self.redo.is_empty()
     }
     pub fn undo(&mut self) -> bool {
-        if let Some(p) = self.undo.pop() {
+        if let Some(p) = self.undo.pop_back() {
             self.redo.push(std::mem::replace(&mut self.project, p));
             self.generation += 1;
             true
@@ -209,7 +209,7 @@ impl Editor {
     }
     pub fn redo(&mut self) -> bool {
         if let Some(p) = self.redo.pop() {
-            self.undo.push(std::mem::replace(&mut self.project, p));
+            self.undo.push_back(std::mem::replace(&mut self.project, p));
             self.generation += 1;
             true
         } else {
@@ -220,7 +220,7 @@ impl Editor {
     /// The opposite step brings it back.
     pub(crate) fn replaced_by_step(&self, redo: bool) -> Option<&Project> {
         if redo {
-            self.undo.last()
+            self.undo.back()
         } else {
             self.redo.last()
         }

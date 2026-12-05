@@ -2,27 +2,14 @@
 use crate::{catalog, library::WavProbe, products::Product};
 use std::collections::HashMap;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct SourceTempos(HashMap<[u8; 16], Option<f64>>);
 
 impl SourceTempos {
     /// The tempos of the runtime catalogs, gathered once for each reading of
     /// the catalogs.
-    pub(crate) fn for_catalogs(catalogs: &'static catalog::Catalogs) -> &'static Self {
-        type Shared = Option<(usize, &'static SourceTempos)>;
-        static SHARED: std::sync::Mutex<Shared> = std::sync::Mutex::new(None);
-        let reading = std::ptr::from_ref(catalogs) as usize;
-        let mut shared = SHARED
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match *shared {
-            Some((known, tempos)) if known == reading => tempos,
-            _ => {
-                let tempos: &'static Self = Box::leak(Box::new(Self::from_catalogs(catalogs)));
-                *shared = Some((reading, tempos));
-                tempos
-            }
-        }
+    pub(crate) fn for_catalogs(catalogs: &catalog::Catalogs) -> &Self {
+        catalogs.source_tempos()
     }
 
     pub(crate) fn from_catalogs(catalogs: &catalog::Catalogs) -> Self {

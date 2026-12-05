@@ -172,6 +172,26 @@ pub(in crate::mixjam) fn save(project: &Project, path: &Path) -> Result<(), Stri
     save_with_limit(project, path, MAX_SONG_BYTES)
 }
 
+fn check_destination_replaceable(destination: Option<&Header>) -> Result<(), String> {
+    let Some(header) = destination else {
+        return Ok(());
+    };
+    // A version 7 project is an import. Save never replaces it.
+    if header.format_version == 7 {
+        return Err(
+            "A version 7 MixJam project is import-only. Save the song under a new name.".into(),
+        );
+    }
+    if header.format_version > FORMAT_VERSION {
+        return Err(
+            "This MixJam project was saved by a newer version of MixJam Techno. \
+             Save the song under a new name."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 pub(super) fn save_with_limit(
     project: &Project,
     path: &Path,
@@ -184,15 +204,7 @@ pub(super) fn save_with_limit(
             .map_or(0, |elapsed| elapsed.as_secs()),
     );
     let destination = destination_header(path);
-    // A version 7 project is an import. Save never replaces it.
-    if destination
-        .as_ref()
-        .is_some_and(|header| header.format_version == 7)
-    {
-        return Err(
-            "A version 7 MixJam project is import-only. Save the song under a new name.".into(),
-        );
-    }
+    check_destination_replaceable(destination.as_ref())?;
     // A song saved again keeps the creation time of the file that it replaces.
     let created_at = destination
         .and_then(song_creation_time)

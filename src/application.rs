@@ -15,9 +15,9 @@ pub use crate::{
     engine::{
         CLIP_SILENCE_DB, Clip, FILTER_RESONANCE, Fade, FadeCurve, Fades, MAX_CLIP_GAIN,
         MAX_MIXER_GAIN_DB, MAX_PITCH_CENTS, MAX_SECTION_NAME, MAX_TICKS, MissingReference,
-        MissingSample, PITCH_RANGE, Project, SOURCE_BPM, SUPPORTED_BPMS, SampleConflict, Section,
-        Silence, TEMPO_RANGE, TICKS_PER_BAR, TICKS_PER_BEAT, TRACK_COUNT, TRACK_MONO_BELOW,
-        TRACK_WIDTH, Track, TrackMix, amplitude_to_db, check_pitch, clip_gain_db,
+        MissingSample, OccupiedTracks, PITCH_RANGE, Project, SOURCE_BPM, SUPPORTED_BPMS,
+        SampleConflict, Section, Silence, TEMPO_RANGE, TICKS_PER_BAR, TICKS_PER_BEAT, TRACK_COUNT,
+        TRACK_MONO_BELOW, TRACK_WIDTH, Track, TrackMix, amplitude_to_db, check_pitch, clip_gain_db,
         clip_gain_from_db, clip_gain_max_db, db_to_amplitude, frames_per_tick_at, playback_bpm,
         tick_seconds,
     },

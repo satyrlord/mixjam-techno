@@ -553,3 +553,13 @@ fn a_link_out_of_the_folder_is_skipped_and_the_rest_loads() {
     assert!(skipped[0].0.ends_with("Shared"), "{:?}", skipped[0]);
     assert!(skipped[0].1.contains("outside"), "{:?}", skipped[0]);
 }
+
+#[cfg(windows)]
+#[test]
+fn wav_root_of_matches_case_insensitively_on_windows() {
+    let folder = Folder::new();
+    let wav = folder.wave("Sub/kick.wav", 44_100, 300);
+    let library = Library::open_wav_folder(&folder.0, 140.0).unwrap();
+    let flipped = PathBuf::from(wav.to_string_lossy().to_uppercase());
+    assert!(library.wav_root_of(&flipped).is_some());
+}

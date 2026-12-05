@@ -47,7 +47,7 @@ The main window regions are flat in all themes, except the transport. See
   (Tools, Boards, Sounds, Inspector, Overview), and the version link.
 - **Edge**: the message history (P4), Options (U1), the command list (D1),
   and Recent files (D7).
-- **Code**: `ui/src/view/status_bar.rs`.
+- **Code**: `ui/src/view/status_bar.rs`, `ui/src/view/status_bar/widgets.rs`.
 - **Spec**: [Status bar](../design/components-commands-and-status.md#status-bar),
   [layout](../design/layout.md#status-bar).
 - **Captures**: all views. Use `arrangement`.

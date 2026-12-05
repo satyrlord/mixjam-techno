@@ -165,7 +165,7 @@ impl VideoExportState {
             Phase::Rendering {
                 gpu, total_frames, ..
             } => {
-                let guard = gpu.lock().unwrap();
+                let guard = super::lock_ok(gpu);
                 (
                     guard.done,
                     guard.frame_index,
@@ -193,7 +193,7 @@ impl VideoExportState {
             return VideoExportEvent::None;
         };
         let (error, encoder) = {
-            let mut guard = gpu.lock().unwrap();
+            let mut guard = super::lock_ok(&gpu);
             (guard.error.take(), guard.take_encoder())
         };
         if let Some(error) = error {

@@ -38,6 +38,13 @@ mod video_export;
 #[path = "visualizer/winter_shaders.rs"]
 mod winter_shaders;
 
+/// Lock a mutex, recovering its inner state if a prior holder panicked.
+pub(super) fn lock_ok<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub(super) struct VisualizerWindow {
     pub(super) open: bool,
     pub(super) generation: u64,
@@ -184,9 +191,12 @@ impl MixJamApp {
         if let Ok(mut overlay) = self.visualizer.sample_overlay.lock() {
             *overlay = sample::SampleOverlayState::default();
         }
-        if let Ok(mut shared) = self.visualizer.shared.lock() {
-            *shared = VisualizerShared::default();
-        }
+        let mut shared = lock_ok(&self.visualizer.shared);
+        let theme = self.session.options().theme;
+        *shared = VisualizerShared {
+            theme,
+            ..VisualizerShared::default()
+        };
     }
 
     fn apply_visualizer_open_overrides(
@@ -209,9 +219,12 @@ impl MixJamApp {
         self.visualizer.open = false;
         self.visualizer.placement = placement::Placement::default();
         self.session.close_visualizer();
-        if let Ok(mut shared) = self.visualizer.shared.lock() {
-            *shared = VisualizerShared::default();
-        }
+        let mut shared = lock_ok(&self.visualizer.shared);
+        let theme = shared.theme;
+        *shared = VisualizerShared {
+            theme,
+            ..VisualizerShared::default()
+        };
     }
 
     /// Put the window's edits and its place in the options now.
@@ -465,7 +478,7 @@ fn run_visualizer_viewport(
         ..VisualizerAction::default()
     };
 
-    let mut guard = shared.lock().unwrap();
+    let mut guard = lock_ok(shared);
     if let Some(rect) = frame_in
         .rect_now
         .filter(|&rect| placement::differs(guard.window_rect, rect))
@@ -667,7 +680,7 @@ fn read_viewport_inputs(
     shared: &Arc<Mutex<VisualizerShared>>,
 ) -> ViewportInputs {
     let (theme, pending_fs, pending_shot) = {
-        let mut s = shared.lock().unwrap();
+        let mut s = lock_ok(shared);
         (
             s.theme,
             s.pending_fullscreen.take(),
@@ -726,7 +739,7 @@ fn commit_viewport_actions(
     let gap = next_repaint_delay(playing_mix, mode, interval);
     let now = Instant::now();
     let due = {
-        let mut guard = shared.lock().unwrap();
+        let mut guard = lock_ok(shared);
         let due = next_frame_due(guard.next_frame_due, now, gap);
         guard.next_frame_due = Some(due);
         due
@@ -778,7 +791,7 @@ fn apply_actions_to_shared(
     opts_changed: bool,
     action: VisualizerAction,
 ) -> bool {
-    let mut guard = shared.lock().unwrap();
+    let mut guard = lock_ok(shared);
     let mut wake_root = opts_changed || guard.options_dirty || has_root_actions(&action);
     if opts_changed {
         guard.options = edited_opts;
@@ -939,5 +952,23 @@ pub(super) fn draw_mode_tabs(ui: &mut egui::Ui, mode: &mut VisualizerMode, chang
             *mode = candidate;
             *changed = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_ok_recovers_from_poisoned_mutex() {
+        let m = Arc::new(Mutex::new(7_u32));
+        let m2 = Arc::clone(&m);
+        let _ = std::thread::spawn(move || {
+            let mut g = m2.lock().unwrap();
+            *g = 99;
+            panic!("poison");
+        })
+        .join();
+        assert_eq!(*lock_ok(&m), 99);
     }
 }

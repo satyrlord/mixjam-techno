@@ -34,6 +34,18 @@ pub enum Sort {
     MostTracks,
 }
 
+type ReviewSortKey<'a> = (
+    std::cmp::Reverse<i32>,
+    std::cmp::Reverse<usize>,
+    String,
+    &'a str,
+    i32,
+    String,
+    &'a str,
+    String,
+    &'a str,
+);
+
 impl Sort {
     pub const ALL: [Self; 5] = [
         Self::YearAscending,
@@ -74,18 +86,55 @@ impl Sort {
     }
 
     pub fn compare(self, a: &Review, b: &Review) -> Ordering {
-        let text = |a: &str, b: &str| fold(a).cmp(&fold(b)).then_with(|| a.cmp(b));
-        let primary = match self {
-            Self::YearAscending => Ordering::Equal,
-            Self::YearDescending => b.year.cmp(&a.year),
-            Self::Artist => text(&a.artist, &b.artist),
-            Self::Title => text(&a.title, &b.title),
-            Self::MostTracks => b.tracks.len().cmp(&a.tracks.len()),
+        self.sort_key(a).cmp(&self.sort_key(b))
+    }
+
+    fn sort_key(self, review: &Review) -> ReviewSortKey<'_> {
+        let artist_folded = fold(&review.artist);
+        let title_folded = fold(&review.title);
+        let (year_desc, tracks_desc, primary_fold, primary_raw) = match self {
+            Self::YearAscending => (
+                std::cmp::Reverse(0),
+                std::cmp::Reverse(0),
+                String::new(),
+                "",
+            ),
+            Self::YearDescending => (
+                std::cmp::Reverse(review.year),
+                std::cmp::Reverse(0),
+                String::new(),
+                "",
+            ),
+            Self::Artist => (
+                std::cmp::Reverse(0),
+                std::cmp::Reverse(0),
+                artist_folded.clone(),
+                review.artist.as_str(),
+            ),
+            Self::Title => (
+                std::cmp::Reverse(0),
+                std::cmp::Reverse(0),
+                title_folded.clone(),
+                review.title.as_str(),
+            ),
+            Self::MostTracks => (
+                std::cmp::Reverse(0),
+                std::cmp::Reverse(review.tracks.len()),
+                String::new(),
+                "",
+            ),
         };
-        primary
-            .then_with(|| a.year.cmp(&b.year))
-            .then_with(|| text(&a.artist, &b.artist))
-            .then_with(|| text(&a.title, &b.title))
+        (
+            year_desc,
+            tracks_desc,
+            primary_fold,
+            primary_raw,
+            review.year,
+            artist_folded,
+            review.artist.as_str(),
+            title_folded,
+            review.title.as_str(),
+        )
     }
 }
 
@@ -112,34 +161,53 @@ impl Filter {
     /// ignores case and accents and looks in the title, the artist, and the
     /// genre tags.
     pub fn matches(&self, review: &Review) -> bool {
-        let artist = self.artists.is_empty() || self.artists.contains(&review.artist);
-        let keys: BTreeSet<String> = review.genre_tags.iter().map(|tag| fold_key(tag)).collect();
-        let genres = self.genres.iter().all(|tag| keys.contains(&fold_key(tag)));
         let query = fold(self.search.trim());
-        let search = query.is_empty()
-            || fold(&review.title).contains(&query)
-            || fold(&review.artist).contains(&query)
-            || review
-                .genre_tags
-                .iter()
-                .any(|tag| fold(tag).contains(&query));
-        artist && genres && search
+        let genres: Vec<_> = self.genres.iter().map(|tag| fold_key(tag)).collect();
+        self.matches_prepared(review, &query, &genres)
+    }
+
+    fn matches_prepared(&self, review: &Review, query: &str, genres: &[String]) -> bool {
+        let artist = self.artists.is_empty() || self.artists.contains(&review.artist);
+        artist && matches_genres(review, genres) && matches_search(review, query)
     }
 
     /// Whether adding the genre tag to the selection still leaves a match.
     pub fn genre_has_results(&self, reviews: &[Review], tag: &str) -> bool {
         let mut candidate = self.clone();
         candidate.genres.insert(tag.to_owned());
-        reviews.iter().any(|review| candidate.matches(review))
+        let query = fold(candidate.search.trim());
+        let genres: Vec<_> = candidate.genres.iter().map(|tag| fold_key(tag)).collect();
+        reviews
+            .iter()
+            .any(|review| candidate.matches_prepared(review, &query, &genres))
     }
+}
+
+fn matches_genres(review: &Review, genres: &[String]) -> bool {
+    genres.is_empty() || {
+        let keys: BTreeSet<String> = review.genre_tags.iter().map(|tag| fold_key(tag)).collect();
+        genres.iter().all(|tag| keys.contains(tag))
+    }
+}
+
+pub(super) fn matches_search(review: &Review, query: &str) -> bool {
+    query.is_empty()
+        || fold(&review.title).contains(query)
+        || fold(&review.artist).contains(query)
+        || review
+            .genre_tags
+            .iter()
+            .any(|tag| fold(tag).contains(query))
 }
 
 /// The indices of the reviews that match, in the chosen order.
 pub fn visible(reviews: &[Review], filter: &Filter, sort: Sort) -> Vec<usize> {
+    let query = fold(filter.search.trim());
+    let genre_keys: Vec<String> = filter.genres.iter().map(|tag| fold_key(tag)).collect();
     let mut found: Vec<usize> = (0..reviews.len())
-        .filter(|&index| filter.matches(&reviews[index]))
+        .filter(|&index| filter.matches_prepared(&reviews[index], &query, &genre_keys))
         .collect();
-    found.sort_by(|&a, &b| sort.compare(&reviews[a], &reviews[b]));
+    found.sort_by_cached_key(|&index| sort.sort_key(&reviews[index]));
     found
 }
 

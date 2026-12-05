@@ -15,8 +15,8 @@ Read these files for authoritative project rules instead of copying them:
 
 - `assets/visualizer/README.md`: runtime asset layout and RGBA mask channel
   contract.
-- `ui/src/visualizer/shaders.rs`: `PartyPreset`, `BackdropFiles`, `RealmGate`,
-  and `LANDSCAPE_CYCLE`.
+- `ui/src/visualizer/shaders.rs` and `ui/src/visualizer/shaders/presets.rs`:
+  `PartyPreset`, `BackdropFiles`, `RealmGate`, `PRESETS`, and `LANDSCAPE_CYCLE`.
 - `ui/src/visualizer/backdrop_loader.rs`: vertical flip, matching-size rule,
   and decode tests.
 - `docs/architecture/visualizer.md`: picture pipeline, Realm Gate passages,

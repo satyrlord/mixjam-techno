@@ -206,13 +206,29 @@ class FunctionTests(unittest.TestCase):
         sources = {
             'src/audio.rs': "#[cfg(test)]\nmod realtime_bench;\nmod frames;\n#[cfg(test)]\n#[path = \"audio/x_check.rs\"]\nmod x;\n",
             'src/agent/mod.rs': "#[cfg(test)]\npub(in crate) mod tests;\n",
+            'src/sub/child.rs': (
+                "#[path = \"../shared_check.rs\"]\n#[cfg(test)]\nmod shared;\n"
+                "#[cfg(test)] #[path = \"inline_check.rs\"] mod inline_mod;\n"
+            ),
         }
         files = measure.test_module_files(sources)
         for path in ('src/audio/realtime_bench.rs', 'src/audio/realtime_bench/mod.rs',
-                     'src/audio/realtime_bench/deep.rs', 'src/audio/x_check.rs', 'src/agent/tests.rs'):
+                     'src/audio/realtime_bench/deep.rs', 'src/audio/x_check.rs', 'src/agent/tests.rs',
+                     'src/shared_check.rs', 'src/sub/inline_check.rs'):
             self.assertTrue(measure.is_test_path(path, files), path)
-        for path in ('src/audio/frames.rs', 'src/audio.rs', 'src/agent/mod.rs'):
+        for path in ('src/audio/frames.rs', 'src/audio.rs', 'src/agent/mod.rs', 'src/sub/child.rs'):
             self.assertFalse(measure.is_test_path(path, files), path)
+
+    def test_preceding_attributes_and_trailing_comments_on_inline_test_blocks_are_covered(self):
+        source = (
+            "#[allow(dead_code)]\n"
+            "#[cfg(test)]\n"
+            "mod extra_checks {\n"
+            "    fn check() {}\n"
+            "} // end extra_checks\n"
+            "fn production() {}\n"
+        )
+        self.assertEqual(measure.test_ranges(source), [(1, 5)])
 
 
 class CrapTests(unittest.TestCase):

@@ -4,6 +4,25 @@
 use super::super::hardware;
 use super::*;
 
+/// Cache a theme- and DPI-dependent width measurement in egui temp data.
+pub(super) fn cached_theme_width(
+    ui: &egui::Ui,
+    salt: impl std::hash::Hash,
+    measure: impl FnOnce() -> f32,
+) -> f32 {
+    let key = egui::Id::new((
+        salt,
+        theme::current(),
+        ui.ctx().pixels_per_point().to_bits(),
+    ));
+    if let Some(width) = ui.ctx().data(|data| data.get_temp::<f32>(key)) {
+        return width;
+    }
+    let width = measure();
+    ui.ctx().data_mut(|data| data.insert_temp(key, width));
+    width
+}
+
 /// A track's pan slider, named "{name} pan". While its pan lane has points,
 /// the slider is `automated`: the lane sets the pan while the song plays. The
 /// slider leaves the wheel to the view behind it, so a scroll over the strips

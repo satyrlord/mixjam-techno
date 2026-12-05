@@ -304,6 +304,11 @@ impl Session {
         {
             *queued = revision;
         }
+        if let Some(job) = &mut self.open_job
+            && job.project_token == (self.revision, self.editor.generation())
+        {
+            job.project_token.0 = revision;
+        }
         self.revision = revision;
         self.render_dirty = true;
         self.render = None;

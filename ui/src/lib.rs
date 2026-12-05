@@ -119,10 +119,10 @@ use mixjam_techno::application::{
 #[cfg(test)]
 mod album_review_tests;
 #[cfg(test)]
+mod boundary_tests;
+#[cfg(test)]
 mod name_parity_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod window_lifecycle_tests;
-#[cfg(test)]
-mod boundary_tests;

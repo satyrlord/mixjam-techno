@@ -251,23 +251,24 @@ impl FirOversampler {
 
     #[inline]
     fn process_s4(&mut self, sample: f32, f: &mut impl FnMut(f64) -> f64) -> f32 {
-        let [a, b] = self.s4.up(&OUTER_MID, sample);
+        let mid = &*OUTER_MID;
+        let [a, b] = self.s4.up(mid, sample);
         let pair = if self.use_16x {
-            let [p0, p1] = self.s8.up(&OUTER_MID, a);
-            let [p2, p3] = self.s8.up(&OUTER_MID, b);
+            let [p0, p1] = self.s8.up(mid, a);
+            let [p2, p3] = self.s8.up(mid, b);
             let x0 = f(f64::from(p0)) as f32;
             let x1 = f(f64::from(p1)) as f32;
             let x2 = f(f64::from(p2)) as f32;
             let x3 = f(f64::from(p3)) as f32;
-            let c = self.s8.down(&OUTER_MID, [x0, x1]);
-            let d = self.s8.down(&OUTER_MID, [x2, x3]);
+            let c = self.s8.down(mid, [x0, x1]);
+            let d = self.s8.down(mid, [x2, x3]);
             let pair = [self.held8, c];
             self.held8 = d;
             pair
         } else {
             [f(f64::from(a)) as f32, f(f64::from(b)) as f32]
         };
-        self.s4.down(&OUTER_MID, pair)
+        self.s4.down(mid, pair)
     }
 }
 
@@ -277,7 +278,8 @@ impl FirOversampler {
 pub(crate) struct FirDecimator8x {
     s4: Halfband<8>,
     s2: Halfband<12>,
-    s1_hist: [f32; DECIM_TAPS],
+    s1_hist: [f32; DECIM_TAPS * 2],
+    s1_pos: usize,
 }
 
 impl FirDecimator8x {
@@ -287,7 +289,8 @@ impl FirDecimator8x {
         Self {
             s4: Halfband::ZERO,
             s2: Halfband::ZERO,
-            s1_hist: [0.0; DECIM_TAPS],
+            s1_hist: [0.0; DECIM_TAPS * 2],
+            s1_pos: 0,
         }
     }
 
@@ -301,11 +304,18 @@ impl FirDecimator8x {
         let inner = &*INNER;
         let r0 = self.s2.down(inner, [q0, q1]);
         let r1 = self.s2.down(inner, [q2, q3]);
-        self.s1_hist.copy_within(2.., 0);
-        self.s1_hist[DECIM_TAPS - 2] = r0;
-        self.s1_hist[DECIM_TAPS - 1] = r1;
+        let p0 = self.s1_pos;
+        let p1 = (p0 + 1) % DECIM_TAPS;
+        self.s1_hist[p0] = r0;
+        self.s1_hist[p0 + DECIM_TAPS] = r0;
+        self.s1_hist[p1] = r1;
+        self.s1_hist[p1 + DECIM_TAPS] = r1;
+        self.s1_pos = (p0 + 2) % DECIM_TAPS;
         let mut acc = 0.0_f64;
-        for (&s, &w) in self.s1_hist.iter().zip(DECIM_LP_2X.iter()) {
+        for (&s, &w) in self.s1_hist[self.s1_pos..self.s1_pos + DECIM_TAPS]
+            .iter()
+            .zip(DECIM_LP_2X.iter())
+        {
             acc += f64::from(s) * f64::from(w);
         }
         acc as f32

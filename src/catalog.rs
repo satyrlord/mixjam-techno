@@ -182,6 +182,11 @@ pub fn refresh() -> Option<&'static [(String, String)]> {
     let _guard = RELOAD
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let current = catalogs();
+    let folder = crate::runtime_data::find(FOLDER);
+    if folder.as_deref() == current.folder() && !current.changed_on_disk() {
+        return None;
+    }
     Some(publish(Catalogs::open(folder)).problems())
 }
 

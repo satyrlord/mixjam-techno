@@ -157,33 +157,50 @@ fn step_cell(
     let is_note = pattern::is_note(&state.steps[step]);
     let current = lane.value(&state.steps[step]);
     if !lane.is_flag() && is_note {
-        let mut draft = i32::from(current);
-        ui.input(|input| {
-            use egui::accesskit::{Action, ActionData};
-            draft += input.num_accesskit_action_requests(cell.id, Action::Increment) as i32
-                - input.num_accesskit_action_requests(cell.id, Action::Decrement) as i32;
-            for request in input.accesskit_action_requests(cell.id, Action::SetValue) {
-                if let Some(ActionData::NumericValue(value)) = request.data
-                    && value.is_finite()
-                {
-                    draft = value.round() as i32;
-                }
-            }
-        });
-        let range = lane.range();
-        let draft = draft.clamp(*range.start(), *range.end()) as u8;
-        if draft != current {
-            let targets = pattern::lane_targets(state, editor.selection, step);
-            pattern::set_lane(state, lane, &targets, Some(current), draft);
+        apply_step_cell_requests(ui, cell.id, lane, step, current, state, editor);
+    }
+    describe_step_cell(cell, lane, step, is_note, lane.value(&state.steps[step]));
+}
+
+fn apply_step_cell_requests(
+    ui: &egui::Ui,
+    cell_id: egui::Id,
+    lane: Lane,
+    step: usize,
+    current: u8,
+    state: &mut StepSynthState,
+    editor: &Editor,
+) {
+    let mut draft = i32::from(current);
+    ui.input(|input| read_accesskit_value_step(input, cell_id, &mut draft));
+    let range = lane.range();
+    let draft = draft.clamp(*range.start(), *range.end()) as u8;
+    if draft != current {
+        let targets = pattern::lane_targets(state, editor.selection, step);
+        pattern::set_lane(state, lane, &targets, Some(current), draft);
+    }
+}
+
+fn read_accesskit_value_step(input: &egui::InputState, id: egui::Id, draft: &mut i32) {
+    use egui::accesskit::{Action, ActionData};
+    *draft += input.num_accesskit_action_requests(id, Action::Increment) as i32
+        - input.num_accesskit_action_requests(id, Action::Decrement) as i32;
+    for request in input.accesskit_action_requests(id, Action::SetValue) {
+        if let Some(ActionData::NumericValue(value)) = request.data
+            && value.is_finite()
+        {
+            *draft = value.round() as i32;
         }
     }
-    let value = lane.value(&state.steps[step]);
-    let label = format!("{}, step {}", lane.label(), step + 1);
+}
+
+fn describe_step_cell(cell: &Response, lane: Lane, step: usize, is_note: bool, value: u8) {
     cell.widget_info(|| {
+        let label = format!("{}, step {}", lane.label(), step + 1);
         if lane.is_flag() {
-            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, is_note, value != 0, &label)
+            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, is_note, value != 0, label)
         } else {
-            egui::WidgetInfo::slider(is_note, f64::from(value), &label)
+            egui::WidgetInfo::slider(is_note, f64::from(value), label)
         }
     });
 }
@@ -193,38 +210,38 @@ fn step_cell(
 fn lane_draft(ui: &mut egui::Ui, response: &Response, lane: Lane, current: u8) -> u8 {
     let mut draft = i32::from(current);
     if response.has_focus() {
-        ui.input_mut(|input| {
-            if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
-                draft += 1;
-            }
-            if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
-                draft -= 1;
-            }
-            if lane.is_flag()
-                && (input.consume_key(egui::Modifiers::NONE, egui::Key::Space)
-                    || input.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
-            {
-                draft = i32::from(current == 0);
-            }
-        });
+        ui.input_mut(|input| apply_lane_key_draft(input, lane, current, &mut draft));
     }
-    ui.input(|input| {
-        use egui::accesskit::{Action, ActionData};
-        draft += input.num_accesskit_action_requests(response.id, Action::Increment) as i32
-            - input.num_accesskit_action_requests(response.id, Action::Decrement) as i32;
-        if lane.is_flag() && input.has_accesskit_action_request(response.id, Action::Click) {
-            draft = i32::from(current == 0);
-        }
-        for request in input.accesskit_action_requests(response.id, Action::SetValue) {
-            if let Some(ActionData::NumericValue(value)) = request.data
-                && value.is_finite()
-            {
-                draft = value.round() as i32;
-            }
-        }
-    });
+    ui.input(|input| apply_lane_accesskit_draft(input, response.id, lane, current, &mut draft));
     let range = lane.range();
     draft.clamp(*range.start(), *range.end()) as u8
+}
+
+fn apply_lane_key_draft(input: &mut egui::InputState, lane: Lane, current: u8, draft: &mut i32) {
+    if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+        *draft += 1;
+    }
+    if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+        *draft -= 1;
+    }
+    let toggled = input.consume_key(egui::Modifiers::NONE, egui::Key::Space)
+        || input.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+    if lane.is_flag() && toggled {
+        *draft = i32::from(current == 0);
+    }
+}
+
+fn apply_lane_accesskit_draft(
+    input: &egui::InputState,
+    id: egui::Id,
+    lane: Lane,
+    current: u8,
+    draft: &mut i32,
+) {
+    if lane.is_flag() && input.has_accesskit_action_request(id, egui::accesskit::Action::Click) {
+        *draft = i32::from(current == 0);
+    }
+    read_accesskit_value_step(input, id, draft);
 }
 
 /// A press or drag along the lane: a flag paints the value its first note

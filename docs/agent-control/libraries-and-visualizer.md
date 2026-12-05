@@ -27,7 +27,7 @@ It does not verify factual or listening claims. Give a long review as
 gives the format and the procedure.
 
 `capture [reason=TEXT]` saves the last 30 seconds that playback sent to the
-audio device, as F12 does. It writes `device.wav`, `source.wav`, and
+first two device channels, as F12 does. It writes `device.wav`, `source.wav`, and
 `state.json` to a new `diagnostics/<local time>` folder in the data folder. The
 reply has the `folder` and the `state`. Without audio output, the request fails
 and gives the reason.

@@ -22,7 +22,8 @@ the board.
   - Step synth: Notes, Effects, undo, redo, Import details, and Step synth
     help.
 - **Edge**: the board bodies (B1 to B4.2) and the preset list (P6).
-- **Code**: `ui/src/view/boards.rs`, `ui/src/room.rs`.
+- **Code**: `ui/src/view/boards.rs`, `ui/src/view/boards/step_synth_host.rs`,
+  `ui/src/room.rs`.
 - **Spec**: [Lower panel](../design/layout.md#lower-panel),
   [architecture](../architecture/boards.md#the-lower-panel).
 - **Captures**: `mixer`, `master`, `fx-board`, `step-synth`,

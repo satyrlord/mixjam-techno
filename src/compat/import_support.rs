@@ -3,8 +3,9 @@
 //!
 //! A song file is not trusted. Both importers refuse network and device path
 //! forms before looking up the saved sample.
+pub(super) use crate::safe_path::{saved_drive_file, saved_drive_path, saved_path};
 use crate::{engine::MissingReference, library::Library, products::Product};
-use std::path::{Component, Path, PathBuf, Prefix};
+use std::path::{Path, PathBuf};
 
 /// A native import whose saved path requires an explicit WAV choice.
 pub const UNRESOLVED_IMPORT_PATH: &str = "unresolved-import-path";
@@ -40,88 +41,49 @@ pub fn rejected_import_path(reference: &MissingReference) -> Option<(&str, Optio
     Some((path, source_id))
 }
 
-/// True when the path starts with a network or device prefix: `\\host\share`,
-/// `\\.\device`, or a verbatim path that is not a plain drive.
-fn has_unsafe_prefix(path: &Path) -> bool {
-    match path.components().next() {
-        Some(Component::Prefix(prefix)) => {
-            !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
-        }
-        _ => false,
-    }
-}
-
-/// True when `name` is a reserved Windows device name, such as `NUL`, `CON`,
-/// or `COM1`. An extension, a stream name, or trailing spaces do not change
-/// that. Some Windows versions open the device for such a name in any folder.
-fn is_device_name(name: &str) -> bool {
-    let stem = name.split(['.', ':']).next().unwrap_or(name);
-    let stem = stem.trim_end_matches(' ').to_ascii_uppercase();
-    let port = |prefix: &str| {
-        let mut rest = stem.strip_prefix(prefix).unwrap_or_default().chars();
-        matches!(
-            (rest.next(), rest.next()),
-            (Some(digit), None) if digit.is_ascii_digit() || "\u{b9}\u{b2}\u{b3}".contains(digit)
-        )
-    };
-    matches!(
-        stem.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-    ) || port("COM")
-        || port("LPT")
-}
-
-/// True when any component of the path is a reserved device name. Trailing
-/// `..` segments or subfolder names must not hide a device component before
-/// Windows normalizes the path.
-fn names_device(path: &Path) -> bool {
-    path.components().any(|part| match part {
-        Component::Normal(name) => name.to_str().is_some_and(is_device_name),
-        _ => false,
-    })
-}
-
-/// Turn the saved text of an import path into a path. An absolute path must
-/// be a plain drive path. A relative path is joined to the project folder
-/// that `base` returns. The joined path must also stay on a drive. Other
-/// forms and device names fail with `drive_error` before any file is opened.
-pub(super) fn saved_path(
+pub(super) fn resolve_project_path(
     text: &str,
-    base: impl FnOnce() -> Result<PathBuf, String>,
+    base: &Path,
+    product_label: &str,
     drive_error: &str,
 ) -> Result<PathBuf, String> {
-    let path = PathBuf::from(text.replace('\\', "/"));
-    if names_device(&path) {
-        return Err(drive_error.into());
-    }
-    if path.is_absolute() {
-        if has_unsafe_prefix(&path) {
-            return Err(drive_error.into());
-        }
-        return Ok(path);
-    }
-    if path.has_root()
-        || path
-            .components()
-            .any(|part| matches!(part, Component::Prefix(_)))
-    {
-        return Err(drive_error.into());
-    }
-    let path = base()?.join(path);
-    if has_unsafe_prefix(&path) {
-        return Err(drive_error.into());
-    }
-    Ok(path)
+    saved_path(
+        text,
+        || {
+            if base.is_absolute() {
+                Ok(base.to_path_buf())
+            } else {
+                std::env::current_dir()
+                    .map(|dir| dir.join(base))
+                    .map_err(|error| {
+                        format!("Cannot resolve the {product_label} project folder: {error}")
+                    })
+            }
+        },
+        drive_error,
+    )
 }
 
-/// Resolve a saved absolute drive path without probing the file system.
-pub(super) fn saved_drive_path(text: &str) -> Option<PathBuf> {
-    saved_path(text, || Err(String::new()), "").ok()
+pub(crate) fn read_wave_trailer(
+    reader: &mut legacy_format::ByteReader<'_>,
+    metadata: &mut std::collections::BTreeMap<String, String>,
+    truncated_error: &str,
+    span_error: &str,
+) -> Result<u32, String> {
+    let word1 = reader.u16().map_err(|_| truncated_error.to_owned())?;
+    metadata.insert("Native metadata word 1".into(), word1.to_string());
+    let bars = reader.u32().map_err(|_| truncated_error.to_owned())?;
+    metadata.insert("Declared bars".into(), bars.to_string());
+    let declared_ticks = declared_ticks_from_bars(bars, span_error)?;
+    let word2 = reader.u16().map_err(|_| truncated_error.to_owned())?;
+    metadata.insert("Native metadata word 2".into(), word2.to_string());
+    Ok(declared_ticks)
 }
 
-/// The file at a saved absolute drive path, if one is there.
-pub(super) fn saved_drive_file(text: &str) -> Option<PathBuf> {
-    saved_drive_path(text).filter(|path| path.is_file())
+pub(crate) fn declared_ticks_from_bars(bars: u32, error: &str) -> Result<u32, String> {
+    bars.checked_mul(crate::engine::TICKS_PER_BAR)
+        .filter(|ticks| (1..=crate::engine::MAX_TICKS).contains(ticks))
+        .ok_or_else(|| error.to_owned())
 }
 
 /// Find the file of a saved import path. It is the saved path itself when
@@ -161,128 +123,6 @@ pub(super) fn inferred_bars(events: &[(usize, usize, u16)], source_id: u16) -> u
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const DRIVE_ERROR: &str = "drive path needed";
-
-    fn base() -> Result<PathBuf, String> {
-        Ok(PathBuf::from("C:/songs"))
-    }
-
-    fn unreachable_base() -> Result<PathBuf, String> {
-        panic!("An absolute path must not read the project folder.");
-    }
-
-    #[test]
-    fn accepts_plain_drive_and_relative_paths() {
-        for text in [r"C:\music\a.wav", "D:/music/a.wav"] {
-            assert_eq!(
-                saved_path(text, unreachable_base, DRIVE_ERROR).unwrap(),
-                PathBuf::from(text.replace('\\', "/"))
-            );
-        }
-        assert_eq!(
-            saved_path(r"drums\a.wav", base, DRIVE_ERROR).unwrap(),
-            PathBuf::from("C:/songs/drums/a.wav")
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn rejects_network_device_and_verbatim_prefixes() {
-        for text in [
-            r"\\attacker\share\a.wav",
-            "//attacker/share/a.wav",
-            r"\\.\pipe\a.wav",
-            r"\\.\C:\a.wav",
-            r"\\?\UNC\attacker\share\a.wav",
-            r"\\?\GLOBALROOT\Device\a.wav",
-            r"\\?\C:\a.wav",
-            r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\a.wav",
-        ] {
-            assert_eq!(
-                saved_path(text, base, DRIVE_ERROR),
-                Err(DRIVE_ERROR.to_owned()),
-                "{text}"
-            );
-        }
-    }
-
-    #[test]
-    fn rejects_a_device_name_in_any_folder() {
-        for text in [
-            r"C:\music\COM1",
-            "C:/music/con.wav",
-            "nul",
-            r"drums\Lpt9.wav",
-            "aux .wav",
-            "prn:stream",
-            "CONOUT$",
-            "com\u{b2}.wav",
-            r"C:\music\CON\x\..",
-            r"C:\music\COM1\a\..",
-            r"nul\x\..",
-            r"C:\music\CON\a.wav",
-        ] {
-            assert_eq!(
-                saved_path(text, base, DRIVE_ERROR),
-                Err(DRIVE_ERROR.to_owned()),
-                "{text}"
-            );
-        }
-        // A name that only starts like a device name is a file.
-        for text in ["console.wav", "com10.wav", "nulls/a.wav", "com.wav"] {
-            assert!(saved_path(text, base, DRIVE_ERROR).is_ok(), "{text}");
-        }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn rejects_rooted_and_drive_relative_paths() {
-        for text in [r"\a.wav", "/a.wav", r"C:a.wav"] {
-            assert_eq!(
-                saved_path(text, base, DRIVE_ERROR),
-                Err(DRIVE_ERROR.to_owned()),
-                "{text}"
-            );
-        }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn relative_paths_cannot_inherit_a_network_or_device_prefix() {
-        for base in [r"\\server\share\songs", r"\\.\C:\songs"] {
-            assert_eq!(
-                saved_path("drums/a.wav", || Ok(PathBuf::from(base)), DRIVE_ERROR),
-                Err(DRIVE_ERROR.to_owned()),
-                "{base}"
-            );
-        }
-        assert_eq!(
-            saved_path(
-                "D:/music/a.wav",
-                || Ok(PathBuf::from(r"\\server\share\songs")),
-                DRIVE_ERROR,
-            )
-            .unwrap(),
-            PathBuf::from("D:/music/a.wav")
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn prefix_rule_accepts_only_disk_and_verbatim_disk() {
-        for (text, accepted) in [
-            (r"C:\a.wav", true),
-            (r"\\?\C:\a.wav", true),
-            (r"\\host\share\a.wav", false),
-            (r"\\.\C:\a.wav", false),
-            (r"\\?\UNC\host\share\a.wav", false),
-            (r"\\?\pipe\a.wav", false),
-            (r"relative\a.wav", true),
-        ] {
-            assert_eq!(!has_unsafe_prefix(Path::new(text)), accepted, "{text}");
-        }
-    }
 
     #[test]
     fn inferred_bars_uses_the_longest_gap_to_the_next_row_of_the_track() {

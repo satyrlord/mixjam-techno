@@ -113,6 +113,8 @@ fn the_song_span_covers_the_song_and_at_least_one_bar() {
     assert_eq!(project.song_span(), [0, TICKS_PER_BAR]);
     project.tracks[7].solo = true;
     assert_eq!(project.occupied_tracks(), [3, 7], "clips and solos");
+    project.tracks[63].solo = true;
+    assert_eq!(project.occupied_tracks(), [3, 7, 63]);
 }
 
 #[test]

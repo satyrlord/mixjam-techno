@@ -43,9 +43,9 @@ program links.
 
 ## The edit
 
-`ui/src/visualizer/sequencer.rs` decides which preset shows, when it changes,
-and where the camera stands. It has no GL calls, so its tests run without a
-window.
+`ui/src/visualizer/sequencer.rs` and `ui/src/visualizer/sequencer/motion.rs`
+decide which preset shows, when it changes, and where the camera stands. It has
+no GL calls, so its tests run without a window.
 
 Auto-advance tours the landscapes and the six gate-travel shaders that have a
 vanishing point (`GATE_CYCLE`), in turn. In **Sections** mode, each new realm
@@ -106,7 +106,9 @@ route, and the exit of the application first write the edits that remain.
   controls of Party through `party::draw_backdrop_stage`. It adds labels that
   `LiveTrackPeaks` and `SampleTrackMap` drive. `StageGate` tells the labels
   where the gate is: they move above or below it, and dim during a passage.
-- **Party** (`ui/src/visualizer/party.rs`, `ui/src/visualizer/shaders.rs`,
+- **Party** (`ui/src/visualizer/party.rs`, `ui/src/visualizer/party/gl_state.rs`,
+  `ui/src/visualizer/party/render.rs`, `ui/src/visualizer/shaders.rs`,
+  `ui/src/visualizer/shaders/glsl.rs`, `ui/src/visualizer/shaders/presets.rs`,
   `ui/src/visualizer/gate_shaders.rs`, `ui/src/visualizer/winter_shaders.rs`,
   `ui/src/visualizer/realm_shaders.rs`): renders 31 `#version 330 core` presets
   through `egui_glow::CallbackFn`, with the passes above, a `64x1` spectrum

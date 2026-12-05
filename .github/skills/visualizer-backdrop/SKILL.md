@@ -112,9 +112,9 @@ patch, edit only the patch, and composite only the archway onto the untouched
    Completion criterion: All `RealmGate` coordinates come from pixel
    measurements.
 2. Update the `PartyPreset` entry (`name`, `backdrop`, `gate`) in
-   `ui/src/visualizer/shaders.rs`. For the `Replace` branch, delete the old
-   backdrop files and replace legacy IP names. For the `Add` branch, update
-   `VISUALIZER_PRESETS` and `LANDSCAPE_CYCLE`.
+   `ui/src/visualizer/shaders/presets.rs`. For the `Replace` branch, delete the
+   old backdrop files and replace legacy IP names. For the `Add` branch, update
+   `VISUALIZER_PRESETS` and `LANDSCAPE_CYCLE` in `ui/src/visualizer/shaders.rs`.
    Completion criterion: Code references `<stem>.png`, `<stem>-mask.png`, and
    the measured `RealmGate`.
 3. Record the file name, license, author, and source URL in `CREDITS.md` and
@@ -135,7 +135,12 @@ patch, edit only the patch, and composite only the archway onto the untouched
 
 ## Step 7: Verify code, tests, and zoom motion
 
-1. Run `.\tools\runtime\cargo.ps1 test --locked ui::visualizer`.
+1. Run the Visualizer tests from the project root.
+
+   ~~~powershell
+   .\tools\runtime\cargo.ps1 -CargoArguments @('test','-p','mixjam-ui','--locked','visualizer')
+   ~~~
+
    Completion criterion: All visualizer tests pass, including
    `backdrop_and_mask_assets_decode_with_matching_sizes`,
    `every_gate_fills_most_of_the_frame_at_the_swap`, and

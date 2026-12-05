@@ -185,7 +185,8 @@ def edition(path: Path) -> str:
         manifest = folder / "Cargo.toml"
         if manifest.is_file():
             match = EDITION.search(manifest.read_text(encoding="utf-8"))
-            return match.group(1) if match else "2015"
+            if match:
+                return match.group(1)
     return "2015"
 
 

@@ -532,6 +532,43 @@ fn a_playback_quality_apply_keeps_the_song_queued_for_the_scan() {
 }
 
 #[test]
+fn a_playback_quality_apply_keeps_an_opening_song_job() {
+    let dir = fixture_dir();
+    let song = dir.join("opening.json");
+    let mut session = Session::headless(Arc::new(Library::empty()), Project::default())
+        .unwrap()
+        .with_settings_root(dir.join("settings"));
+    let (sender, receiver) = mpsc::channel();
+    session.open_job = Some(crate::application::files::OpenJob {
+        path: song.clone(),
+        project_token: session.project_change_token(),
+        catalog_revision: session.catalog_revision,
+        receiver,
+        thread: std::thread::spawn(|| {}),
+    });
+    let mut options = session.options().clone();
+    options.sample_playback_quality = crate::options::SampleQuality::Low;
+    assert!(
+        session
+            .apply_options(options, session.options_revision(), false)
+            .unwrap()
+    );
+    sender
+        .send(Ok((
+            Project {
+                title: "Opening song".into(),
+                ..Project::default()
+            },
+            Library::empty(),
+            false,
+        )))
+        .unwrap();
+    session.poll();
+    assert_eq!(session.project().title, "Opening song");
+    assert_eq!(session.take_opened_song(), Some(song));
+}
+
+#[test]
 fn a_startup_song_without_a_scan_opens_in_place_and_keeps_the_startup_status() {
     let dir = fixture_dir();
     let song = dir.join("startup.mixjam");

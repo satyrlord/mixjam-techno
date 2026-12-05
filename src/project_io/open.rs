@@ -137,69 +137,94 @@ fn register_saved_providers(
 ) -> HashSet<Product> {
     let mut saved_supplements = HashSet::new();
     for binding in project.libraries.clone() {
+        if !crate::safe_path::is_safe_local_path(&binding.root) {
+            continue;
+        }
         if candidate.has_original_provider(binding.product) {
-            let needed: HashSet<_> = used
-                .iter()
-                .copied()
-                .filter(|id| {
-                    Product::sample_key(*id).is_some_and(|(product, _)| product == binding.product)
-                        && candidate.sample_by_id(*id).is_none()
-                })
-                .collect();
-            if !needed.is_empty() {
-                // Preserve the song's saved folder even when it is temporarily
-                // unavailable, so a later open can try it again.
+            if supplement_original_provider(candidate, used, &binding) {
                 saved_supplements.insert(binding.product);
-                if let Ok(root) = fs::canonicalize(&binding.root)
-                    && candidate.source_root(binding.product) != Some(root.as_path())
-                    && !crate::catalog::has_native_catalog(binding.product, &root)
-                {
-                    let mut saved = Library::empty();
-                    if saved
-                        .register(binding.product, &root, &reference_samples_root())
-                        .is_ok()
-                        && saved.is_wav_product(binding.product)
-                    {
-                        candidate.supplement_loaded_ids(binding.product, &saved, &needed);
-                    }
-                }
             }
             continue;
         }
-        // A current provider of the whole product takes precedence over the
-        // folder saved in the song. A sample folder without the product, or
-        // with only part of it, does not hide the saved folder.
-        let sparse = candidate.is_sparse_wav_product(binding.product);
-        if candidate.source_root(binding.product).is_some() && !sparse {
-            continue;
-        }
-        if !project.clips.iter().any(|clip| {
-            Product::sample_key(clip.sample_id)
-                .is_some_and(|(product, _)| product == binding.product)
-        }) {
-            continue;
-        }
-        if let Ok(root) = fs::canonicalize(&binding.root) {
-            // Unavailable providers do not prevent opening the arrangement.
-            if !sparse {
-                let _ = candidate.register(binding.product, &root, &reference_samples_root());
-                continue;
-            }
-            // The partial copy stays when the saved folder cannot replace it.
-            let mut provided = candidate.clone();
-            provided.remove_product(binding.product);
-            if provided
-                .register(binding.product, &root, &reference_samples_root())
-                .is_ok()
-            {
-                // The saved provider may itself be partial. Keep identities
-                // supplied by the selected folders that it cannot replace.
-                provided.supplement_loaded(binding.product, candidate);
-                *candidate = provided;
-            }
-        }
+        register_fallback_provider(project, candidate, &binding);
     }
     saved_supplements
+}
+
+fn missing_product_ids(candidate: &Library, used: &HashSet<u32>, product: Product) -> HashSet<u32> {
+    used.iter()
+        .copied()
+        .filter(|&id| {
+            Product::sample_key(id).is_some_and(|(own, _)| own == product)
+                && candidate.sample_by_id(id).is_none()
+        })
+        .collect()
+}
+
+fn supplement_original_provider(
+    candidate: &mut Library,
+    used: &HashSet<u32>,
+    binding: &crate::products::LibraryBinding,
+) -> bool {
+    let needed = missing_product_ids(candidate, used, binding.product);
+    if needed.is_empty() {
+        return false;
+    }
+    // Preserve the song's saved folder even when it is temporarily
+    // unavailable, so a later open can try it again.
+    let Ok(root) = fs::canonicalize(&binding.root) else {
+        return true;
+    };
+    if candidate.source_root(binding.product) == Some(root.as_path())
+        || crate::catalog::has_native_catalog(binding.product, &root)
+    {
+        return true;
+    }
+    let mut saved = Library::empty();
+    if saved
+        .register(binding.product, &root, &reference_samples_root())
+        .is_ok()
+        && saved.is_wav_product(binding.product)
+    {
+        candidate.supplement_loaded_ids(binding.product, &saved, &needed);
+    }
+    true
+}
+
+fn register_fallback_provider(
+    project: &Project,
+    candidate: &mut Library,
+    binding: &crate::products::LibraryBinding,
+) {
+    // A current provider of the whole product takes precedence over the
+    // folder saved in the song. A sample folder without the product, or
+    // with only part of it, does not hide the saved folder.
+    let sparse = candidate.is_sparse_wav_product(binding.product);
+    let clips_use_product = project.clips.iter().any(|clip| {
+        Product::sample_key(clip.sample_id).is_some_and(|(product, _)| product == binding.product)
+    });
+    if (candidate.source_root(binding.product).is_some() && !sparse) || !clips_use_product {
+        return;
+    }
+    let Ok(root) = fs::canonicalize(&binding.root) else {
+        return;
+    };
+    if !sparse {
+        let _ = candidate.register(binding.product, &root, &reference_samples_root());
+        return;
+    }
+    // The partial copy stays when the saved folder cannot replace it.
+    let mut provided = candidate.clone();
+    provided.remove_product(binding.product);
+    if provided
+        .register(binding.product, &root, &reference_samples_root())
+        .is_ok()
+    {
+        // The saved provider may itself be partial. Keep identities
+        // supplied by the selected folders that it cannot replace.
+        provided.supplement_loaded(binding.product, candidate);
+        *candidate = provided;
+    }
 }
 
 /// Relink and check each imported sample. An import that cannot be read
@@ -212,7 +237,7 @@ fn restore_imports(
     let imports = std::mem::take(&mut project.imported_samples);
     for imported in imports {
         let mut resolved = imported.clone();
-        let selected = conflict_selection(project, imported.id);
+        let selected = conflict_selection(project, imported.id, restoration.candidate);
         let rebased = rebase_asset(&mut resolved, restoration, selected.as_deref());
         if let Ok(paths) = &rebased {
             crate::library::record_wav_conflict(
@@ -222,7 +247,7 @@ fn restore_imports(
                 paths.clone(),
             );
         }
-        match rebased.and_then(|_| Library::check_import(&resolved)) {
+        match rebased.and_then(|_| restoration.candidate.check_import_in_library(&resolved)) {
             Ok(ready) => {
                 if let Some(previous_rate) = resolved.source_sample_rate
                     && previous_rate != ready.sample_rate
@@ -282,71 +307,11 @@ fn restore_missing_samples(
     project: &mut Project,
     restoration: &mut Restoration<'_>,
 ) -> Result<(), String> {
-    let candidate = restoration.candidate;
     let missing = std::mem::take(&mut project.missing_samples);
     for mut sample in missing {
-        let selected = conflict_selection(project, sample.id);
-        let result = match &sample.reference {
-            MissingReference::Native { .. } => {
-                if candidate
-                    .sample_by_id(sample.id)
-                    .is_some_and(|ready| ready.source_bpm != sample.source_bpm)
-                {
-                    Err("The library sample tempo does not match the retained source.".into())
-                } else {
-                    candidate
-                        .read_pcm(sample.id)
-                        .map(|pcm| (None, pcm.sample_rate))
-                }
-            }
-            MissingReference::External { path, origin } => {
-                let restored = crate::compat::chunks::restore_missing(&sample, candidate);
-                restored.and_then(|restored| {
-                    restore_external(
-                        project,
-                        &sample,
-                        restored,
-                        (path, *origin),
-                        restoration,
-                        selected.as_deref(),
-                    )
-                })
-            }
-            MissingReference::Generated { .. } => {
-                crate::compat::chunks::restore_missing(&sample, candidate).and_then(|imported| {
-                    let mut imported = imported.ok_or_else(|| sample.reason.clone())?;
-                    let ready = Library::check_import(&imported)?;
-                    imported.source_bpm =
-                        sample.resolved_source_bpm(ready.frame_count, ready.sample_rate)?;
-                    imported.source_sample_rate = Some(ready.sample_rate);
-                    let rate = ready.sample_rate;
-                    restoration.checked_imports.insert(imported.id, ready);
-                    Ok((Some(imported), rate))
-                })
-            }
-        };
-        match result {
-            Ok((imported, rate)) => {
-                let resolved_bpm = imported
-                    .as_ref()
-                    .map_or(sample.source_bpm, |source| source.source_bpm);
-                for clip in project
-                    .clips
-                    .iter_mut()
-                    .filter(|clip| clip.sample_id == sample.id)
-                {
-                    clip.offset_frames = crate::engine::rescale_trim(
-                        clip.offset_frames,
-                        sample.preserves_trim_frames(),
-                        (sample.sample_rate, sample.source_bpm),
-                        (rate, resolved_bpm),
-                    )
-                    .ok_or("The restored sample trim exceeds the supported frame range.")?;
-                }
-                if let Some(imported) = imported {
-                    project.imported_samples.push(imported);
-                }
-            }
+        let selected = conflict_selection(project, sample.id, restoration.candidate);
+        match try_restore_missing_sample(project, &sample, restoration, selected.as_deref()) {
+            Ok((imported, rate)) => apply_restored_missing(project, &sample, imported, rate)?,
             Err(reason) => {
                 // Keep detailed importer diagnostics when this provider has no source.
                 if !matches!(sample.reference, MissingReference::Native { .. }) {
@@ -355,6 +320,76 @@ fn restore_missing_samples(
                 project.missing_samples.push(sample);
             }
         }
+    }
+    Ok(())
+}
+
+fn try_restore_missing_sample(
+    project: &mut Project,
+    sample: &MissingSample,
+    restoration: &mut Restoration<'_>,
+    selected: Option<&Path>,
+) -> Result<(Option<ImportedSample>, u32), String> {
+    let candidate = restoration.candidate;
+    match &sample.reference {
+        MissingReference::Native { .. } => try_restore_native_sample(sample, candidate),
+        MissingReference::External { path, origin } => {
+            let restored = crate::compat::chunks::restore_missing(sample, candidate)?;
+            restore_external(
+                project,
+                sample,
+                restored,
+                (path, *origin),
+                restoration,
+                selected,
+            )
+        }
+        MissingReference::Generated { .. } => {
+            let imported = crate::compat::chunks::restore_missing(sample, candidate)?
+                .ok_or_else(|| sample.reason.clone())?;
+            finish_restored_import(sample, imported, restoration)
+        }
+    }
+}
+
+fn try_restore_native_sample(
+    sample: &MissingSample,
+    candidate: &Library,
+) -> Result<(Option<ImportedSample>, u32), String> {
+    if let Some(ready) = candidate.sample_by_id(sample.id)
+        && ready.source_bpm != sample.source_bpm
+    {
+        return Err("The library sample tempo does not match the retained source.".into());
+    }
+    candidate
+        .read_pcm(sample.id)
+        .map(|pcm| (None, pcm.sample_rate))
+}
+
+fn apply_restored_missing(
+    project: &mut Project,
+    sample: &MissingSample,
+    imported: Option<ImportedSample>,
+    rate: u32,
+) -> Result<(), String> {
+    let resolved_bpm = imported
+        .as_ref()
+        .map_or(sample.source_bpm, |source| source.source_bpm);
+    for clip in project
+        .clips
+        .iter_mut()
+        .filter(|clip| clip.sample_id == sample.id)
+    {
+        clip.offset_frames = crate::engine::rescale_trim(
+            clip.offset_frames,
+            sample.preserves_trim_frames(),
+            (sample.sample_rate, sample.source_bpm),
+            (rate, resolved_bpm),
+        )
+        .ok_or("The restored sample trim exceeds the supported frame range.")?;
+    }
+    if let Some(imported) = imported {
+        project.imported_samples.push(imported);
     }
     Ok(())
 }
@@ -397,7 +432,15 @@ fn restore_external(
             .source_spans
             .insert(sample.id, sample.nominal_ticks);
     }
-    let ready = Library::check_import(&imported)?;
+    finish_restored_import(sample, imported, restoration)
+}
+
+fn finish_restored_import(
+    sample: &MissingSample,
+    mut imported: ImportedSample,
+    restoration: &mut Restoration<'_>,
+) -> Result<(Option<ImportedSample>, u32), String> {
+    let ready = restoration.candidate.check_import_in_library(&imported)?;
     imported.source_bpm = sample.resolved_source_bpm(ready.frame_count, ready.sample_rate)?;
     imported.source_sample_rate = Some(ready.sample_rate);
     let rate = ready.sample_rate;
@@ -538,12 +581,13 @@ pub fn detect_product(path: &Path) -> Result<Product, String> {
     }
 }
 
-fn conflict_selection(project: &Project, sample_id: u32) -> Option<PathBuf> {
+fn conflict_selection(project: &Project, sample_id: u32, library: &Library) -> Option<PathBuf> {
     project
         .sample_conflicts
         .iter()
         .find(|conflict| conflict.sample_ids.contains(&sample_id))
         .map(|conflict| conflict.candidates[conflict.selected].clone())
+        .filter(|path| library.allows_import_path(path))
 }
 
 /// A selected WAV folder relinks imports by path suffix. An import that the
@@ -589,13 +633,25 @@ fn rebase_wav(
     rebase_missing_wav(imported, library, reference)
 }
 
+fn can_keep_saved_import_path(
+    path: &Path,
+    library: &Library,
+    must_relink: bool,
+) -> Result<bool, String> {
+    let allowed = library.allows_import_path(path);
+    if !allowed && library.samples.is_empty() {
+        return Err("The sample path uses an unsupported network or device form.".into());
+    }
+    Ok(!must_relink && allowed && (path.is_file() || library.samples.is_empty()))
+}
+
 fn rebase_missing_wav(
     imported: &mut ImportedSample,
     library: &Library,
     reference: &str,
 ) -> Result<Vec<PathBuf>, String> {
     let must_relink = crate::compat::chunks::requires_library_match(reference, imported.origin);
-    if !must_relink && (imported.path.is_file() || library.samples.is_empty()) {
+    if can_keep_saved_import_path(&imported.path, library, must_relink)? {
         return Ok(Vec::new());
     }
     let paths = library.find_wav_candidates(reference)?;

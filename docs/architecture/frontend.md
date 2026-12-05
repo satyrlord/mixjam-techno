@@ -4,8 +4,8 @@
 
 `ui/src/theme.rs` owns the three application themes. For each theme, it holds
 the color roles, the material (flat, plastic, or metal), the corner radii, and
-the fonts. It also holds the code painters for plastic surfaces, gradients,
-flat and molded dials, and fader caps. Each frame sets a thread-local current
+the fonts. `ui/src/theme/surfaces.rs` holds the painters for plastic surfaces,
+gradients, flat and molded dials, and fader caps. Each frame sets a thread-local
 theme from the option. `theme::adopt` builds the egui style and fonts again
 only when the theme changes. Renderers read roles, and only shared painters
 branch on the material. Interaction and parameter code never depend on the
@@ -13,8 +13,9 @@ theme.
 
 ## Shared tool shell
 
-`ui/src/dialog.rs` owns the shared tool shell and its lifecycle for all in-app
-tools, utility windows, and blocking dialogs. It owns these items:
+`ui/src/dialog.rs` and `ui/src/dialog/chrome.rs` own the shared shell and its
+lifecycle for all in-app tools, utility windows, and blocking dialogs. They
+own these items:
 
 - The header layout, the position, and the edge resize.
 - The open and collapsed geometry.

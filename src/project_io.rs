@@ -17,6 +17,8 @@ pub use data_folder::{
 pub(crate) use data_folder::{
     add_recent_file, clear_recent_files, is_recent_file_path, load_recent_files, record_recent_file,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use data_folder::{inherit_test_data_root, test_data_root_handle};
 pub use open::{detect_product, open, open_song, resolve};
 pub(crate) use retained::retain_manual_wave;
 #[cfg(test)]

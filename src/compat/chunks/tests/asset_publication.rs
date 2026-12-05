@@ -141,6 +141,11 @@ fn interrupted_or_failed_staging_leaves_final_assets_safe_and_retryable() {
     assert!(publish_staged_asset(&staged, &absent, &bytes, None).is_err());
     assert!(!absent.exists());
     assert!(!staged.exists());
+    let invalid = directory.join("invalid\0name.wav");
+    assert!(invalid.try_exists().is_err());
+    let staged = stage_asset(&path, &bytes).unwrap();
+    assert!(publish_staged_asset(&staged, &invalid, &bytes, None).is_err());
+    assert!(!staged.exists());
     fs::remove_file(&path).unwrap();
     fs::remove_file(&interrupted).unwrap();
     fs::remove_file(&collision).unwrap();

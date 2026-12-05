@@ -143,11 +143,22 @@ pub(super) fn preserve_wave_with_digest(
     bytes: &[u8],
     digest: Option<&[u8; 32]>,
 ) -> Result<(), String> {
+    run_unless_already_verified(path, bytes, digest, || {
+        let temporary = stage_asset(path, bytes)?;
+        publish_staged_asset(&temporary, path, bytes, digest)
+    })
+}
+
+fn run_unless_already_verified(
+    path: &Path,
+    bytes: &[u8],
+    digest: Option<&[u8; 32]>,
+    action: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
     if path.try_exists().map_err(|error| error.to_string())? {
         return verify_existing_asset(path, bytes, digest);
     }
-    let temporary = stage_asset(path, bytes)?;
-    publish_staged_asset(&temporary, path, bytes, digest)
+    action()
 }
 
 pub(super) fn stage_asset(path: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
@@ -180,9 +191,32 @@ pub(super) fn stage_asset(path: &Path, bytes: &[u8]) -> Result<PathBuf, String> 
     Ok(temporary)
 }
 
-// Same-directory hard links publish complete files without replacing an existing path.
-// A filesystem without hard links (exFAT, FAT32, some network shares) receives an
-// exclusive direct write instead; an existing path is never replaced either way.
+fn publish_without_hard_link(
+    temporary: &Path,
+    path: &Path,
+    bytes: &[u8],
+    digest: Option<&[u8; 32]>,
+) -> Result<(), String> {
+    run_unless_already_verified(path, bytes, digest, || {
+        publish_new_or_verify_race(temporary, path, bytes, digest)
+    })
+}
+
+fn publish_new_or_verify_race(
+    temporary: &Path,
+    path: &Path,
+    bytes: &[u8],
+    digest: Option<&[u8; 32]>,
+) -> Result<(), String> {
+    match crate::atomic_file::publish_new(temporary, path) {
+        Ok(()) => Ok(()),
+        Err(_) if path.try_exists().unwrap_or(false) => verify_existing_asset(path, bytes, digest),
+        Err(error) => Err(format!("Cannot publish the imported asset: {error}")),
+    }
+}
+
+// Publish the complete stage without replacing an existing path. On Windows,
+// filesystems without hard links can use a same-directory rename.
 pub(super) fn publish_staged_asset(
     temporary: &Path,
     path: &Path,
@@ -194,35 +228,28 @@ pub(super) fn publish_staged_asset(
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
             verify_existing_asset(path, bytes, digest)
         }
-        Err(_) => publish_asset_directly(path, bytes, digest),
+        Err(_) => publish_without_hard_link(temporary, path, bytes, digest),
     };
     let _ = fs::remove_file(temporary);
     result
 }
 
+#[cfg(test)]
 pub(super) fn publish_asset_directly(
     path: &Path,
     bytes: &[u8],
     digest: Option<&[u8; 32]>,
 ) -> Result<(), String> {
-    let mut file = match fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-    {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            return verify_existing_asset(path, bytes, digest);
-        }
-        Err(error) => return Err(format!("Cannot publish the imported asset: {error}")),
-    };
-    if let Err(error) = file.write_all(bytes).and_then(|_| file.sync_all()) {
-        drop(file);
-        // An incomplete file at the final path would reject every later retry.
-        let _ = fs::remove_file(path);
-        return Err(format!("Cannot publish the imported asset: {error}"));
+    if path.try_exists().map_err(|error| error.to_string())? {
+        return verify_existing_asset(path, bytes, digest);
     }
-    Ok(())
+    crate::atomic_file::write_new(path, bytes).or_else(|error| {
+        if path.try_exists().unwrap_or(false) {
+            verify_existing_asset(path, bytes, digest)
+        } else {
+            Err(format!("Cannot publish the imported asset: {error}"))
+        }
+    })
 }
 
 fn verify_existing_asset(

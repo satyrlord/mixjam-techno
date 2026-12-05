@@ -98,8 +98,9 @@ uses the same fallback rules as at startup. If opening fails, the request gives
 an error and can be retried.
 
 `audio::flight` keeps the latest 30 seconds of device and mixer samples in
-preallocated atomic rings. The output callback writes to them without allocation
-or locks. A worker examines fresh audio for sustained loud broadband noise. It
+preallocated atomic rings for the first two channels of the output. The output
+callback writes to them without allocation or locks. A worker examines fresh
+audio for sustained loud broadband noise. It
 also records non-finite samples and stream errors, startup faults included. An
 automatic capture waits four seconds after a fault, and the worker saves at most
 one each five minutes. An output replacement saves its pending capture early. A

@@ -55,6 +55,17 @@ impl PlaybackCursor {
     pub(crate) fn played_frames(&self) -> u64 {
         self.0.played.load(Ordering::Relaxed)
     }
+
+    #[cfg(test)]
+    pub(super) fn for_test(playing: bool, played: u64) -> Self {
+        Self(Arc::new(Shared {
+            stop: AtomicBool::new(false),
+            paused: AtomicBool::new(!playing),
+            volume: AtomicU32::new(1.0_f32.to_bits()),
+            played: AtomicU64::new(played),
+            ended: AtomicBool::new(false),
+        }))
+    }
 }
 
 /// The window's handle on a playback. Dropping it stops the playback.
@@ -78,11 +89,13 @@ impl Playback {
         self.shared.paused.store(true, Ordering::Relaxed);
     }
 
+    #[cfg(test)]
     pub(super) fn is_paused(&self) -> bool {
         self.shared.paused.load(Ordering::Relaxed)
     }
 
     /// Whether the source has sound left and the playback is not paused.
+    #[cfg(test)]
     pub(super) fn is_playing(&self) -> bool {
         !self.shared.ended.load(Ordering::Acquire) && !self.is_paused()
     }

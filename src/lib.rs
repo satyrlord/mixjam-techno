@@ -27,6 +27,7 @@ pub mod products;
 pub mod project_io;
 pub mod recording;
 pub mod runtime_data;
+mod safe_path;
 pub mod sample_edit;
 mod source_tempo;
 pub mod synth;

@@ -6,7 +6,7 @@ mod tests;
 
 use crate::{
     compat::chunks::{self, Event, Header, Reference, Timeline, WaveReference},
-    engine::{MAX_CLIPS, MAX_TICKS, Project, TICKS_PER_BAR, Track},
+    engine::{MAX_CLIPS, Project, Track},
     library::{Library, decode_1252},
     products::Product,
 };
@@ -239,6 +239,20 @@ fn is_saved_wave_path(path: &str) -> bool {
         && !path.contains('\0')
 }
 
+fn read_t2_wave_labels(
+    reader: &mut Reader<'_>,
+    metadata: &mut std::collections::BTreeMap<String, String>,
+) -> Result<(), String> {
+    for index in 0..2 {
+        let label = reader.string()?;
+        if label.len() > 260 {
+            return Err("The T2 WAV label is too long.".into());
+        }
+        metadata.insert(format!("Native label {}", index + 1), label);
+    }
+    Ok(())
+}
+
 fn read_wave_extension(reader: &mut Reader<'_>) -> Result<WaveReference, String> {
     let mut metadata = std::collections::BTreeMap::new();
     // Original writer 0x50A5B5, 0x50A602 and 0x50A650 writes three strings.
@@ -248,21 +262,13 @@ fn read_wave_extension(reader: &mut Reader<'_>) -> Result<WaveReference, String>
     if !is_saved_wave_path(&path) {
         return Err("The T2 WAV reference is invalid.".into());
     }
-    for index in 0..2 {
-        let label = reader.string()?;
-        if label.len() > 260 {
-            return Err("The T2 WAV label is too long.".into());
-        }
-        metadata.insert(format!("Native label {}", index + 1), label);
-    }
-    metadata.insert("Native metadata word 1".into(), reader.u16()?.to_string());
-    let bars = reader.u32()?;
-    metadata.insert("Declared bars".into(), bars.to_string());
-    let declared_ticks = bars
-        .checked_mul(TICKS_PER_BAR)
-        .filter(|ticks| (1..=MAX_TICKS).contains(ticks))
-        .ok_or("The T2 WAV span exceeds the supported timeline.")?;
-    metadata.insert("Native metadata word 2".into(), reader.u16()?.to_string());
+    read_t2_wave_labels(reader, &mut metadata)?;
+    let declared_ticks = crate::compat::import_support::read_wave_trailer(
+        &mut reader.0,
+        &mut metadata,
+        "The original mix is truncated.",
+        "The T2 WAV span exceeds the supported timeline.",
+    )?;
     Ok(WaveReference {
         path,
         declared_ticks: Some(declared_ticks),

@@ -15,6 +15,12 @@ pub(super) struct WaveScan {
     pub(super) receiver: mpsc::Receiver<Result<Library, String>>,
 }
 
+impl Drop for WaveScan {
+    fn drop(&mut self) {
+        self.progress.cancel();
+    }
+}
+
 /// What a frontend may show about a running library folder scan.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WaveScanStatus {

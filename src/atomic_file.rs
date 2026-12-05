@@ -45,15 +45,54 @@ pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn publish_new(stage: &Path, path: &Path) -> Result<(), String> {
-    use windows::{Win32::Storage::FileSystem::MoveFileW, core::HSTRING};
-    // MoveFileW fails if the destination exists, including one created after staging.
-    unsafe { MoveFileW(&HSTRING::from(stage), &HSTRING::from(path)) }
-        .map_err(|error| error_text(std::io::Error::from(error)))
+fn valid_leaf_name(name: &std::ffi::OsStr) -> Result<(), String> {
+    let text = name.to_string_lossy();
+    if text.is_empty() || text.ends_with(['.', ' ']) || crate::safe_path::is_device_name(&text) {
+        return Err("Select a valid file name.".into());
+    }
+    Ok(())
 }
 
 #[cfg(not(windows))]
-fn publish_new(stage: &Path, path: &Path) -> Result<(), String> {
+fn valid_leaf_name(name: &std::ffi::OsStr) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("Select a valid file name.".into());
+    }
+    Ok(())
+}
+
+fn canonical_parent_join(file: &Path) -> Result<PathBuf, String> {
+    let name = file.file_name().ok_or("Select a file name.")?;
+    valid_leaf_name(name)?;
+    let parent = file
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::canonicalize(parent)
+        .map(|dir| dir.join(name))
+        .map_err(error_text)
+}
+
+#[cfg(windows)]
+pub(crate) fn publish_new(stage: &Path, path: &Path) -> Result<(), String> {
+    use windows::{Win32::Storage::FileSystem::MoveFileW, core::HSTRING};
+    // Rust's filesystem functions handle long paths. MoveFileW needs the
+    // absolute verbatim paths from the canonical parents. Keep the final
+    // names so the call does not follow an existing destination link.
+    let stage = canonical_parent_join(stage)?;
+    let path = canonical_parent_join(path)?;
+    // MoveFileW fails if the destination exists, including one created after staging.
+    unsafe {
+        MoveFileW(
+            &HSTRING::from(stage.as_path()),
+            &HSTRING::from(path.as_path()),
+        )
+    }
+    .map_err(|error| error_text(std::io::Error::from(error)))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn publish_new(stage: &Path, path: &Path) -> Result<(), String> {
     fs::hard_link(stage, path).map_err(error_text)
 }
 
@@ -163,15 +202,14 @@ fn check_destinations(paths: &[PathBuf]) -> Result<(), String> {
 /// The final path of an existing file or of a new file in an existing folder.
 pub(crate) fn destination_path(path: &Path) -> Result<PathBuf, String> {
     let name = path.file_name().ok_or("Select a file name.")?;
+    valid_leaf_name(name)?;
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_file() => return fs::canonicalize(path).map_err(error_text),
         Ok(_) => return Err(format!("{} is not a regular file.", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error_text(error)),
     }
-    fs::canonicalize(path.with_file_name("."))
-        .map(|parent| parent.join(name))
-        .map_err(error_text)
+    canonical_parent_join(path)
 }
 
 /// Commit a completed batch. Backups remain recoverable if rollback fails.
@@ -306,6 +344,27 @@ mod tests {
         write(&path, b"new").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_new_file_can_be_published_at_a_long_path() {
+        let folder = folder("long-new-path");
+        let parent = folder.join("n".repeat(220));
+        fs::create_dir(&parent).unwrap();
+        let path = parent.join("new-song.json");
+        assert!(path.as_os_str().len() > 260);
+        write_new(&path, b"saved").unwrap();
+        assert!(write_new(&path, b"replacement").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"saved");
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 1);
+
+        let canonical_dir = fs::canonicalize(&parent).unwrap();
+        let verbatim = canonical_dir.join("verbatim-song.json");
+        write_new(&verbatim, b"verbatim").unwrap();
+        assert_eq!(fs::read(&verbatim).unwrap(), b"verbatim");
+        assert!(write_new(&canonical_dir.join("trailing."), b"bad").is_err());
+        assert!(write_new(&canonical_dir.join("trailing "), b"bad").is_err());
     }
 
     #[test]

@@ -82,8 +82,8 @@ The window shows one pedal at a time. Each pedal is a separate screen.
   pedal power, move left and move right, Reset, Bypass all, the Master
   telemetry column with Clear OVER, and Help (`?`), which opens U5.4.
 - **Edge**: the pedal card on the board (B2).
-- **Code**: `ui/src/master/deep_edit.rs`. `PedalKind::knobs` in
-  `src/master/knobs.rs` lists the dials of each pedal.
+- **Code**: `ui/src/master/deep_edit.rs`, `ui/src/master/deep_edit/pedals.rs`.
+  `PedalKind::knobs` in `src/master/knobs.rs` lists the dials of each pedal.
 - **Spec**: [Mastering deep edit](../design/components-racks.md#mastering-board-and-deep-edit),
   [guide](../user-guide/mixing.md#mastering).
 
@@ -115,7 +115,8 @@ depends on the effect of the bus. Each effect is a separate screen.
   and limiter switches, Reset, Clear tail, the return meters, the tail
   status, the folding ducker section, and Help (`?`), which opens U5.5.
 - **Edge**: the bus card on the board (B3).
-- **Code**: `ui/src/fx/deep_edit.rs`.
+- **Code**: `ui/src/fx/deep_edit.rs`, `ui/src/fx/deep_edit/tabs.rs`,
+  `ui/src/fx/deep_edit/bays.rs`.
 - **Spec**: [FX deep edit](../design/components-racks.md#fx-returns-board-and-deep-edit),
   [guide](../user-guide/fx-returns.md).
 

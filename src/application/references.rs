@@ -29,103 +29,23 @@ impl Session {
             .candidates
             .get(candidate_index)
             .ok_or("The selected sample choice no longer exists.")?;
+        if !self.library.allows_import_path(path) {
+            return Err(
+                "The selected sample path uses an unsupported network or device form.".into(),
+            );
+        }
         let path = canonical_choice(path)?;
         let mut project = self.project().clone();
         let mut next_id = last_imported_id(&project, &self.library);
         for id in &conflict.sample_ids {
-            let missing = project.missing_sample(*id);
-            let original = project
-                .imported_samples
-                .iter()
-                .find(|sample| sample.id == *id);
-            let known = self.library.sample_by_id(*id);
-            let (mut imported, previous_rate, preserve_frames) = if let Some(source) = original {
-                let rate = source.source_sample_rate.or_else(|| {
-                    known
-                        .filter(|sample| sample.wav_path.as_deref() == Some(source.path.as_path()))
-                        .map(|sample| sample.sample_rate)
-                });
-                (
-                    source.clone(),
-                    rate.unwrap_or(legacy_format::NATIVE_SAMPLE_RATE),
-                    rate.is_none(),
-                )
-            } else if let Some(source) = missing {
-                (
-                    crate::engine::ImportedSample {
-                        id: *id,
-                        name: source.name.clone(),
-                        group_name: source.group_name().unwrap_or("Resolved samples").into(),
-                        path: path.clone(),
-                        source_bpm: source.source_bpm,
-                        source_sample_rate: Some(source.sample_rate),
-                        origin: match &source.reference {
-                            MissingReference::External { origin, .. } => *origin,
-                            _ => None,
-                        },
-                    },
-                    source.sample_rate,
-                    source.preserves_trim_frames(),
-                )
-            } else if let Some(source) = known {
-                (
-                    crate::engine::ImportedSample {
-                        id: *id,
-                        name: source.name.clone(),
-                        group_name: source.group_name.clone(),
-                        path: path.clone(),
-                        source_bpm: source.source_bpm,
-                        source_sample_rate: Some(source.sample_rate),
-                        origin: None,
-                    },
-                    source.sample_rate,
-                    false,
-                )
-            } else {
-                return Err("The sample conflict source is unavailable.".into());
-            };
-            let previous_bpm = imported.source_bpm;
-            if *id < crate::products::IMPORTED_ID_START {
-                next_id = next_id
-                    .checked_add(1)
-                    .ok_or("Imported sample ID limit reached.")?;
-                imported.id = next_id;
-            }
-            imported.path = path.clone();
-            let ready = Library::check_import(&imported)?;
-            if let Some(ticks) = conflict.source_spans.get(id) {
-                imported.source_bpm = f64::from(*ticks) * 240.0 * f64::from(ready.sample_rate)
-                    / (f64::from(TICKS_PER_BAR) * f64::from(ready.frame_count));
-            }
-            imported.source_sample_rate = Some(ready.sample_rate);
-            for clip in project
-                .clips
-                .iter_mut()
-                .filter(|clip| clip.sample_id == *id)
-            {
-                clip.offset_frames = crate::engine::rescale_trim(
-                    clip.offset_frames,
-                    preserve_frames,
-                    (previous_rate, previous_bpm),
-                    (ready.sample_rate, imported.source_bpm),
-                )
-                .ok_or("The selected sample trim exceeds the supported frame range.")?;
-                clip.sample_id = imported.id;
-            }
-            let updated = &mut project.sample_conflicts[conflict_index];
-            for source_id in &mut updated.sample_ids {
-                if source_id == id {
-                    *source_id = imported.id;
-                }
-            }
-            if imported.id != *id
-                && let Some(span) = updated.source_spans.remove(id)
-            {
-                updated.source_spans.insert(imported.id, span);
-            }
-            project.imported_samples.retain(|sample| sample.id != *id);
-            project.missing_samples.retain(|sample| sample.id != *id);
-            project.imported_samples.push(imported);
+            resolve_conflict_source(
+                &self.library,
+                &mut project,
+                conflict_index,
+                *id,
+                &path,
+                &mut next_id,
+            )?;
         }
         project.sample_conflicts[conflict_index].selected = candidate_index;
         project.sample_conflicts[conflict_index].confirmed = true;
@@ -231,6 +151,197 @@ impl Session {
         self.changed();
         Ok(())
     }
+}
+
+#[derive(Clone, Copy)]
+struct TrimRescale {
+    preserve_frames: bool,
+    previous: (u32, f64),
+    current: (u32, f64),
+}
+
+fn resolve_conflict_source(
+    library: &Library,
+    project: &mut Project,
+    conflict_index: usize,
+    id: u32,
+    path: &Path,
+    next_id: &mut u32,
+) -> Result<(), String> {
+    let (mut imported, previous_rate, preserve_frames) =
+        conflict_source_draft(project, library, id, path)?;
+    let previous_bpm = imported.source_bpm;
+    if id < crate::products::IMPORTED_ID_START {
+        *next_id = next_id
+            .checked_add(1)
+            .ok_or("Imported sample ID limit reached.")?;
+        imported.id = *next_id;
+    }
+    imported.path = path.to_path_buf();
+    let ready = library.check_import_in_library(&imported)?;
+    if let Some(ticks) = project.sample_conflicts[conflict_index]
+        .source_spans
+        .get(&id)
+    {
+        imported.source_bpm = f64::from(*ticks) * 240.0 * f64::from(ready.sample_rate)
+            / (f64::from(TICKS_PER_BAR) * f64::from(ready.frame_count));
+    }
+    imported.source_sample_rate = Some(ready.sample_rate);
+    let rescale = TrimRescale {
+        preserve_frames,
+        previous: (previous_rate, previous_bpm),
+        current: (ready.sample_rate, imported.source_bpm),
+    };
+    rescale_conflict_clips(&mut project.clips, id, imported.id, rescale)?;
+    replace_conflict_sample(project, conflict_index, id, imported);
+    Ok(())
+}
+
+fn conflict_source_draft(
+    project: &Project,
+    library: &Library,
+    id: u32,
+    path: &Path,
+) -> Result<(crate::engine::ImportedSample, u32, bool), String> {
+    if let Some(source) = find_imported_sample(&project.imported_samples, id) {
+        return Ok(draft_from_imported(source, library.sample_by_id(id)));
+    }
+    if let Some(source) = project.missing_sample(id) {
+        return Ok(draft_from_missing(source, id, path));
+    }
+    if let Some(source) = library.sample_by_id(id) {
+        return Ok(draft_from_known(source, id, path));
+    }
+    Err("The sample conflict source is unavailable.".into())
+}
+
+fn find_imported_sample(
+    samples: &[crate::engine::ImportedSample],
+    id: u32,
+) -> Option<&crate::engine::ImportedSample> {
+    samples.iter().find(|sample| sample.id == id)
+}
+
+fn draft_from_imported(
+    source: &crate::engine::ImportedSample,
+    known: Option<&crate::library::Sample>,
+) -> (crate::engine::ImportedSample, u32, bool) {
+    let rate = source
+        .source_sample_rate
+        .or_else(|| matching_known_rate(known, &source.path));
+    (
+        source.clone(),
+        rate.unwrap_or(legacy_format::NATIVE_SAMPLE_RATE),
+        rate.is_none(),
+    )
+}
+
+fn matching_known_rate(known: Option<&crate::library::Sample>, path: &Path) -> Option<u32> {
+    let sample = known?;
+    (sample.wav_path.as_deref() == Some(path)).then_some(sample.sample_rate)
+}
+
+fn draft_from_missing(
+    source: &MissingSample,
+    id: u32,
+    path: &Path,
+) -> (crate::engine::ImportedSample, u32, bool) {
+    let origin = match &source.reference {
+        MissingReference::External { origin, .. } => *origin,
+        _ => None,
+    };
+    (
+        crate::engine::ImportedSample {
+            id,
+            name: source.name.clone(),
+            group_name: source.group_name().unwrap_or("Resolved samples").into(),
+            path: path.to_path_buf(),
+            source_bpm: source.source_bpm,
+            source_sample_rate: Some(source.sample_rate),
+            origin,
+        },
+        source.sample_rate,
+        source.preserves_trim_frames(),
+    )
+}
+
+fn draft_from_known(
+    source: &crate::library::Sample,
+    id: u32,
+    path: &Path,
+) -> (crate::engine::ImportedSample, u32, bool) {
+    (
+        crate::engine::ImportedSample {
+            id,
+            name: source.name.clone(),
+            group_name: source.group_name.clone(),
+            path: path.to_path_buf(),
+            source_bpm: source.source_bpm,
+            source_sample_rate: Some(source.sample_rate),
+            origin: None,
+        },
+        source.sample_rate,
+        false,
+    )
+}
+
+fn rescale_conflict_clips(
+    clips: &mut [crate::engine::Clip],
+    old_id: u32,
+    new_id: u32,
+    rescale: TrimRescale,
+) -> Result<(), String> {
+    for clip in clips {
+        if clip.sample_id != old_id {
+            continue;
+        }
+        clip.offset_frames = crate::engine::rescale_trim(
+            clip.offset_frames,
+            rescale.preserve_frames,
+            rescale.previous,
+            rescale.current,
+        )
+        .ok_or("The selected sample trim exceeds the supported frame range.")?;
+        clip.sample_id = new_id;
+    }
+    Ok(())
+}
+
+fn replace_conflict_sample(
+    project: &mut Project,
+    conflict_index: usize,
+    old_id: u32,
+    imported: crate::engine::ImportedSample,
+) {
+    let new_id = imported.id;
+    let updated = &mut project.sample_conflicts[conflict_index];
+    for source_id in &mut updated.sample_ids {
+        if *source_id == old_id {
+            *source_id = new_id;
+        }
+    }
+    if new_id != old_id
+        && let Some(span) = updated.source_spans.remove(&old_id)
+    {
+        updated.source_spans.insert(new_id, span);
+    }
+    replace_resolved_records(
+        &mut project.imported_samples,
+        &mut project.missing_samples,
+        old_id,
+        imported,
+    );
+}
+
+fn replace_resolved_records(
+    imported_samples: &mut Vec<crate::engine::ImportedSample>,
+    missing_samples: &mut Vec<MissingSample>,
+    old_id: u32,
+    imported: crate::engine::ImportedSample,
+) {
+    imported_samples.retain(|sample| sample.id != old_id);
+    missing_samples.retain(|sample| sample.id != old_id);
+    imported_samples.push(imported);
 }
 
 /// The full path of a WAV that the user chose to resolve a reference.

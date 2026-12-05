@@ -598,8 +598,8 @@ These pages hold the per-panel chapters and state matrices.
   toolbar and Maximise.
 - [Sounds and clips](design/components-clips.md): clip drawing and arrangement
   lanes.
-- [Mixer, tool windows, and shared controls](design/components-boards.md): the Mixer
-  board, and the shared window shell and controls.
+- [Mixer and Channel Strip](design/components-boards.md): the Mixer board and
+  the Track EQ window.
 - [Shared shell and controls](design/components-shared-controls.md): the window
   shell and the controls that boards and tool windows share.
 - [Mastering board and FX returns](design/components-racks.md): the two

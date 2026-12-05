@@ -33,6 +33,21 @@ fn main() {
             path.write_text(source, encoding="utf-8")
             self.assertEqual(rust_format.check(path, "fixture.rs", command, env), [])
 
+    def test_workspace_member_inherits_workspace_edition(self):
+        with tempfile.TemporaryDirectory(prefix="rust-format-edition-") as folder:
+            root = Path(folder)
+            (root / "Cargo.toml").write_text(
+                '[workspace.package]\nedition = "2024"\n', encoding="utf-8"
+            )
+            member = root / "ui" / "src"
+            member.mkdir(parents=True)
+            (root / "ui" / "Cargo.toml").write_text(
+                '[package]\nedition.workspace = true\n', encoding="utf-8"
+            )
+            src = member / "lib.rs"
+            src.write_text("", encoding="utf-8")
+            self.assertEqual(rust_format.edition(src), "2024")
+
 
 if __name__ == "__main__":
     unittest.main()

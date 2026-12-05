@@ -13,14 +13,19 @@ use std::{path::Path, sync::Arc};
 #[derive(Clone, Default)]
 pub(crate) struct PlaybackClock {
     cursor: Option<PlaybackCursor>,
+    flight: Option<Arc<flight::Flight>>,
     start_frame: u64,
     total_frames: u64,
     loop_region: Option<[u64; 2]>,
 }
 
+fn is_clock_playing(cursor: Option<&PlaybackCursor>, flight: Option<&flight::Flight>) -> bool {
+    !flight.is_some_and(|f| f.stream_errors() > 0) && cursor.is_some_and(PlaybackCursor::is_playing)
+}
+
 impl PlaybackClock {
     pub(crate) fn is_playing(&self) -> bool {
-        self.cursor.as_ref().is_some_and(PlaybackCursor::is_playing)
+        is_clock_playing(self.cursor.as_ref(), self.flight.as_deref())
     }
 
     pub(crate) fn position_frames(&self) -> Option<u64> {
@@ -30,10 +35,10 @@ impl PlaybackClock {
     /// The song frame `offset` frames from the last one that the mixer gave
     /// the device. Before the start's sound plays, it is the start.
     pub(crate) fn position_frames_at(&self, offset: i64) -> Option<u64> {
-        let cursor = self.cursor.as_ref()?;
-        if !cursor.is_playing() {
+        if !self.is_playing() {
             return None;
         }
+        let cursor = self.cursor.as_ref()?;
         let played = cursor.played_frames().saturating_add_signed(offset);
         let pos = self.start_frame.saturating_add(played);
         Some(wrap_loop_frame(pos, self.total_frames, self.loop_region))
@@ -201,7 +206,9 @@ impl Player {
     }
     /// False after the device's stream failed, since nothing plays then.
     pub fn is_playing(&self) -> bool {
-        !self.output.failed() && self.current.as_ref().is_some_and(Playback::is_playing)
+        let cursor = self.current.as_ref().map(Playback::cursor);
+        let flight = self.output.flight();
+        is_clock_playing(cursor.as_ref(), Some(&flight))
     }
     pub fn position_frames(&self) -> u64 {
         let elapsed = self.current.as_ref().map_or(0, Playback::played_frames);
@@ -215,6 +222,7 @@ impl Player {
             .flatten();
         PlaybackClock {
             cursor,
+            flight: Some(self.output.flight()),
             start_frame: self.start_frame,
             total_frames: self.total_frames,
             loop_region: self.loop_region,
@@ -242,5 +250,28 @@ fn validated_start(
         Some([a, b]) if start_frame >= b => Ok(a),
         Some(_) => Ok(start_frame),
         None => Ok(start_frame.min(total)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn playback_clock_stops_reporting_playing_after_stream_error() {
+        let flight = flight::Flight::new(2, 48_000);
+        let cursor = PlaybackCursor::for_test(true, 100);
+        let clock = PlaybackClock {
+            cursor: Some(cursor),
+            flight: Some(Arc::clone(&flight)),
+            start_frame: 0,
+            total_frames: 48_000,
+            loop_region: None,
+        };
+        assert!(clock.is_playing());
+        assert_eq!(clock.position_frames_at(0), Some(100));
+        flight.record_stream_error();
+        assert!(!clock.is_playing());
+        assert_eq!(clock.position_frames_at(0), None);
     }
 }

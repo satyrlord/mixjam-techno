@@ -115,6 +115,7 @@ pub struct Catalogs {
     /// Alternative names from compatible releases, keyed by native ID.
     aliases: [BTreeMap<u32, Vec<WaveMetadata>>; Product::ALL.len()],
     problems: Vec<(String, String)>,
+    source_tempos: std::sync::OnceLock<crate::source_tempo::SourceTempos>,
 }
 
 fn slot(product: Product) -> usize {
@@ -296,6 +297,11 @@ impl Catalogs {
         &self.problems
     }
 
+    pub(crate) fn source_tempos(&self) -> &crate::source_tempo::SourceTempos {
+        self.source_tempos
+            .get_or_init(|| crate::source_tempo::SourceTempos::from_catalogs(self))
+    }
+
     fn location(&self) -> String {
         self.folder.as_ref().map_or_else(
             || format!("an assets/{FOLDER} folder beside the application"),
@@ -356,8 +362,10 @@ impl Catalogs {
     }
 }
 
-fn read_catalog(path: &Path) -> Result<CatalogFile, String> {
-    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+const OLD_FORMAT: &str = "This catalog has format 2, which holds the original sound names and file paths. \
+     Generate it again.";
+
+fn parse_catalog_file(text: &str) -> Result<CatalogFile, String> {
     if text.trim_start().starts_with('[') {
         return Err(
             "This catalog has the earlier format, without its product and release. \
@@ -365,10 +373,8 @@ fn read_catalog(path: &Path) -> Result<CatalogFile, String> {
                 .into(),
         );
     }
-    const OLD_FORMAT: &str = "This catalog has format 2, which holds the original sound names and file paths. \
-         Generate it again.";
-    let mut file: CatalogFile = serde_json::from_str(&text).map_err(|error| {
-        let schema = serde_json::from_str::<serde_json::Value>(&text)
+    let file: CatalogFile = serde_json::from_str(text).map_err(|error| {
+        let schema = serde_json::from_str::<serde_json::Value>(text)
             .ok()
             .and_then(|value| value.get("schema")?.as_u64());
         if schema == Some(2) {
@@ -386,22 +392,16 @@ fn read_catalog(path: &Path) -> Result<CatalogFile, String> {
             file.schema
         ));
     }
-    let release = file.release.trim();
-    if release.is_empty()
-        || release.chars().count() > RELEASE_NAME_LIMIT
-        || release.chars().any(char::is_control)
-    {
-        return Err(format!(
-            "The release needs a name of 1 to {RELEASE_NAME_LIMIT} characters."
-        ));
-    }
-    file.release = release.to_owned();
+    Ok(file)
+}
+
+fn validate_catalog_header_and_sources(file: &mut CatalogFile) -> Result<(), String> {
+    file.release = validate_release_name(&file.release)?;
     if file.sources.is_empty() {
         return Err("The catalog names no original source files.".into());
     }
     for source in &file.sources {
-        if source.sha256.len() != 64 || !source.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
-        {
+        if !valid_sha256_hex(&source.sha256) {
             return Err("A catalog source SHA-256 is invalid.".into());
         }
     }
@@ -412,24 +412,63 @@ fn read_catalog(path: &Path) -> Result<CatalogFile, String> {
         return Err("The fingerprint does not match the listed source files.".into());
     }
     file.fingerprint.make_ascii_lowercase();
+    Ok(())
+}
+
+fn validate_release_name(release: &str) -> Result<String, String> {
+    let trimmed = release.trim();
+    let count = trimmed.chars().count();
+    if (1..=RELEASE_NAME_LIMIT).contains(&count) && !trimmed.chars().any(char::is_control) {
+        Ok(trimmed.to_owned())
+    } else {
+        Err(format!(
+            "The release needs a name of 1 to {RELEASE_NAME_LIMIT} characters."
+        ))
+    }
+}
+
+fn valid_sha256_hex(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn valid_label_key(key: &str) -> bool {
+    key.len() == 16
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn valid_catalog_entry(product: Product, entry: &WaveMetadata) -> bool {
+    product.global_sample_id(entry.native_id).is_ok()
+        && valid_entry_span(entry.bars)
+        && valid_entry_audio(entry.frame_count, entry.source_bpm)
+        && valid_label_key(&entry.label_key)
+        && !entry.code.trim().is_empty()
+        && valid_entry_digest(entry)
+}
+
+fn valid_entry_span(bars: u32) -> bool {
+    bars > 0
+        && bars
+            .checked_mul(crate::engine::TICKS_PER_BAR)
+            .is_some_and(|ticks| ticks <= crate::engine::MAX_TICKS)
+}
+
+fn valid_entry_audio(frame_count: u32, source_bpm: f64) -> bool {
+    frame_count > 0 && source_bpm.is_finite() && source_bpm > 0.0
+}
+
+fn valid_entry_digest(entry: &WaveMetadata) -> bool {
+    entry.pcm_digest.is_none() || entry.pcm_identity().is_some()
+}
+
+fn validate_catalog_samples(file: &CatalogFile) -> Result<(), String> {
     if file.samples.is_empty() {
         return Err("The catalog has no sample identities.".into());
     }
     let mut ids = HashSet::new();
     for entry in &file.samples {
-        let valid = file.product.global_sample_id(entry.native_id).is_ok()
-            && entry.bars > 0
-            && entry.frame_count > 0
-            && entry.source_bpm.is_finite()
-            && entry.source_bpm > 0.0
-            && entry.label_key.len() == 16
-            && entry
-                .label_key
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-            && !entry.code.trim().is_empty()
-            && (entry.pcm_digest.is_none() || entry.pcm_identity().is_some());
-        if !valid {
+        if !valid_catalog_entry(file.product, entry) {
             return Err(format!(
                 "Native sample {} has invalid identity data.",
                 entry.native_id
@@ -442,6 +481,14 @@ fn read_catalog(path: &Path) -> Result<CatalogFile, String> {
             ));
         }
     }
+    Ok(())
+}
+
+fn read_catalog(path: &Path) -> Result<CatalogFile, String> {
+    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let mut file = parse_catalog_file(&text)?;
+    validate_catalog_header_and_sources(&mut file)?;
+    validate_catalog_samples(&file)?;
     file.samples.sort_by_key(|entry| entry.native_id);
     Ok(file)
 }
@@ -838,5 +885,19 @@ mod tests {
         assert!(catalogs.missing_notices([(Product::D2, 5)]).is_empty());
         let none = Catalogs::open(None).missing_notices([(Product::T1, 1)]);
         assert!(none[0].contains("an assets/catalog folder beside the application"));
+    }
+
+    #[test]
+    fn rejects_catalog_entry_whose_bars_exceed_max_ticks() {
+        let folder = Folder::new("bars-overflow");
+        let mut bad = sample(1, 1);
+        bad.bars = crate::engine::MAX_TICKS / crate::engine::TICKS_PER_BAR + 1;
+        folder.catalog(
+            "d2.json",
+            &release(Product::D2, "overflow", "d2", vec![bad]),
+        );
+        let catalogs = folder.open();
+        assert!(catalogs.identities(Product::D2).is_empty());
+        assert_eq!(catalogs.problems().len(), 1);
     }
 }

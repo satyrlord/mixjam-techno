@@ -307,8 +307,10 @@ fn run_bay_row(
     geom: impl Fn(usize) -> (f32, f32),
     values: &mut [f64],
     meta: &[BayCell],
-) -> Vec<Option<f64>> {
-    let before = values.to_vec();
+) -> [Option<f64>; 16] {
+    assert!(values.len() <= 16);
+    let mut before = [0.0_f64; 16];
+    before[..values.len()].copy_from_slice(values);
     let mut cells: Vec<DialCell<'_>> = values
         .iter_mut()
         .zip(meta)
@@ -333,11 +335,13 @@ fn run_bay_row(
         })
         .collect();
     dial_row(ui, row, &mut cells);
-    values
-        .iter()
-        .zip(before)
-        .map(|(after, prev)| (*after != prev).then_some(*after))
-        .collect()
+    let mut changed = [None; 16];
+    for (slot, (after, prev)) in changed.iter_mut().zip(values.iter().zip(before)) {
+        if *after != prev {
+            *slot = Some(*after);
+        }
+    }
+    changed
 }
 
 fn lower_bay_row(
@@ -347,7 +351,7 @@ fn lower_bay_row(
     row_index: usize,
     values: &mut [f64],
     cells: &[BayCell],
-) -> Vec<Option<f64>> {
+) -> [Option<f64>; 16] {
     let step = (rect.width() - 2.0 * BAY_INSET_X) / columns as f32;
     let left = rect.left() + BAY_INSET_X;
     let (knob_off, label_off, strip_off) = if row_index == 0 {

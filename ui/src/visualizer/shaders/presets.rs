@@ -1,0 +1,847 @@
+use super::*;
+
+pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
+    PartyPreset {
+        name: "Event Horizon",
+        kind: PresetKind::Gate,
+        helpers: "",
+        body: EVENT_HORIZON_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Mandala Engine",
+        kind: PresetKind::Gate,
+        helpers: "",
+        body: MANDALA_ENGINE_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Ink Flow",
+        kind: PresetKind::Gate,
+        helpers: "",
+        body: INK_FLOW_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Celestial Vortex",
+        kind: PresetKind::Gate,
+        helpers: gate_shaders::GATE_HELPERS,
+        body: gate_shaders::CELESTIAL_VORTEX_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Harmonograph",
+        kind: PresetKind::Gate,
+        helpers: "",
+        body: HARMONOGRAPH_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Faceted Crystal",
+        kind: PresetKind::Gate,
+        helpers: "",
+        body: FACETED_CRYSTAL_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Aurora",
+        kind: PresetKind::Landscape,
+        helpers: "",
+        body: winter_shaders::AURORA_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "aurora.png",
+            mask: "aurora-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.3602, 0.2863],
+            half: [0.0421, 0.0775],
+            round: [1.0, 0.0],
+            color: [0.16, 0.96, 0.68],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.8, 0.0],
+        }),
+    },
+    PartyPreset {
+        name: "Old Town",
+        kind: PresetKind::Landscape,
+        helpers: "",
+        body: winter_shaders::OLD_TOWN_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "old-town.png",
+            mask: "old-town-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.2406, 0.2102],
+            half: [0.038, 0.0704],
+            round: [1.0, 0.0],
+            color: [1.0, 0.76, 0.34],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 0.0],
+        }),
+    },
+    PartyPreset {
+        name: "New Town",
+        kind: PresetKind::Landscape,
+        helpers: "",
+        body: winter_shaders::NEW_TOWN_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "new-town.png",
+            mask: "new-town-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.5005, 0.4639],
+            half: [0.0657, 0.0685],
+            round: [1.0, 1.0],
+            color: [0.18, 0.9, 1.0],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 0.0],
+        }),
+    },
+    PartyPreset {
+        name: "Zen Village",
+        kind: PresetKind::Landscape,
+        helpers: "",
+        body: winter_shaders::ZEN_VILLAGE_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "zen-village.png",
+            mask: "zen-village-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.3568, 0.4875],
+            half: [0.0296, 0.0796],
+            round: [1.0, 0.0],
+            color: [1.0, 0.64, 0.72],
+            hue_drift: 0.0,
+            far: [0.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Stargate Wormhole",
+        kind: PresetKind::Gate,
+        helpers: gate_shaders::GATE_HELPERS,
+        body: gate_shaders::STARGATE_WORMHOLE_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Astral Conduit",
+        kind: PresetKind::Gate,
+        helpers: gate_shaders::GATE_HELPERS,
+        body: gate_shaders::ASTRAL_CONDUIT_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Chromatic Slipstream",
+        kind: PresetKind::Gate,
+        helpers: gate_shaders::GATE_HELPERS,
+        body: gate_shaders::CHROMATIC_SLIPSTREAM_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Quantum Aperture",
+        kind: PresetKind::Gate,
+        helpers: gate_shaders::GATE_HELPERS,
+        body: gate_shaders::QUANTUM_APERTURE_BODY,
+        backdrop: None,
+        gate: None,
+    },
+    PartyPreset {
+        name: "Citadel",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::CITADEL_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-citadel.png",
+            mask: "realm-citadel-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.6242, 0.3051],
+            half: [0.0333, 0.063],
+            round: [1.0, 0.0],
+            color: [1.0, 0.82, 0.36],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Emerald Falls",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::EMERALD_FALLS_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-emerald-falls.png",
+            mask: "realm-emerald-falls-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.5378, 0.3667],
+            half: [0.0398, 0.0602],
+            round: [1.0, 0.0],
+            color: [0.5, 0.96, 0.4],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Glacier Peak",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::GLACIER_PEAK_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-glacier-peak.png",
+            mask: "realm-glacier-peak-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.6815, 0.4625],
+            half: [0.0657, 0.0685],
+            round: [1.0, 0.0],
+            color: [0.36, 0.52, 1.0],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Aurora Canyon",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::AURORA_CANYON_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-aurora-canyon.png",
+            mask: "realm-aurora-canyon-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.3469, 0.3704],
+            half: [0.0463, 0.087],
+            round: [1.0, 0.0],
+            color: [0.25, 0.78, 1.0],
+            hue_drift: 1.2,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Starlit Cove",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::STARLIT_COVE_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-starlit-cove.png",
+            mask: "realm-starlit-cove-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.4242, 0.3537],
+            half: [0.063, 0.0972],
+            round: [1.0, 0.0],
+            color: [0.1, 0.85, 0.72],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Misty Bayou",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::MISTY_BAYOU_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-misty-bayou.png",
+            mask: "realm-misty-bayou-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.4516, 0.4796],
+            half: [0.0352, 0.0694],
+            round: [1.0, 0.0],
+            color: [0.55, 0.78, 0.22],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Red Mesa",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::RED_MESA_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-red-mesa.png",
+            mask: "realm-red-mesa-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.5203, 0.3245],
+            half: [0.0384, 0.0787],
+            round: [1.0, 0.0],
+            color: [1.0, 0.68, 0.28],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Iron Gorge",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::IRON_GORGE_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-iron-gorge.png",
+            mask: "realm-iron-gorge-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.6117, 0.3245],
+            half: [0.0667, 0.0741],
+            round: [1.0, 0.0],
+            color: [1.0, 0.62, 0.18],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Arctic Fjord",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::ARCTIC_FJORD_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-arctic-fjord.png",
+            mask: "realm-arctic-fjord-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.7237, 0.3282],
+            half: [0.0417, 0.075],
+            round: [1.0, 0.0],
+            color: [0.86, 0.94, 1.0],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Crystal Cavern",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::CRYSTAL_CAVERN_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-crystal-cavern.png",
+            mask: "realm-crystal-cavern-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.4742, 0.4306],
+            half: [0.0398, 0.0694],
+            round: [1.0, 0.0],
+            color: [1.0, 0.26, 0.62],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Volcanic Caldera",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::VOLCANIC_CALDERA_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-volcanic-caldera.png",
+            mask: "realm-volcanic-caldera-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.6193, 0.2387],
+            half: [0.0255, 0.0475],
+            round: [1.0, 0.0],
+            color: [1.0, 0.38, 0.16],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Moonlit Abbey",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::MOONLIT_ABBEY_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-moonlit-abbey.png",
+            mask: "realm-moonlit-abbey-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.6391, 0.2787],
+            half: [0.0426, 0.0833],
+            round: [1.0, 0.0],
+            color: [0.7, 0.95, 0.24],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Harbor Keep",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::HARBOR_KEEP_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-harbor-keep.png",
+            mask: "realm-harbor-keep-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.2857, 0.3889],
+            half: [0.0491, 0.0824],
+            round: [1.0, 0.0],
+            color: [1.0, 0.7, 0.62],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Sunlit Glade",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::SUNLIT_GLADE_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-sunlit-glade.png",
+            mask: "realm-sunlit-glade-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.501, 0.6028],
+            half: [0.0463, 0.0852],
+            round: [1.0, 0.0],
+            color: [0.4, 0.95, 0.8],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Azure Cliffs",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::AZURE_CLIFFS_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-azure-cliffs.png",
+            mask: "realm-azure-cliffs-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.7396, 0.4347],
+            half: [0.0343, 0.05],
+            round: [1.0, 0.0],
+            color: [0.62, 0.42, 1.0],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Storm Crag",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::STORM_CRAG_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-storm-crag.png",
+            mask: "realm-storm-crag-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.3797, 0.4023],
+            half: [0.031, 0.0481],
+            round: [1.0, 0.0],
+            color: [0.95, 0.16, 0.2],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+    PartyPreset {
+        name: "Shadow Ruins",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::SHADOW_RUINS_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-shadow-ruins.png",
+            mask: "realm-shadow-ruins-mask.png",
+        }),
+        gate: Some(RealmGate {
+            uv: [0.6204, 0.335],
+            half: [0.0502, 0.0914],
+            round: [1.0, 0.0],
+            color: [0.08, 0.78, 0.4],
+            hue_drift: 0.0,
+            far: [1.0, 0.0, 0.0, 1.0],
+        }),
+    },
+];
+
+/// A vortex that pulls the spectrum's ring out into spiral arms.
+const EVENT_HORIZON_BODY: &str = r#"
+vec3 scene() {
+    vec2 p = scene_pos();
+    float r = length(p);
+    float a = polar_angle(p);
+    float k = kick();
+    float e = energy();
+
+    // The picture streams out of the center and turns, fastest at the core.
+    // The turn swings slowly from one way to the other.
+    float zoom = 1.010 + 0.006 * r + 0.022 * k;
+    float turn = (0.010 + 0.010 * u_slow.y) * sin(u_time * 0.07) / (r + 0.30);
+    vec2 q = warp_from(p, zoom, turn);
+    q += 0.0035 * u_frame_scale * (0.3 + u_slow.z)
+        * vec2(sin(q.y * 9.0 + u_time * 0.7), cos(q.x * 9.0 - u_time * 0.6));
+    vec3 col = prev_at(q, 0.955);
+
+    // The spectrum as a ring, low in the middle of each side.
+    float u = abs(fract(a / TAU + 0.25) * 2.0 - 1.0);
+    float s = sample_spec(0.03 + 0.90 * u);
+    float ring_r = 0.11 + 0.05 * k + 0.17 * s * (0.4 + e);
+    float ring = fade_out(0.0, 0.0035 + 0.004 * s, abs(r - ring_r));
+    vec3 hue = cosine_palette(
+        u * 0.45 + u_bar_phase * 0.25 + u_time * 0.02,
+        vec3(0.5), vec3(0.5), vec3(1.0), vec3(0.0, 0.33, 0.67)
+    );
+    col += hue * ring * (0.5 + 1.6 * s);
+
+    // The highs throw sparks off the ring.
+    float cells = 48.0;
+    float ci = floor((a / TAU + 0.5) * cells);
+    float h = hash21(vec2(ci, floor(u_time * 20.0)));
+    float ca = (ci + 0.5) / cells * TAU - PI;
+    vec2 sp = vec2(cos(ca), sin(ca)) * (ring_r + 0.03 + 0.10 * h);
+    float spark = step(1.0 - 0.35 * u_fast.w, h) * fade_out(0.0, 0.006, length(p - sp));
+    col += vec3(1.0, 0.95, 0.90) * spark * 1.4;
+
+    // A small core that follows the bass, slowly.
+    col += vec3(0.55, 0.75, 1.0) * fade_out(0.0, 0.05, r) * 0.25 * u_slow.x;
+    return col;
+}
+
+vec3 comp() {
+    vec2 uv = v_uv;
+    vec2 d = uv - 0.5;
+    float split = 0.0015 + 0.005 * kick();
+    vec3 c = vec3(img(uv + d * split).r, img(uv).g, img(uv - d * split).b);
+    c += bloom(uv) * 0.6;
+    return tonemap(c * 1.1) * vignette(uv);
+}
+"#;
+
+/// Polygons that change their sides at each bar, in a kaleidoscope that
+/// echoes them outward in turning colors.
+const MANDALA_ENGINE_BODY: &str = r#"
+vec2 fold(vec2 p, float n) {
+    float a = polar_angle(p);
+    float seg = TAU / n;
+    a = abs(mod(a + seg * 0.5, seg) - seg * 0.5);
+    return vec2(cos(a), sin(a)) * length(p);
+}
+
+float sd_poly(vec2 p, float radius, float n) {
+    float seg = TAU / n;
+    float a = polar_angle(p);
+    return cos(floor(0.5 + a / seg) * seg - a) * length(p) - radius;
+}
+
+vec3 scene() {
+    vec2 p = scene_pos();
+    float k = kick();
+    float bar = floor(u_beat_index / 4.0);
+    float sides = 3.0 + mod(bar, 5.0);
+
+    // The echoes grow outward, turn, and shift their hue; the fold keeps
+    // them symmetric.
+    vec2 q = warp_from(p, 1.012 + 0.020 * k, 0.004 + 0.008 * u_slow.y);
+    vec3 col = prev_at(fold(q, 8.0), 0.93);
+    col = hue_rotate(col, 0.025 * u_frame_scale);
+
+    vec2 fp = fold(p, 6.0);
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float dir = (i == 1) ? -1.0 : 1.0;
+        vec2 rp = rot(u_time * (0.20 + 0.08 * fi) * dir) * fp;
+        float radius = 0.07 + 0.075 * fi + 0.05 * u_fast.x * (1.0 - 0.3 * fi) + 0.025 * k;
+        float d = abs(sd_poly(rp, radius, sides + fi));
+        float line = fade_out(0.0, 0.0045, d);
+        vec3 c = cosine_palette(
+            fi * 0.21 + bar * 0.13 + u_time * 0.03,
+            vec3(0.5), vec3(0.5), vec3(1.0), vec3(0.0, 0.33, 0.67)
+        );
+        col += c * line * (0.35 + 1.4 * sample_spec(0.06 + fi * 0.28));
+    }
+
+    // Beads ride out along the fold over each bar, lit by the highs.
+    float bead_r = 0.06 + 0.34 * u_bar_phase;
+    vec2 bead = vec2(cos(0.26), sin(0.26)) * bead_r;
+    float beads = fade_out(0.0, 0.012, length(fp - bead));
+    col += vec3(0.95, 0.92, 1.0) * beads * (0.2 + 1.2 * u_fast.w);
+    return col;
+}
+
+vec3 comp() {
+    vec2 uv = v_uv;
+    vec3 c = img(uv);
+    // A thin bright edge on every shape, like neon tubes.
+    vec3 edge = max(c - soft(uv, 2.0), 0.0);
+    c += edge * 0.8 + bloom(uv) * 0.5;
+    return tonemap(c * 1.05) * vignette(uv);
+}
+"#;
+
+/// Veins of light in a slowly folding marble, carried by a flow without
+/// sinks; the spectrum lights each vein.
+const INK_FLOW_BODY: &str = r#"
+float flow_noise(vec2 p) {
+    return 0.65 * vnoise(p) + 0.35 * vnoise(p * 2.03 + 17.1);
+}
+
+// The curl of a noise field: it swirls, and nothing piles up in it.
+vec2 curl(vec2 p) {
+    const float e = 0.05;
+    float n = flow_noise(p);
+    float nx = flow_noise(p + vec2(e, 0.0));
+    float ny = flow_noise(p + vec2(0.0, e));
+    return vec2(ny - n, n - nx) / e;
+}
+
+float fbm(vec2 p) {
+    float sum = 0.0;
+    float amp = 0.5;
+    for (int i = 0; i < 5; i++) {
+        sum += amp * vnoise(p);
+        p = rot(0.6) * p * 2.02 + 11.7;
+        amp *= 0.5;
+    }
+    return sum;
+}
+
+vec3 scene() {
+    vec2 p = scene_pos();
+    float k = kick();
+    float e = energy();
+    vec2 v = curl(p * 1.3 + vec2(0.0, u_time * 0.06));
+    float speed = (0.002 + 0.004 * u_slow.y + 0.006 * k) * u_frame_scale;
+    vec3 col = prev_at(p - v * speed, 0.90);
+
+    // A marble folded twice: its veins are where the noise is at its middle.
+    float t = u_time * 0.05;
+    vec2 w = p * 1.8;
+    vec2 o1 = vec2(fbm(w + vec2(0.0, t)), fbm(w + vec2(5.2, 1.3) - t));
+    vec2 o2 = vec2(
+        fbm(w + 3.0 * o1 + vec2(1.7, 9.2) + t * 0.7),
+        fbm(w + 3.0 * o1 + vec2(8.3, 2.8))
+    );
+    float n = fbm(w + (2.5 + 0.8 * e) * o2);
+    float vein = pow(1.0 - abs(n * 2.0 - 1.0), 14.0);
+    vec3 hue = cosine_palette(
+        o2.x * 1.4 + length(o1) * 0.6 + t * 0.4,
+        vec3(0.5), vec3(0.5), vec3(1.0), vec3(0.0, 0.33, 0.67)
+    );
+    float band = sample_spec(0.05 + 0.8 * fract(o1.x * 1.7));
+    col += hue * vein * (0.10 + 0.9 * band + 0.6 * k) * 0.12 * u_frame_scale;
+    return col;
+}
+
+vec3 comp() {
+    vec2 uv = v_uv;
+    vec3 c = img(uv);
+    // Light the ink as a liquid: its blurred brightness is its height.
+    vec2 px = vec2(3.0) / max(u_resolution, vec2(1.0));
+    float hl = luma(soft(uv - vec2(px.x, 0.0), 1.0));
+    float hr = luma(soft(uv + vec2(px.x, 0.0), 1.0));
+    float hd = luma(soft(uv - vec2(0.0, px.y), 1.0));
+    float hu = luma(soft(uv + vec2(0.0, px.y), 1.0));
+    vec3 n = normalize(vec3(hl - hr, hd - hu, 0.06));
+    float shine = pow(max(dot(n, normalize(vec3(-0.45, 0.55, 0.70))), 0.0), 28.0);
+    c = c * (0.80 + 0.35 * n.z) + vec3(shine) * 0.30 * smoothstep(0.02, 0.25, luma(c));
+    c += bloom(uv) * 0.45;
+    return tonemap(c * 1.15) * vignette(uv);
+}
+"#;
+
+/// A neon curve of turning harmonics, shaped by the spectrum, whose echoes
+/// fall into the center in rainbow colors.
+const HARMONOGRAPH_BODY: &str = r#"
+vec2 curve(float s, float t, float e) {
+    float a = s * TAU;
+    vec2 pt = vec2(sin(3.0 * a + t), sin(4.0 * a + t * 0.71 + 0.5));
+    pt += 0.25 * vec2(sin(5.0 * a - t * 0.53), cos(2.0 * a + t * 0.37));
+    float spec = sample_spec(0.04 + 0.85 * abs(fract(s * 2.0) * 2.0 - 1.0));
+    return pt * (0.20 + 0.05 * e) * (1.0 + 0.30 * spec);
+}
+
+vec3 scene() {
+    vec2 p = scene_pos();
+    float k = kick();
+    float e = energy();
+    vec2 q = warp_from(p, 0.993 - 0.010 * k, 0.004);
+    vec3 col = hue_rotate(prev_at(q, 0.95), 0.035 * u_frame_scale);
+
+    float t = u_time * 0.25;
+    const int N = 56;
+    float best = 1e3;
+    float best_s = 0.0;
+    vec2 last = curve(0.0, t, e);
+    for (int i = 1; i <= N; i++) {
+        float s = float(i) / float(N);
+        vec2 pt = curve(s, t, e);
+        float d = sd_segment(p, last, pt);
+        if (d < best) {
+            best = d;
+            best_s = s;
+        }
+        last = pt;
+    }
+    vec3 hue = cosine_palette(
+        best_s + u_time * 0.05,
+        vec3(0.55), vec3(0.45), vec3(1.0), vec3(0.0, 0.33, 0.67)
+    );
+    float line = fade_out(0.0, 0.0045, best);
+    col += mix(hue, vec3(1.0), 0.35) * line * (0.35 + 0.9 * e + 0.6 * k);
+    return col;
+}
+
+vec3 comp() {
+    vec2 uv = v_uv;
+    vec3 c = img(uv) + bloom(uv) * 0.65;
+    return tonemap(c * 1.05) * vignette(uv);
+}
+"#;
+
+const FACETED_CRYSTAL_BODY: &str = r#"
+vec3 crystal_vert(vec2 g, float t, float motion) {
+    vec2 j = (hash22(g) - 0.5) * 0.42;
+    vec2 s = g + j;
+    vec2 w = vec2(s.x + 0.5 * s.y, 0.8660254 * s.y);
+    float ph = hash21(g + 7.3) * 6.28318;
+    float z = (0.34 + 0.14 * motion) * sin(t * 0.48 + ph);
+    z += 0.10 * motion * cos(w.x * 1.4 - t * 0.7 + ph * 0.5);
+    return vec3(w, z);
+}
+
+void tri_hit(
+    vec2 wp, vec3 a, vec3 b, vec3 c,
+    inout vec3 best_n, inout float best_edge, inout bool found
+) {
+    vec2 v0 = b.xy - a.xy;
+    vec2 v1 = c.xy - a.xy;
+    vec2 v2 = wp - a.xy;
+    float denom = v0.x * v1.y - v1.x * v0.y;
+    if (abs(denom) < 1e-5) {
+        return;
+    }
+    float inv = 1.0 / denom;
+    float u = (v2.x * v1.y - v1.x * v2.y) * inv;
+    float v = (v0.x * v2.y - v2.x * v0.y) * inv;
+    float w = 1.0 - u - v;
+    if (u >= -0.002 && v >= -0.002 && w >= -0.002) {
+        vec3 n = normalize(cross(b - a, c - a));
+        if (n.z < 0.0) {
+            n = -n;
+        }
+        float d0 = abs(v) * length(v0);
+        float d1 = abs(u) * length(v1);
+        float d2 = abs(w) * length(c.xy - b.xy);
+        best_n = n;
+        best_edge = min(d0, min(d1, d2));
+        found = true;
+    }
+}
+
+vec3 faceted_mesh_color(vec2 p, float t, float en, float kk) {
+    vec2 wp = p * 2.45 + vec2(t * 0.055, sin(t * 0.09) * 0.08);
+    vec2 base = floor(vec2(wp.x - 0.57735027 * wp.y, 1.1547005 * wp.y));
+    vec3 best_n = vec3(0.0, 0.0, 1.0);
+    float best_edge = 1.0;
+    bool found = false;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec2 c = base + vec2(float(dx), float(dy));
+            vec3 p00 = crystal_vert(c, t, en);
+            vec3 p10 = crystal_vert(c + vec2(1.0, 0.0), t, en);
+            vec3 p01 = crystal_vert(c + vec2(0.0, 1.0), t, en);
+            vec3 p11 = crystal_vert(c + vec2(1.0, 1.0), t, en);
+            tri_hit(wp, p00, p10, p11, best_n, best_edge, found);
+            if (!found) {
+                tri_hit(wp, p00, p11, p01, best_n, best_edge, found);
+            }
+            if (found) {
+                break;
+            }
+        }
+        if (found) {
+            break;
+        }
+    }
+    vec3 l1 = normalize(vec3(-0.84, 0.24, 0.50));
+    vec3 l2 = normalize(vec3(0.84, -0.20, 0.50));
+    float d1 = pow(max(dot(best_n, l1), 0.0), 1.45);
+    float d2 = pow(max(dot(best_n, l2), 0.0), 1.45);
+    float side_l = fade_out(-0.85, 0.95, p.x);
+    float side_r = smoothstep(-0.95, 0.85, p.x);
+    vec3 violet = mix(vec3(0.24, 0.06, 0.56), vec3(0.66, 0.26, 0.96), d1);
+    vec3 magenta = mix(vec3(0.32, 0.04, 0.30), vec3(0.96, 0.16, 0.62), d2);
+    float light_boost = 0.65 + 0.55 * en + 0.30 * kk;
+    vec3 col = (violet * d1 * side_l + magenta * d2 * side_r) * 0.06 * light_boost;
+    vec3 spec_h = normalize(vec3(0.15, 0.30, 0.94));
+    float spec = pow(max(dot(best_n, spec_h), 0.0), 18.0);
+    float crease = fade_out(0.0, 0.016, best_edge);
+    col += mix(violet, magenta, side_r) * (spec * 0.10 + crease * 0.55) * light_boost;
+    return col;
+}
+
+// The mask is premultiplied and mipmapped. It is sampled in uniform control
+// flow, because a branch around `texture` leaves its mip level undefined.
+vec4 sample_tribal_mask(vec2 p, float scale) {
+    vec2 uv = vec2(p.x, -p.y) / max(scale, 0.001) + 0.5;
+    vec2 inside = step(vec2(0.0), uv) * step(uv, vec2(1.0));
+    return texture(u_mask, uv) * (inside.x * inside.y);
+}
+
+float tribal_mask_halo(vec2 p, float scale, float radius) {
+    float acc = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.78539816;
+        vec2 off = vec2(cos(a), sin(a)) * radius;
+        acc += sample_tribal_mask(p + off, scale).a;
+    }
+    return acc * 0.125;
+}
+
+vec3 crystal_flares_and_dust(vec2 p, float t, float en) {
+    vec3 fcol = vec3(0.0);
+    vec2 grid = p * 7.5 + vec2(sin(t * 0.18), t * 0.14);
+    vec2 id = floor(grid);
+    vec2 f = fract(grid) - 0.5 - (hash22(id) - 0.5) * 0.65;
+    float lit = step(0.84, hash21(id + 3.1));
+    float d = fade_out(0.0, 0.09, length(f)) * lit;
+    fcol += vec3(0.95, 0.90, 1.0) * d * (0.28 + 0.35 * en);
+    return fcol * (0.72 + 0.35 * en);
+}
+
+vec3 composite_tribal_mask(vec3 bg, vec2 p, float t, float en, float kk) {
+    float pulse = clamp(kk, 0.0, 1.0);
+    float scale = 0.44 * (1.0 + 0.06 * pulse);
+    float halo_near = tribal_mask_halo(p, scale, 0.016 + 0.008 * pulse);
+    float halo_wide = tribal_mask_halo(p, scale, 0.044 + 0.022 * clamp(en, 0.0, 1.2));
+    float spec = sample_spec(fract(abs(polar_angle(p)) / 3.14159265 * 0.85 + t * 0.025));
+
+    vec3 col = bg * (1.0 - 0.58 * halo_near);
+    float contour = clamp(halo_near * 0.72 + halo_wide * 0.48, 0.0, 1.0);
+    vec3 glow_tint = mix(vec3(0.10, 0.58, 0.72), vec3(0.72, 0.96, 0.84), spec);
+    col += glow_tint * contour * (0.26 + 0.45 * en + 0.20 * pulse);
+
+    vec4 mask = sample_tribal_mask(p, scale);
+    float mask_luma = dot(mask.rgb / max(mask.a, 0.0001), vec3(0.299, 0.587, 0.114));
+    vec3 lift = mask.rgb * (1.0 + smoothstep(0.35, 0.85, mask_luma) * (0.14 * en + 0.10 * pulse));
+    return col * (1.0 - mask.a) + min(lift, vec3(mask.a));
+}
+
+vec3 scene() {
+    float k = kick();
+    float e = energy();
+    vec2 p = scene_pos() * (1.0 - 0.03 * k);
+    float t = u_time;
+
+    vec3 col = faceted_mesh_color(p, t, e, k);
+    col += crystal_flares_and_dust(p, t, e);
+    float edge_ca = length(p) * 0.025 * k;
+    col.r += edge_ca * 0.45;
+    col.b += edge_ca * 0.55;
+    vec3 trail = prev_at(warp_from(scene_pos(), 1.012 + 0.03 * k, 0.0), 0.40);
+    vec3 bg = mix(col, max(col, trail), keep(0.35));
+    return composite_tribal_mask(bg, p, t, e, k);
+}
+
+vec3 comp() {
+    vec2 uv = v_uv;
+    return (img(uv) + bloom(uv) * 0.15) * mix(1.0, vignette(uv), 0.6);
+}
+"#;

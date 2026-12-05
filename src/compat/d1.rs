@@ -357,6 +357,24 @@ fn inferred_bars(events: &[Event], source_id: u16) -> u32 {
     super::import_support::inferred_bars(&events, source_id)
 }
 
+fn insert_catalog_metadata(
+    missing: &mut MissingSample,
+    sample: &crate::catalog::WaveMetadata,
+) -> String {
+    for (key, value) in [
+        ("code", sample.code.clone()),
+        ("category", sample.group_name.clone()),
+        ("catalog_bars", sample.bars.to_string()),
+        ("catalog_frame_count", sample.frame_count.to_string()),
+    ] {
+        missing.metadata.insert(key.into(), value);
+    }
+    if let Some(digest) = &sample.pcm_digest {
+        missing.metadata.insert("pcm_digest".into(), digest.clone());
+    }
+    sample.code.clone()
+}
+
 pub(super) fn native_placeholder(
     product: Product,
     native_id: u16,
@@ -369,29 +387,22 @@ pub(super) fn native_placeholder(
         || format!("{} sample {native_id}", product.label()),
         |sample| sample.display_name(product),
     );
+    let nominal_ticks = bars
+        .checked_mul(TICKS_PER_BAR)
+        .ok_or("The sample bar length is too large.")?;
+    let source_bpm = if product == Product::T1 { 180.0 } else { 140.0 };
     let mut missing = MissingSample::native(
         product,
         u32::from(native_id),
         name,
-        if product == Product::T1 { 180.0 } else { 140.0 },
-        bars * TICKS_PER_BAR,
+        source_bpm,
+        nominal_ticks,
         metadata.is_none(),
         reason,
     )?;
-    let code = metadata.map_or_else(String::new, |sample| sample.code.clone());
-    if let Some(sample) = metadata {
-        for (key, value) in [
-            ("code", sample.code.clone()),
-            ("category", sample.group_name.clone()),
-            ("catalog_bars", sample.bars.to_string()),
-            ("catalog_frame_count", sample.frame_count.to_string()),
-        ] {
-            missing.metadata.insert(key.into(), value);
-        }
-        if let Some(digest) = &sample.pcm_digest {
-            missing.metadata.insert("pcm_digest".into(), digest.clone());
-        }
-    }
+    let code = metadata.map_or_else(String::new, |sample| {
+        insert_catalog_metadata(&mut missing, sample)
+    });
     Ok((missing, bars, code))
 }
 
@@ -533,17 +544,10 @@ fn reference_path(text: &str, base: &Path) -> Result<PathBuf, String> {
     if text.is_empty() || text.chars().any(char::is_control) {
         return Err("The D1 imported sample path is invalid.".into());
     }
-    super::import_support::saved_path(
+    super::import_support::resolve_project_path(
         text,
-        || {
-            if base.is_absolute() {
-                Ok(base.to_path_buf())
-            } else {
-                std::env::current_dir()
-                    .map(|dir| dir.join(base))
-                    .map_err(|error| format!("Cannot resolve the D1 project folder: {error}"))
-            }
-        },
+        base,
+        "D1",
         "The D1 imported sample needs a full drive path or a relative project path.",
     )
 }

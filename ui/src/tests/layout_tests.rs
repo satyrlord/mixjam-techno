@@ -385,7 +385,8 @@ fn starting_with_a_board_opens_the_lower_panel_on_its_tab() {
         (StartingModule::Mastering, BottomModule::Mastering),
         (StartingModule::Effects, BottomModule::FxReturns),
     ] {
-        let root = mixjam_techno::test_folder::TestFolder::new(&format!("mixjam-ui-start-{module:?}"));
+        let root =
+            mixjam_techno::test_folder::TestFolder::new(&format!("mixjam-ui-start-{module:?}"));
         let mut session = Session::headless(
             Arc::new(Library::fixture(app.session.library().samples.to_vec())),
             app.session.project().clone(),
@@ -555,10 +556,11 @@ fn capture_waits_for_visible_waveforms_and_accepts_unavailable_audio() {
 }
 
 #[test]
-#[should_panic(expected = "Cannot save UI capture")]
 fn failed_screenshot_write_stops_the_capture() {
     let folder = TestFolder::new("mixjam-failed-capture-write");
     let (ctx, mut app) = fixture();
+    let capture_error = Arc::new(std::sync::Mutex::new(None));
+    app.set_capture_error_slot(Arc::clone(&capture_error));
     app.capture.path = Some(folder.to_path_buf());
     let event = egui::Event::Screenshot {
         viewport_id: egui::ViewportId::ROOT,
@@ -570,4 +572,8 @@ fn failed_screenshot_write_stops_the_capture() {
         ..Default::default()
     };
     let _ = ctx.run(input, |ctx| app.capture(ctx));
+    assert!(app.capture.path.is_none());
+    assert!(app.files.allow_close);
+    let recorded = capture_error.lock().unwrap().clone().unwrap();
+    assert!(recorded.contains("Cannot save UI capture"), "{recorded}");
 }

@@ -17,6 +17,41 @@ use std::{
 impl Library {
     /// Probe current bytes even when an older palette entry has the same path.
     pub(crate) fn check_import(imported: &crate::engine::ImportedSample) -> Result<Sample, String> {
+        Self::probe_import(
+            imported,
+            crate::safe_path::is_safe_local_path(&imported.path),
+        )
+    }
+
+    /// A saved reference can reuse an exact network WAV already in this
+    /// library. Match against the known paths before any filesystem access.
+    pub(crate) fn allows_import_path(&self, path: &Path) -> bool {
+        crate::safe_path::is_safe_local_path(path)
+            || (crate::safe_path::is_network_path(path)
+                && !crate::safe_path::names_device(path)
+                && self
+                    .wav_paths()
+                    .any(|known| crate::safe_path::same_network_file(known, path)))
+    }
+
+    pub(crate) fn check_import_in_library(
+        &self,
+        imported: &crate::engine::ImportedSample,
+    ) -> Result<Sample, String> {
+        Self::probe_import(imported, self.allows_import_path(&imported.path))
+    }
+
+    fn probe_import(
+        imported: &crate::engine::ImportedSample,
+        allowed: bool,
+    ) -> Result<Sample, String> {
+        if !allowed {
+            return Err(format!(
+                "Cannot open imported sample {}: the path uses an unsupported network or device \
+                 form.",
+                imported.name
+            ));
+        }
         let path = fs::canonicalize(&imported.path)
             .map_err(|error| format!("Cannot open imported sample {}: {error}", imported.name))?;
         imported_sample(imported, &probe_wav(&path, imported.origin)?, path)
@@ -375,29 +410,42 @@ impl Library {
         let AudioSource::Wave { path, origin } = self.sources.get(&imported.id)? else {
             return None;
         };
-        // The catalog holds canonical paths. A project can name the same file
-        // without the verbatim prefix that canonical Windows paths carry.
-        let same_file = |known: &Path| {
-            known == imported.path
-                || known
-                    .to_str()
-                    .and_then(|known| known.strip_prefix(r"\\?\"))
-                    .is_some_and(|known| {
-                        !known.starts_with("UNC\\") && Path::new(known) == imported.path
-                    })
-        };
-        (sample.wav_path.as_deref().is_some_and(same_file)
-            && same_file(path)
-            && sample.name == imported.name
-            && sample.group_name == imported.group_name
-            && sample.source_bpm == imported.source_bpm
-            && imported
-                .source_sample_rate
-                .is_none_or(|rate| sample.sample_rate == rate)
-            && *origin == imported.origin)
-            .then_some(sample)
+        (matches_imported_paths(sample, path, &imported.path)
+            && matches_imported_metadata(sample, imported, *origin))
+        .then_some(sample)
     }
+}
 
+fn matches_imported_paths(sample: &Sample, source_path: &Path, imported_path: &Path) -> bool {
+    // The catalog holds canonical paths. A project can name the same file
+    // without the verbatim prefix or with different Windows letter case.
+    let Some(sample_wav) = sample.wav_path.as_deref() else {
+        return false;
+    };
+    crate::safe_path::same_known_path(sample_wav, imported_path)
+        && crate::safe_path::same_known_path(source_path, imported_path)
+}
+
+fn matches_imported_metadata(
+    sample: &Sample,
+    imported: &crate::engine::ImportedSample,
+    origin: Option<Product>,
+) -> bool {
+    sample.name == imported.name
+        && sample.group_name == imported.group_name
+        && sample.source_bpm == imported.source_bpm
+        && matches_optional_rate(sample.sample_rate, imported.source_sample_rate)
+        && origin == imported.origin
+}
+
+fn matches_optional_rate(sample_rate: u32, expected: Option<u32>) -> bool {
+    match expected {
+        Some(rate) => sample_rate == rate,
+        None => true,
+    }
+}
+
+impl Library {
     /// Whether the catalog already holds exactly these imports, in this order.
     /// `apply_imports` would then change nothing.
     pub(crate) fn has_imports(&self, imports: &[crate::engine::ImportedSample]) -> bool {
@@ -475,7 +523,7 @@ impl Library {
         if let Some(sample) = self.unchanged_import(imported) {
             return Ok(sample.clone());
         }
-        Self::check_import(imported)
+        self.check_import_in_library(imported)
     }
 }
 

@@ -441,6 +441,20 @@ fn save_never_replaces_a_version_7_project() {
 }
 
 #[test]
+fn save_never_replaces_a_future_format_version_project() {
+    let folder = crate::test_folder::TestFolder::new("mixjam-future-save");
+    let path = folder.join("future.mixjam");
+    let original = format!(
+        "{{\"formatVersion\": {}, \"createdAt\": \"2026-01-01T00:00:00Z\"}}",
+        FORMAT_VERSION + 1
+    );
+    fs::write(&path, &original).unwrap();
+    let error = save(&Project::default(), &path).unwrap_err();
+    assert!(error.contains("newer version"), "{error}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+}
+
+#[test]
 fn saving_over_an_oversized_destination_does_not_read_its_contents() {
     let folder = crate::test_folder::TestFolder::new("mixjam-oversized-save");
     let path = folder.join("song.mixjam");

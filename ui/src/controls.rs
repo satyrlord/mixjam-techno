@@ -9,6 +9,8 @@ use std::ops::RangeInclusive;
 mod buttons;
 #[path = "controls/clip_fields.rs"]
 mod clip_fields;
+#[path = "controls/gr_history.rs"]
+mod gr_history;
 #[path = "controls/instrument.rs"]
 pub(super) mod instrument;
 #[path = "controls/knobs.rs"]
@@ -28,9 +30,11 @@ pub(super) use clip_fields::{
     FadeEdge, FadeHandleSpec, NumberField, curve_field, curve_menu, fade_handle, gain_field,
     inline_gain_field, inline_number_field, number_field, snapped_fade_ticks,
 };
+pub(super) use gr_history::GrHistory;
 pub(super) use knobs::{DialSize, RotarySpec, rotary, wheel};
 pub(super) use readouts::{
-    disclosure, number, progress, radio, spinner, status_text, value_font, value_style,
+    clipped_top_down_child, disclosure, number, progress, radio, spinner, status_text, value_font,
+    value_style,
 };
 pub(super) use sliders::{horizontal_slider_inset, slider, stepped_slider};
 pub(super) use surfaces::{

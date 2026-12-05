@@ -122,7 +122,7 @@ selector (T4), the album sort (U3.1), and the Visualizer presets (V1).
 - **Opens**: a click on the status text, or Enter when it has focus.
 - **Holds**: the full current message, and up to eight messages with their
   age.
-- **Code**: `ui/src/view/status_bar.rs`.
+- **Code**: `ui/src/view/status_bar.rs`, `ui/src/view/status_bar/widgets.rs`.
 - **Captures**: None.
 
 ### P5: Fade curve menu

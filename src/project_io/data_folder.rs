@@ -1,14 +1,23 @@
 //! The application's data folder and the settings files it holds.
+#[cfg(any(test, feature = "test-support"))]
+use crate::test_folder::TestFolder;
 use crate::{
     library::Library,
     products::{LibraryBinding, Product},
 };
+#[cfg(any(test, feature = "test-support"))]
+use std::{cell::OnceCell, sync::Arc};
 use std::{
     collections::HashSet,
     fs,
     io::Read,
     path::{Path, PathBuf},
 };
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static TEST_DATA_ROOT: OnceCell<Arc<TestFolder>> = const { OnceCell::new() };
+}
 
 #[cfg(not(any(test, feature = "test-support")))]
 pub fn data_root() -> PathBuf {
@@ -29,11 +38,25 @@ fn default_data_root() -> PathBuf {
 /// tests get the same folder through the `test-support` feature.
 #[cfg(any(test, feature = "test-support"))]
 pub fn data_root() -> PathBuf {
-    thread_local! {
-        static ROOT: crate::test_folder::TestFolder =
-            crate::test_folder::TestFolder::new("mixjam-test-data");
-    }
-    ROOT.with(|root| root.to_path_buf())
+    test_data_root_handle().to_path_buf()
+}
+
+/// Keep the test data folder alive for an open worker.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn test_data_root_handle() -> Arc<TestFolder> {
+    TEST_DATA_ROOT
+        .with(|root| Arc::clone(root.get_or_init(|| Arc::new(TestFolder::new("mixjam-test-data")))))
+}
+
+/// Make a new open worker publish its imported audio in the caller's folder.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn inherit_test_data_root(root: Arc<TestFolder>) {
+    TEST_DATA_ROOT.with(|slot| {
+        assert!(
+            slot.set(root).is_ok(),
+            "The worker already has a test data root."
+        );
+    });
 }
 
 /// The library folders that the Sounds panel merges, in order, and the

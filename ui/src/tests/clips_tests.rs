@@ -553,3 +553,17 @@ fn the_inspector_caches_only_the_current_clip_waveform() {
         assert!(app.clip_paint.inspector_waves.contains_key(&id));
     }
 }
+
+#[test]
+fn forget_song_views_clears_clip_paint_caches() {
+    let (ctx, mut app) = fixture();
+    give_fixture_peaks(&app);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(!app.clip_paint.waves.is_empty());
+
+    app.forget_song_views();
+    assert!(app.clip_paint.waves.is_empty());
+    assert!(app.clip_paint.inspector_waves.is_empty());
+    assert!(app.clip_paint.notes.is_empty());
+    assert!(app.clip_paint.step_patterns.is_empty());
+}

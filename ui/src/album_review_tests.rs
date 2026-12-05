@@ -2,13 +2,14 @@
 //! agent uses it.
 
 use super::*;
-use mixjam_techno::library::Library;
 use mixjam_techno::application::album_review::{
     Energy, Event, Kind, Review, Track, covers::CoverCache,
 };
+use mixjam_techno::library::Library;
 
 fn folder(name: &str) -> mixjam_techno::test_folder::TestFolder {
-    let folder = mixjam_techno::test_folder::TestFolder::new(&format!("mixjam-album-window-{name}"));
+    let folder =
+        mixjam_techno::test_folder::TestFolder::new(&format!("mixjam-album-window-{name}"));
     std::fs::create_dir_all(folder.join("reviews")).unwrap();
     folder
 }
@@ -64,7 +65,11 @@ fn review(id: &str, artist: &str, title: &str, year: i32, genres: &[&str]) -> Re
 fn fixture(
     name: &str,
     reviews: &[Review],
-) -> (egui::Context, MixJamApp, mixjam_techno::test_folder::TestFolder) {
+) -> (
+    egui::Context,
+    MixJamApp,
+    mixjam_techno::test_folder::TestFolder,
+) {
     let root = folder(name);
     for review in reviews {
         std::fs::write(

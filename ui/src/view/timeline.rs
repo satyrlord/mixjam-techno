@@ -102,7 +102,7 @@ impl MixJamApp {
         self.score.rect = None;
         self.score.drop_rect = None;
         self.score.ruler_rect = None;
-        let frame = self.score_frame(ui, occupied);
+        let frame = self.score_frame(ui, &occupied);
         let mut headers = HeaderChanges::default();
         let mut painted_offset_x = 0.0;
         let scroll_area = self.score_scroll_area(ui, &frame);
@@ -124,7 +124,7 @@ impl MixJamApp {
     }
 
     /// Choose this frame's rows and lay out the score, and allocate the ruler strip.
-    fn score_frame(&mut self, ui: &mut egui::Ui, occupied: Vec<usize>) -> ScoreFrame {
+    fn score_frame(&mut self, ui: &mut egui::Ui, occupied: &[usize]) -> ScoreFrame {
         let occupied_count = occupied.len();
         self.score.add_track =
             if self.recording.track < TRACK_COUNT && !occupied.contains(&self.recording.track) {
@@ -132,7 +132,8 @@ impl MixJamApp {
             } else {
                 (0..TRACK_COUNT).find(|index| !occupied.contains(index))
             };
-        self.score.tracks = occupied;
+        self.score.tracks.clear();
+        self.score.tracks.extend_from_slice(occupied);
         self.score.tracks.extend(self.score.add_track);
         self.score.row_by_track.fill(None);
         for (row, &track) in self.score.tracks.iter().enumerate() {
@@ -466,29 +467,20 @@ fn follow_offset(
 /// The width of the widest repeated digit with `digits` places, in the ruler's
 /// font. It depends only on the font, so one theme and scale measure it once.
 fn ruler_number_width(ui: &egui::Ui, digits: usize) -> f32 {
-    let key = egui::Id::new((
-        "ruler-number-width",
-        digits,
-        theme::current(),
-        ui.ctx().pixels_per_point().to_bits(),
-    ));
-    if let Some(width) = ui.ctx().data(|data| data.get_temp::<f32>(key)) {
-        return width;
-    }
-    let width = (0..=9)
-        .map(|digit| {
-            ui.painter()
-                .layout_no_wrap(
-                    digit.to_string().repeat(digits),
-                    FontId::proportional(13.0),
-                    roles().text,
-                )
-                .size()
-                .x
-        })
-        .fold(0.0_f32, f32::max);
-    ui.ctx().data_mut(|data| data.insert_temp(key, width));
-    width
+    cached_theme_width(ui, ("ruler-number-width", digits), || {
+        (0..=9)
+            .map(|digit| {
+                ui.painter()
+                    .layout_no_wrap(
+                        digit.to_string().repeat(digits),
+                        FontId::proportional(13.0),
+                        roles().text,
+                    )
+                    .size()
+                    .x
+            })
+            .fold(0.0_f32, f32::max)
+    })
 }
 
 /// The loop that a ruler drag from `start` to `end` makes: whole bars, with
