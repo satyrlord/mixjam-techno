@@ -413,10 +413,10 @@ These floating windows make a new sample. They use the shared window shell
 
 - **Opens**: Edit in the Sound group of the rail.
 - **Palette**: Granite.
-- **Holds**: the source strip (name, duration, sample rate), the Trim Range
-  bay with its trim bar and frame fields, the Pitch & Speed bay with its
-  slider and speed readout, Listen edit, Save edited sound, and the feedback
-  footer.
+- **Holds**: the Source sound picker with its search, the Trim range bay
+  (duration and sample rate, the waveform trim editor, and the Start time and
+  End time fields), the Pitch & speed bay with its slider and speed readout,
+  Listen edit, Save edited sound, and the feedback footer.
 - **Edge**: Sample editor help (U5.6), Import details (U6), and the native
   save picker.
 - **Code**: `src/ui/sample_editor.rs`. Its actions are in `src/ui/tools.rs`.
@@ -428,9 +428,10 @@ These floating windows make a new sample. They use the shared window shell
 
 - **Opens**: Stretch in the Sound group of the rail.
 - **Palette**: Marine.
-- **Holds**: the Source sound selector with its search, the Original BPM bay
-  with its dial, the Target BPM bay with its stepped slider, the ratio
-  readout, the Saved lamp, Listen or Stop listening, Save, and the feedback.
+- **Holds**: the Source sound picker with its search, the Original BPM bay
+  with its number field and Use detected, the Target BPM bay with its stepped
+  slider, the speed and length readout, the Saved lamp, Listen or Stop
+  listening, Save, and the feedback.
 - **Edge**: Time Stretcher help (U5.1), Import details (U6), and the native
   save picker.
 - **Code**: `src/ui/stretch.rs`. Its actions are in `src/ui/tools.rs`.

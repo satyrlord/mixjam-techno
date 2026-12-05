@@ -16,6 +16,8 @@ mod gain;
 mod material;
 #[path = "mixer/strips.rs"]
 mod strips;
+pub(super) use self::material::card_surface;
+use self::material::*;
 #[cfg(test)]
 pub(super) use buttons::pan_slider;
 use buttons::*;
@@ -24,8 +26,6 @@ use gain::*;
 pub(super) use gain::{FaderRange, fader_pointer, gain_keys, gain_semantics};
 #[cfg(test)]
 pub(super) use gain::{GAIN_FINE_STEP_DB, GAIN_STEP_DB, gain_rail, useful_taper_span};
-pub(super) use material::card_surface;
-use material::*;
 pub(super) use strips::{MasterState, show};
 
 /// What the mixer changed: the mix of each edited track with its index,

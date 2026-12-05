@@ -201,13 +201,13 @@ fn effects_compact_skin_fits_the_minimum_window_and_collapses_without_losing_set
             let heading = effects_text_mesh_bounds(&output, &shown(section));
             for name in controls {
                 let knob = screen(&output).node(name).rect().expand(1.0);
-                // Aero and Vintage print tick marks; Studio draws a
-                // value arc.
+                // Vintage prints tick marks and Aero gel segments 2 points
+                // wide; Studio draws a value arc.
                 let mut marks = 0;
                 for shape in &output.shapes {
                     let bounds = match &shape.shape {
                         egui::Shape::LineSegment { points, stroke }
-                            if stroke.width <= 1.1
+                            if stroke.width <= 2.1
                                 && points[0].distance(points[1]) <= 4.0
                                 && points.iter().all(|point| knob.contains(*point)) =>
                         {
@@ -751,7 +751,9 @@ fn effects_missing_audio_keeps_processing_disabled_and_details_reachable() {
     assert!(!label.shape().galley.elided);
     assert!(details.rect().shrink(6.0).contains_rect(label.rect()));
     assert!(label.clip().contains_rect(label.rect()));
-    assert!(footer.shows("Missing audio. Open Import details to resolve the sound."));
+    assert!(
+        footer.shows("This sound is missing and plays silence. Open Import details to resolve it.")
+    );
     activate_at_size(&ctx, &mut app, size, details.id());
     assert!(app.sample_import.details_open);
 }

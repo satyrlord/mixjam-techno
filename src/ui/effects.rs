@@ -199,7 +199,7 @@ fn draw_footer(
     feedback: &Feedback<'_>,
 ) -> bool {
     let status = if source.missing {
-        "Missing audio. Open Import details to resolve the sound."
+        stretch::MISSING
     } else if !source.available {
         "Select a sound in the palette to begin."
     } else {

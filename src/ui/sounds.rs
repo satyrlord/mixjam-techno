@@ -750,13 +750,7 @@ fn paint_thumbnail(painter: &egui::Painter, rect: Rect, peaks: &PeakState, color
     let PeakState::Ready(peaks) = peaks else {
         return;
     };
-    let count = rect.width().round().max(1.0) as usize;
-    let columns = peaks.columns(count);
-    let loudest = columns
-        .iter()
-        .map(|(low, high)| low.abs().max(high.abs()))
-        .fold(0.0_f32, f32::max);
-    let scale = rect.height() / 2.0 / loudest.max(THUMBNAIL_FLOOR);
+    let (columns, scale) = wave_columns(peaks, rect.width(), rect.height() / 2.0);
     let mut mesh = egui::Mesh::default();
     for (index, (low, high)) in columns.into_iter().enumerate() {
         let x = rect.left() + index as f32;
@@ -768,6 +762,22 @@ fn paint_thumbnail(painter: &egui::Painter, rect: Rect, peaks: &PeakState, color
         );
     }
     painter.add(mesh);
+}
+
+/// The peaks of a sound as one (low, high) column per point of `width`, and
+/// the scale that fits its loudest column into `half` points. A soft sound
+/// keeps its size: it is not scaled up past [`THUMBNAIL_FLOOR`].
+pub(super) fn wave_columns(
+    peaks: &mixjam_techno::application::Peaks,
+    width: f32,
+    half: f32,
+) -> (Vec<(f32, f32)>, f32) {
+    let columns = peaks.columns(width.round().max(1.0) as usize);
+    let loudest = columns
+        .iter()
+        .map(|(low, high)| low.abs().max(high.abs()))
+        .fold(0.0_f32, f32::max);
+    (columns, half / loudest.max(THUMBNAIL_FLOOR))
 }
 
 /// A panel's fold button: a chevron toward its edge (`direction`).

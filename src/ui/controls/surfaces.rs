@@ -2,6 +2,7 @@
 //! the rail separator, and the inset, section, and well frames.
 use super::super::hardware::display;
 use super::super::hardware::panel as hardware;
+use super::super::material::{anodized, metal, water};
 use super::*;
 
 /// A tool chassis in the current theme: a flat software panel with its
@@ -37,7 +38,10 @@ pub(crate) fn panel(ui: &egui::Ui, rect: Rect) {
                 Stroke::new(2.0_f32, palette.accent()),
             );
         }
-        Material::Plastic => theme::plastic(p, rect, 14.0, palette.body()),
+        Material::Plastic => {
+            theme::plastic(p, rect, 14.0, palette.body());
+            water::paint_water(p, rect, 14.0);
+        }
         Material::Metal => metal_panel(ui, rect, palette),
     }
 }
@@ -49,23 +53,6 @@ fn corner_screw(painter: &egui::Painter, center: Pos2) {
         [center - Vec2::new(1.4, 1.0), center + Vec2::new(1.4, 1.0)],
         Stroke::new(0.9_f32, roles().ink),
     );
-}
-
-fn paint_metal_brushed_lines(painter: &egui::Painter, rect: Rect, legend: Color32) {
-    let inner = rect.shrink(3.0);
-    if inner.width() < 24.0 || inner.height() < 16.0 {
-        return;
-    }
-    for share in [0.16_f32, 0.34, 0.56, 0.78] {
-        let y = (inner.top() + inner.height() * share).round();
-        painter.line_segment(
-            [Pos2::new(inner.left(), y), Pos2::new(inner.right(), y)],
-            Stroke::new(
-                0.7_f32,
-                Color32::from_rgba_unmultiplied(legend.r(), legend.g(), legend.b(), 10),
-            ),
-        );
-    }
 }
 
 /// Procedural anodized modular plate with rack seam, machined bevel, and corner screws.
@@ -80,7 +67,7 @@ fn metal_panel(ui: &egui::Ui, rect: Rect, palette: Palette) {
         body.lerp_to_gamma(Color32::WHITE, 0.06),
         body.lerp_to_gamma(Color32::BLACK, 0.08),
     );
-    paint_metal_brushed_lines(p, rect, roles().legend);
+    metal::paint_plate(p, rect.shrink(2.0), 5.5);
     p.rect_stroke(
         rect.shrink(1.0),
         6.5,
@@ -100,6 +87,7 @@ fn metal_panel(ui: &egui::Ui, rect: Rect, palette: Palette) {
         ],
         Stroke::new(1.0_f32, Color32::from_white_alpha(58)),
     );
+    anodized::wear(p, rect, ui.id().value());
     if rect.height() >= 64.0 && rect.width() >= 96.0 {
         for offset in [
             Vec2::new(7.5, 7.5),
@@ -145,7 +133,10 @@ pub(crate) fn rail_panel(ui: &egui::Ui, rect: Rect) {
                 egui::StrokeKind::Inside,
             );
         }
-        Material::Plastic => theme::plastic(p, rect, 10.0, palette.body()),
+        Material::Plastic => {
+            theme::plastic(p, rect, 10.0, palette.body());
+            water::paint_water(p, rect, 10.0);
+        }
         Material::Metal => {
             let body = palette.body();
             p.rect_filled(rect, 5.0, roles().ink);
@@ -156,6 +147,7 @@ pub(crate) fn rail_panel(ui: &egui::Ui, rect: Rect) {
                 body.lerp_to_gamma(Color32::WHITE, 0.04),
                 body.lerp_to_gamma(Color32::BLACK, 0.06),
             );
+            metal::paint_plate(p, rect.shrink(1.0), 4.0);
             p.rect_stroke(
                 rect,
                 5.0,
@@ -278,6 +270,7 @@ pub(crate) fn well(ui: &egui::Ui, rect: Rect) {
         Stroke::new(1.0_f32, roles().well_edge),
         egui::StrokeKind::Inside,
     );
+    metal::paint_smoked_glass(ui.painter(), rect.shrink(1.0), 2.0);
 }
 
 pub(crate) fn status_well(ui: &egui::Ui, rect: Rect, error: bool) {
@@ -297,16 +290,43 @@ pub(crate) fn status_well(ui: &egui::Ui, rect: Rect, error: bool) {
         }
         return;
     }
+    // Idle status sits on the panel under a pressed rule, as on Studio; only
+    // an error earns a well and its coral edge.
+    if !error {
+        let painter = ui.painter();
+        let (left, right) = (rect.left() + 2.0, rect.right() - 2.0);
+        let top = rect.top().round() + 0.5;
+        painter.line_segment(
+            [Pos2::new(left, top), Pos2::new(right, top)],
+            Stroke::new(1.0_f32, roles().ink.gamma_multiply(0.55)),
+        );
+        painter.line_segment(
+            [Pos2::new(left, top + 1.0), Pos2::new(right, top + 1.0)],
+            Stroke::new(1.0_f32, Color32::from_white_alpha(30)),
+        );
+        return;
+    }
     well(ui, rect);
-    let edge = if error {
-        roles().coral
-    } else {
-        roles().well_edge.lerp_to_gamma(roles().legend, 0.2)
-    };
     ui.painter().rect_stroke(
         rect,
         3.0,
-        Stroke::new(1.0_f32, edge),
+        Stroke::new(1.0_f32, roles().coral),
         egui::StrokeKind::Inside,
+    );
+}
+
+/// A quiet display for a derived value that the user cannot edit: a well on
+/// Studio hardware, and a low shaded recess without an edge elsewhere, so it
+/// does not read as a field.
+pub(crate) fn readout(ui: &egui::Ui, rect: Rect) {
+    if theme::hardware() {
+        well(ui, rect);
+        return;
+    }
+    let ink = roles().ink;
+    ui.painter().rect_filled(
+        rect,
+        4.0,
+        Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), 90),
     );
 }

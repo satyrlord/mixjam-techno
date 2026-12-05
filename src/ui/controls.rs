@@ -34,7 +34,8 @@ pub(super) use readouts::{
 };
 pub(super) use sliders::{horizontal_slider_inset, slider, stepped_slider};
 pub(super) use surfaces::{
-    inset, metal_rack_cabinet, panel, rail_panel, rail_separator, section, status_well, well,
+    inset, metal_rack_cabinet, panel, rail_panel, rail_separator, readout, section, status_well,
+    well,
 };
 
 /// Reveal a control when keyboard or assistive focus moves outside its viewport.

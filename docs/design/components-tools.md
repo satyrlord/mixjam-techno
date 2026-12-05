@@ -7,18 +7,24 @@
 ## Time Stretcher
 
 `src/ui/stretch.rs` supplies the `640x308` two-bay body (`Original BPM` and
-`Target BPM`) inside the common shell, with a live `Ratio X.XXx | ±N% length`
-readout well and a green `Saved` indicator. In Studio, the shell paints a
-coated hardware panel with a vertical groove between the two bays, a large spun
-metal dial without a blue tint, a stepped tempo slider, Value font wells, and a
-recessed lime `Saved` LED. In Aero and Vintage, the original dial keeps its blue
-anodized cap and procedural bay frames. The source selector has search, bounded
-long names, full-name tooltips, and a virtualized list. Each opening starts
-with an empty search that has focus. Original BPM accepts 30-300, and Original
-uses the shared rotary interaction. Target is the labeled tempo slider over
-120, 125, 130, 135, 140, 160, and 180. A double-click on Original restores the
-tempo of the selected source. A double-click on Target resets it to 140. Hover
-alone never changes a value.
+`Target BPM`) inside the common shell, with a live `Speed X.XXx | N% longer`
+readout and a green `Saved` indicator. In Studio, the shell paints a coated
+hardware panel with a vertical groove between the two bays, a stepped tempo
+slider, Value font wells, and a recessed lime `Saved` LED. In Aero and Vintage,
+the bays use procedural frames, and the readout is a flat recessed strip.
+
+The source picker is in `src/ui/source_picker.rs`, and Sample editor uses the
+same picker. It has search, bounded long names, full-name tooltips, and a
+virtualized list. Each opening starts with an empty search that has focus.
+
+Original BPM is the detected tempo of the source. It is a number field from
+`src/ui/tool_fields.rs` that accepts 30-300, with `+` and `−` steppers. A
+step is 1 BPM, or 10 BPM with Shift. The bay shows `Detected N BPM`. When
+Original BPM is different from the detected tempo, `Use detected` shows and
+restores it. Original BPM does not take the mouse wheel. Target is the labeled
+tempo slider over 120, 125, 130, 135, 140, 160, and 180. A double-click on
+Target resets it to 140. Both tempo controls are disabled until a source is
+selected. Hover alone never changes a value.
 
 Listen and Save need available audio. Processing uses the application worker
 and disables duplicate requests. Listen becomes Stop listening while the
@@ -81,21 +87,28 @@ presentation makes no claim of DSP equivalence.
 
 ## Sample Editor
 
-`src/ui/sample_editor.rs` supplies a `640x364` two-bay layout (`Trim Range`
-with visual trim bar and `Pitch & Speed` with live `{speed:.2}x` readout
-well), source strip metadata (`duration · sample rate`), actions, and feedback
-inside the common shell. In Studio, the shell paints a coated hardware panel
-with a horizontal groove between `Trim Range` and `Pitch & Speed`, a recessed
-glass trim bar in lime, Value font displays, frosted action and stepper keys,
-and a hardware pitch slider. Use the shared value fields, slider, buttons, and
-header. The source name truncates, with a full tooltip and accessible value.
+`src/ui/sample_editor.rs` supplies a `640x398` layout inside the common shell:
+the shared source picker, a `Trim range` bay, a `Pitch & speed` bay with a
+live `Speed X.XXx` readout, actions, and feedback. The trim bay title row shows
+the source metadata (`duration · sample rate`). In Studio, the shell paints a
+coated hardware panel with a horizontal groove between the two bays, Value
+font displays, frosted action and stepper keys, and a hardware pitch slider.
 
-Start frame is inclusive and zero-based. End frame is exclusive. An End equal
-to the frame count of the source includes its last frame. Keep unsigned
-64-bit exact entry. The adjacent buttons change one frame, or 100 with Shift.
-Pitch stays from -24 to +24 semitones. Its buttons change 0.1 semitone, or one
-semitone with Shift. The slider and the field share the same draft. Explain
-exact entry, the limits, and how pitch changes speed and duration.
+The trim editor is in `src/ui/sample_editor/trim.rs`. It shows the whole
+source as a waveform in a scope well. The kept range is lit in the accent, and
+the rest is dim. Each end has a sharp handle with tabs that point into the
+range. Drag a handle to move that end. Drag in another location to select a
+new range. The press position selects the handle or anchors the new range,
+even when the first drag movement is fast. A range always keeps at least one
+frame. While the peaks load, the well shows `Reading waveform…`.
+
+Start time and End time are number fields in seconds, with the exact frame
+under each. Start is the first frame that is kept, counted from zero. End is
+the first frame that is left out. A typed time goes to the nearest frame. The
+steppers change 1 ms, or 10 ms with Shift. Pitch stays from -24 to +24
+semitones. Its buttons change 0.1 semitone, or one semitone with Shift. The
+slider and the field share the same draft. Explain exact entry, the limits,
+and how pitch changes speed and duration.
 
 While the editor is collapsed, selections in the background do not reset the
 trim draft. When the editor expands, a different active source or catalog
@@ -103,13 +116,13 @@ revision resets the range, as the reset policy sets. While the editor is open,
 a source change resets the range to the actual frames of the source.
 
 Listen edit and Save edited sound use the shared secondary and primary
-buttons. If the source is absent or missing, the frame range is not valid, or
-the pitch is not valid, these buttons are disabled. A disabled button gives an
-explicit reason. Feedback shows the output duration after pitch, or the reason
-that editing is not available. Keep the full status in its tooltip and a polite
-accessible live region. Missing audio offers Import details. Esc first leaves exact
-entry, a popup, or a higher window. If none of these applies, Esc closes the
-topmost editor.
+buttons. The Listen edit key shows `Listen`. If the source is absent or
+missing, the trim range is not valid, or the pitch is not valid, these buttons
+are disabled. A disabled button gives an explicit reason. Feedback shows the
+output duration after pitch, or the reason that editing is not available. Keep
+the full status in its tooltip and a polite accessible live region. Missing
+audio offers Import details. Esc first leaves exact entry, a popup, or a higher
+window. If none of these applies, Esc closes the topmost editor.
 
 The application owns the session trim, resampling, preview, WAV save,
 registration in Wave, and source-BPM behavior, and runs them synchronously. A

@@ -198,7 +198,7 @@ fn stretch_status_and_error_messages_are_confined_to_the_footer_below_the_skin()
             );
         }
         let status = if missing {
-            "Missing audio. Open Import details to resolve the sound."
+            "This sound is missing and plays silence. Open Import details to resolve it."
         } else {
             message.unwrap_or("Previewed · approximate pitch.")
         };

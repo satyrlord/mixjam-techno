@@ -16,7 +16,7 @@ type Textures = HashMap<egui::TextureId, Texture>;
 
 /// Run one frame of `size` points at 1 pixel for each point, with `paint`
 /// drawing on the background layer, and give its pixels.
-pub(super) fn render(
+pub(in super::super) fn render(
     size: [usize; 2],
     background: Color32,
     mut paint: impl FnMut(&egui::Painter),

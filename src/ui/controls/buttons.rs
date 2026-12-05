@@ -1,6 +1,7 @@
 //! Buttons: the shared button faces by role, the header icon buttons, the
 //! toggle, and the keyboard focus ring they share.
 use super::super::hardware;
+use super::super::material::{gel, metal};
 use super::*;
 
 pub(crate) fn icon_button_surface(ui: &egui::Ui, response: &Response, active: bool) {
@@ -14,6 +15,13 @@ pub(crate) fn icon_button_surface(ui: &egui::Ui, response: &Response, active: bo
         return;
     }
     paint_button(ui, response, "", ButtonRole::Secondary);
+    if active && roles().material == Material::Plastic {
+        // A lit gel key glows from its foot; with no label, a halo marks it.
+        let face = key_face_rect(response);
+        gel::paint_glow(ui.painter(), face, 8.0, print_color(ui));
+        gel::paint_halo(ui.painter(), response.rect, 6.0, print_color(ui));
+    }
+    metal::paint_lamp(ui.painter(), key_face_rect(response), 3.0, active);
     if active {
         ui.painter().rect_stroke(
             response.rect.shrink(0.5),
@@ -62,9 +70,11 @@ pub(crate) fn rail_surface(ui: &egui::Ui, response: &Response, active: bool) {
     let keys = roles().rail_keys;
     let touched = response.hovered() || response.is_pointer_button_down_on();
     let raised = keys || active || (response.enabled() && touched);
-    key_face(ui, response, ButtonRole::Secondary, raised);
+    let face = key_face(ui, response, ButtonRole::Secondary, raised);
     let rect = response.rect;
     let painter = ui.painter();
+    gel::paint_lit(painter, face, 8.0, roles().accent, active);
+    metal::paint_lamp(painter, face, 3.0, active);
     // The active mark is a 2-point accent bar at the left in every theme, so
     // it never reads as the focus outline. Bare, it sits on the target's
     // edge; on a key, inside the key's border.
@@ -237,14 +247,21 @@ fn key_face(ui: &egui::Ui, response: &Response, role: ButtonRole, raised: bool) 
     } else {
         base
     };
-    // Every theme's key face, and so its label, sits in the same place.
-    let face = rect
-        .shrink(2.0)
-        .translate(Vec2::new(0.0, if down { 1.0 } else { -1.0 }));
+    let face = key_face_rect(response);
     if raised {
         paint_raised_key_face(ui.painter(), rect, face, base, role, roles().material);
     }
     face
+}
+
+/// Where the key face of `response` sits. Every theme's key face, and so
+/// its label, sits in the same place.
+fn key_face_rect(response: &Response) -> Rect {
+    let down = response.is_pointer_button_down_on();
+    response
+        .rect
+        .shrink(2.0)
+        .translate(Vec2::new(0.0, if down { 1.0 } else { -1.0 }))
 }
 
 /// The width of a `button` with `label`.
@@ -463,15 +480,17 @@ fn paint_toggle_visual(ui: &egui::Ui, rect: Rect, label: &str, on: bool, enabled
     let center = Pos2::new(rect.left() + 14.0, rect.center().y);
     let track_rect = Rect::from_center_size(center, Vec2::new(26.0, 14.0));
     let active_track = print_color(ui);
-    let track = if !on {
-        roles().ink
+    let (track, lit) = if !on {
+        (roles().ink, false)
     } else if enabled {
-        active_track
+        (active_track, true)
     } else {
-        active_track.gamma_multiply(0.5)
+        (active_track.gamma_multiply(0.5), false)
     };
     let thumb = toggle_thumb_color(track, on, enabled);
     ui.painter().rect_filled(track_rect, 7.0, track);
+    gel::paint_lit(ui.painter(), track_rect, 7.0, track, lit);
+    metal::paint_lamp(ui.painter(), track_rect, 7.0, lit);
     if !enabled && !on {
         ui.painter().rect_stroke(
             track_rect,

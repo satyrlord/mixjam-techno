@@ -357,19 +357,23 @@ fn vintage_metal_chassis_and_dials_paint_in_code() {
             );
         });
     });
+    // The plates share the pedals' finish, made in code, and draw its grain
+    // tile; nothing else is a bitmap.
+    let grain = super::super::master::grain_texture(&ctx);
     assert!(
         ctx.tex_manager()
             .read()
             .allocated()
-            .all(|(id, _)| *id == egui::TextureId::default()),
-        "Vintage chassis and knobs must paint in code with zero bitmap textures."
+            .all(|(id, meta)| *id == egui::TextureId::default() || meta.name.starts_with("pedal-")),
+        "Vintage chassis and knobs must paint in code; only the grain tile is a texture."
     );
     assert!(
         output.shapes.iter().all(|shape| !matches!(
             &shape.shape,
-            egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default()
+            egui::Shape::Mesh(mesh)
+                if mesh.texture_id != egui::TextureId::default() && mesh.texture_id != grain
         )),
-        "Vintage chassis and knobs must not draw non-default texture meshes."
+        "Vintage chassis and knobs must not draw texture meshes beyond the grain tile."
     );
     assert!(
         output.shapes.iter().any(|shape| matches!(
@@ -488,6 +492,35 @@ const DIAL_SIZES: [DialSize; 8] = [
     DialSize::Medium(28.0),
     DialSize::Small(16.0),
 ];
+
+#[test]
+fn the_gel_scale_keeps_the_tick_count_and_lights_up_to_the_value() {
+    use super::super::material::gel::{SCALE_MARKS, segments};
+    // The scale that the Aero segments replace had 19 ticks.
+    assert_eq!(SCALE_MARKS, 19);
+    let center = Pos2::new(50.0, 50.0);
+    for size in DIAL_SIZES {
+        let radius = size.radius();
+        let lit = |fraction: f32| {
+            segments(center, radius, fraction)
+                .iter()
+                .filter(|segment| segment.lit)
+                .count()
+        };
+        let scale = segments(center, radius, 0.5);
+        assert_eq!(scale.len(), SCALE_MARKS, "{size:?}");
+        for segment in &scale {
+            let inner = (segment.inner - center).length();
+            let length = (segment.outer - segment.inner).length();
+            assert!((inner - radius - 2.0).abs() < 1e-3, "{size:?}");
+            assert!((length - 4.0).abs() < 1e-3, "{size:?}");
+        }
+        assert_eq!(lit(0.0), 0, "{size:?} at zero");
+        assert_eq!(lit(1.0), SCALE_MARKS, "{size:?} at one");
+        let counts: Vec<usize> = (0..=100).map(|step| lit(step as f32 / 100.0)).collect();
+        assert!(counts.windows(2).all(|pair| pair[0] <= pair[1]), "{size:?}");
+    }
+}
 
 fn run_rotary_frame(
     ctx: &egui::Context,

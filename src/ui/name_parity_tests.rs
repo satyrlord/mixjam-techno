@@ -56,6 +56,62 @@ const RENAMED: &[(&str, &str)] = &[
         "label\tListen before saving. Save sound adds a new WAV to Effect.",
         "label\tListen before saving.",
     ),
+    // Time Stretcher: Original BPM is a detected value with a field, not a knob.
+    ("slider\tOriginal BPM knob", "number\tOriginal BPM"),
+    (
+        "label\tClick it to type. Drag the knob, turn the wheel, or press an arrow; Shift drags \
+         finely.",
+        "label\tThe detected tempo. Change it only if the detection is wrong: click it to type, \
+         drag it, or use + and −; with Shift, 10 BPM.",
+    ),
+    (
+        "label\tDouble-click Original for the source tempo, or Target for 140 BPM.",
+        "label\tUse detected restores Original BPM. Double-click Target for 140 BPM.",
+    ),
+    (
+        "label\tA lower target makes the sound longer; a higher target makes it shorter.",
+        "label\tA lower target makes the sound longer; a higher target makes it shorter. The \
+         readout under Target BPM shows the speed and the change in length.",
+    ),
+    // Sample editor: a waveform trim editor, with the range in seconds.
+    ("number\tStart frame", "number\tStart time"),
+    ("number\tEnd frame", "number\tEnd time"),
+    (
+        "button\tIncrease Start frame",
+        "button\tIncrease Start time",
+    ),
+    (
+        "button\tDecrease Start frame",
+        "button\tDecrease Start time",
+    ),
+    ("button\tIncrease End frame", "button\tIncrease End time"),
+    ("button\tDecrease End frame", "button\tDecrease End time"),
+    ("label\tFrame step", "label\tTime step"),
+    (
+        "label\t+ and − change one frame; with Shift, 100",
+        "label\t+ and − change 1 ms; with Shift, 10 ms",
+    ),
+    (
+        "label\tSelect a palette sound or a clip, then open Sample editor. Listen edit previews \
+         the result. Save edited sound writes a new WAV, adds it to Wave, and leaves the source \
+         unchanged.",
+        "label\tPick a sound in the list at the top, or select a palette sound or a clip. Listen \
+         previews the edit. Save edited sound writes a new WAV, adds it to Wave, and leaves the \
+         source unchanged.",
+    ),
+    (
+        "label\tStart frame is the first frame that is kept, counted from zero. End frame is the \
+         first frame that is left out; set it to the frame count to keep the last frame. A frame \
+         is one sample of audio.",
+        "label\tStart time and End time set the range in seconds. The frame under each is exact: \
+         Start is the first frame that is kept, and End is the first frame that is left out.",
+    ),
+    (
+        "label\tThe status line shows the selected frames and the length after pitch, or why \
+         editing is unavailable. A missing sound plays silence; resolve it in Import details.",
+        "label\tThe status line shows the length after pitch, or why editing is unavailable. A \
+         missing sound plays silence; resolve it in Import details.",
+    ),
     // Options describes the current Studio surfaces.
     (
         "label\tStudio is plain and flat, Aero is colorful plastic, and Vintage is worn painted \

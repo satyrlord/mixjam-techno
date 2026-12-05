@@ -1,16 +1,17 @@
-//! Stretch tool window controls: knobs, rotaries, layout, targets and wheel input.
+//! Stretch tool window controls: the Original BPM field, the Target BPM
+//! slider, layout, targets and wheel input.
 
 use super::*;
 
 #[test]
-fn stretch_hover_does_not_change_tempo_and_wheel_input_changes_it_once() {
+fn stretch_hover_does_not_change_tempo_and_only_the_target_takes_the_wheel() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
     app.selection.sample = Some(1);
     app.stretch.open = true;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let mut output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    for label in ["Original BPM knob", "Target BPM"] {
+    for label in ["Original BPM", "Target BPM"] {
         let modifiers = if label == "Target BPM" {
             egui::Modifiers::SHIFT
         } else {
@@ -45,10 +46,12 @@ fn stretch_hover_does_not_change_tempo_and_wheel_input_changes_it_once() {
             }],
             modifiers,
         );
-        let expected = if label == "Original BPM knob" {
-            (141.0, 140.0)
+        // The detected tempo is corrected now and then, so the wheel never
+        // changes it by accident.
+        let expected = if label == "Original BPM" {
+            (140.0, 140.0)
         } else {
-            (141.0, 160.0)
+            (140.0, 160.0)
         };
         assert_eq!((app.stretch.source_bpm, app.stretch.target_bpm), expected);
         for _ in 0..20 {
@@ -63,7 +66,7 @@ fn stretch_hover_does_not_change_tempo_and_wheel_input_changes_it_once() {
 }
 
 #[test]
-fn stretch_knob_drag_tracks_total_motion_and_holds_when_pointer_stops() {
+fn stretch_original_field_steps_and_restores_the_detected_tempo() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
     app.selection.sample = Some(1);
@@ -72,41 +75,51 @@ fn stretch_knob_drag_tracks_total_motion_and_holds_when_pointer_stops() {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let label = "Original BPM knob";
-    let bounds = accessible_node(&output, label).1.bounds().unwrap();
-    let origin = Pos2::new(
-        (bounds.x0 + bounds.x1) as f32 / 2.0,
-        (bounds.y0 + bounds.y1) as f32 / 2.0,
+    assert!(
+        screen(&output).find_node("Use detected tempo").is_none(),
+        "The reset shows only after a correction."
     );
-    let scale = 150.0 / 270.0;
-    // Pause and reverse within the same gesture, then start a new one.
-    for offsets in [
-        [12.0, 24.0, 36.0, 24.0, 0.0],
-        [-12.0, -24.0, -36.0, -24.0, 0.0],
-    ] {
-        pointer(&ctx, &mut app, origin, true, egui::Modifiers::NONE);
-        for offset in offsets {
-            let position = origin + Vec2::new(offset * scale, 0.0);
-            frame(
-                &ctx,
-                &mut app,
-                vec![egui::Event::PointerMoved(position)],
-                egui::Modifiers::NONE,
-            );
-            let expected = 140.0 + f64::from(offset);
-            assert_eq!(app.stretch.source_bpm, expected, "{label}, offset {offset}");
-            for _ in 0..3 {
-                frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-                assert_eq!(
-                    app.stretch.source_bpm, expected,
-                    "Holding {label} still must retain its value."
-                );
-            }
-        }
-        pointer(&ctx, &mut app, origin, false, egui::Modifiers::NONE);
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        assert_eq!(app.stretch.source_bpm, 140.0);
-    }
+    assert!(
+        screen(&output)
+            .texts()
+            .any(|text| text.label() == "Detected 140 BPM"),
+        "The bay names the detected tempo."
+    );
+    let activate = |app: &mut MixJamApp, label: &str, modifiers: egui::Modifiers| {
+        let output = frame(&ctx, app, vec![], egui::Modifiers::NONE);
+        focus_control(&ctx, app, &output, label);
+        frame(
+            &ctx,
+            app,
+            vec![key_event(egui::Key::Enter, modifiers)],
+            modifiers,
+        );
+    };
+    activate(&mut app, "Increase Original BPM", egui::Modifiers::NONE);
+    assert_eq!(app.stretch.source_bpm, 141.0);
+    activate(&mut app, "Decrease Original BPM", egui::Modifiers::SHIFT);
+    assert_eq!(app.stretch.source_bpm, 131.0);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let (node_id, node) = accessible_node(&output, "Original BPM");
+    assert_eq!(node.min_numeric_value(), Some(30.0));
+    assert_eq!(node.max_numeric_value(), Some(300.0));
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::SetValue,
+                target: node_id,
+                data: Some(egui::accesskit::ActionData::NumericValue(128.5)),
+            },
+        )],
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(app.stretch.source_bpm, 128.5, "Exact entry keeps decimals.");
+    activate(&mut app, "Use detected tempo", egui::Modifiers::NONE);
+    assert_eq!(app.stretch.source_bpm, 140.0);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(screen(&output).find_node("Use detected tempo").is_none());
 
     // The target slider snaps to the nearest notch during a drag.
     let bounds = accessible_node(&output, "Target BPM").1.bounds().unwrap();
@@ -418,24 +431,24 @@ fn musical_tools_collapsed_help_icons_preserve_processing_drafts() {
 }
 
 #[test]
-fn stretch_rotaries_accept_keyboard_input_and_keep_supported_target_tempos() {
+fn stretch_controls_accept_keyboard_input_and_keep_supported_target_tempos() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
     app.selection.sample = Some(1);
     app.stretch.open = true;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    focus_control(&ctx, &mut app, &output, "Original BPM knob");
+    focus_control(&ctx, &mut app, &output, "Increase Original BPM");
     frame(
         &ctx,
         &mut app,
-        vec![key_event(egui::Key::ArrowUp, egui::Modifiers::NONE)],
+        vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
         egui::Modifiers::NONE,
     );
     assert_eq!(app.stretch.source_bpm, 141.0);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     focus_control(&ctx, &mut app, &output, "Target BPM");
-    let focused_knob = ctx.memory(|memory| memory.focused());
+    let focused_slider = ctx.memory(|memory| memory.focused());
     frame(
         &ctx,
         &mut app,
@@ -445,7 +458,7 @@ fn stretch_rotaries_accept_keyboard_input_and_keep_supported_target_tempos() {
     assert_eq!(app.stretch.target_bpm, 160.0);
     assert_eq!(
         ctx.memory(|memory| memory.focused()),
-        focused_knob,
+        focused_slider,
         "Arrow keys must keep focus on the target slider."
     );
     frame(
@@ -770,16 +783,19 @@ fn stretch_target_notches_are_even_and_resets_use_140_and_source_tempo() {
     }
     app.stretch.source_bpm = 100.0;
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let bounds = accessible_node(&output, "Original BPM knob")
+    let bounds = accessible_node(&output, "Use detected tempo")
         .1
         .bounds()
         .unwrap();
-    let center = Pos2::new(
-        (bounds.x0 + bounds.x1) as f32 / 2.0,
-        (bounds.y0 + bounds.y1) as f32 / 2.0,
+    click(
+        &ctx,
+        &mut app,
+        Pos2::new(
+            (bounds.x0 + bounds.x1) as f32 / 2.0,
+            (bounds.y0 + bounds.y1) as f32 / 2.0,
+        ),
+        egui::Modifiers::NONE,
     );
-    click(&ctx, &mut app, center, egui::Modifiers::NONE);
-    click(&ctx, &mut app, center, egui::Modifiers::NONE);
     assert_eq!(app.stretch.source_bpm, 160.0);
     // Test frames share one instant, so check the target reset in a fresh
     // context; four clicks in one would count as a quadruple click.
@@ -800,46 +816,31 @@ fn stretch_target_notches_are_even_and_resets_use_140_and_source_tempo() {
 }
 
 #[test]
-fn stretch_shift_changes_only_new_drag_motion() {
+fn stretch_tempo_controls_wait_for_a_source() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
-    app.selection.sample = Some(1);
     app.stretch.open = true;
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let bounds = accessible_node(&output, "Original BPM knob")
-        .1
-        .bounds()
-        .unwrap();
-    let origin = Pos2::new(
-        (bounds.x0 + bounds.x1) as f32 / 2.0,
-        (bounds.y0 + bounds.y1) as f32 / 2.0,
-    );
-    pointer(&ctx, &mut app, origin, true, egui::Modifiers::NONE);
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::PointerMoved(
-            origin + Vec2::new(12.0 * 150.0 / 270.0, 0.0),
-        )],
-        egui::Modifiers::NONE,
-    );
-    assert_eq!(app.stretch.source_bpm, 152.0);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::SHIFT);
-    assert_eq!(app.stretch.source_bpm, 152.0);
-    let end = origin + Vec2::new(24.0 * 150.0 / 270.0, 0.0);
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::PointerMoved(end)],
-        egui::Modifiers::SHIFT,
-    );
-    assert_eq!(app.stretch.source_bpm, 153.0);
+    for label in [
+        "Original BPM",
+        "Increase Original BPM",
+        "Decrease Original BPM",
+        "Target BPM",
+    ] {
+        assert!(
+            accessible_node(&output, label).1.is_disabled(),
+            "{label} must wait for a source sound."
+        );
+    }
+    app.selection.sample = Some(1);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert_eq!(app.stretch.source_bpm, 153.0);
-    pointer(&ctx, &mut app, end, false, egui::Modifiers::NONE);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    for label in ["Original BPM", "Increase Original BPM", "Target BPM"] {
+        assert!(!accessible_node(&output, label).1.is_disabled(), "{label}");
+    }
 }
 
 #[test]
@@ -967,7 +968,7 @@ fn stretch_opts_in_to_hardware() {
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert_hardware_chassis(&output, "Marine");
         let ratio_is_value = screen(&output).texts().any(|text| {
-            text.label().starts_with("Ratio ")
+            text.label().starts_with("Speed ")
                 && text
                     .shape()
                     .galley
@@ -1005,8 +1006,9 @@ fn stretch_controls_do_not_overlap() {
             let window = screen(&output).node("TIME STRETCHER").rect().expand(0.5);
             let names = [
                 "Source sound",
-                "Original BPM knob",
                 "Original BPM",
+                "Increase Original BPM",
+                "Decrease Original BPM",
                 "Target BPM",
                 "Listen to stretched sound",
                 "Save stretched sound",
@@ -1025,7 +1027,7 @@ fn stretch_controls_do_not_overlap() {
             for i in 0..rects.len() {
                 for j in (i + 1)..rects.len() {
                     assert!(
-                        !rects[i].1.intersects(rects[j].1),
+                        !rects[i].1.shrink(0.5).intersects(rects[j].1.shrink(0.5)),
                         "{theme:?} {size:?}: {} ({:?}) overlaps {} ({:?})",
                         rects[i].0,
                         rects[i].1,

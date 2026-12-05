@@ -409,15 +409,20 @@ pub(super) const WORKSPACE: &[Block] = &[
 pub(super) const STRETCH: &[Block] = &[
     Facts(&[
         "Original BPM describes the recording. Target BPM sets the result to 120, 125, 130, 135, 140, 160, or 180 BPM.",
-        "A lower target makes the sound longer; a higher target makes it shorter.",
+        "A lower target makes the sound longer; a higher target makes it shorter. The readout under Target BPM shows the speed and the change in length.",
         "Pitch preservation is approximate and can change transients or add audible artifacts. Listen before saving.",
     ]),
     Heading("Controls"),
     Keys(&[
         (
+            "Source sound",
+            &[],
+            "Pick a sound in the list at the top; type to search it.",
+        ),
+        (
             "Original BPM",
             &[],
-            "Click it to type. Drag the knob, turn the wheel, or press an arrow; Shift drags finely.",
+            "The detected tempo. Change it only if the detection is wrong: click it to type, drag it, or use + and −; with Shift, 10 BPM.",
         ),
         (
             "Target BPM",
@@ -427,7 +432,7 @@ pub(super) const STRETCH: &[Block] = &[
         (
             "Reset",
             &[],
-            "Double-click Original for the source tempo, or Target for 140 BPM.",
+            "Use detected restores Original BPM. Double-click Target for 140 BPM.",
         ),
     ]),
     Facts(&[
@@ -554,8 +559,9 @@ pub(super) const STEP_SYNTH: &[Block] = &[
 
 pub(super) const SAMPLE_EDITOR: &[Block] = &[
     Facts(&[
-        "Select a palette sound or a clip, then open Sample editor. Listen edit previews the result. Save edited sound writes a new WAV, adds it to Wave, and leaves the source unchanged.",
-        "Start frame is the first frame that is kept, counted from zero. End frame is the first frame that is left out; set it to the frame count to keep the last frame. A frame is one sample of audio.",
+        "Pick a sound in the list at the top, or select a palette sound or a clip. Listen previews the edit. Save edited sound writes a new WAV, adds it to Wave, and leaves the source unchanged.",
+        "The waveform shows the whole sound. Drag a handle to move the start or the end of the range, or drag anywhere else to select a new range.",
+        "Start time and End time set the range in seconds. The frame under each is exact: Start is the first frame that is kept, and End is the first frame that is left out.",
         "Pitch runs from -24 to +24 semitones and changes speed and length together: +12 is an octave up and half as long, -12 an octave down and twice as long.",
     ]),
     Heading("Controls"),
@@ -566,9 +572,9 @@ pub(super) const SAMPLE_EDITOR: &[Block] = &[
             "after you click a value and type",
         ),
         (
-            "Frame step",
+            "Time step",
             &["Shift"],
-            "+ and − change one frame; with Shift, 100",
+            "+ and − change 1 ms; with Shift, 10 ms",
         ),
         (
             "Pitch step",
@@ -577,7 +583,7 @@ pub(super) const SAMPLE_EDITOR: &[Block] = &[
         ),
     ]),
     Facts(&[
-        "The status line shows the selected frames and the length after pitch, or why editing is unavailable. A missing sound plays silence; resolve it in Import details.",
+        "The status line shows the length after pitch, or why editing is unavailable. A missing sound plays silence; resolve it in Import details.",
         "The upper-left triangle collapses the tool and keeps the edit. Esc closes the tool after a value being typed or a window above it has handled the key.",
     ]),
 ];

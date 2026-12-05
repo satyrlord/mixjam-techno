@@ -52,6 +52,8 @@ mod lanes;
 mod libraries;
 #[path = "ui/master.rs"]
 mod master;
+#[path = "ui/material.rs"]
+mod material;
 #[path = "ui/mixer.rs"]
 mod mixer;
 #[path = "ui/modals.rs"]
@@ -76,12 +78,16 @@ mod sample_editor;
 mod selection;
 #[path = "ui/sounds.rs"]
 mod sounds;
+#[path = "ui/source_picker.rs"]
+mod source_picker;
 #[path = "ui/step_synth.rs"]
 mod step_synth;
 #[path = "ui/stretch.rs"]
 mod stretch;
 #[path = "ui/theme.rs"]
 mod theme;
+#[path = "ui/tool_fields.rs"]
+mod tool_fields;
 #[path = "ui/tools.rs"]
 mod tools;
 use tools::*;

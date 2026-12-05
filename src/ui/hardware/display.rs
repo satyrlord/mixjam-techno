@@ -127,7 +127,7 @@ fn paint_glass(painter: &egui::Painter, rect: Rect, radius: f32) {
 }
 
 /// How much of the glass tint covers `point`.
-pub(super) fn glass_share(rect: Rect, point: Pos2) -> f32 {
+pub(in super::super) fn glass_share(rect: Rect, point: Pos2) -> f32 {
     let (width, height) = (rect.width(), rect.height());
     let (x, y) = (point.x - rect.left(), point.y - rect.top());
     let slant = x + 0.9 * y;

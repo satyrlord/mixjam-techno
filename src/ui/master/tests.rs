@@ -94,7 +94,13 @@ fn deep_edit_ink_and_scopes_stay_legible_on_every_pedal() {
                 }
             }
             let (bg, trace) = controls::instrument::scope_colors(motif.scope_accent());
-            let ratio = controls::contrast(bg, trace);
+            // Vintage lays smoked glass over the scope.
+            let glass = if theme == theme::Theme::Vintage {
+                super::super::material::metal::under_glass(bg)
+            } else {
+                bg
+            };
+            let ratio = controls::contrast(bg, trace).min(controls::contrast(glass, trace));
             assert!(
                 ratio >= 5.0,
                 "Deep Edit {} ({label}) {} scope trace gives {ratio:.2}:1",

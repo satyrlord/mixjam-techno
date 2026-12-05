@@ -65,11 +65,24 @@ surfaces, because they have small text under a category tint. The test
 `text_on_painted_surfaces_keeps_its_contrast` checks text against the lightest
 and darkest points that each material paints. Radii are 1.6 times the shared
 values, up to 14 points. Knobs are colored molded caps (accent by default, or
-per-pedal cap styles), with tick marks. Faders have a 24 by 24-point molded cap.
-Inset bays are luminous navy displays. Clips are rounded bubbles, with a maximum
-radius of 8 points, so that their names clear the curve. Tests verify that ink
-on every lit and off pedal and FX face keeps at least 5:1 contrast across the
-plastic shading.
+per-pedal cap styles). Faders have a 24 by 24-point molded cap. Inset bays
+are luminous navy displays. Clips are rounded bubbles, with a maximum radius of
+8 points, so that their names clear the curve. Tests verify that ink on every
+lit and off pedal and FX face keeps at least 5:1 contrast across the plastic
+shading.
+
+Aero shows light through water. Code in `src/ui/material/` paints these
+details:
+
+- Tool chassis and rails show faint caustics in their lower half: a net of
+  thin, wavy lines of light. Fine vertical ribs cross them. Pedal and FX
+  shells, bays, and buttons do not show them.
+- A lit key is a drop of gel that glows from its lower half. A lit key
+  without a label also has a halo.
+- A dial shows a scale of 19 segments. The segments up to the value glow in
+  the accent. The other segments keep the 1-point weight of a tick.
+
+The contrast tests set the strength of each detail.
 
 **Vintage.** Vintage pairs dark rack cabinets (`#0b0d0c`) with these hardware
 details:
@@ -81,9 +94,27 @@ details:
 - fluted phenolic skirts with spun aluminum or scoped anodized/chrome caps.
 
 Pedals layer custom hardware artwork under a 3D bevel, grain, sheen, and
-scratch pass. Dense working areas (the arrangement, the Sounds panel, and value
-wells) stay clean. Mixer strips keep their fine-grained ivory. The VU face uses
+scratch pass. Mixer strips keep their fine-grained ivory. The VU face uses
 warm cream. The position readout and indicators use modular orange-amber.
+
+Vintage shows worn hardware. Code in `src/ui/material/` paints these details:
+
+- Tool plates are brushed metal: the grain of the pedals, a sheen from the
+  lamp that only makes the plate darker, and a faint pool of lamp light at
+  the upper left.
+- Each knob has its own skirt shade, a cap that is a little warmer or cooler,
+  and two worn patches on its rim. The knob's id sets them, so a knob does
+  not change between frames.
+- Value windows and scopes have smoked glass: a faint white band and a shadow
+  under the bezel.
+- A lit key or switch glows through its rubber in the lamp color, with a soft
+  glow on the plate around it.
+- A tool plate has light wear: one or two small chips near its corners, which
+  show the bare metal, and faint dust along its lower edge.
+
+Wear stays clear of print and controls. The arrangement, the Sounds panel,
+and the value wells have no wear. The contrast tests set the strength of each
+detail.
 
 **Category colors** for sounds and **section colors** are the same in every
 theme. States keep their cues that are not color (outlines, bars, names, and

@@ -1,6 +1,7 @@
 //! The pedal and rack-unit enclosures: unified 3-theme hardware shells
 //! (Studio flat enamel, Aero molded plastic, Vintage 3D brushed metal) wrapping
 //! bespoke per-unit artwork from `master/motifs.rs`.
+use super::super::material::light::{Tile, light_texel, overlay, paint_tile};
 use super::*;
 
 const MASTER_MOTIFS: [(PedalKind, MotifSpec); 13] = [
@@ -482,17 +483,13 @@ fn paint_deep_metal_bay(
     if art.active {
         let finish = finish(ui.ctx());
         let pixels = ui.ctx().pixels_per_point();
-        let start = Pos2::new(
-            ((art.seed * 97 % 512) as f32) / GRAIN[0] as f32,
-            ((art.seed * 61 % 256) as f32) / GRAIN[1] as f32,
-        );
-        let span = Pos2::new(
-            start.x + plate.width() * pixels / GRAIN[0] as f32,
-            start.y + plate.height() * pixels / GRAIN[1] as f32,
-        );
-        let mut grain = egui::Mesh::with_texture(finish.grain.id());
-        grain.add_rect_with_uv(plate, Rect::from_min_max(start, span), Color32::WHITE);
-        painter.add(grain);
+        // Each bay starts the grain at its own seeded texel.
+        let start = Vec2::new((art.seed * 97 % 512) as f32, (art.seed * 61 % 256) as f32);
+        let tile = Tile {
+            shift: start - plate.min.to_vec2() * pixels,
+            ..Tile::fixed(finish.grain.id(), GRAIN)
+        };
+        paint_tile(painter, plate, 0.0, tile);
     }
     painter.rect_stroke(
         plate,
@@ -618,11 +615,11 @@ const TO_LIGHT: Vec2 = Vec2::new(
 
 /// How far the metal finish darkens the enamel at most: the grain's deepest
 /// streak and the sheen's darker reflection. Ink keeps its contrast there.
-pub(super) const GRAIN_DIP: f32 = 0.05;
+pub(in super::super) const GRAIN_DIP: f32 = 0.05;
 pub(super) const SHEEN_DIP: f32 = 0.08;
 /// The grain's typical depth, and the size of its tile in screen pixels.
 const GRAIN_DEPTH: f32 = 0.02;
-pub(super) const GRAIN: [usize; 2] = [512, 256];
+pub(in super::super) const GRAIN: [usize; 2] = [512, 256];
 /// How far the sheen leans from upright, as a share of the pedal's height.
 const SHEEN_LEAN: f32 = 0.2;
 const ALUMINIUM: Color32 = Color32::from_rgb(236, 238, 240);
@@ -650,15 +647,9 @@ fn finish(ctx: &egui::Context) -> Arc<Finish> {
     finish
 }
 
-/// A texel that lightens what lies under it by a positive amount, adding
-/// light, or darkens it by a negative one.
-fn light_texel(amount: f32) -> Color32 {
-    let level = (amount.abs().min(1.0) * 255.0).round() as u8;
-    if amount > 0.0 {
-        Color32::from_rgba_premultiplied(level, level, level, 0)
-    } else {
-        Color32::from_rgba_premultiplied(0, 0, 0, level)
-    }
+/// The pedals' brushed grain tile, which Vintage's plates share.
+pub(in super::super) fn grain_texture(ctx: &egui::Context) -> egui::TextureId {
+    finish(ctx).grain.id()
 }
 
 /// Brushed aluminium: fine streaks along the rows, each row a little lighter
@@ -688,7 +679,7 @@ pub(super) fn grain_image() -> egui::ColorImage {
 /// The sheen across a pedal from its left edge to its right. Brushed metal
 /// stretches a highlight across its grain: a bright streak toward the light,
 /// a darker reflection, then a fainter streak.
-pub(super) fn sheen(across: f32) -> f32 {
+pub(in super::super) fn sheen(across: f32) -> f32 {
     let bump = |centre: f32, width: f32| (-((across - centre) / width).powi(2)).exp();
     0.09 * bump(0.24, 0.16) + 0.13 * bump(0.24, 0.05) + 0.06 * bump(0.74, 0.07)
         - SHEEN_DIP * bump(0.5, 0.14)
@@ -700,22 +691,6 @@ fn sheen_image() -> egui::ColorImage {
         .map(|texel| light_texel(sheen((texel as f32 + 0.5) / TEXELS as f32)))
         .collect();
     egui::ColorImage::new([TEXELS, 1], pixels)
-}
-
-/// The face's mesh again, painted with a texture laid across it.
-fn overlay(face: &egui::Mesh, texture: egui::TextureId, uv: impl Fn(Pos2) -> Pos2) -> egui::Mesh {
-    let mut mesh = egui::Mesh::with_texture(texture);
-    mesh.indices.clone_from(&face.indices);
-    mesh.vertices = face
-        .vertices
-        .iter()
-        .map(|vertex| egui::epaint::Vertex {
-            pos: vertex.pos,
-            uv: uv(vertex.pos),
-            color: Color32::WHITE,
-        })
-        .collect();
-    mesh
 }
 
 /// Hairline scratches through the anodising, where the bare aluminium shows.

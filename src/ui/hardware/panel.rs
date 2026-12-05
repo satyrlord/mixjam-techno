@@ -380,7 +380,7 @@ fn paint_body(painter: &egui::Painter, rect: Rect, radius: f32) {
 }
 
 /// How much the lamp's pool lightens the panel at `point`, in levels.
-pub(super) fn pool(rect: Rect, point: Pos2) -> f32 {
+pub(in super::super) fn pool(rect: Rect, point: Pos2) -> f32 {
     let x = (point.x - rect.left() - rect.width() * 0.16) / (rect.width() * 0.62);
     let y = (point.y - rect.top() + rect.height() * 0.06) / (rect.height() * 0.75);
     f32::from(HARDWARE_PANEL_POOL) * (-(x * x + y * y)).exp()
@@ -397,7 +397,7 @@ fn paint_pool(painter: &egui::Painter, rect: Rect, radius: f32) {
 
 /// A mesh over the rounded outline at the heights of `rows`, with `columns`
 /// even steps across each row, colored by position.
-pub(super) fn rounded_mesh(
+pub(in super::super) fn rounded_mesh(
     rect: Rect,
     radius: f32,
     rows: &[f32],
@@ -424,7 +424,7 @@ pub(super) fn rounded_mesh(
 
 /// The heights of the rows of a rounded-rect mesh: close together where a
 /// corner rounds, and even between.
-pub(super) fn pool_rows(rect: Rect, radius: f32, middle_rows: usize) -> Vec<f32> {
+pub(in super::super) fn pool_rows(rect: Rect, radius: f32, middle_rows: usize) -> Vec<f32> {
     let middle_rows = middle_rows.max(1);
     let arc = (0..CORNER_ROWS)
         .map(|step| radius * (1.0 - (step as f32 / CORNER_ROWS as f32 * FRAC_PI_2).cos()));
@@ -439,7 +439,7 @@ pub(super) fn pool_rows(rect: Rect, radius: f32, middle_rows: usize) -> Vec<f32>
 }
 
 /// The left and right ends of the rounded outline at height `y`.
-pub(super) fn span(rect: Rect, radius: f32, y: f32) -> (f32, f32) {
+pub(in super::super) fn span(rect: Rect, radius: f32, y: f32) -> (f32, f32) {
     let depth = (y - rect.top()).min(rect.bottom() - y);
     let inset = if depth >= radius {
         0.0
@@ -450,7 +450,7 @@ pub(super) fn span(rect: Rect, radius: f32, y: f32) -> (f32, f32) {
 }
 
 /// Two triangles for each column between `row` and the row above it.
-pub(super) fn join_rows(mesh: &mut egui::Mesh, row: u32, columns: u32) {
+pub(in super::super) fn join_rows(mesh: &mut egui::Mesh, row: u32, columns: u32) {
     let width = columns + 1;
     let (above, below) = ((row - 1) * width, row * width);
     for column in 0..columns {

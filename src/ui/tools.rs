@@ -486,23 +486,22 @@ impl MixJamApp {
             .and_then(|id| self.session.library().sample_by_id(id))
             .map(|sample| (u64::from(sample.frame_count), sample.sample_rate));
         let (frames, sample_rate) = metadata.unwrap_or((0, 0));
-        let source = source_id.map(|id| (id, self.session.catalog_revision()));
-        if !dialog::is_collapsed(ctx, "Sample editor")
-            && (self.sample_edit.end == 0 || self.sample_edit.source != source)
-        {
-            self.sample_edit.source = source;
-            self.sample_edit.start = 0;
-            self.sample_edit.end = frames;
-        }
+        self.reset_stale_sample_edit(ctx, source_id, frames);
         let action = sample_editor::show(
             ctx,
             &mut open,
             sample_editor::Source {
                 name: &name,
+                id: source_id,
+                samples: self.session.library().samples,
+                catalog_revision: self.session.catalog_revision(),
                 frames,
                 sample_rate,
                 available: metadata.is_some(),
                 missing: source_id.is_some_and(|id| self.session.missing_sample(id).is_some()),
+                peaks: source_id.map_or(mixjam_techno::application::PeakState::Unavailable, |id| {
+                    self.session.sample_peaks(id)
+                }),
             },
             &mut self.sample_edit.start,
             &mut self.sample_edit.end,
@@ -512,12 +511,26 @@ impl MixJamApp {
         self.sample_edit.open = open;
     }
 
+    /// Reset the trim to the whole source when the open editor shows a new
+    /// source or catalog revision. A collapsed editor keeps its trim.
+    fn reset_stale_sample_edit(&mut self, ctx: &egui::Context, id: Option<u32>, frames: u64) {
+        let source = id.map(|id| (id, self.session.catalog_revision()));
+        if !dialog::is_collapsed(ctx, "Sample editor")
+            && (self.sample_edit.end == 0 || self.sample_edit.source != source)
+        {
+            self.sample_edit.source = source;
+            self.sample_edit.start = 0;
+            self.sample_edit.end = frames;
+        }
+    }
+
     fn handle_sample_edit_action(&mut self, action: sample_editor::Action) {
         match action {
             sample_editor::Action::Listen => match self.edited_pcm() {
                 Ok(pcm) => self.play_pcm(pcm, "Listening to the sample edit."),
                 Err(error) => self.error(error),
             },
+            sample_editor::Action::Select(id) => self.selection.sample = Some(id),
             sample_editor::Action::Save => self.save_sample_edit_sound(),
             sample_editor::Action::Details => self.sample_import.details_open = true,
             sample_editor::Action::Help => self.help.open_tool(help::Topic::SampleEditor),

@@ -6,12 +6,16 @@
   source tempo. If the file belongs to another category, its entry there stays
   available.
 - **Edit** opens Sample editor. Use it to trim a sound and to change its pitch.
-  The range includes the start frame and excludes the end frame. The buttons
-  beside a value change it by one frame or 0.1 semitone. Hold Shift for 100
-  frames or one semitone. To type an exact value, click the value. **Listen
-  edit** plays the draft. **Save edited sound** writes a new WAV file in the
-  Wave category.
-- **Stretch** opens Time Stretcher, which fits a sound to a tempo. **Effects**
+  Pick the sound in the list at the top. On the waveform, drag a handle to
+  move the start or the end, or drag in another location to select a new
+  range. **Start time** and **End time** show the range in seconds, with the
+  exact frame under each. The buttons beside a value change it by 1 ms or 0.1
+  semitone. Hold Shift for 10 ms or one semitone. To type an exact value,
+  click the value. **Listen** plays the draft. **Save edited sound** writes a
+  new WAV file in the Wave category.
+- **Stretch** opens Time Stretcher, which fits a sound to a tempo. **Original
+  BPM** is the detected tempo. Change it only if the detection is wrong;
+  **Use detected** restores it. **Effects**
   opens Effect Studio, which applies six effect bays across eight presets and
   three tail modes (**Trim**, **Wrap**, and **Ring**) to save a new WAV.
 

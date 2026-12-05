@@ -10,6 +10,9 @@ const INNER_W: f32 = 616.0;
 const BAY_W: f32 = 303.0;
 const LEFT_ACCENT: Color32 = Color32::from_rgb(96, 206, 232);
 const RIGHT_ACCENT: Color32 = Color32::from_rgb(238, 168, 72);
+/// The status of a missing source, the same in every tool.
+pub(super) const MISSING: &str =
+    "This sound is missing and plays silence. Open Import details to resolve it.";
 
 /// A tempo held to the Time Stretcher's range.
 pub(super) fn clamp_bpm(bpm: f64) -> f64 {
@@ -85,7 +88,7 @@ fn draw_body(
             bounds.top() + 62.0..=bounds.top() + 202.0,
         );
     }
-    draw_target_bay(ui, bounds, feedback, *original, target);
+    draw_target_bay(ui, bounds, feedback, source.id.is_some(), *original, target);
     let previewed = feedback
         .audition
         .is_some_and(|(id, audition_original, audition_target)| {
@@ -102,193 +105,93 @@ fn draw_body(
 }
 
 fn draw_source_selector(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>) -> Option<u32> {
-    controls::well(ui, rect_in(bounds, PAD_X, 6.0, INNER_W, 40.0));
-    let mut chosen_source = None;
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(rect_in(bounds, 18.0, 11.0, 604.0, 30.0))
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            let selected_color = if theme::hardware() {
-                theme::HARDWARE_VALUE
-            } else {
-                roles().legend
-            };
-            let sounds = egui::ComboBox::from_id_salt("stretch-source")
-                .width(600.0)
-                .truncate()
-                .height(320.0)
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .selected_text(
-                    egui::RichText::new(source.name)
-                        .font(controls::value_font(12.0))
-                        .color(selected_color),
-                )
-                .show_ui(ui, |ui| {
-                    theme::without_hardware(|| {
-                        ui.set_width(580.0);
-                        let query = source_search_query(ui);
-                        let indices = matching_source_indices(ui, source, &query);
-                        let matches: Vec<_> = indices
-                            .iter()
-                            .map(|&index| &source.samples[index])
-                            .collect();
-                        chosen_source = draw_source_rows(ui, &query, &matches, source.id);
-                    });
-                })
-                .response;
-            name_control(sounds, "Source sound").hover_hint(source.name);
+    source_picker::show(
+        ui,
+        rect_in(bounds, PAD_X, 6.0, INNER_W, 40.0),
+        "stretch-source",
+        &source_picker::Picker {
+            name: source.name,
+            id: source.id,
+            samples: source.samples,
+            catalog_revision: source.catalog_revision,
         },
-    );
-    chosen_source
+    )
 }
 
-fn source_search_query(ui: &mut egui::Ui) -> String {
-    let search_id = ui.id().with("source-search");
-    let seen_id = ui.id().with("source-search-seen");
-    let frame = ui.ctx().cumulative_frame_nr();
-    let opened = ui
-        .ctx()
-        .data(|data| data.get_temp::<u64>(seen_id))
-        .is_none_or(|seen| frame > seen + 1);
-    ui.ctx().data_mut(|data| data.insert_temp(seen_id, frame));
-    let mut search = if opened {
-        String::new()
+/// A tempo as the library states it: whole BPM without decimals.
+fn bpm_text(bpm: f64) -> String {
+    if (bpm - bpm.round()).abs() < 0.005 {
+        format!("{bpm:.0}")
     } else {
-        ui.ctx()
-            .data(|data| data.get_temp::<String>(search_id))
-            .unwrap_or_default()
-    };
-    let search_response = ui.add(
-        egui::TextEdit::singleline(&mut search)
-            .hint_text("Find source sound")
-            .desired_width(ui.available_width()),
-    );
-    if opened {
-        search_response.request_focus();
+        format!("{bpm:.2}")
     }
-    name_control(search_response, "Find source sound");
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(search_id, search.clone()));
-    search.trim().to_lowercase()
 }
 
-fn matching_source_indices(ui: &egui::Ui, source: &Source<'_>, query: &str) -> Vec<usize> {
-    let matches_id = ui.id().with("source-matches");
-    let count = source.samples.len();
-    let cached = ui
-        .ctx()
-        .data(|data| data.get_temp::<(String, u64, usize, Vec<usize>)>(matches_id))
-        .filter(|(seen, revision, seen_count, _)| {
-            seen == query && *revision == source.catalog_revision && *seen_count == count
-        });
-    if let Some((_, _, _, indices)) = cached {
-        return indices;
-    }
-    let indices = compute_matching_indices(source.samples, query);
-    ui.ctx().data_mut(|data| {
-        data.insert_temp(
-            matches_id,
-            (
-                query.to_owned(),
-                source.catalog_revision,
-                count,
-                indices.clone(),
-            ),
-        );
-    });
-    indices
-}
-
-fn compute_matching_indices(samples: &[Sample], query: &str) -> Vec<usize> {
-    samples
-        .iter()
-        .enumerate()
-        .filter(|(_, sample)| query.is_empty() || sample.name.to_lowercase().contains(query))
-        .map(|(index, _)| index)
-        .collect()
-}
-
-fn draw_source_rows(
-    ui: &mut egui::Ui,
-    query: &str,
-    matches: &[&Sample],
-    selected: Option<u32>,
-) -> Option<u32> {
-    if matches.is_empty() {
-        ui.label("No matching sounds. Clear the search or enter another name.");
-        return None;
-    }
-    let mut chosen = None;
-    let row_height = ui.spacing().interact_size.y.max(28.0);
-    egui::ScrollArea::vertical()
-        .id_salt(("filtered-sources", query))
-        .max_height(260.0)
-        .show_rows(ui, row_height, matches.len(), |ui, rows| {
-            for index in rows {
-                let sample = matches[index];
-                let (row, _) = ui.allocate_exact_size(
-                    Vec2::new(ui.available_width(), row_height),
-                    Sense::hover(),
-                );
-                let role = if selected == Some(sample.id) {
-                    controls::ButtonRole::Primary
-                } else {
-                    controls::ButtonRole::Secondary
-                };
-                if controls::button_at(
-                    ui,
-                    row,
-                    &format!("source-{}", sample.id),
-                    &sample.name,
-                    role,
-                    true,
-                )
-                .hover_hint(&sample.name)
-                .clicked()
-                {
-                    chosen = Some(sample.id);
-                    ui.close();
-                }
-            }
-        });
-    view::name_scroll_area(ui, ("filtered-sources", query), "Source sounds");
-    chosen
-}
-
+/// The detected tempo of the source, editable for the rare sound whose
+/// detection fails: a value field with steppers, the detected value beside
+/// it, and a reset when the two differ.
 fn draw_original_bay(ui: &mut egui::Ui, bounds: Rect, source: &Source<'_>, original: &mut f64) {
     let bay = rect_in(bounds, PAD_X, 56.0, BAY_W, 152.0);
     controls::instrument::bay(ui, bay, "Original BPM", LEFT_ACCENT, false);
-    let knob_rect = rect_in(bounds, 137.5, 88.0, 52.0, 52.0);
-    let spec = controls::RotarySpec {
-        name: "Original BPM knob",
-        low: *STRETCH_BPM.start(),
-        high: *STRETCH_BPM.end(),
-        reset: source.bpm,
-        step: 1.0,
-        decimals: 0,
-        logarithmic: false,
-        choices: &[],
-        size: controls::DialSize::Large(44.0),
-    };
-    if theme::hardware() {
-        // Lit Color Rule: drop the blue tint in Studio hardware mode.
-        controls::rotary(ui, knob_rect, original, spec);
-    } else {
-        theme::with_knob_style(theme::KnobStyle::Anodized([56, 172, 216]), || {
-            controls::rotary(ui, knob_rect, original, spec);
-        });
-    }
-    controls::well(ui, rect_in(bounds, 105.5, 160.0, 116.0, 30.0));
-    ui.scope(|ui| {
-        controls::value_style(ui);
-        let value = ui.put(
-            rect_in(bounds, 111.5, 162.0, 104.0, 26.0),
-            egui::DragValue::new(original).range(STRETCH_BPM).speed(1.0),
+    let selected = source.id.is_some();
+    ui.add_enabled_ui(selected, |ui| {
+        tool_fields::show(
+            ui,
+            rect_in(bounds, 74.0, 92.0, 180.0, 48.0),
+            original,
+            &tool_fields::Field {
+                name: "Original BPM",
+                step_name: "Original BPM",
+                range: STRETCH_BPM,
+                speed: 0.5,
+                step: 1.0,
+                big_step: 10.0,
+                decimals: if (*original - original.round()).abs() < 0.005 {
+                    0
+                } else {
+                    2
+                },
+                hint: "The tempo the sound was recorded at, detected from the library. Correct \
+                       it only if the detection is wrong: click for exact entry, or drag.",
+                step_hint: "Change one BPM. Hold Shift to change 10 BPM.",
+            },
         );
-        name_control(value, "Original BPM")
-            .hover_hint("Original BPM: drag, or click to enter a value.");
     });
+    if !selected {
+        return;
+    }
+    let hw = theme::hardware();
+    let dim = if hw {
+        theme::HARDWARE_LEGEND_DIM
+    } else {
+        roles().legend.gamma_multiply(0.75)
+    };
+    ui.painter().text(
+        bounds.min + Vec2::new(30.0, 175.0),
+        Align2::LEFT_CENTER,
+        format!("Detected {} BPM", bpm_text(source.bpm)),
+        FontId::proportional(12.0),
+        dim,
+    );
+    if (*original - source.bpm).abs() >= 0.005 {
+        let reset = controls::button_at(
+            ui,
+            rect_in(bounds, 197.0, 162.0, 104.0, 26.0),
+            "use-detected",
+            "Use detected",
+            controls::ButtonRole::Secondary,
+            true,
+        );
+        if name_control(reset, "Use detected tempo")
+            .hover_hint(format!(
+                "Set Original BPM back to the detected {} BPM.",
+                bpm_text(source.bpm)
+            ))
+            .clicked()
+        {
+            *original = clamp_bpm(source.bpm);
+        }
+    }
 }
 
 fn paint_saved_badge(ui: &egui::Ui, bounds: Rect) {
@@ -331,30 +234,40 @@ fn paint_saved_badge(ui: &egui::Ui, bounds: Rect) {
     );
 }
 
+/// The length change of a stretch, in words: "Same length", or how much
+/// longer or shorter the result is.
+fn length_text(original: f64, target: f64) -> String {
+    if (original - target).abs() < 0.05 {
+        return "Same length".to_owned();
+    }
+    let delta = (original / target - 1.0) * 100.0;
+    let word = if delta > 0.0 { "longer" } else { "shorter" };
+    if delta.abs() < 0.5 {
+        format!("<1% {word}")
+    } else {
+        format!("{:.0}% {word}", delta.abs())
+    }
+}
+
 fn paint_ratio_well(ui: &egui::Ui, ratio_well: Rect, original: f64, target: f64) {
-    controls::well(ui, ratio_well);
+    controls::readout(ui, ratio_well);
     let hw = theme::hardware();
-    let mid_x = ratio_well.center().x;
+    let mid_x = ratio_well.center().x.round() + 0.5;
     let divider = if hw {
         theme::HARDWARE_LEGEND_DIM.gamma_multiply(0.35)
     } else {
-        roles().well_edge.gamma_multiply(0.75)
+        roles().legend.gamma_multiply(0.25)
     };
     ui.painter().line_segment(
         [
-            Pos2::new(mid_x, ratio_well.top() + 5.0),
-            Pos2::new(mid_x, ratio_well.bottom() - 5.0),
+            Pos2::new(mid_x, ratio_well.top() + 7.0),
+            Pos2::new(mid_x, ratio_well.bottom() - 7.0),
         ],
         Stroke::new(1.0_f32, divider),
     );
-    let ratio = original / target;
-    let delta_pct = (ratio - 1.0) * 100.0;
+    let speed = target / original;
     let changed = (original - target).abs() >= 0.05;
-    let length_text = if changed {
-        format!("{delta_pct:+.0}% length")
-    } else {
-        "0% length".to_owned()
-    };
+    let length_text = length_text(original, target);
     let base = if hw {
         theme::HARDWARE_VALUE
     } else {
@@ -373,7 +286,7 @@ fn paint_ratio_well(ui: &egui::Ui, ratio_well: Rect, original: f64, target: f64)
             ratio_well.center().y,
         ),
         Align2::CENTER_CENTER,
-        format!("Ratio {ratio:.2}x"),
+        format!("Speed {speed:.2}x"),
         font.clone(),
         base,
     );
@@ -393,6 +306,7 @@ fn draw_target_bay(
     ui: &mut egui::Ui,
     bounds: Rect,
     feedback: &Feedback<'_>,
+    selected: bool,
     original: f64,
     target: &mut f64,
 ) {
@@ -401,18 +315,20 @@ fn draw_target_bay(
     if feedback.saved {
         paint_saved_badge(ui, bounds);
     }
-    name_control(
-        controls::stepped_slider(
-            ui,
-            rect_in(bounds, 345.0, 96.0, 263.0, 40.0),
-            target,
-            &SUPPORTED_BPMS,
+    ui.add_enabled_ui(selected, |ui| {
+        name_control(
+            controls::stepped_slider(
+                ui,
+                rect_in(bounds, 345.0, 96.0, 263.0, 40.0),
+                target,
+                &SUPPORTED_BPMS,
+                "Target BPM",
+                true,
+                Some(140.0),
+            ),
             "Target BPM",
-            true,
-            Some(140.0),
-        ),
-        "Target BPM",
-    );
+        );
+    });
     paint_ratio_well(
         ui,
         rect_in(bounds, 345.0, 160.0, 263.0, 30.0),
@@ -429,10 +345,7 @@ fn status_message(
     previewed: bool,
 ) -> (String, bool) {
     if source.missing {
-        return (
-            "Missing audio. Open Import details to resolve the sound.".to_owned(),
-            false,
-        );
+        return (MISSING.to_owned(), false);
     }
     if let Some(message) = feedback.message {
         return (message.to_owned(), false);

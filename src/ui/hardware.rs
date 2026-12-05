@@ -13,11 +13,11 @@ pub(super) mod key;
 #[path = "hardware/knob.rs"]
 pub(super) mod knob;
 #[path = "hardware/lamp.rs"]
-mod lamp;
+pub(super) mod lamp;
 #[path = "hardware/panel.rs"]
 pub(super) mod panel;
 #[path = "hardware/texture.rs"]
-mod texture;
+pub(super) mod texture;
 
 #[cfg(test)]
 #[path = "hardware/display_tests.rs"]

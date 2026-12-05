@@ -35,8 +35,12 @@ pub(super) use deep_edit::{DEEP_EDIT_TITLE, show_deep_edit};
 pub(super) use dial_row::{DialCell, DialRow, dial_group, dial_row};
 use dials::*;
 pub(super) use dials::{COMPACT_WELL, Dial, Format, compact_dial, decimal, dial, dial_in_readout};
+#[cfg(test)]
+pub(super) use enclosure::GRAIN_DIP;
 use enclosure::*;
-pub(super) use enclosure::{paint_deep_edit_bay, paint_motif_enclosure};
+pub(super) use enclosure::{
+    GRAIN, grain_texture, paint_deep_edit_bay, paint_motif_enclosure, sheen,
+};
 use layout::*;
 pub(super) use layout::{MODULE_HEIGHT, WELL};
 pub(super) use motifs::deep_cell;
@@ -76,3 +80,12 @@ pub(super) fn display_needle(ctx: &egui::Context, id: egui::Id, target: f32, red
 #[cfg(test)]
 #[path = "master/tests.rs"]
 pub(super) mod tests;
+
+/// The knob style of every pedal, for the Vintage knob tests.
+#[cfg(test)]
+pub(super) fn knob_styles() -> Vec<theme::KnobStyle> {
+    PedalKind::ALL
+        .into_iter()
+        .map(|kind| master_motif(kind).knob)
+        .collect()
+}

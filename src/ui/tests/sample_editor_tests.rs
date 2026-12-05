@@ -38,10 +38,14 @@ fn sample_editor_readiness_keeps_actions_visible_and_offers_missing_source_recov
                         &mut open,
                         sample_editor::Source {
                             name: "Source",
+                            id: available.then_some(1),
+                            samples: &[],
+                            catalog_revision: 0,
                             frames,
                             sample_rate: 1000,
                             available,
                             missing,
+                            peaks: mixjam_techno::application::PeakState::Unavailable,
                         },
                         &mut start,
                         &mut end,
@@ -99,12 +103,13 @@ fn sample_editor_readiness_keeps_actions_visible_and_offers_missing_source_recov
         }
         if !ready {
             let reason = if missing {
-                "This sound is missing and plays silence. Open Import details to inspect or \
-                 resolve it."
-            } else if !available || frames == 0 {
-                "Select a nonempty sound or clip before editing."
+                "This sound is missing and plays silence. Open Import details to resolve it."
+            } else if !available {
+                "Select a sound to edit."
+            } else if frames == 0 {
+                "This sound has no audio to edit."
             } else {
-                "End frame must be greater than Start frame and within the source."
+                "End time must be after Start time and within the sound."
             };
             let copies = |output: &egui::FullOutput| {
                 screen(output)
@@ -178,9 +183,10 @@ fn sample_editor_native_fields_slider_and_steppers_edit_only_the_draft() {
         );
     };
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let rate = 44100.0;
     for (label, min, max) in [
-        ("Start frame", 0.0, 75599.0),
-        ("End frame", 1.0, 75600.0),
+        ("Start time", 0.0, 75599.0 / rate),
+        ("End time", 1.0 / rate, 75600.0 / rate),
         ("Pitch value", -24.0, 24.0),
         ("Pitch (semitones)", -24.0, 24.0),
     ] {
@@ -188,20 +194,27 @@ fn sample_editor_native_fields_slider_and_steppers_edit_only_the_draft() {
         assert_eq!(node.min_numeric_value(), Some(min), "{label}");
         assert_eq!(node.max_numeric_value(), Some(max), "{label}");
     }
-    set_value(&mut app, "Start frame", 17.0);
-    set_value(&mut app, "End frame", 19.0);
-    assert_eq!((app.sample_edit.start, app.sample_edit.end), (17, 19));
-    activate(&mut app, "Increase End frame", egui::Modifiers::NONE);
-    assert_eq!(app.sample_edit.end, 20);
-    activate(&mut app, "Decrease Start frame", egui::Modifiers::SHIFT);
+    set_value(&mut app, "Start time", 17.0 / rate);
+    set_value(&mut app, "End time", 19.0 / rate);
+    assert_eq!(
+        (app.sample_edit.start, app.sample_edit.end),
+        (17, 19),
+        "A typed time reaches the exact frame."
+    );
+    activate(&mut app, "Increase End time", egui::Modifiers::NONE);
+    assert_eq!(
+        app.sample_edit.end, 63,
+        "One step is 1 ms: 44.1 frames, rounded."
+    );
+    activate(&mut app, "Decrease Start time", egui::Modifiers::SHIFT);
     assert_eq!(
         app.sample_edit.start, 0,
-        "Shift frame stepping clamps at the source boundary."
+        "Shift time stepping clamps at the source boundary."
     );
-    activate(&mut app, "Increase Start frame", egui::Modifiers::NONE);
-    assert_eq!(app.sample_edit.start, 1);
-    set_value(&mut app, "Start frame", 100000.0);
-    set_value(&mut app, "End frame", 0.0);
+    activate(&mut app, "Increase Start time", egui::Modifiers::NONE);
+    assert_eq!(app.sample_edit.start, 44);
+    set_value(&mut app, "Start time", 100.0);
+    set_value(&mut app, "End time", 0.0);
     assert_eq!((app.sample_edit.start, app.sample_edit.end), (75599, 1));
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     for label in ["Listen edit", "Save edited sound"] {
@@ -210,8 +223,8 @@ fn sample_editor_native_fields_slider_and_steppers_edit_only_the_draft() {
             "A reversed trim must remain editable without allowing audio processing."
         );
     }
-    set_value(&mut app, "Start frame", 0.0);
-    set_value(&mut app, "End frame", 75600.0);
+    set_value(&mut app, "Start time", 0.0);
+    set_value(&mut app, "End time", 75600.0 / rate);
     set_value(&mut app, "Pitch value", 3.5);
     assert_eq!(app.sample_edit.pitch, 3.5);
     activate(&mut app, "Increase Pitch", egui::Modifiers::NONE);
@@ -282,8 +295,8 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
         let footer = screen(&output).node("Sample editor status").rect();
         assert!(window.contains_rect(footer));
         let controls = [
-            "Start frame",
-            "End frame",
+            "Start time",
+            "End time",
             "Pitch (semitones)",
             "Pitch value",
             "Listen edit",
@@ -296,17 +309,17 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
             assert!(window.contains_rect(bounds), "{label} must fit the skin.");
             assert!(!bounds.intersects(footer), "{label} must not touch status.");
         }
-        let start_value = screen(&output).node("Start frame").rect();
-        let end_value = screen(&output).node("End frame").rect();
+        let start_value = screen(&output).node("Start time").rect();
+        let end_value = screen(&output).node("End time").rect();
         assert!(
             (start_value.width() - end_value.width()).abs() < 0.1,
-            "Frame fields must share a width."
+            "Time fields must share a width."
         );
         assert!(
             (start_value.center().y - end_value.center().y).abs() < 0.1,
-            "Frame values must share a baseline."
+            "Time values must share a baseline."
         );
-        for name in ["Start frame", "End frame", "Pitch value"] {
+        for name in ["Start time", "End time", "Pitch value"] {
             let value = accessible_node(&output, name).1.value().unwrap();
             let container = screen(&output).node(name).rect();
             let glyph = screen(&output)
@@ -338,10 +351,10 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
         }
         for label in [
             "SAMPLE EDITOR",
-            "Start frame",
-            "End frame",
+            "Start time",
+            "End time",
             "Pitch (semitones)",
-            "Listen edit",
+            "Listen",
             "Save edited sound",
         ] {
             assert!(
@@ -349,13 +362,16 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
                 "{label} must remain readable inside the panel."
             );
         }
-        for label in ["Listen edit", "Save edited sound"] {
+        for (label, text) in [
+            ("Listen edit", "Listen"),
+            ("Save edited sound", "Save edited sound"),
+        ] {
             assert!(
                 screen(&output)
                     .node(label)
                     .rect()
                     .shrink(2.0)
-                    .contains_rect(effects_text_mesh_bounds(&output, label)),
+                    .contains_rect(effects_text_mesh_bounds(&output, text)),
                 "{label} needs clear space inside its button."
             );
         }
@@ -375,8 +391,9 @@ fn sample_editor_compact_layout_uses_complete_assets_and_preserves_collapsed_edi
         assert_eq!(collapsed.width(), window.width());
         assert!((collapsed.height() - 44.0).abs() < 0.1);
         for label in [
-            "Start frame",
-            "End frame",
+            "Start time",
+            "End time",
+            "Trim waveform",
             "Pitch value",
             "Listen edit",
             "Sample editor status",
@@ -560,6 +577,61 @@ fn sample_editor_trim_uses_stereo_source_frames_and_an_exclusive_end() {
 }
 
 #[test]
+fn sample_editor_trim_keeps_the_handle_grab_when_first_drag_update_is_far_away() {
+    let (context, mut app) = fixture();
+    context.enable_accesskit();
+    app.selection.sample = Some(1);
+    app.sample_edit.open = true;
+    frame(&context, &mut app, vec![], egui::Modifiers::NONE);
+    app.sample_edit.start = 20_000;
+    app.sample_edit.end = 55_000;
+    let output = frame(&context, &mut app, vec![], egui::Modifiers::NONE);
+    let waveform = screen(&output).node("Trim waveform").rect();
+    let plot_left = waveform.left() + 6.0;
+    let plot_width = waveform.width() - 12.0;
+    let position = |frame: u64| {
+        Pos2::new(
+            plot_left + frame as f32 / 75_600.0 * plot_width,
+            waveform.center().y,
+        )
+    };
+    let drag = |app: &mut MixJamApp, origin: Pos2, moved: Pos2| {
+        pointer(&context, app, origin, true, egui::Modifiers::NONE);
+        frame(
+            &context,
+            app,
+            vec![egui::Event::PointerMoved(moved)],
+            egui::Modifiers::NONE,
+        );
+        pointer(&context, app, moved, false, egui::Modifiers::NONE);
+    };
+
+    // The first drag frame is already 30 points past the handle. Capture must
+    // use the press location because `drag_started` waits for movement.
+    drag(&mut app, position(20_000), position(24_000));
+    assert!(app.sample_edit.start > 20_000);
+    assert_eq!(app.sample_edit.end, 55_000, "Moving Start keeps End fixed.");
+
+    app.sample_edit.start = 20_000;
+    app.sample_edit.end = 55_000;
+    frame(&context, &mut app, vec![], egui::Modifiers::NONE);
+    drag(&mut app, position(55_000), position(51_000));
+    assert_eq!(
+        app.sample_edit.start, 20_000,
+        "Moving End keeps Start fixed."
+    );
+    assert!(app.sample_edit.end < 55_000);
+
+    app.sample_edit.start = 20_000;
+    app.sample_edit.end = 55_000;
+    frame(&context, &mut app, vec![], egui::Modifiers::NONE);
+    drag(&mut app, position(34_000), position(38_000));
+    assert!(app.sample_edit.start < app.sample_edit.end);
+    assert!(app.sample_edit.start.abs_diff(34_000) < 100);
+    assert!(app.sample_edit.end.abs_diff(38_000) < 100);
+}
+
+#[test]
 fn sample_editor_resets_its_range_when_a_conflict_replaces_the_same_source_id() {
     let (context, mut app, _dir) = sample_conflicts_fixture("edit-range");
     app.session.confirm_sample_conflicts().unwrap();
@@ -605,10 +677,14 @@ fn sample_editor_pitch_scale_shows_the_engine_pitch_range() {
                     &mut open,
                     sample_editor::Source {
                         name: "Source",
+                        id: Some(1),
+                        samples: &[],
+                        catalog_revision: 0,
                         frames: 32,
                         sample_rate: 1000,
                         available: true,
                         missing: false,
+                        peaks: mixjam_techno::application::PeakState::Pending,
                     },
                     &mut start,
                     &mut end,
@@ -639,7 +715,7 @@ fn sample_editor_opts_in_to_hardware() {
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert_hardware_chassis(&output, "Granite");
         let speed_is_value = screen(&output).texts().any(|text| {
-            text.label() == "1.00x"
+            text.label() == "Speed 1.00x"
                 && text
                     .shape()
                     .galley
@@ -667,12 +743,13 @@ fn sample_editor_controls_do_not_overlap() {
             let window = screen(&output).node("SAMPLE EDITOR").rect().expand(0.5);
             let names = [
                 "Source sound",
-                "Start frame",
-                "Increase Start frame",
-                "Decrease Start frame",
-                "End frame",
-                "Increase End frame",
-                "Decrease End frame",
+                "Trim waveform",
+                "Start time",
+                "Increase Start time",
+                "Decrease Start time",
+                "End time",
+                "Increase End time",
+                "Decrease End time",
                 "Pitch (semitones)",
                 "Pitch value",
                 "Increase Pitch",

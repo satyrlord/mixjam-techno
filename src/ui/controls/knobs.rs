@@ -1,5 +1,6 @@
 //! The rotary knob: its range and stepping, the mouse wheel, and the control
 //! with its pointer, keyboard, and accessibility behavior.
+use super::super::material::gel;
 use super::*;
 
 /// Visual size class of a rotary dial, carrying its face diameter in points.
@@ -239,13 +240,22 @@ fn rotary_paint(ui: &egui::Ui, response: &Response, rect: Rect, radius: f32, fra
     // by turning `dark_mode` off, the scale and focus ring use ink instead.
     let on_light = !ui.visuals().dark_mode;
     // Studio's value arc replaces the printed scale.
-    if roles().material != Material::Flat && radius >= 12.0 {
+    if roles().material == Material::Plastic && radius >= 12.0 {
+        // Aero's scale is gel: it lights up to the value.
+        let unlit = if on_light {
+            roles().ink
+        } else {
+            roles().legend
+        };
+        let scale = gel::segments(center, radius, fraction);
+        gel::paint_scale(ui.painter(), &scale, print_color(ui), unlit);
+    } else if roles().material != Material::Flat && radius >= 12.0 {
         let tick_color = if on_light {
             roles().ink
         } else {
             roles().legend
         };
-        for index in 0..=18 {
+        for index in 0..gel::SCALE_MARKS {
             let vector = Vec2::angled((-225.0 + index as f32 * 15.0).to_radians());
             let tick_len = if index % 3 == 0 { 6.0 } else { 4.0 };
             ui.painter().line_segment(

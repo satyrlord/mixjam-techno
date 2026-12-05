@@ -219,8 +219,12 @@ Each theme gives the studio a distinct material:
 - **Studio** (default) uses a flat graphite workspace, graphite hardware, and
   bright lime accents.
 - **Aero** paints molded plastic shells in Y2K style over deep cobalt and navy.
+  Light comes through water: faint caustics and ribs in the tool chassis,
+  gel keys, and a dial scale that glows up to the value.
 - **Vintage** pairs dark rack cabinets with brushed olive-sage plates, slotted
-  corner screws, amber indicators, and custom 3D stompboxes.
+  corner screws, amber indicators, and custom 3D stompboxes. The hardware is
+  worn: each knob is a little different, displays have smoked glass, lit keys
+  glow through rubber, and tool plates have small chips and faint dust.
 
 Code painters draw every chassis, dial, and unit motif, plus the ivory and
 graphite Vintage Mixer strips. The brand mark and rail masks use PNGs.
@@ -412,7 +416,7 @@ popups. Aero shades raised widgets vertically from +6% at the top to -10% at
 the foot. It adds a soft white gloss (alpha 10/255) and rims controls over
 translucent tool bays. Vintage places brushed olive-sage plates inside dark
 rack cabinets with recessed seams, slotted corner screws, and 3D hardware
-bevels.
+bevels. A sheen from the lamp crosses each plate.
 
 ### Shadow Vocabulary
 
@@ -437,6 +441,12 @@ mark and rail alpha masks. Apply state changes immediately.
 theme. Bevels, highlights, and shadows agree with it. A raised control has a
 contact shadow. Parts of one kind can have small seeded differences in gloss,
 but never dust, fingerprints, or scratches in Studio.
+
+**The Wear Rule.** Only Vintage shows wear. A tool plate can have one or two
+small chips near its corners and faint dust along its lower edge. Wear stays
+in the margin of the plate, clear of print and controls. A seed sets the wear,
+so it does not change between frames. The contrast tests set the strength of
+every material detail in Aero and Vintage.
 
 **The Display Rule.** A scope or a value readout can be a recessed display with
 a bezel and faint glass. The glass must not decrease the contrast of the text
@@ -523,8 +533,9 @@ Most windows resize and scroll, while `Mastering deep edit` and `FX deep edit`
 stay fixed to their content size. Tool bodies include:
 
 - Time Stretcher (`Marine`): `Original BPM` and `Target BPM` bays with a live
-  ratio readout.
-- Sample Editor (`Granite`): `Trim Range` visual bar and `Pitch & Speed` bay.
+  speed and length readout.
+- Sample Editor (`Granite`): a waveform `Trim range` editor and a
+  `Pitch & speed` bay.
 - Effect Studio (`Red`): six accented bays (`bat_toggle` switches on five bays,
   two on `Echo`, and a `key_strip` on `Distortion / output`) with shared rotary
   knobs.

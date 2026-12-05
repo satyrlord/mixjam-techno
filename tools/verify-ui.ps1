@@ -399,18 +399,25 @@ def run_case(theme, size, view):
     return entry
 
 cases = [(t, s, v) for t in themes for s in sizes for v in views]
-with ThreadPoolExecutor(max_workers=jobs) as pool:
-    try:
-        for future in as_completed([pool.submit(run_case, *case) for case in cases]):
-            entry = future.result()
-            report['captures'].append(entry)
-            report['captures'].sort(key=lambda capture: capture['name'])
-            (root / 'captures.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
-            print(f"{'PASS' if entry['passed'] else 'FAIL'} {entry['name']}: {entry['seconds']} s", flush=True)
-    except BaseException:
-        # Do not open the windows of the queued captures after an unexpected error.
-        pool.shutdown(cancel_futures=True)
-        raise
+# A focus capture waits until its window has the keyboard focus. Windows does
+# not give the focus to a window while other capture windows open, so these
+# captures run one at a time after the others.
+FOCUS_VIEWS = {'transport-focus'}
+batches = [([case for case in cases if case[2] not in FOCUS_VIEWS], jobs),
+           ([case for case in cases if case[2] in FOCUS_VIEWS], 1)]
+for batch, workers in batches:
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        try:
+            for future in as_completed([pool.submit(run_case, *case) for case in batch]):
+                entry = future.result()
+                report['captures'].append(entry)
+                report['captures'].sort(key=lambda capture: capture['name'])
+                (root / 'captures.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+                print(f"{'PASS' if entry['passed'] else 'FAIL'} {entry['name']}: {entry['seconds']} s", flush=True)
+        except BaseException:
+            # Do not open the windows of the queued captures after an unexpected error.
+            pool.shutdown(cancel_futures=True)
+            raise
 
 report['passed'] = all(capture['passed'] for capture in report['captures'])
 (root / 'captures.json').write_text(json.dumps(report, indent=2), encoding='utf-8')

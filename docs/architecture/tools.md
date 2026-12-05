@@ -8,11 +8,16 @@ parse of synth-pattern files, the registration of generated audio, the import
 resolution, and the settings files.
 
 `src/ui/sample_editor.rs` owns the body of the Sample Editor and its native
-action responses. It uses the shared shell and controls for the frame fields,
-the pitch slider, the buttons, the header, and the feedback. Numeric format
-does not change the draft. Frame drafts keep unsigned 64-bit values, with an
-inclusive start and an exclusive end. The pitch range of the UI is -24 to +24
-semitones. Display rounding does not change the draft.
+action responses. It uses the shared shell and controls for the source picker
+(`src/ui/source_picker.rs`), the number fields (`src/ui/tool_fields.rs`), the
+pitch slider, the buttons, the header, and the feedback. The waveform trim
+editor in `src/ui/sample_editor/trim.rs` reads the peaks that the session
+gives for the source. Numeric format does not change the draft. The time fields
+show seconds, but the drafts keep unsigned 64-bit frames, with an inclusive
+start and an exclusive end. A typed time goes to the nearest frame. The pitch
+range of the UI is -24 to +24 semitones. Display rounding does not change the
+draft. A pick in the source picker sends `Select`, and `src/ui/tools.rs` makes
+that sound the selected sample.
 
 While the editor is collapsed, selections in the background do not reset the
 trim. When the editor expands, a changed active source ID or catalog revision
@@ -24,7 +29,7 @@ The Session trim and resampling are synchronous. Preview uses PCM playback.
 Save uses the WAV workflow, registers the result in Wave at the source BPM, and
 selects it. The panel and the artwork do no file or audio operations. Missing
 sources and invalid ranges disable the processing, with tooltips that give the
-reasons. The trim bar shows the selected range. The footer shows the output
+reasons. The waveform shows the selected range. The footer shows the output
 duration or the recovery guidance.
 
 ## Time Stretcher

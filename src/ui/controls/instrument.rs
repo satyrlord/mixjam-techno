@@ -1,5 +1,6 @@
 //! 3-theme code-painted instrument kit shared by the FX rack and Deep Edit.
 //! Branches strictly on `Material` (`Flat`, `Plastic`, `Metal`) via `theme::roles()`.
+use super::super::material::metal;
 use super::{HoverHints, Material, buttons::toggle_at_named, roles, theme};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Stroke, Vec2,
@@ -1190,6 +1191,7 @@ pub(in super::super) fn scope_well(
         Stroke::new(1.0_f32, r.well_edge.lerp_to_gamma(accent, 0.25)),
         egui::StrokeKind::Inside,
     );
+    metal::paint_smoked_glass(painter, rect.shrink(1.0), 3.0);
     painter.line_segment(
         [
             Pos2::new(rect.left() + 8.0, rect.top() + 1.5),

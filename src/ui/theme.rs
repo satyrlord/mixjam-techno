@@ -216,7 +216,7 @@ static AERO: Roles = Roles {
     tools: [
         (rgb(24, 70, 140), rgb(255, 196, 84)),
         (rgb(14, 106, 132), rgb(128, 234, 242)),
-        (rgb(62, 84, 116), rgb(196, 218, 242)),
+        (rgb(52, 98, 148), rgb(196, 218, 242)),
         (rgb(170, 56, 50), rgb(255, 184, 164)),
         (rgb(52, 112, 42), rgb(196, 242, 126)),
         (rgb(62, 64, 168), rgb(184, 190, 255)),
@@ -718,21 +718,41 @@ pub(super) fn gradient(
             ((point.y - rect.top()) / rect.height()).clamp(0.0, 1.0),
         )
     };
-    // The fan has a centre and two vertices and three triangles per outline
-    // point, so the mesh never grows while it is filled.
+    let feather = 0.5 / painter.pixels_per_point();
+    painter.add(feathered_fan(rect, radius, feather, |point, edge| {
+        egui::epaint::Vertex {
+            pos: point,
+            uv: egui::epaint::WHITE_UV,
+            color: if edge {
+                Color32::TRANSPARENT
+            } else {
+                shade(point)
+            },
+        }
+    }));
+}
+
+/// A fan over a rounded rectangle whose silhouette fades over `feather`:
+/// a centre, then an inner and an outer vertex for each outline point.
+/// `vertex` makes each one from its position, and from whether it is on the
+/// faded outer edge. The fan has three triangles for each outline point, so
+/// the mesh never grows while it is filled.
+pub(super) fn feathered_fan(
+    rect: Rect,
+    radius: f32,
+    feather: f32,
+    vertex: impl Fn(Pos2, bool) -> egui::epaint::Vertex,
+) -> egui::Mesh {
     let mut mesh = egui::Mesh {
         vertices: Vec::with_capacity(1 + 2 * OUTLINE_POINTS),
         indices: Vec::with_capacity(9 * OUTLINE_POINTS),
         ..Default::default()
     };
-    mesh.colored_vertex(rect.center(), shade(rect.center()));
-    let feather = 0.5 / painter.pixels_per_point();
-    let outline = rounded_outline(rect, radius);
+    mesh.vertices.push(vertex(rect.center(), false));
     let count = OUTLINE_POINTS as u32;
-    for (point, normal) in outline {
-        let inner = point - normal * feather;
-        mesh.colored_vertex(inner, shade(inner));
-        mesh.colored_vertex(point + normal * feather, Color32::TRANSPARENT);
+    for (point, normal) in rounded_outline(rect, radius) {
+        mesh.vertices.push(vertex(point - normal * feather, false));
+        mesh.vertices.push(vertex(point + normal * feather, true));
     }
     for index in 0..count {
         let next = (index + 1) % count;
@@ -742,7 +762,7 @@ pub(super) fn gradient(
         mesh.add_triangle(inner, outer, next_outer);
         mesh.add_triangle(inner, next_outer, next_inner);
     }
-    painter.add(mesh);
+    mesh
 }
 
 /// How far molded plastic lightens toward its top and darkens toward its foot.
@@ -1024,7 +1044,10 @@ pub(super) fn dial(painter: &egui::Painter, face: &DialFace) {
             roles,
         ),
         Material::Plastic => plastic_dial(painter, center, radius, pointer, accent, roles),
-        Material::Metal => metal_dial(painter, center, radius, pointer, accent, roles),
+        Material::Metal => {
+            let knob = super::material::metal::knob(face.id);
+            metal_dial(painter, center, radius, pointer, accent, roles, &knob);
+        }
     }
 }
 
@@ -1033,7 +1056,7 @@ fn metal_dial_skirt(
     center: Pos2,
     radius: f32,
     pointer: Vec2,
-    skirt_mark: Color32,
+    colors: &CapColors,
     roles: &Roles,
 ) {
     painter.circle_filled(
@@ -1041,7 +1064,7 @@ fn metal_dial_skirt(
         radius,
         Color32::from_black_alpha(110),
     );
-    painter.circle_filled(center, radius, rgb(18, 20, 19));
+    painter.circle_filled(center, radius, colors.skirt);
     for step in 0..12 {
         let dir = Vec2::angled((step as f32 * 30.0).to_radians());
         painter.line_segment(
@@ -1060,16 +1083,22 @@ fn metal_dial_skirt(
             center + pointer * (radius * 0.68 + 0.5),
             center + pointer * (radius - 0.6),
         ],
-        Stroke::new(2.0_f32, skirt_mark),
+        Stroke::new(2.0_f32, colors.skirt_mark),
     );
 }
 
+#[derive(Clone, Copy, Debug)]
 struct CapColors {
     lo: Color32,
     hi: Color32,
     ptr: Color32,
     skirt_mark: Color32,
+    /// The skirt's black.
+    skirt: Color32,
 }
+
+/// The skirt of every Vintage knob before its own shift.
+const METAL_SKIRT: Color32 = rgb(18, 20, 19);
 
 fn metal_dial_cap(
     painter: &egui::Painter,
@@ -1077,7 +1106,7 @@ fn metal_dial_cap(
     cap: f32,
     pointer: Vec2,
     colors: &CapColors,
-    roles: &Roles,
+    knob: &super::material::metal::Knob,
 ) {
     let cap_steps = 5;
     for step in 0..cap_steps {
@@ -1088,34 +1117,28 @@ fn metal_dial_cap(
             colors.lo.lerp_to_gamma(colors.hi, share),
         );
     }
-    painter.circle_stroke(center, cap, Stroke::new(1.1_f32, roles.ink));
+    painter.circle_stroke(center, cap, Stroke::new(1.1_f32, roles().ink));
     painter.circle_filled(
         center + Vec2::new(-cap * 0.28, -cap * 0.32),
         cap * 0.18,
         Color32::from_white_alpha(48),
     );
+    super::material::metal::paint_wear(painter, center, cap, knob);
     painter.line_segment(
         [center + pointer * cap * 0.14, center + pointer * cap * 0.92],
         Stroke::new(2.3_f32, colors.ptr),
     );
 }
 
-/// Procedural fluted dark phenolic skirt + machined metal inner cap dial for Vintage.
-fn metal_dial(
-    painter: &egui::Painter,
-    center: Pos2,
-    radius: f32,
-    pointer: Vec2,
-    accent: Color32,
-    roles: &Roles,
-) {
-    let cap = radius * 0.68;
-    let colors = match current_knob_style() {
+/// The colors of a Vintage knob in `style`, before its own variation.
+fn cap_colors(style: KnobStyle, accent: Color32, roles: &Roles) -> CapColors {
+    match style {
         KnobStyle::Default => CapColors {
             lo: rgb(154, 162, 156),
             hi: rgb(240, 244, 240),
             ptr: roles.ink,
             skirt_mark: accent,
+            skirt: METAL_SKIRT,
         },
         KnobStyle::Anodized(c) => {
             let base = rgb(c[0], c[1], c[2]);
@@ -1125,6 +1148,7 @@ fn metal_dial(
                 hi,
                 ptr: contrast_pointer(hi, roles),
                 skirt_mark: base.lerp_to_gamma(Color32::WHITE, 0.45),
+                skirt: METAL_SKIRT,
             }
         }
         KnobStyle::DarkPhenolic(p) => {
@@ -1134,6 +1158,7 @@ fn metal_dial(
                 hi: rgb(56, 62, 66),
                 ptr: mark,
                 skirt_mark: mark,
+                skirt: METAL_SKIRT,
             }
         }
         KnobStyle::BrushedChrome(p) => CapColors {
@@ -1141,10 +1166,37 @@ fn metal_dial(
             hi: rgb(246, 248, 250),
             ptr: rgb(p[0], p[1], p[2]),
             skirt_mark: rgb(212, 218, 224),
+            skirt: METAL_SKIRT,
         },
-    };
-    metal_dial_skirt(painter, center, radius, pointer, colors.skirt_mark, roles);
-    metal_dial_cap(painter, center, cap, pointer, &colors, roles);
+    }
+}
+
+/// `colors` shifted to the knob's own skirt and cap tint. The pointer keeps
+/// its color.
+fn varied(colors: CapColors, knob: &super::material::metal::Knob) -> CapColors {
+    CapColors {
+        lo: knob.cap(colors.lo),
+        hi: knob.cap(colors.hi),
+        skirt: knob.skirt(colors.skirt),
+        ..colors
+    }
+}
+
+/// Procedural fluted dark phenolic skirt + machined metal inner cap dial for
+/// Vintage, varied for each knob.
+fn metal_dial(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    pointer: Vec2,
+    accent: Color32,
+    roles: &Roles,
+    knob: &super::material::metal::Knob,
+) {
+    let cap = radius * 0.68;
+    let colors = varied(cap_colors(current_knob_style(), accent, roles), knob);
+    metal_dial_skirt(painter, center, radius, pointer, &colors, roles);
+    metal_dial_cap(painter, center, cap, pointer, &colors, knob);
 }
 
 #[cfg(test)]
@@ -1176,24 +1228,90 @@ mod tests {
             .fold(f32::INFINITY, f32::min)
     }
 
+    /// The lowest contrast of `text` across a tool chassis of `fill`: on
+    /// plastic, the caustics and ribs too.
+    fn chassis_contrast(r: &Roles, text: Color32, fill: Color32) -> f32 {
+        let mut points = painted(r, fill);
+        if r.material == Material::Plastic {
+            points.extend(super::super::material::water::chassis_points(fill));
+        }
+        if r.material == Material::Metal {
+            // The brushed plate: its gradient, grain, sheen and pool.
+            points.extend(super::super::material::metal::plate_points(
+                fill.lerp_to_gamma(Color32::WHITE, 0.06),
+                fill.lerp_to_gamma(Color32::BLACK, 0.08),
+            ));
+        }
+        points
+            .into_iter()
+            .map(|shade| contrast(text, shade))
+            .fold(f32::INFINITY, f32::min)
+    }
+
+    #[test]
+    fn a_vintage_knob_is_seeded_and_keeps_its_pointer_contrast_at_every_shift() {
+        use super::super::material::metal::{self, Knob, SKIRT_SHIFT, TINT_SHIFT, WEAR_ALPHA};
+        let knobs: Vec<Knob> = (0..400)
+            .map(|index| metal::knob(egui::Id::new(("knob", index))))
+            .collect();
+        for (index, knob) in knobs.iter().enumerate() {
+            assert_eq!(*knob, metal::knob(egui::Id::new(("knob", index))));
+            assert!(knob.skirt.abs() <= SKIRT_SHIFT, "{knob:?}");
+            assert!(knob.tint.abs() <= TINT_SHIFT, "{knob:?}");
+            assert!(
+                knob.wear
+                    .iter()
+                    .all(|alpha| (WEAR_ALPHA[0]..=WEAR_ALPHA[1]).contains(alpha)),
+                "{knob:?}"
+            );
+        }
+        // Every skirt shift turns up, and the tints spread both ways.
+        for shift in -SKIRT_SHIFT..=SKIRT_SHIFT {
+            assert!(knobs.iter().any(|knob| knob.skirt == shift), "{shift}");
+        }
+        assert!(knobs.iter().any(|knob| knob.tint > TINT_SHIFT * 0.8));
+        assert!(knobs.iter().any(|knob| knob.tint < -TINT_SHIFT * 0.8));
+        // The pointer runs over the cap from its second ring to its middle.
+        let r = of(Theme::Vintage);
+        let mut styles = super::super::master::knob_styles();
+        styles.push(KnobStyle::Default);
+        for style in styles {
+            for tint in [-TINT_SHIFT, 0.0, TINT_SHIFT] {
+                let knob = Knob {
+                    skirt: SKIRT_SHIFT,
+                    tint,
+                    angle: 0.0,
+                    wear: WEAR_ALPHA,
+                };
+                let colors = varied(cap_colors(style, r.tools[0].1, r), &knob);
+                let ratio = contrast(colors.ptr, colors.lo.lerp_to_gamma(colors.hi, 0.25))
+                    .min(contrast(colors.ptr, colors.hi));
+                assert!(ratio >= 3.0, "{style:?} at tint {tint}: {ratio:.2}:1");
+            }
+        }
+    }
+
     #[test]
     fn text_on_painted_surfaces_keeps_its_contrast() {
         for theme in Theme::ALL {
             let r = of(theme);
             let name = format!("{theme:?}");
-            let mut pairs = vec![
-                ("text on a raised widget", r.text, r.raised, 4.5),
-                ("legend on danger", r.legend, r.danger, 4.5),
-                ("strip text", r.strip_text, r.strip, 4.5),
-                // Album Review's secondary text sits on the Utility chassis.
-                ("muted on the Utility chassis", r.muted, r.tools[0].0, 4.5),
-            ];
-            for (body, _) in r.tools {
-                pairs.push(("legend on a tool body", r.legend, body, 4.5));
-                pairs.push(("help on a tool body", r.help, body, 3.0));
-            }
-            for (what, text, fill, minimum) in pairs {
+            for (what, text, fill) in [
+                ("text on a raised widget", r.text, r.raised),
+                ("legend on danger", r.legend, r.danger),
+                ("strip text", r.strip_text, r.strip),
+            ] {
                 let ratio = painted_contrast(r, text, fill);
+                assert!(ratio >= 4.5, "{name} {what} {fill:?}: {ratio:.2}:1");
+            }
+            // Album Review's secondary text sits on the Utility chassis.
+            let mut chassis = vec![("muted on the Utility chassis", r.muted, r.tools[0].0, 4.5)];
+            for (body, _) in r.tools {
+                chassis.push(("legend on a tool body", r.legend, body, 4.5));
+                chassis.push(("help on a tool body", r.help, body, 3.0));
+            }
+            for (what, text, fill, minimum) in chassis {
+                let ratio = chassis_contrast(r, text, fill);
                 assert!(ratio >= minimum, "{name} {what} {fill:?}: {ratio:.2}:1");
             }
             // A sound row adds its category tint, and its details line is
