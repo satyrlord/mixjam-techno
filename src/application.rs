@@ -9,6 +9,7 @@ pub mod effects {
 pub use crate::{
     APP_VERSION, agent, album_review, analysis,
     audio::Pcm,
+    categories::categories,
     compat::rejected_import_path,
     effects::EffectsState,
     engine::{

@@ -325,17 +325,25 @@ pub(super) fn header_action_button(
         .disabled_hint(format!("{hint}: nothing to {}.", label.to_lowercase()))
 }
 
+/// A sound group's category color, from the categories data
+/// (`assets/categories`). Each group is matched once and then remembered.
 pub(in super::super) fn group_color(group: &str) -> Color32 {
-    match group.to_ascii_lowercase().as_str() {
-        "loop" => Color32::from_rgb(212, 193, 130),
-        "drum" => Color32::from_rgb(217, 157, 120),
-        "bass" => Color32::from_rgb(162, 196, 133),
-        "sequence" => Color32::from_rgb(137, 176, 210),
-        "sphere" | "wave" => Color32::from_rgb(127, 190, 185),
-        "effect" => Color32::from_rgb(217, 145, 146),
-        "voice" => Color32::from_rgb(185, 158, 203),
-        _ => Color32::from_rgb(187, 179, 159),
+    thread_local! {
+        static COLORS: std::cell::RefCell<std::collections::HashMap<String, Color32>> =
+            std::cell::RefCell::default();
     }
+    COLORS.with_borrow_mut(|colors| {
+        if let Some(color) = colors.get(group) {
+            return *color;
+        }
+        if colors.len() >= 4096 {
+            colors.clear();
+        }
+        let [r, g, b] = mixjam_techno::application::categories().color(group);
+        let color = Color32::from_rgb(r, g, b);
+        colors.insert(group.to_owned(), color);
+        color
+    })
 }
 
 /// A sound row's category tint over its fill.

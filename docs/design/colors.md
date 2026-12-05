@@ -9,8 +9,9 @@ identifies recording, errors, missing sources, and selected synth notes.
 
 ## Secondary
 
-The Loop, Drum, Bass, Sequence, Sphere/Wave, Effect, Voice, and Other Sample
-colors identify sounds. Sound rows use a 20% overlay of the category color.
+`assets/categories/categories.json` defines the Orchestra, Drum, Bass, Voice,
+Effect, Keys, Sphere, Sequence, Loop, and fallback (`other`) colors that
+identify sounds. Sound rows use a 20% overlay of the category color.
 Arrangement clips use the full category fill with dark text (the Canvas color
 in Studio).
 Selection adds a clip border in the Text color.

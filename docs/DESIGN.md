@@ -20,13 +20,15 @@ colors:
   vintage-canvas: "#0b0d0c"
   vintage-panel: "#141815"
   vintage-accent: "#f89e3e"
-  loop: "#d4c182"
+  orchestra: "#989edc"
   drum: "#d99d78"
   bass: "#a2c485"
-  sequence: "#89b0d2"
-  sphere-wave: "#7fbeb9"
-  effect: "#d99192"
   voice: "#b99ecb"
+  effect: "#d99192"
+  keys: "#d69abe"
+  sphere-wave: "#7fbeb9"
+  sequence: "#89b0d2"
+  loop: "#d4c182"
   other-sample: "#bbb39f"
   modular-utility: "#444f46"
   modular-marine: "#263e42"
@@ -266,10 +268,11 @@ boards, and floating tools.
 
 ### Secondary
 
-- **Category Identities** (`loop`, `drum`, `bass`, `sequence`, `sphere-wave`,
-  `effect`, `voice`, `other-sample`): Eight fixed colors identify sound
-  families. Sounds rows use a 20% overlay, and Arrangement clips use the full
-  fill with dark text.
+- **Category Identities** (`orchestra`, `drum`, `bass`, `voice`, `effect`,
+  `keys`, `sphere-wave`, `sequence`, `loop`, `other-sample`): Nine category
+  colors and a neutral fallback (`assets/categories/categories.json`) identify
+  sound families. Sounds rows use a 20% overlay, and Arrangement clips use the
+  full fill with dark text.
 - **Metering & Reduction Lamps** (`meter-ivory`, `meter-green`, `meter-amber`,
   `meter-red`): Drive the Input VU face and the -14 LUFS target band. They also
   drive gain-reduction meters, the -1 dBTP ceiling line, and the latched `OVER`

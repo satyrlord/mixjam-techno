@@ -65,6 +65,7 @@ repository root. If a tool needs a key that is missing, it stops and names the k
 | `midichords.py` | `midichords.py [--to KEY] FOLDER...` | Chord root per bar of MIDI loops, moved to the key of the song. |
 | `fit.py` | `fit.py [--key KEY] --progression "Am F Am G" ... FOLDER...` | Which MIDI loops fit which progressions. |
 | `barnotes.py` | `barnotes.py [--song-bpm N] WAV BPM CENTS ...` | Notes per bar that a listener hears at the song tempo. It includes the choice of tempo octave, varispeed, and clip pitch. |
+| `regroup_samples.py` | `regroup_samples.py PATH... [--write]` | Rewrites title-based sample groups from older `mixjam.py` songs to each sample's folder name (`"Wave"` without one). Keeps groups from the application and from imported product songs. |
 
 The search commands of `samples.py`, `sampletags.py`, `verdicts.py`, and
 `palette.py` also take `--library TEXT` and `--limit N`. `--library` keeps only

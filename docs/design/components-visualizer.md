@@ -32,7 +32,8 @@ Sample mode shares the OpenGL stage, 31 presets, Stargate auto-advance, and
 toolbar controls of Party mode. It adds only live floating sample labels:
 
 - Left and right slots show a compact white two-letter category chip beside the
-  sample name. The name is bare and white, with the case of the library. There
+  sample name. The `badges` section of `assets/categories/categories.json`
+  picks the letters. The name is bare and white, with the case of the library. There
   are no cards and no HUD chrome.
 - Labels fade smoothly in when a track outputs sound, stay steady across short
   rhythmic gaps, fade out once silent, and honor Mute and Solo.

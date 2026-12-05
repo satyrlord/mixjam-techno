@@ -207,57 +207,6 @@ impl SampleTrackMap {
     }
 }
 
-/// The starts of the words that name a category, in order of preference.
-const CATEGORY_CODES: &[(&[&str], [char; 2])] = &[
-    (&["bass", "subbass"], ['B', 'A']),
-    (
-        &[
-            "drum", "kick", "snare", "hat", "hihat", "openhat", "clap", "rim",
-        ],
-        ['D', 'R'],
-    ),
-    (&["perc"], ['P', 'C']),
-    (&["sequence", "seq"], ['S', 'Q']),
-    (&["arp"], ['A', 'R']),
-    (&["lead"], ['L', 'D']),
-    (&["pad"], ['P', 'D']),
-    (
-        &["sphere", "atmo", "ambient", "ambience", "texture"],
-        ['S', 'P'],
-    ),
-    (&["synth", "stab"], ['S', 'Y']),
-    (&["pluck"], ['P', 'L']),
-    (&["chord"], ['C', 'H']),
-    (&["voice", "vox", "vocal", "speech"], ['V', 'O']),
-    (&["effect", "fx", "riser", "sweep", "impact"], ['F', 'X']),
-];
-
-/// The category whose word starts a word of `text`, so "Rimshot" is a drum
-/// and "Primal" is not.
-fn match_category_code(text: &str) -> Option<[char; 2]> {
-    let lower = text.to_ascii_lowercase();
-    let words: Vec<&str> = lower
-        .split(|c: char| !c.is_alphabetic())
-        .filter(|word| !word.is_empty())
-        .collect();
-    CATEGORY_CODES
-        .iter()
-        .find(|(keys, _)| {
-            keys.iter()
-                .any(|key| words.iter().any(|word| word.starts_with(key)))
-        })
-        .map(|&(_, code)| code)
-}
-
-fn fallback_two_chars(text: &str) -> Option<[char; 2]> {
-    let mut chars = text
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_uppercase());
-    let first = chars.next()?;
-    Some([first, chars.next().unwrap_or(first)])
-}
-
 /// Strip a trailing `.wav` extension while preserving readable casing.
 pub fn clean_sample_display_name(name: &str) -> String {
     let trimmed = name.trim();
@@ -271,19 +220,12 @@ pub fn clean_sample_display_name(name: &str) -> String {
     }
 }
 
-/// Map a sample group/name to a compact two-letter uppercase category badge code.
+/// The two-letter Visualizer badge of a sound, from the categories data
+/// (`assets/categories`).
 pub fn sample_category_code(group_name: &str, sample_name: &str) -> [char; 2] {
-    if let Some(code) = match_category_code(group_name).or_else(|| match_category_code(sample_name))
-    {
-        return code;
-    }
-    match group_name.trim().to_ascii_lowercase().as_str() {
-        "loop" => ['L', 'P'],
-        "wave" => ['W', 'V'],
-        _ => fallback_two_chars(group_name)
-            .or_else(|| fallback_two_chars(sample_name))
-            .unwrap_or(['T', 'R']),
-    }
+    crate::categories::categories()
+        .badges
+        .badge(group_name, sample_name)
 }
 
 impl Session {

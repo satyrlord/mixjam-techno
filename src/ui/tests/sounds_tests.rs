@@ -3,6 +3,29 @@
 use super::*;
 
 #[test]
+fn sound_colors_come_from_the_category_data() {
+    let categories = mixjam_techno::application::categories();
+    for group in [
+        "Drums",
+        "1 - Pads",
+        "GrandPiano",
+        "Strings",
+        "Imported",
+        "Drums",
+    ] {
+        let [r, g, b] = categories.color(group);
+        assert_eq!(group_color(group), Color32::from_rgb(r, g, b), "{group}");
+    }
+    for index in 0..4100 {
+        let group = format!("Custom folder {index}");
+        let [r, g, b] = categories.color(&group);
+        assert_eq!(group_color(&group), Color32::from_rgb(r, g, b));
+    }
+    assert_ne!(group_color("Drums"), group_color("Imported"));
+    assert_ne!(group_color("Strings"), group_color("GrandPiano"));
+}
+
+#[test]
 fn sound_tooltip_retains_identity_timing_audio_metadata_and_full_unicode_name() {
     let (context, mut app) = fixture();
     let mut sample = app.session.library().samples[0].clone();

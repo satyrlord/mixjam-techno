@@ -55,6 +55,18 @@ installation serves that product. The repository holds the generated catalogs in
 `assets/catalog`. A build or installation without them cannot identify native
 WAVs from those catalogs, and it keeps unresolved sources as placeholders.
 
+`src/categories.rs` reads the sound categories,
+`assets/categories/categories.json`, once on first use. Each category has a
+name, a color, and the words that select it. The first category with a word
+that starts a word of a sound's group gives the sound its color in the
+arrangement, the sound rows, the overview, and the clip inspector. The group is
+a product category or the folder name of a library WAV. The `badges` section
+gives the two-letter chip of each sound in the Visualizer's Sample mode, from
+its group, then its name. A missing or invalid file gives every sound one
+neutral color and the fallback badge from its group or name (or `TR`), and the
+error goes to the error output. The folder's README describes the format. To
+add or remove a category, edit the file and restart the application.
+
 `src/album_review.rs` owns the Album Review:
 
 - `Shelf` reads `assets/album-review/<id>.json`, sorted by id. It lists each

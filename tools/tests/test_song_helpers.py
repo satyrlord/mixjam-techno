@@ -1,5 +1,6 @@
 """Checks for the small shared helpers of the song tools: cli, wavio, lanes, midinotes, harmony, and mixjam."""
 import copy
+import io
 import json
 from pathlib import Path
 import struct
@@ -20,6 +21,7 @@ import lanes  # noqa: E402
 import midichords  # noqa: E402
 import midinotes  # noqa: E402
 import mixjam  # noqa: E402
+import regroup_samples  # noqa: E402
 import wavio  # noqa: E402
 
 
@@ -371,6 +373,88 @@ class ImportAndFitCliTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as caught:
                     fit.main()
                 self.assertIn('--progression needs a value.', str(caught.exception))
+
+
+class SampleGroupAndRegroupTests(unittest.TestCase):
+    def test_sample_group_uses_folder_name_or_wave_without_one(self):
+        self.assertEqual(mixjam.sample_group(r'E:\_samples\Drums\kick.wav'), 'Drums')
+        self.assertEqual(mixjam.sample_group('kick.wav'), 'Wave')
+        self.assertEqual(mixjam.sample_group('C:/kick.wav'), 'Wave')
+        with tempfile.TemporaryDirectory() as directory:
+            drums = Path(directory) / '1 - Pads'
+            drums.mkdir()
+            wav = drums / 'warm.wav'
+            mixjam.write_wav(wav, 44100, np.ones((16, 2)) * 0.25)
+            song = mixjam.Song('Horizon')
+            song.clip(1, wav, 0, 256)
+            self.assertEqual(song.document()['samples'][0]['groupName'], '1 - Pads')
+
+    def test_regroup_rewrites_title_groups_and_preserves_imported_and_reserved_groups(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old_song = {
+                'appVersion': 'tools-song',
+                'song': {'title': 'Postcards - stage 1'},
+                'samples': [
+                    {'id': 1000000, 'name': 'kick', 'groupName': 'Postcards',
+                     'path': r'E:\_samples\Drums\kick.wav', 'origin': None},
+                    {'id': 1000001, 'name': 'groove', 'groupName': 'Postcards',
+                     'path': r'C:\data\imported-audio\groove.wav', 'origin': 'd2'},
+                    {'id': 1000002, 'name': 'seq', 'groupName': 'Step synth',
+                     'path': r'E:\_samples\Postcards\seq.wav', 'origin': None},
+                ],
+            }
+            numbered = {
+                'appVersion': 'tools-song',
+                'song': {'title': '1 - sketch'},
+                'samples': [
+                    {'id': 1000000, 'name': 'pad', 'groupName': '1 - Pads',
+                     'path': r'E:\_samples\Other\pad.wav', 'origin': None},
+                ],
+            }
+            resaved = {
+                'appVersion': '1.184',
+                'song': {'title': 'Postcards'},
+                'samples': [
+                    {'id': 1000000, 'name': 'bass', 'groupName': 'Postcards - v1',
+                     'path': r'E:\_samples\Synth Bass\sub.wav', 'origin': None},
+                ],
+            }
+            (root / 'stage1.mixjam').write_text(json.dumps(old_song, indent=1) + '\n', encoding='utf-8')
+            (root / 'numbered.mixjam').write_text(json.dumps(numbered, indent=1) + '\n', encoding='utf-8')
+            (root / 'resaved.mixjam').write_text(json.dumps(resaved, indent=2) + '\n', encoding='utf-8')
+            (root / 'non_object.mixjam').write_text('[]\n', encoding='utf-8')
+
+            out = io.StringIO()
+            with mock.patch('sys.stdout', out):
+                self.assertEqual(regroup_samples.main([str(root), str(root / 'stage1.mixjam')]), 0)
+            self.assertIn('Would rewrite 2 samples:', out.getvalue())
+            self.assertEqual(json.loads((root / 'stage1.mixjam').read_text(encoding='utf-8'))['samples'][0]['groupName'],
+                             'Postcards')
+
+            out = io.StringIO()
+            with mock.patch('sys.stdout', out):
+                self.assertEqual(regroup_samples.main([str(root), '--write']), 0)
+            self.assertIn('Rewrote 2 samples:', out.getvalue())
+
+            rewritten = json.loads((root / 'stage1.mixjam').read_text(encoding='utf-8'))['samples']
+            self.assertEqual(rewritten[0]['groupName'], 'Drums')
+            self.assertEqual(rewritten[1]['groupName'], 'Postcards')
+            self.assertEqual(rewritten[2]['groupName'], 'Step synth')
+            self.assertEqual(json.loads((root / 'numbered.mixjam').read_text(encoding='utf-8'))['samples'][0]['groupName'],
+                             '1 - Pads')
+            resaved_text = (root / 'resaved.mixjam').read_text(encoding='utf-8')
+            self.assertTrue(resaved_text.splitlines()[1].startswith('  "'))
+            self.assertEqual(json.loads(resaved_text)['samples'][0]['groupName'], 'Synth Bass')
+
+    def test_regroup_rejects_unknown_flags_missing_paths_and_non_song_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            txt = Path(directory) / 'notes.txt'
+            txt.write_text('not a song', encoding='utf-8')
+            for argv in ([], ['--dry-run', directory], [str(Path(directory) / 'missing')], [str(txt)]):
+                with self.subTest(argv=argv), mock.patch('sys.stdout', io.StringIO()), \
+                        mock.patch('sys.stderr', io.StringIO()):
+                    self.assertEqual(regroup_samples.main(argv), 2)
 
 
 if __name__ == '__main__':

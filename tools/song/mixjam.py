@@ -232,6 +232,12 @@ def ticks_of(frames, rate, bpm):
     return frames / rate * bpm / 240 * TICKS_PER_BAR
 
 
+def sample_group(path):
+    """The group the application gives a WAV from a sound library: the name of its folder
+    ("Wave" without one). The application colors a clip by its group's category."""
+    return Path(path).parent.name.strip() or 'Wave'
+
+
 class Sound:
     """A WAV with its length in ticks and whether it ends loud."""
 
@@ -332,7 +338,9 @@ class Song:
             import palette as palettes
             sound = self.sounds[path]
             name = palettes.product_file_name(path, sound.frames, sound.rate, sound.pcm_digest) or Path(path).stem
-            self.samples[path] = dict(id=sample_id, name=name, groupName=self.title,
+            # The group the application gives a library WAV: its folder's name, which picks
+            # the clip's category color.
+            self.samples[path] = dict(id=sample_id, name=name, groupName=sample_group(path),
                                       path=path, sourceBpm=source_bpm,
                                       sourceSampleRate=self.sounds[path].rate, origin=None)
         return self.sounds[path]

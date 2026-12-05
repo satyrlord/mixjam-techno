@@ -6,6 +6,7 @@ mod atomic_file;
 pub mod audio;
 pub mod automation;
 pub mod catalog;
+pub mod categories;
 pub mod compat;
 pub mod compressor;
 pub mod drive;

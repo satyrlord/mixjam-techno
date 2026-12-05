@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "other": "#BBB39F",
+  "categories": [
+    {
+      "name": "Orchestra",
+      "color": "#989EDC",
+      "words": ["string", "violin", "viola", "cello", "orchestr", "brass", "horn", "trumpet", "trombone", "tuba", "woodwind", "flute", "floete", "clarinet", "oboe", "bassoon", "harp", "ensemble"]
+    },
+    {
+      "name": "Drum",
+      "color": "#D99D78",
+      "words": ["drum", "beat", "kick", "snare", "hat", "hihat", "tom", "cymb", "clap", "rim", "perc", "break", "shak", "tamb", "conga", "bongo"]
+    },
+    {
+      "name": "Bass",
+      "color": "#A2C485",
+      "words": ["bass", "subbass"]
+    },
+    {
+      "name": "Voice",
+      "color": "#B99ECB",
+      "words": ["voice", "vocal", "vox", "rap", "choir", "speech", "acapella", "chant"]
+    },
+    {
+      "name": "Effect",
+      "color": "#D99192",
+      "words": ["effect", "fx", "sfx", "xtra", "extra", "riser", "sweep", "impact", "foley", "noise", "nature", "rain", "traffic", "city", "singleshot"]
+    },
+    {
+      "name": "Keys",
+      "color": "#D69ABE",
+      "words": ["piano", "key", "organ", "rhodes", "epiano", "guitar", "chord"]
+    },
+    {
+      "name": "Sphere",
+      "color": "#7FBEB9",
+      "words": ["sphere", "wave", "pad", "atmo", "ambien", "texture", "drone", "space", "soundscape"]
+    },
+    {
+      "name": "Sequence",
+      "color": "#89B0D2",
+      "words": ["sequence", "seq", "synth", "arp", "lead", "pluck", "stab", "step"]
+    },
+    {
+      "name": "Loop",
+      "color": "#D4C182",
+      "words": ["loop", "groove"]
+    }
+  ],
+  "badges": {
+    "other": "TR",
+    "codes": [
+      { "code": "BA", "words": ["bass", "subbass"] },
+      { "code": "DR", "words": ["drum", "kick", "snare", "hat", "hihat", "openhat", "clap", "rim"] },
+      { "code": "PC", "words": ["perc"] },
+      { "code": "SQ", "words": ["sequence", "seq"] },
+      { "code": "AR", "words": ["arp"] },
+      { "code": "LD", "words": ["lead"] },
+      { "code": "PD", "words": ["pad"] },
+      { "code": "SP", "words": ["sphere", "atmo", "ambient", "ambience", "texture"] },
+      { "code": "SY", "words": ["synth", "stab"] },
+      { "code": "PL", "words": ["pluck"] },
+      { "code": "CH", "words": ["chord"] },
+      { "code": "VO", "words": ["voice", "vox", "vocal", "speech"] },
+      { "code": "FX", "words": ["effect", "fx", "riser", "sweep", "impact"] }
+    ],
+    "groups": [
+      { "group": "Loop", "code": "LP" },
+      { "group": "Wave", "code": "WV" }
+    ]
+  }
+}

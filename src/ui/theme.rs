@@ -1325,15 +1325,24 @@ mod tests {
                     mix(top.b(), bottom.b()),
                 )
             };
-            let groups = [
-                "loop", "drum", "bass", "sequence", "sphere", "effect", "voice", "other",
-            ];
+            let categories = mixjam_techno::application::categories();
+            let groups: Vec<(&str, Color32)> = categories
+                .categories
+                .iter()
+                .map(|c| {
+                    let [red, green, blue] = c.color;
+                    (c.name.as_str(), Color32::from_rgb(red, green, blue))
+                })
+                .chain({
+                    let [red, green, blue] = categories.other;
+                    [("other", Color32::from_rgb(red, green, blue))]
+                })
+                .collect();
             for fill in [r.tile, r.tile_hover] {
                 for shade in painted(r, fill) {
-                    for group in groups {
+                    for &(group, category_color) in &groups {
                         let [red, green, blue, alpha] =
-                            super::super::view::tile_tint(super::super::view::group_color(group))
-                                .to_srgba_unmultiplied();
+                            super::super::view::tile_tint(category_color).to_srgba_unmultiplied();
                         let tile = over(
                             Color32::from_rgb(red, green, blue),
                             shade,
@@ -1346,6 +1355,23 @@ mod tests {
                         }
                     }
                 }
+            }
+            // Arrangement clips paint dark text on the category fill, and on a
+            // 20-point lane's 82% waveform tone behind the name.
+            for &(group, category_color) in &groups {
+                let ratio = painted_contrast(r, r.on_light, category_color);
+                assert!(ratio >= 4.5, "{name} {group} clip: {ratio:.2}:1");
+                let scale = |channel: u8| (f32::from(channel) * 0.82).round() as u8;
+                let wave_20pt = Color32::from_rgb(
+                    scale(category_color.r()),
+                    scale(category_color.g()),
+                    scale(category_color.b()),
+                );
+                let wave_ratio = contrast(r.on_light, wave_20pt);
+                assert!(
+                    wave_ratio >= 4.5,
+                    "{name} {group} 20pt clip wave: {wave_ratio:.2}:1"
+                );
             }
         }
     }
