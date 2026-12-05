@@ -2,7 +2,7 @@
 
 ## Command list
 
-One registry (`src/ui/commands.rs`) names every command, its group, its
+One registry (`ui/src/commands.rs`) names every command, its group, its
 shortcut, and its action. The rail, the panel switches of the status bar, the
 keyboard, and the command list read it. All commands or Ctrl+K opens the list
 as a modal over a dimmed window, up to 580 points wide and centered.

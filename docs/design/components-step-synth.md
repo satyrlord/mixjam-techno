@@ -6,7 +6,7 @@ with Value wells, frosted backlit lime keys, and a recessed black screen around
 the flat pitch grid and play strip. In Aero it paints molded plastic, and in
 Vintage the outer frame uses a dark rack cabinet around the anodized Olive
 settings plate. Its tool rail button chooses the board. If the board already
-shows, the button folds the lower panel. `src/ui/step_synth.rs` supplies the
+shows, the button folds the lower panel. `ui/src/step_synth.rs` supplies the
 board and the top row of the panel. The board has no status line of its own.
 Its messages and its idle hint show in the status bar.
 

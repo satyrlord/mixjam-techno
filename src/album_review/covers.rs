@@ -192,7 +192,7 @@ pub fn downloadable(address: &str) -> Result<(), String> {
 
 /// Download a cover: http or https only, within the timeout and the size
 /// limit, and only a JPEG, PNG, or WebP image.
-#[cfg(feature = "gui")]
+#[cfg(feature = "covers")]
 pub fn download(address: &str) -> Result<Vec<u8>, String> {
     use std::io::Read;
     downloadable(address)?;
@@ -234,7 +234,7 @@ pub fn download(address: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-#[cfg(feature = "gui")]
+#[cfg(feature = "covers")]
 fn too_large() -> String {
     format!(
         "The image is larger than {} MB.",
@@ -251,7 +251,7 @@ pub fn user_agent() -> String {
 }
 
 /// A decoded cover, at most `MAX_SIDE` pixels on its longer side.
-#[cfg(feature = "gui")]
+#[cfg(feature = "covers")]
 pub struct CoverImage {
     pub width: u32,
     pub height: u32,
@@ -259,10 +259,10 @@ pub struct CoverImage {
     pub rgba: Vec<u8>,
 }
 
-#[cfg(feature = "gui")]
+#[cfg(feature = "covers")]
 pub const MAX_SIDE: u32 = 512;
 
-#[cfg(feature = "gui")]
+#[cfg(feature = "covers")]
 fn decode(bytes: &[u8]) -> Result<CoverImage, String> {
     let image = image::load_from_memory(bytes)
         .map_err(|error| format!("The image cannot be read: {error}"))?;
@@ -280,7 +280,7 @@ fn decode(bytes: &[u8]) -> Result<CoverImage, String> {
 }
 
 /// What a cover request gave.
-#[cfg(feature = "gui")]
+#[cfg(feature = "covers")]
 pub enum CoverOutcome {
     Ready(CoverImage),
     /// The cache has no cover and the request did not ask to download one.
@@ -289,13 +289,13 @@ pub enum CoverOutcome {
     Failed(String),
 }
 
-#[cfg(feature = "gui")]
+#[cfg(feature = "covers")]
 pub struct CoverResult {
     pub id: String,
     pub outcome: CoverOutcome,
 }
 
-#[cfg(feature = "gui")]
+#[cfg(feature = "covers")]
 struct Job {
     id: String,
     /// The address to download when the cache has no cover.
@@ -304,7 +304,7 @@ struct Job {
 
 /// Loads covers on a background thread: from the cache, or by download when
 /// the user asks for a cover. The window polls the results.
-#[cfg(feature = "gui")]
+#[cfg(feature = "covers")]
 pub struct CoverLoader {
     cache: CoverCache,
     jobs: Option<std::sync::mpsc::Sender<Job>>,
@@ -316,7 +316,7 @@ pub struct CoverLoader {
     immediate: Vec<CoverResult>,
 }
 
-#[cfg(feature = "gui")]
+#[cfg(feature = "covers")]
 impl CoverLoader {
     pub fn new(cache: CoverCache) -> Self {
         Self {
@@ -478,7 +478,7 @@ impl CoverLoader {
     }
 }
 
-#[cfg(feature = "gui")]
+#[cfg(feature = "covers")]
 fn load_with(
     cache: &CoverCache,
     job: &Job,
@@ -647,7 +647,7 @@ mod tests {
         assert_eq!(TIMEOUT.as_secs(), 20);
     }
 
-    #[cfg(feature = "gui")]
+    #[cfg(feature = "covers")]
     #[test]
     fn an_invalid_download_is_not_cached_and_a_bad_cache_can_be_retried() {
         let folder = folder("invalid-download");
@@ -674,7 +674,7 @@ mod tests {
         assert_eq!(cache.read("album").unwrap().unwrap(), png);
     }
 
-    #[cfg(feature = "gui")]
+    #[cfg(feature = "covers")]
     #[test]
     fn a_cached_cover_loads_on_the_background_thread_without_a_download() {
         let folder = folder("loader");
@@ -719,7 +719,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "gui")]
+    #[cfg(feature = "covers")]
     #[test]
     fn a_stopped_cover_loader_fails_pending_requests_and_respawns() {
         let folder = folder("stopped");

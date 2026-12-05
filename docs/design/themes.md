@@ -10,7 +10,7 @@ differently inside a shared surface, as the component pages specify. Each
 named dial size has the same dimensions in all themes. A control that sizes to
 its label, such as a toolbar button, uses the width of the current text face.
 
-`src/ui/theme.rs` owns one set of theme roles:
+`ui/src/theme.rs` owns one set of theme roles:
 
 - workspace colors
 - chassis and control colors
@@ -71,7 +71,7 @@ are luminous navy displays. Clips are rounded bubbles, with a maximum radius of
 lit and off pedal and FX face keeps at least 5:1 contrast across the plastic
 shading.
 
-Aero shows light through water. Code in `src/ui/material/` paints these
+Aero shows light through water. Code in `ui/src/material/` paints these
 details:
 
 - Tool chassis and rails show faint caustics in their lower half: a net of
@@ -97,7 +97,7 @@ Pedals layer custom hardware artwork under a 3D bevel, grain, sheen, and
 scratch pass. Mixer strips keep their fine-grained ivory. The VU face uses
 warm cream. The position readout and indicators use modular orange-amber.
 
-Vintage shows worn hardware. Code in `src/ui/material/` paints these details:
+Vintage shows worn hardware. Code in `ui/src/material/` paints these details:
 
 - Tool plates are brushed metal: the grain of the pedals, a sheen from the
   lamp that only makes the plate darker, and a faint pool of lamp light at
@@ -145,7 +145,7 @@ The executable embeds every face. The font setup loads only the faces of the
 current theme, Cascadia Mono, the brand face, and Inter.
 
 The Channel Strip, FX rack, Mastering board modules, and Deep Edit share the
-instrument painters in `src/ui/controls/instrument.rs` and
+instrument painters in `ui/src/controls/instrument.rs` and
 `instrument_scopes.rs`. The painters use `Material` to select the surface
 details. Studio hardware uses coated panels and recessed scopes. Aero uses
 translucent plastic frames with a blue scope. Vintage uses olive-sage anodized

@@ -14,7 +14,8 @@ pub(super) const MAX_PROJECT_BYTES: usize = 1024 * 1024 * 1024;
 impl Project {
     /// Write the earlier JSON project format. The application saves `.mixjam`
     /// songs; tests use this to make JSON projects to open.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
     pub fn save(&self, path: &Path) -> Result<(), String> {
         self.validate()?;
         let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;

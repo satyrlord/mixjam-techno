@@ -1860,20 +1860,31 @@ dependencies = [
 
 [[package]]
 name = "mixjam-techno"
-version = "1.184.0"
+version = "1.185.0"
 dependencies = [
  "cpal",
  "deunicode",
- "eframe",
- "embed-resource",
  "hound",
  "image",
  "legacy-format",
- "rfd",
  "serde",
  "serde_json",
  "sha2",
  "ureq",
+ "windows 0.54.0",
+]
+
+[[package]]
+name = "mixjam-ui"
+version = "1.185.0"
+dependencies = [
+ "deunicode",
+ "eframe",
+ "embed-resource",
+ "image",
+ "mixjam-techno",
+ "rfd",
+ "serde_json",
  "windows 0.54.0",
 ]
 

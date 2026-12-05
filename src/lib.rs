@@ -30,8 +30,9 @@ pub mod runtime_data;
 pub mod sample_edit;
 mod source_tempo;
 pub mod synth;
-#[cfg(test)]
-mod test_folder;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_folder;
 mod unique_json;
 pub mod video_export;
 mod wav;
@@ -39,19 +40,6 @@ mod wav;
 /// Application version: manual major and build-time Git commit count.
 pub const APP_VERSION: &str = env!("MIXJAM_APP_VERSION");
 
-#[cfg(all(test, feature = "gui"))]
-extern crate self as mixjam_techno;
-#[cfg(all(test, feature = "gui"))]
-mod ui_icons;
-#[cfg(all(test, feature = "gui"))]
-mod ui_test_harness {
-    include!("ui.rs");
-    #[path = "../ui/album_review_tests.rs"]
-    mod album_review_tests;
-    #[path = "../ui/name_parity_tests.rs"]
-    mod name_parity_tests;
-    #[path = "../ui/tests/mod.rs"]
-    mod tests;
-    #[path = "../ui/window_lifecycle_tests.rs"]
-    mod window_lifecycle_tests;
-}
+/// Whether this build carries the test fixtures of the `test-support`
+/// feature. A release build must not.
+pub const TEST_SUPPORT: bool = cfg!(feature = "test-support");

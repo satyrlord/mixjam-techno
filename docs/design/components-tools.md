@@ -6,19 +6,19 @@
 
 ## Time Stretcher
 
-`src/ui/stretch.rs` supplies the `640x308` two-bay body (`Original BPM` and
+`ui/src/stretch.rs` supplies the `640x308` two-bay body (`Original BPM` and
 `Target BPM`) inside the common shell, with a live `Speed X.XXx | N% longer`
 readout and a green `Saved` indicator. In Studio, the shell paints a coated
 hardware panel with a vertical groove between the two bays, a stepped tempo
 slider, Value font wells, and a recessed lime `Saved` LED. In Aero and Vintage,
 the bays use procedural frames, and the readout is a flat recessed strip.
 
-The source picker is in `src/ui/source_picker.rs`, and Sample editor uses the
+The source picker is in `ui/src/source_picker.rs`, and Sample editor uses the
 same picker. It has search, bounded long names, full-name tooltips, and a
 virtualized list. Each opening starts with an empty search that has focus.
 
 Original BPM is the detected tempo of the source. It is a number field from
-`src/ui/tool_fields.rs` that accepts 30-300, with `+` and `−` steppers. A
+`ui/src/tool_fields.rs` that accepts 30-300, with `+` and `−` steppers. A
 step is 1 BPM, or 10 BPM with Shift. The bay shows `Detected N BPM`. When
 Original BPM is different from the detected tempo, `Use detected` shows and
 restores it. Original BPM does not take the mouse wheel. Target is the labeled
@@ -45,15 +45,15 @@ ranges, input, reset, processing, preview, and audible limits.
 
 Esc first closes a popup, leaves exact entry, or goes to a higher window. If
 none of these applies, Esc closes the topmost tool. Collapse keeps the source,
-tempos, and feedback. The body sends actions through `src/ui/tools.rs`. It
+tempos, and feedback. The body sends actions through `ui/src/tools.rs`. It
 does not process audio or write files.
 
 ## Effect Studio
 
-`src/ui/effects.rs` supplies the `880x522` tool body, preset selector (`Effect
+`ui/src/effects.rs` supplies the `880x522` tool body, preset selector (`Effect
 preset`), tail controls (`Trim`, `Wrap`, `Ring`), and status line inside the
 common shell. It shares the six-bay hardware rack, `Filter Curve`, and `Drive
-Curve` scopes in `src/ui/effects_rack.rs` with Step synth. In Studio, the shell
+Curve` scopes in `ui/src/effects_rack.rs` with Step synth. In Studio, the shell
 paints a coated hardware panel with grooves between the bays, shared Value font
 readout strips under spun knobs sized by importance, one scope display with
 lime and amber traces, frosted backlit keys, and a flat preset menu.
@@ -87,14 +87,14 @@ presentation makes no claim of DSP equivalence.
 
 ## Sample Editor
 
-`src/ui/sample_editor.rs` supplies a `640x398` layout inside the common shell:
+`ui/src/sample_editor.rs` supplies a `640x398` layout inside the common shell:
 the shared source picker, a `Trim range` bay, a `Pitch & speed` bay with a
 live `Speed X.XXx` readout, actions, and feedback. The trim bay title row shows
 the source metadata (`duration · sample rate`). In Studio, the shell paints a
 coated hardware panel with a horizontal groove between the two bays, Value
 font displays, frosted action and stepper keys, and a hardware pitch slider.
 
-The trim editor is in `src/ui/sample_editor/trim.rs`. It shows the whole
+The trim editor is in `ui/src/sample_editor/trim.rs`. It shows the whole
 source as a waveform in a scope well. The kept range is lit in the accent, and
 the rest is dim. Each end has a sharp handle with tabs that point into the
 range. Drag a handle to move that end. Drag in another location to select a

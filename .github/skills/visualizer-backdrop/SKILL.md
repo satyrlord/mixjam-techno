@@ -112,7 +112,7 @@ patch, edit only the patch, and composite only the archway onto the untouched
    Completion criterion: All `RealmGate` coordinates come from pixel
    measurements.
 2. Update the `PartyPreset` entry (`name`, `backdrop`, `gate`) in
-   `src/ui/visualizer/shaders.rs`. For the `Replace` branch, delete the old
+   `ui/src/visualizer/shaders.rs`. For the `Replace` branch, delete the old
    backdrop files and replace legacy IP names. For the `Add` branch, update
    `VISUALIZER_PRESETS` and `LANDSCAPE_CYCLE`.
    Completion criterion: Code references `<stem>.png`, `<stem>-mask.png`, and
@@ -120,7 +120,7 @@ patch, edit only the patch, and composite only the archway onto the untouched
 3. Record the file name, license, author, and source URL in `CREDITS.md` and
    `assets/visualizer/README.md`. Update changed preset names in
    `docs/design/components-visualizer.md`, `docs/user-guide/visualizer.md`,
-   and `src/ui/help/content.rs`.
+   and `ui/src/help/content.rs`.
    Completion criterion: Every edited file agrees on the preset name, file
    paths, and license record.
 

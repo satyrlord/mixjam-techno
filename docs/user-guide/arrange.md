@@ -17,7 +17,7 @@ Each lane header shows these items, from the left:
 
 ## Place and edit clips
 
-To find and hear sounds, use the [Sounds panel](interface.md#sounds-panel).
+To find and hear sounds, use the [Sounds panel](panels.md#sounds-panel).
 
 - To place a sound, drag it onto a track. For sixteenth-note positions, hold
   Ctrl. The arrangement and the Mixer do not show unused tracks.

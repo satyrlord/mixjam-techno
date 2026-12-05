@@ -63,7 +63,7 @@ file is different. The major number of the package version must be equal to
 ~~~powershell
 .\tools\runtime\cargo.ps1 build --release --locked
 .\tools\runtime\cargo.ps1 test --workspace --all-targets --locked
-.\tools\runtime\cargo.ps1 test --workspace --all-targets --no-default-features --locked
+.\tools\runtime\cargo.ps1 -CargoArguments @('test','-p','mixjam-techno','-p','legacy-format','--all-targets','--no-default-features','--locked')
 .\tools\runtime\cargo.ps1 -CargoArguments @('clippy','--workspace','--all-targets','--locked','--','-D','warnings')
 .\tools\runtime\cargo.ps1 -CargoArguments @('fmt','--all','--','--check')
 python tools/check-rust-format.py
@@ -87,6 +87,19 @@ file) must not link to a `#fragment`. The VS Code check of those files reads
 the fragment as part of the file name. Link the file, and name the section in
 the text.
 
+The workspace has three packages:
+
+- `mixjam-techno` in the repository root: the headless backend library.
+- `mixjam-ui` in `ui/`: the native frontend library and the
+  `mixjam-techno` executable.
+- `legacy-format` in `crates/legacy-format/`: the legacy song reader.
+
+To run only the UI tests, select the frontend package:
+`-CargoArguments @('test','-p','mixjam-ui')`. The frontend tests use the
+backend's `test-support` feature, which gives them a temporary data folder
+and fixture setters. Only the `dev-dependencies` of `ui/Cargo.toml` enable it,
+so a release build never contains it.
+
 The format check passes some code that rustfmt does not format:
 
 - Stable rustfmt keeps a statement as written if the statement cannot fit a
@@ -94,13 +107,10 @@ The format check passes some code that rustfmt does not format:
 - Rustfmt does not visit a file that the crate reaches only through
   `include!`.
 
-`src/lib.rs` includes `src/ui.rs` for the native UI tests, in the module
-`ui_test_harness`. To run only the UI tests, use that name as the test filter.
-`src/main.rs` also declares `src/ui.rs` as a module, so rustfmt formats it and
-follows its `#[path]` test modules. `tools/check-rust-format.py` formats each
-tracked or new Rust file separately, and reports each region that rustfmt
-skips. Thus it also checks a file that only `include!` reaches. Split a long
-literal with `\` line continuations, so each line fits in 100 columns.
+`tools/check-rust-format.py` formats each tracked or new Rust file
+separately, and reports each region that rustfmt skips. Thus it also checks a
+file that only `include!` reaches. Split a long literal with `\` line
+continuations, so each line fits in 100 columns.
 
 The Python tests check these items:
 

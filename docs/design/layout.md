@@ -162,8 +162,8 @@ the user requests another file action.
 
 Chassis panels, bays, buttons, and dials paint in code without raster bitmaps.
 Vintage Mixer strips and active Vintage pedals generate seeded seamless grain
-tiles in code (`src/ui/grain.rs`, `src/ui/mixer/material.rs`, and
-`src/ui/master/enclosure.rs`). Align tiled grain to physical pixels. Do not
+tiles in code (`ui/src/grain.rs`, `ui/src/mixer/material.rs`, and
+`ui/src/master/enclosure.rs`). Align tiled grain to physical pixels. Do not
 animate the noise or add grain over labels and control values.
 
 Keep labels, control values, indicators, and interaction states live. Only the

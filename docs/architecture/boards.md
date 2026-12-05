@@ -11,7 +11,7 @@ These boards have their own pages:
 
 ## Mixer
 
-`src/ui/mixer.rs`, with its `src/ui/mixer/` modules, owns the compact strip
+`ui/src/mixer.rs`, with its `ui/src/mixer/` modules, owns the compact strip
 presentation of the Mixer in the current theme. Its `gain_keys` and
 `gain_semantics` (`mixer/gain.rs`) give the gain rail of the Mixer and the clip
 fader the same wheel, key, accessibility, and double-click behavior.
@@ -25,7 +25,7 @@ row of Mute and Solo, above polarity. The Bypass of the Master strip is under
 its meter, which `master::strip_meter` draws from the same `Metering` sample
 and OVER latch as Mastering. The two buttons show the project state.
 
-`src/ui/eq.rs`, with `src/ui/eq/bays.rs` and `src/ui/eq/scopes.rs`, owns the
+`ui/src/eq.rs`, with `ui/src/eq/bays.rs` and `ui/src/eq/scopes.rs`, owns the
 Channel Strip window. The frontend keeps the track that the window shows. The
 window edits copies of the EQ, Drive, compressor, stereo width, automated
 filter, and ducker settings. It sends the changes through
@@ -40,7 +40,7 @@ The toolbar of the Mixer holds Export tracks, which asks for a folder through
 
 ## Mixer controls and materials
 
-Each strip change uses `apply_mixer_changes` in `src/ui/view/boards.rs`.
+Each strip change uses `apply_mixer_changes` in `ui/src/view/boards.rs`.
 It edits only the `TrackMix` of that track (level, polarity, pan, switches, and
 sends), so views never clone a whole `Track` each frame:
 
@@ -64,7 +64,7 @@ beside pan. Aero and Vintage place it below the pan midpoint. Polarity has a
 separate slashed-circle button. Tooltips and Help describe the controls.
 
 Vintage makes its ivory and graphite tiles at runtime from seeded noise in
-`src/ui/grain.rs`, which also makes the brushed grain of the pedals. A tile is
+`ui/src/grain.rs`, which also makes the brushed grain of the pedals. A tile is
 256 by 256 texels and repeats without a seam. The renderer aligns each tile to
 the physical pixel nearest to the top left of its strip. It draws one texel on
 each physical pixel, with no texture resize. The fader cap is vector
@@ -73,7 +73,7 @@ keeps Master available.
 
 ## FX returns board
 
-`src/ui/fx.rs` owns the FX returns board. `src/ui/fx/` draws four cards with
+`ui/src/fx.rs` owns the FX returns board. `ui/src/fx/` draws four cards with
 effect and preset choices, macro dials, a return level, and switches including
 monitoring `Solo` (`bus_solo`, `CardAction::ToggleSolo`, and
 `Session::toggle_fx_solo`). The Edit button on a card opens FX deep edit, which
@@ -90,7 +90,7 @@ Mixer, Mastering, FX returns, or Step synth. The four Mix buttons of the tool
 rail choose it. Each button shows its board. If that board already shows, the
 button folds the lower panel.
 
-`src/ui/view/boards.rs` owns the 28-point top row of the panel. The row holds
+`ui/src/view/boards.rs` owns the 28-point top row of the panel. The row holds
 the name of the shown board as a heading, a separator, and the controls of that
 board:
 

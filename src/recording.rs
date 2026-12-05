@@ -53,14 +53,14 @@ impl Take {
     /// Samples per chunk: 16 MiB, about 95 seconds at 44.1 kHz.
     const CHUNK: usize = 1 << 22;
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn new(samples: &[f32]) -> Self {
         let mut take = Self::default();
         samples.iter().for_each(|&sample| take.push(sample));
         take
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn len(&self) -> usize {
         self.len
     }
@@ -321,7 +321,7 @@ impl Drop for Recorder {
 }
 
 impl Recorder {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn fixture() -> Self {
         let take = Take::new(&[0.25, -0.25]);
         let shared = Shared::new(1, 0, crate::audio::MAX_WAV_SAMPLES);

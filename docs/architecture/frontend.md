@@ -2,7 +2,7 @@
 
 ## Themes
 
-`src/ui/theme.rs` owns the three application themes. For each theme, it holds
+`ui/src/theme.rs` owns the three application themes. For each theme, it holds
 the color roles, the material (flat, plastic, or metal), the corner radii, and
 the fonts. It also holds the code painters for plastic surfaces, gradients,
 flat and molded dials, and fader caps. Each frame sets a thread-local current
@@ -13,7 +13,7 @@ theme.
 
 ## Shared tool shell
 
-`src/ui/dialog.rs` owns the shared tool shell and its lifecycle for all in-app
+`ui/src/dialog.rs` owns the shared tool shell and its lifecycle for all in-app
 tools, utility windows, and blocking dialogs. It owns these items:
 
 - The header layout, the position, and the edge resize.
@@ -25,7 +25,7 @@ Native operating-system windows and file pickers are outside this shell.
 
 ## Shared controls and the chassis
 
-`src/ui/controls.rs`, with its `src/ui/controls/` modules, owns the
+`ui/src/controls.rs`, with its `ui/src/controls/` modules, owns the
 presentation and interaction of these reusable controls:
 
 - Buttons and header icons.
@@ -40,8 +40,8 @@ bodies own their content and drafts. They have no window skins or button
 implementations of their own.
 
 The shared chassis across Utility, Marine, Granite, Red, Olive, and Indigo
-variants renders procedurally through `src/ui/controls/`, `src/ui/hardware/`,
-and `src/ui/theme.rs`. Content reflows or scrolls on resize. Hardware
+variants renders procedurally through `ui/src/controls/`, `ui/src/hardware/`,
+and `ui/src/theme.rs`. Content reflows or scrolls on resize. Hardware
 presentation can change the placement of controls inside the shared layout.
 The same input and parameter code serves each theme.
 
@@ -49,8 +49,8 @@ The same input and parameter code serves each theme.
 
 Collapse keeps the position, the expanded size, and the task state. A
 collapsed blocking dialog releases workspace and agent input, and does not do
-its pending action. `src/ui/modals.rs` owns the blocker precedence and the
-paused save continuation. `src/ui/paths.rs` prevents the replacement of pending
+its pending action. `ui/src/modals.rs` owns the blocker precedence and the
+paused save continuation. `ui/src/paths.rs` prevents the replacement of pending
 file requests. Choose path suspends its parent confirmation until the path
 request resolves. A close action cancels a confirmation, and does not save or
 discard implicitly.
@@ -98,11 +98,11 @@ The UI thread reads only that metadata. The worker reads all other sounds
 again. `Session::poll` collects finished tables. It returns a poll delay while
 tables are pending, so the view repaints.
 
-`src/ui/sounds.rs` draws the Sounds panel from those tables, with the search,
-filters, sort, and sound actions of the library. `src/ui/waveform.rs` turns a
+`ui/src/sounds.rs` draws the Sounds panel from those tables, with the search,
+filters, sort, and sound actions of the library. `ui/src/waveform.rs` turns a
 ready table into one column pair for each point of an arrangement clip. It
 follows the trim, Reverse, the fades, and the end of the sound, and paints the
-visible columns as one mesh. `src/ui/view/score_lanes.rs` builds these shapes
+visible columns as one mesh. `ui/src/view/score_lanes.rs` builds these shapes
 for each clip, and `MixJamApp` keeps them. The application builds a shape
 again only if its key changes. The key holds these items:
 
@@ -114,7 +114,7 @@ The catalog revision prevents a replacement sound from using a stale waveform
 when its peak table uses the same address again.
 
 A clip of a Step synth sound with a pattern beside its WAV draws notes
-instead. `src/ui/view/clip_paint.rs` loads each such pattern one time for each
+instead. `ui/src/view/clip_paint.rs` loads each such pattern one time for each
 catalog revision. `waveform::ClipNotes` puts the notes of
 `StepSynthState::notes` on the ticks of the clip. For source frames, the note
 positions use the render tempo of the pattern. For song ticks, they use the
@@ -122,28 +122,28 @@ effective playback tempo of the catalog.
 
 ## Command registry, lanes, Inspector, and overview
 
-`src/ui/commands.rs` holds the command registry: the name, group, shortcut,
+`ui/src/commands.rs` holds the command registry: the name, group, shortcut,
 rail icon, and action of each command. The rail draws its groups from `RAIL`.
 The switches of the status bar and the keyboard run their commands through
 `run_command`. The command list shows `Command::all()`. A test fails when a
 rail icon has no registered command.
 
-`src/ui/lanes.rs` owns these items:
+`ui/src/lanes.rs` owns these items:
 
 - The layout constants of the Arrange lane header.
 - The lane name, which is the sound family of the first clip.
 - The lane pan knob.
 
-In each frame, `src/ui/room.rs` decides which of these show: the Sounds panel,
+In each frame, `ui/src/room.rs` decides which of these show: the Sounds panel,
 the Inspector, and the board of the lower panel. The saved layout holds the
 panels that the user wants. The measured window height shows whether the Sounds
 panel and the board fit together. If they do not, the one that the user opened
-last shows. `src/ui/room.rs` never changes the saved layout.
+last shows. `ui/src/room.rs` never changes the saved layout.
 
-`src/ui/inspector.rs` draws the Inspector, and `src/ui/inspector/clip/` its clip
+`ui/src/inspector.rs` draws the Inspector, and `ui/src/inspector/clip/` its clip
 pages. Its page follows the clip and track selection. Its track page keeps the
 EQ curve button and the power switches for channel processing. The clip card
-fields and the fade handles are in `src/ui/controls/clip_fields.rs`, which the
+fields and the fade handles are in `ui/src/controls/clip_fields.rs`, which the
 clip context menu also uses. The fields edit through `SetTrack`, `SetClip`,
 and `SetClipSounds`. `SetClipSounds` sets the gain, fades, pitch, and reverse
 of several clips as one step. `SetTrack` replaces one track with its
@@ -154,7 +154,7 @@ The page and control identities include the selection and the frontend
 generation. Thus pending value entries and held controls cannot edit another
 selection or a replacement project.
 
-`src/ui/overview.rs` draws the song overview above the score. Its layout runs
+`ui/src/overview.rs` draws the song overview above the score. Its layout runs
 before the score toolbar, so a click moves the scroll offset of this frame. It
 paints after the lanes, from the offset that they used. Its clip lines are one
 mesh. The mesh stays until one of these items changes:
@@ -169,7 +169,7 @@ is space again. It keeps the saved visibility choice.
 
 ## Sample libraries
 
-`src/ui/libraries.rs` renders the library management as the Sample libraries
+`ui/src/libraries.rs` renders the library management as the Sample libraries
 tool window. The Files page of Options opens it. Folder scans and provider
 changes use their own Session operations and storage. Thus the window has no
 draft and no footer. A successful scan adopts its folder changes. Add library

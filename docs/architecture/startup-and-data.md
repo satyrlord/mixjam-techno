@@ -8,7 +8,7 @@ catalogs, the data folders, and the Album Review.
 
 ## Composition root
 
-`src/main.rs` is the composition root. It resolves the command-line options and
+`ui/src/main.rs` is the composition root. It resolves the command-line options and
 builds the initial library and an empty project before it makes a session. For
 the window, it makes `--mix` absolute, so Save replaces that song.
 `Session::start_up` starts the library folder scan and opens `--mix` after it,
@@ -17,9 +17,9 @@ unsaved take in the meantime makes a cancellation necessary. An open error shows
 in the window and does not stop startup. A successful folder adoption tells the
 frontend to clear the selections and the active drags. The `render` command uses
 `Session::headless` and `Session::export` or `Session::export_tracks`. Other
-headless CLI commands can use the library services directly. The build compiles
-the GUI modules into the native binary. The production Rust library does not
-export them.
+headless CLI commands can use the library services directly. The `mixjam-ui`
+package builds the executable from the frontend library. The backend library
+does not contain the GUI modules.
 
 ## Library folder scans
 

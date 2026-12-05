@@ -15,7 +15,8 @@ The script compares the worktree, untracked Rust files included, with REV
 - Each jscpd clone of which one copy has a changed line. Each clone is a
   finding.
 
-Only the files in src/ are measured. Test code is not measured: files under a
+Only the Rust files of the backend (src/) and the frontend (ui/src/) are
+measured. Test code is not measured: files under a
 tests folder, files named tests.rs or *_tests.rs, the files of external
 #[cfg(test)] modules and their child modules, and inline #[cfg(test)] items.
 The exit code is 1 if there is a finding, Git cannot read the change, or a
@@ -36,6 +37,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'tmp' / 'measure'
 CRAP_LIMIT = 10
+# The Rust source folders of the backend and the frontend packages.
+SOURCE_ROOTS = ('src', 'ui/src')
 HUNK = re.compile(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@')
 CFG_TEST = re.compile(r'^(\s*)#\[cfg\(test\)\]\s*(.*)$')
 ATTRIBUTE = re.compile(r'^\s*(#\[.*\]|//.*)\s*$')
@@ -325,9 +328,10 @@ def duplication_report():
         raise SystemExit('jscpd is missing: run npm ci.')
     OUTPUT.mkdir(parents=True, exist_ok=True)
     folder = OUTPUT / 'jscpd'
+    pattern = '{' + ','.join(SOURCE_ROOTS) + '}/**/*.rs'
     subprocess.run([jscpd, '--format', 'rust', '--min-tokens', '50', '--reporters', 'json',
-                    '--output', str(folder), '--silent', 'src'], cwd=ROOT, check=True,
-                   capture_output=True)
+                    '--output', str(folder), '--silent', '--pattern', pattern, '.'], cwd=ROOT,
+                   check=True, capture_output=True)
     return json.loads((folder / 'jscpd-report.json').read_text(encoding='utf-8'))
 
 
@@ -364,10 +368,11 @@ def main(arguments=None):
         print(error)
         return 1
     everything = {path.relative_to(ROOT).as_posix(): path.read_bytes().decode('utf-8')
-                  for path in (ROOT / 'src').rglob('*.rs')}
+                  for root in SOURCE_ROOTS for path in (ROOT / root).rglob('*.rs')}
     test_files = test_module_files(everything)
     changed = {path: lines for path, lines in changed_lines(diff).items()
-               if path.startswith('src/') and not is_test_path(path, test_files)}
+               if path.startswith(tuple(f'{root}/' for root in SOURCE_ROOTS))
+               and not is_test_path(path, test_files)}
     print(f'Changed production Rust files: {len(changed)}.')
     if not changed:
         print('\nFindings: 0')
@@ -386,7 +391,7 @@ def main(arguments=None):
     rows = [row for path, unit in complexity_units(changed).items()
             for row in crap_rows(path, unit, everything[path], coverage, changed[path])]
     findings = report_scores(rows, coverage is not None)
-    clones = clones_touching(duplication_report(), 'src', changed, everything.get, test_files)
+    clones = clones_touching(duplication_report(), '.', changed, everything.get, test_files)
     print(f'\nClones that touch the change: {len(clones)}')
     for clone in clones:
         print(f'  FINDING {clone.lines} lines, {clone.tokens} tokens: '

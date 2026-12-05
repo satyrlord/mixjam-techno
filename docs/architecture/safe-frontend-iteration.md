@@ -2,21 +2,21 @@
 
 Put each frontend change in the module that owns it:
 
-- Workspace layout: `src/ui/view/` and `src/ui/inspector/`.
-- Mixer presentation: `src/ui/mixer/`.
+- Workspace layout: `ui/src/view/` and `ui/src/inspector/`.
+- Mixer presentation: `ui/src/mixer/`.
 - The type sizes: `theme::type_size`.
-- The geometry and lifecycle of the tool shell: `src/ui/dialog.rs`.
-- Shared control rendering, surfaces, and grain: `src/ui/controls/` and
-  `src/ui/grain.rs`.
-- Tool window bodies: `src/ui/stretch.rs`, `src/ui/effects.rs`,
-  `src/ui/sample_editor.rs`, `src/ui/eq.rs` with `src/ui/eq/`,
-  `src/ui/effects_rack.rs`, `src/ui/options/`, and `src/ui/album_review/`.
-- Board bodies: `src/ui/mixer.rs`, `src/ui/master.rs` with `src/ui/master/`,
-  `src/ui/fx.rs` with `src/ui/fx/`, and `src/ui/step_synth/`. The Step synth
+- The geometry and lifecycle of the tool shell: `ui/src/dialog.rs`.
+- Shared control rendering, surfaces, and grain: `ui/src/controls/` and
+  `ui/src/grain.rs`.
+- Tool window bodies: `ui/src/stretch.rs`, `ui/src/effects.rs`,
+  `ui/src/sample_editor.rs`, `ui/src/eq.rs` with `ui/src/eq/`,
+  `ui/src/effects_rack.rs`, `ui/src/options/`, and `ui/src/album_review/`.
+- Board bodies: `ui/src/mixer.rs`, `ui/src/master.rs` with `ui/src/master/`,
+  `ui/src/fx.rs` with `ui/src/fx/`, and `ui/src/step_synth/`. The Step synth
   pattern edits are in `src/synth/edit.rs`, apart from the board.
-- Tool action adapters: `src/ui/tools.rs`.
-- Board action adapters: `src/ui/view/boards.rs`.
-- File-dialog adapters: `src/ui/paths.rs`.
+- Tool action adapters: `ui/src/tools.rs`.
+- Board action adapters: `ui/src/view/boards.rs`.
+- File-dialog adapters: `ui/src/paths.rs`.
 
 Use the same shell and controls for each in-app window and modal. Keep the
 domain behavior in its caller.
@@ -66,26 +66,28 @@ can change arbitrary application state.
 
 Run the commands in [Checks](../DEVELOPMENT.md#checks):
 
-- The headless suite (`--no-default-features`) checks the application without
-  the GUI feature.
+- The headless suite (`-p mixjam-techno -p legacy-format
+  --no-default-features`) checks the backend without the frontend and
+  without the cover downloads.
 - The full suite checks native pointer and keyboard input, selection,
   scrolling, and accessible actions.
 
 The source guard is the test
 `frontend_source_can_only_reach_the_application_boundary` in
-`src/application/boundary_tests/frontend.rs`. It reads each non-test file under
-`src/ui/`, and also `src/ui.rs` and `src/ui_icons.rs`. Thus the guard covers a
-new frontend file immediately. The guard rejects these items:
+`ui/src/boundary_tests.rs`. It reads each non-test file under `ui/src/`.
+Thus the guard covers a new frontend file immediately. `ui/src/main.rs` is
+exempt: it is the composition root, which wires the backend services, the
+agent server, and the window. The guard rejects these items:
 
 - Frontend imports and inline paths that name an implementation module, also
-  in `src/ui/capture.rs`.
-- Selected mutation and I/O patterns. `src/ui/capture.rs` is the exception,
+  in `ui/src/capture.rs`, and any alias of the backend crate.
+- Selected mutation and I/O patterns. `ui/src/capture.rs` is the exception,
   because it writes its own image.
-- Public GUI exports.
 
-Private session state and read-only accessors enforce state ownership at
-compile time. The headless build checks the operation without GUI
-dependencies. The source guard does not check the full dependency graph.
+The test `the_backend_package_has_no_gui_dependency` checks that the backend
+manifest names no GUI crate. Private session state and read-only accessors
+enforce state ownership at compile time. The package split enforces the
+dependency direction: the backend cannot name the frontend.
 
 PowerShell removes a bare `--` from positional script arguments. For each
 command that gives arguments after `--`, use the `-CargoArguments` form.
@@ -103,10 +105,10 @@ Write each test at the lowest layer that can show the behavior:
    with no app and no session, such as `sounds::sound_row` in `sounds_tests`.
 3. Session contract: a typed command on a headless `Session`, in
    `src/application/boundary_tests/`.
-4. Window: the full app in `src/ui/tests/`, for input, focus, and layout that
+4. Window: the full app in `ui/src/tests/`, for input, focus, and layout that
    need the whole window.
 
-In tests, query a painted frame through `src/ui/tests/screen.rs`, not through
+In tests, query a painted frame through `ui/src/tests/screen.rs`, not through
 its shapes: `screen(&output).text("Muted").color()`,
 `screen(&output).within(row).shows("35")`, and
 `screen(&output).node("Track 1 EQ").toggled()`. `Text::color` gives the

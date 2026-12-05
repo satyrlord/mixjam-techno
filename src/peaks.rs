@@ -286,13 +286,13 @@ impl PeakStore {
         state
     }
 
-    #[cfg(all(test, feature = "gui"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Give `sample` finished tables without the worker, for view tests.
-    #[cfg(all(test, feature = "gui"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn insert(&mut self, revision: u64, sample: u32, peaks: Arc<Peaks>) {
         if revision != self.revision {
             self.new_catalog(revision);

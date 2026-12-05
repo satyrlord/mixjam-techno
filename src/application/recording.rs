@@ -4,8 +4,9 @@ use std::path::Path;
 
 impl Session {
     /// Give UI lifecycle tests an active recording without an input device.
-    #[cfg(all(test, feature = "gui"))]
-    pub(crate) fn start_recording_fixture(&mut self) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn start_recording_fixture(&mut self) {
         self.recorder = Some(crate::recording::Recorder::fixture());
     }
     pub(super) fn require_idle_recording(&self) -> Result<(), String> {

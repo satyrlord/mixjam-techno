@@ -58,7 +58,7 @@ if ($LASTEXITCODE -eq 0) {
     $lock = Join-Path $workspace 'Cargo.lock'
     if ([IO.File]::Exists($lock)) {
         $text = [IO.File]::ReadAllText($lock)
-        $updated = [regex]::Replace($text, '(?<=name = "mixjam-techno"\r?\nversion = ")[^"]+', $version)
+        $updated = [regex]::Replace($text, '(?<=name = "mixjam-(?:techno|ui)"\r?\nversion = ")[^"]+', $version)
         if ($updated -cne $text) {
             Write-Whole $lock $updated
         }

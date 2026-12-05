@@ -145,7 +145,7 @@ executable use the same preserved mask. `assets/app/` contains its PNG and
 its ICO with several sizes. The viewport embeds the PNG, and `build.rs` links
 the ICO into the executable.
 
-Transparent PNG artwork supplies alpha masks. `src/ui_icons.rs` keeps their
+Transparent PNG artwork supplies alpha masks. `ui/src/ui_icons.rs` keeps their
 alpha and normalizes RGB to white. The view applies Text, Legend, Muted, or
 Accent tints. The view caches textures per egui context. Tooltips and
 accessibility labels give the action names. The recording destination stays

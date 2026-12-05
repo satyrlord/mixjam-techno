@@ -1,0 +1,33 @@
+[package]
+name = "mixjam-ui"
+version.workspace = true
+edition.workspace = true
+description = "Native egui frontend and executable of MixJam Techno"
+publish = false
+
+# The frontend reaches the backend only through `mixjam_techno::application`.
+[lib]
+name = "mixjam_ui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mixjam-techno"
+path = "src/main.rs"
+
+[dependencies]
+mixjam-techno = { path = "..", features = ["covers"] }
+eframe = { version = "=0.33.0", default-features = false, features = ["default_fonts", "glow", "accesskit", "__screenshot"] }
+rfd = "0.15"
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+deunicode = "=1.6.2"
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+
+# The version that cpal already uses, for monitor placement.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.54.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
+
+[dev-dependencies]
+mixjam-techno = { path = "..", features = ["covers", "test-support"] }
+
+[build-dependencies]
+embed-resource = "=3.0.12"

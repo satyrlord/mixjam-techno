@@ -120,8 +120,9 @@ impl Library {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn fixture(samples: Vec<Sample>) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn fixture(samples: Vec<Sample>) -> Self {
         let sources = samples_sources(&samples);
         let mut library = Self {
             samples,
@@ -323,7 +324,7 @@ impl Library {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn samples_sources(samples: &[Sample]) -> HashMap<u32, AudioSource> {
     samples
         .iter()

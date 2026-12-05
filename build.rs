@@ -1,5 +1,6 @@
-//! Embed the application icon and the version number from Git history.
-//! Sample catalogs are runtime data files in `assets/catalog`, not built in.
+//! The application version number from Git history. The `ui` package embeds
+//! the icon in the executable. Sample catalogs are runtime data files in
+//! `assets/catalog`, not built in.
 use std::{env, path::PathBuf, process::Command};
 
 const APP_MAJOR_VERSION: u32 = 1;
@@ -53,16 +54,5 @@ fn app_version() {
 
 fn main() {
     app_version();
-    println!("cargo::rerun-if-changed=assets/app/icon.rc");
-    println!("cargo::rerun-if-changed=assets/app/mixjam-techno.ico");
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        embed_resource::compile_for(
-            "assets/app/icon.rc",
-            ["mixjam-techno"],
-            embed_resource::NONE,
-        )
-        .manifest_required()
-        .expect("Cannot embed the tribal mask application icon.");
-    }
     println!("cargo::rerun-if-changed=build.rs");
 }

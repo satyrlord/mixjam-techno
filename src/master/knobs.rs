@@ -41,8 +41,9 @@ impl PedalKind {
         Self::Multiband,
         Self::Limiter,
     ];
-    #[cfg(test)]
-    pub(crate) fn is_booster(self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn is_booster(self) -> bool {
         matches!(
             self,
             Self::BoosterEq | Self::BoosterCompressor | Self::BoosterWide

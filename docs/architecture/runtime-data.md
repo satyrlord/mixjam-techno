@@ -106,8 +106,8 @@ An explicit download can replace a corrupt cached image. A cache clear waits
 until the window has taken all pending cover results. The cover download is the
 only network access of the application.
 
-`src/ui/album_review.rs` is the window, with its state, grid, album page, and
-chart in `src/ui/album_review/`. It keeps the filter, the sort, the
+`ui/src/album_review.rs` is the window, with its state, grid, album page, and
+chart in `ui/src/album_review/`. It keeps the filter, the sort, the
 page, and the cover textures. It reaches the reviews only through
 `application::album_review`. `agent::album_reply` answers the review requests
 from a `Shelf`. Thus they work headless and without the window.

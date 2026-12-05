@@ -1,7 +1,7 @@
 # Components: Mastering board and FX returns
 
 These racks use the [shared shell and
-controls](components-boards.md#shared-shell-and-controls) of the Mixer page.
+controls](components-shared-controls.md#shared-shell-and-controls).
 
 ## Mastering board and Deep Edit
 

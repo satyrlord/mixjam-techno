@@ -1,7 +1,7 @@
 //! Shared clip envelope evaluation and lane naming helpers.
 //!
-//! The arrangement's clip waveforms (`src/ui/waveform.rs`) and its lane names
-//! (`src/ui/lanes.rs`) use them.
+//! The arrangement's clip waveforms (`ui/src/waveform.rs`) and its lane names
+//! (`ui/src/lanes.rs`) use them.
 
 use crate::{engine::Fades, peaks::Peaks};
 

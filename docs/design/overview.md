@@ -60,18 +60,18 @@ exist, they control product behavior.
 
 The implementation is native Windows Rust with eframe/egui:
 
-- The modules of `src/ui/view/` paint the workspace: the top bar, rail, status
+- The modules of `ui/src/view/` paint the workspace: the top bar, rail, status
   bar, score, clips, and the boards of the lower panel.
-- `src/ui/theme.rs` holds the theme roles.
-- `src/ui/mixer/` paints the Mixer.
-- `src/ui/sounds.rs`, `src/ui/inspector.rs`, `src/ui/overview.rs`, and
-  `src/ui/commands.rs` hold the Sounds panel, Inspector, song overview, and
-  command list. `src/ui/room.rs` decides which panels fit.
-- `src/ui/dialog.rs` owns every floating shell and its lifecycle.
-- `src/ui/controls/` owns the rendering and interaction of reusable controls.
-- `src/ui/stretch.rs`, `src/ui/effects.rs`, and `src/ui/sample_editor.rs`
-  hold the tool window bodies. `src/ui/step_synth.rs` holds the Step synth
-  board. `src/ui/tools.rs` holds the task adapters.
+- `ui/src/theme.rs` holds the theme roles.
+- `ui/src/mixer/` paints the Mixer.
+- `ui/src/sounds.rs`, `ui/src/inspector.rs`, `ui/src/overview.rs`, and
+  `ui/src/commands.rs` hold the Sounds panel, Inspector, song overview, and
+  command list. `ui/src/room.rs` decides which panels fit.
+- `ui/src/dialog.rs` owns every floating shell and its lifecycle.
+- `ui/src/controls/` owns the rendering and interaction of reusable controls.
+- `ui/src/stretch.rs`, `ui/src/effects.rs`, and `ui/src/sample_editor.rs`
+  hold the tool window bodies. `ui/src/step_synth.rs` holds the Step synth
+  board. `ui/src/tools.rs` holds the task adapters.
 - `src/application.rs` holds the application state and behavior.
 
 Front matter and typography tokens in `DESIGN.md` use portable `px` labels for

@@ -7,16 +7,16 @@ save. The application validates and processes those drafts. It also owns the
 parse of synth-pattern files, the registration of generated audio, the import
 resolution, and the settings files.
 
-`src/ui/sample_editor.rs` owns the body of the Sample Editor and its native
+`ui/src/sample_editor.rs` owns the body of the Sample Editor and its native
 action responses. It uses the shared shell and controls for the source picker
-(`src/ui/source_picker.rs`), the number fields (`src/ui/tool_fields.rs`), the
+(`ui/src/source_picker.rs`), the number fields (`ui/src/tool_fields.rs`), the
 pitch slider, the buttons, the header, and the feedback. The waveform trim
-editor in `src/ui/sample_editor/trim.rs` reads the peaks that the session
+editor in `ui/src/sample_editor/trim.rs` reads the peaks that the session
 gives for the source. Numeric format does not change the draft. The time fields
 show seconds, but the drafts keep unsigned 64-bit frames, with an inclusive
 start and an exclusive end. A typed time goes to the nearest frame. The pitch
 range of the UI is -24 to +24 semitones. Display rounding does not change the
-draft. A pick in the source picker sends `Select`, and `src/ui/tools.rs` makes
+draft. A pick in the source picker sends `Select`, and `ui/src/tools.rs` makes
 that sound the selected sample.
 
 While the editor is collapsed, selections in the background do not reset the
@@ -24,7 +24,7 @@ trim. When the editor expands, a changed active source ID or catalog revision
 resets the trim. While the editor is expanded, a source change also resets the
 trim. Thus a replaced source cannot keep stale bounds.
 
-`src/ui/tools.rs` adapts Listen edit, Save edited sound, and Import details.
+`ui/src/tools.rs` adapts Listen edit, Save edited sound, and Import details.
 The Session trim and resampling are synchronous. Preview uses PCM playback.
 Save uses the WAV workflow, registers the result in Wave at the source BPM, and
 selects it. The panel and the artwork do no file or audio operations. Missing
@@ -34,13 +34,13 @@ duration or the recovery guidance.
 
 ## Time Stretcher
 
-`src/ui/stretch.rs` owns the content and action responses of Time Stretcher
+`ui/src/stretch.rs` owns the content and action responses of Time Stretcher
 inside the shared shell. It holds a searchable `Source sound` combo box, limits
 UI tempo edits to `30..=300 BPM`, and uses shared controls for tempo,
 processing, preview, and save feedback. Its Help action is available in the
 open and the collapsed states.
 
-`src/ui/tools.rs` adapts its source selections and its Listen, Save, and Import
+`ui/src/tools.rs` adapts its source selections and its Listen, Save, and Import
 details requests to application operations. The panel does not render audio or
 write files. When the tool rail opens Time Stretcher, the original BPM draft
 starts from the source tempo of the selected sample.
@@ -65,20 +65,20 @@ the selected output. A cancelled file choice does not report success.
 
 ## Effect Studio
 
-`src/ui/effects.rs` owns the sections and action responses of Effect Studio.
+`ui/src/effects.rs` owns the sections and action responses of Effect Studio.
 It uses shared rotaries, value entry, switches, action buttons, header, and
 status style. Keep labels, values, and dial marks separate. Verify rendered
 bounds at 100% display scaling. Source coordinates alone do not give visual
 acceptance.
 
-`src/ui/tools.rs` adapts Listen, Save sound, Reset, Help, and Import details.
+`ui/src/tools.rs` adapts Listen, Save sound, Reset, Help, and Import details.
 Listen and Save sound call `Session::processed_pcm` synchronously. Listen then
 uses the PCM preview. Save uses the file request and `Session::save_pcm`.
 It registers the WAV in Effect at the source BPM, and selects the saved sound. A
 source change clears the local feedback. The save choice, the cancellation, a
 failure, and a success update it. Reset restores `EffectsState::default`.
 
-Effect Studio and Step synth use the same six bays in `src/ui/effects_rack.rs`
+Effect Studio and Step synth use the same six bays in `ui/src/effects_rack.rs`
 with `Filter Curve` and `Drive Curve` response scopes (`show_scopes = true`).
 Bypass preserves the settings of each optional bay. Effect Studio also offers
 eight presets and three tail modes. Trim keeps the source length. Wrap warms

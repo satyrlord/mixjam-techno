@@ -5,16 +5,18 @@ use std::path::{Path, PathBuf};
 
 impl Session {
     /// Keep settings and the scan cache in `root` instead of the user's data folder.
-    #[cfg(test)]
-    pub(crate) fn with_settings_root(mut self, root: PathBuf) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn with_settings_root(mut self, root: PathBuf) -> Self {
         self.settings_root = root;
         self.load_options();
         self
     }
     /// Give UI tests a theme without an options file. `draw` adopts the
     /// session's theme, so a fixture must carry the theme it paints.
-    #[cfg(all(test, feature = "gui"))]
-    pub(crate) fn set_theme_fixture(&mut self, theme: crate::options::Theme) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn set_theme_fixture(&mut self, theme: crate::options::Theme) {
         self.options.theme = theme;
     }
     /// Where a song file dialog starts: the folder of the song last chosen in one.

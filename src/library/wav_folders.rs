@@ -17,8 +17,9 @@ use std::{
 };
 
 impl Library {
-    #[cfg(test)]
-    pub(crate) fn open_wav_folder(root: &Path, source_bpm: f64) -> Result<Self, String> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn open_wav_folder(root: &Path, source_bpm: f64) -> Result<Self, String> {
         Self::open_wav_folder_with(root, source_bpm, None, None)
     }
 

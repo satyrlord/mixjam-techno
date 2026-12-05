@@ -15,9 +15,9 @@ Read these files for authoritative project rules instead of copying them:
 
 - `assets/visualizer/README.md`: runtime asset layout and RGBA mask channel
   contract.
-- `src/ui/visualizer/shaders.rs`: `PartyPreset`, `BackdropFiles`, `RealmGate`,
+- `ui/src/visualizer/shaders.rs`: `PartyPreset`, `BackdropFiles`, `RealmGate`,
   and `LANDSCAPE_CYCLE`.
-- `src/ui/visualizer/backdrop_loader.rs`: vertical flip, matching-size rule,
+- `ui/src/visualizer/backdrop_loader.rs`: vertical flip, matching-size rule,
   and decode tests.
 - `docs/architecture/visualizer.md`: picture pipeline, Realm Gate passages,
   and GPU cache limits.
@@ -194,6 +194,6 @@ size is not a constraint when you replace low-resolution scenes. Do not
 downscale a 4K source to 1440p or 1080p.
 
 The GPU LRU cache holds at most four resident backdrop pairs
-(`MAX_RESIDENT_BACKDROPS = 4` in `src/ui/visualizer/party.rs`). At `3840x2160`
+(`MAX_RESIDENT_BACKDROPS = 4` in `ui/src/visualizer/party.rs`). At `3840x2160`
 RGBA8, four resident pairs use about 265 MB of GPU VRAM. Use `optimize=True`
 or `oxipng` to compress final PNG files without a pixel change.

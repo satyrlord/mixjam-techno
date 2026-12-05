@@ -600,6 +600,8 @@ These pages hold the per-panel chapters and state matrices.
   lanes.
 - [Mixer, tool windows, and shared controls](design/components-boards.md): the Mixer
   board, and the shared window shell and controls.
+- [Shared shell and controls](design/components-shared-controls.md): the window
+  shell and the controls that boards and tool windows share.
 - [Mastering board and FX returns](design/components-racks.md): the two
   hardware racks of the lower panel and their Deep Edit windows.
 - [Sound tools and Album Review](design/components-tools.md): Time Stretcher,

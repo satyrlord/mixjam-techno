@@ -1,14 +1,17 @@
 # Application boundary
 
-The Rust library is the backend. The native executable contains the frontend.
-`src/application.rs` is the only application API of the frontend. It has no
-egui, window, file-dialog, or screenshot dependency.
+The `mixjam-techno` package in the repository root is the backend library.
+The `mixjam-ui` package in `ui/` is the frontend: a library of native views
+and the executable. `src/application.rs` is the only application API of the
+frontend. The backend package has no egui, window, file-dialog, or screenshot
+dependency, so a frontend change cannot break a backend build. The frontend
+compiles on its own: a change in `ui/` rebuilds only the frontend.
 
 ```text
 Native views and input                  Headless application
-src/ui.rs                               src/application.rs
-src/ui/ (every module)                  src/application/
-src/ui_icons.rs
+ui/src/lib.rs                           src/application.rs
+ui/src/ (every module)                  src/application/
+ui/src/main.rs (composition root)
         |                                       |
         | immutable project and catalog views   | Editor and history
         | typed edits and service calls         | Library and project files
@@ -79,19 +82,19 @@ names them.
 The Options frontend has four parts, so its look can change without the
 Session:
 
-- `src/ui/options/draft.rs`: `OptionsDraft`, a plain controller with no egui
+- `ui/src/options/draft.rs`: `OptionsDraft`, a plain controller with no egui
   and no Session. It takes `OptionsFacts` and the person's `Action`s.
   `OptionsFacts` are plain values that the window reads from the Session once
   per frame. It returns `Effect`s, which the window runs.
-- `src/ui/options/pages.rs`: the Audio, Workspace, Files, and Visualizer
+- `ui/src/options/pages.rs`: the Audio, Workspace, Files, and Visualizer
   pages as free
   functions over the draft's values and the facts.
-- `src/ui/options/labels.rs`: every word the window shows or names, shared
+- `ui/src/options/labels.rs`: every word the window shows or names, shared
   with the tests.
-- `src/ui/options.rs`: the window shell, the page selector, the fixed footer,
+- `ui/src/options.rs`: the window shell, the page selector, the fixed footer,
   the discard prompt, and the effects that reach the Session.
 
-`src/ui/form.rs` holds the form pieces that tool windows share, and the Tab
+`ui/src/form.rs` holds the form pieces that tool windows share, and the Tab
 ring that keeps keyboard focus inside one window.
 
 Apply does these steps:

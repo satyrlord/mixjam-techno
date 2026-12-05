@@ -347,8 +347,9 @@ impl Gesture {
 impl Session {
     /// Let a gesture continue through any pause. Gestures end after a pause in
     /// wall-clock time, and test frames under load can take longer than one.
-    #[cfg(all(test, feature = "gui"))]
-    pub(crate) fn hold_gestures(&mut self) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn hold_gestures(&mut self) {
         self.gesture_gap = std::time::Duration::MAX;
     }
     /// Follow the pointer for control gestures. A press starts a new undo

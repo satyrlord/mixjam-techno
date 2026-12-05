@@ -1,6 +1,6 @@
 # Step synth board
 
-`src/ui/step_synth.rs` and the files in `src/ui/step_synth/` own the Step synth
+`ui/src/step_synth.rs` and the files in `ui/src/step_synth/` own the Step synth
 board, an Olive board in the lower panel. The board holds the source, the bars,
 the grid, the effects, and the actions. The settings are in a fixed column at
 the left. The grid column fills the remainder of the panel. It shows one, two,
@@ -19,7 +19,7 @@ have bounded scrolling. The source, the step labels, the actions, and the
 feedback stay available. The board uses the same six effect bays and controls
 as Effect Studio. Their settings are part of the pattern.
 
-`StepSynthBoard` in `src/ui/view/boards.rs`, which `MixJamApp` holds, owns
+`StepSynthBoard` in `ui/src/view/boards.rs`, which `MixJamApp` holds, owns
 these items:
 
 - The draft, the source path, and the viewed bar.
@@ -28,7 +28,7 @@ these items:
   steps).
 - The local feedback.
 
-The pattern does not save the grid view. `src/ui/view/boards.rs` adapts the
+The pattern does not save the grid view. `ui/src/view/boards.rs` adapts the
 actions of the panel to current `Session` operations.
 
 The board only draws and reads input. Pattern synthesis, presets, edits, and
@@ -46,8 +46,8 @@ board files are these:
 - `settings.rs`, `bar_strip.rs`, `grid.rs`, `notes.rs`, `lanes.rs`, and
   `toolbar.rs`: the areas of the board.
 
-The UI tests are in `src/ui/tests/step_synth_tests.rs` (shared fixtures),
-`src/ui/tests/step_synth_files_tests.rs`, and `src/ui/tests/step_synth_tests/`
+The UI tests are in `ui/src/tests/step_synth_tests.rs` (shared fixtures),
+`ui/src/tests/step_synth_files_tests.rs`, and `ui/src/tests/step_synth_tests/`
 (`editing.rs`, `layout.rs`, `readiness.rs`, and `undo.rs`).
 
 In `SourceMode::Sample`, an explicit WAV or PXD path has priority over the
@@ -103,7 +103,7 @@ as "Undid Clear bar.". The undo and redo keys of the toolbar return
 `step_synth::Action::Undo` and `Action::Redo`. A load and Randomise change the
 notes from outside the grid. After such a change, the next frame moves the grid
 to the octave nearest the middle of the notes and scrolls to it.
-`src/ui/input.rs` sends Ctrl+Z and Ctrl+Y to the board history if the pointer
+`ui/src/input.rs` sends Ctrl+Z and Ctrl+Y to the board history if the pointer
 or the focus is in the board or its toolbar. Elsewhere it sends them to the
 song history. Input ownership uses the visible interaction area and the layer,
 so a window above the board keeps its own input. The L key runs

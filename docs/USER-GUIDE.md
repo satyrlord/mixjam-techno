@@ -3,6 +3,7 @@
 ## Contents
 
 - [Interface](user-guide/interface.md#interface)
+- [Panels](user-guide/panels.md#panels)
 - [Sample libraries](user-guide/libraries-and-options.md#sample-libraries)
 - [Options](user-guide/options.md#options)
 - [Arrange](user-guide/arrange.md#arrange)

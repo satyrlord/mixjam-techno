@@ -33,7 +33,9 @@ audio engine, the frontend, and the checks that keep them apart.
   audio](architecture/tools.md#tool-windows-and-missing-audio): the Sample
   Editor, Time Stretcher, Effect Studio, and missing audio
 - [Visualizer](architecture/visualizer.md#visualizer): live spectrum worker,
-  beat clock, secondary window, and Party shaders
+  beat clock, frame pacing, and offline video export
+- [Visualizer rendering](architecture/visualizer-rendering.md#visualizer-rendering):
+  the picture pipeline, the edit, the secondary window, and GL resources
 - [Lower-panel boards](architecture/boards.md#lower-panel-boards): the Mixer, FX
   returns, and the lower panel
 - [Mastering board](architecture/mastering-board.md#mastering-board): the

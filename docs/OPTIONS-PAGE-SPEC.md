@@ -43,7 +43,7 @@ Options use their own schema, separate from the song format.
 | Playback work | `PlaybackSource` in `src/audio/source.rs` renders 256-frame blocks. This is not the callback size of the audio device. |
 | Output buffering | `src/audio/output.rs` requests the selected output buffer from CPAL, bounded by the limits that the device reports, with a system-default fallback. The request and the callback interval are separate values. |
 | Preferences | `src/options.rs` defines `AppOptions` and its file. `Session` validates, applies, and persists the active values. Its options operations are in `src/application/settings.rs`. |
-| Native controls | `src/ui/options.rs` owns the window. `src/ui/options/draft.rs` owns the draft, `src/ui/options/pages.rs` the pages, and `src/ui/options/labels.rs` the labels. `src/ui/dialog.rs` owns the window shells, and `src/ui/controls.rs` owns the shared controls. The application API of the frontend is `Session`. |
+| Native controls | `ui/src/options.rs` owns the window. `ui/src/options/draft.rs` owns the draft, `ui/src/options/pages.rs` the pages, and `ui/src/options/labels.rs` the labels. `ui/src/dialog.rs` owns the window shells, and `ui/src/controls.rs` owns the shared controls. The application API of the frontend is `Session`. |
 
 Oversampling costs CPU and adds a signal delay. The application compensates
 that delay. Off decreases CPU work. The page must not promise lower device

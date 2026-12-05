@@ -72,14 +72,16 @@ impl Session {
     }
 
     /// How many sounds' peaks views have asked for in this catalog.
-    #[cfg(all(test, feature = "gui"))]
-    pub(crate) fn requested_peaks(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn requested_peaks(&self) -> usize {
         self.peaks.borrow().len()
     }
 
     /// Give a sound finished peaks, as if the worker had read its file.
-    #[cfg(all(test, feature = "gui"))]
-    pub(crate) fn set_sample_peaks(&self, id: u32, peaks: Arc<super::Peaks>) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn set_sample_peaks(&self, id: u32, peaks: Arc<super::Peaks>) {
         self.peaks
             .borrow_mut()
             .insert(self.catalog_revision, id, peaks);

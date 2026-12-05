@@ -137,7 +137,7 @@ is a project change that the user can undo. Dismissal does not confirm. Esc
 hides the window without an edit, and Sample conflicts in the status bar opens
 it again.
 
-Code in `src/ui/controls/` and `src/ui/theme.rs` paints Vintage panels, bays,
+Code in `ui/src/controls/` and `ui/src/theme.rs` paints Vintage panels, bays,
 buttons, and fluted dials. Utility, Marine, Granite, Red, Olive, and Indigo
 variants share the same geometry. Content reflows or scrolls when resized,
 and does not scale controls. Check open and collapsed states, both resize

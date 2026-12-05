@@ -71,7 +71,7 @@ the music. Each realm (`6`–`9` Winter, `14`–`30` Landscape) has a measured
   back to show the full painting, then the gate light fades.
 
 The timing of these steps is in
-[the Visualizer architecture](../architecture/visualizer.md#the-edit).
+[the Visualizer architecture](../architecture/visualizer-rendering.md#the-edit).
 
 The optional FPS counter appears in a corner of the stage below the toolbar.
 It uses a small monospace label on a dark plate. Fullscreen (`F11` or

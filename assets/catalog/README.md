@@ -49,7 +49,7 @@ providers. Put each installation in `local-data/installations`, or set
 run:
 
 ```powershell
-tools/runtime/cargo.ps1 -CargoArguments @('run','--release','--no-default-features','--example','export_catalog')
+tools/runtime/cargo.ps1 -CargoArguments @('run','-p','mixjam-techno','--release','--no-default-features','--example','export_catalog')
 ```
 
 `export_catalog --release NAME PRODUCT=ROOT` catalogs another release from its

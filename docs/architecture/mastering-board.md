@@ -1,6 +1,6 @@
 # Mastering board
 
-`src/ui/master.rs`, with its `src/ui/master/` modules, owns the Mastering
+`ui/src/master.rs`, with its `ui/src/master/` modules, owns the Mastering
 module of the lower panel, its preset selector, and its Bypass all switch. The
 module is a horizontal pedalboard in signal order:
 
@@ -33,7 +33,7 @@ keep a separate stable identity, so an OVER count that the user acknowledged
 does not return without another event.
 
 The board and Deep Edit edit copies of the `MasterChain` of the project.
-`src/ui/view/boards.rs` sends a changed copy as `EditCommand::SetMaster` and
+`ui/src/view/boards.rs` sends a changed copy as `EditCommand::SetMaster` and
 gives the meter reading of the session to the board. The preset selector
 offers the factory boards of `src/master/presets.rs`, which the frontend gets
 through `application::presets`. A chosen preset is one `SetMaster` edit that

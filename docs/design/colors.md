@@ -33,8 +33,8 @@ sound or clip moves. It has no other use.
 
 ## Modular metal (`Vintage`)
 
-The hex values below belong to Vintage. `src/ui/theme.rs` holds all Studio,
-Aero, and Vintage tokens, and `src/ui/master/enclosure.rs` and `src/ui/fx.rs`
+The hex values below belong to Vintage. `ui/src/theme.rs` holds all Studio,
+Aero, and Vintage tokens, and `ui/src/master/enclosure.rs` and `ui/src/fx.rs`
 define the per-unit stompbox and rack motifs shared across all three themes.
 
 The modular metal palettes combine olive-sage anodized panels with:
@@ -82,7 +82,7 @@ sets:
 
 Active units show bold colors, and bypassed units show
 muted tones that keep their hue. `MASTER_MOTIFS` in
-`src/ui/master/enclosure.rs` and `fx_motif` in `src/ui/fx.rs` hold the values:
+`ui/src/master/enclosure.rs` and `fx_motif` in `ui/src/fx.rs` hold the values:
 
 | Unit | Face | Colors | Motif | Knob |
 | --- | --- | --- | --- | --- |
@@ -118,4 +118,4 @@ define the native value wells, buttons, and strip borders. Mixer Amber marks
 inverted polarity, and the named checked state stays available. In Vintage,
 code-made material tiles give the graphite surround and the fine ivory grain.
 These tokens are the Vintage values and are local to the Mixer. Studio and Aero
-paint the strips with their own `strip` roles in `src/ui/theme.rs`.
+paint the strips with their own `strip` roles in `ui/src/theme.rs`.

@@ -37,7 +37,7 @@ window can still close.
 
 ## The frontend driver
 
-`src/ui/agent.rs`, with its `src/ui/agent/` modules, is the frontend driver.
+`ui/src/agent.rs`, with its `ui/src/agent/` modules, is the frontend driver.
 `eframe` calls it before each frame. It reads the controls from the
 accessibility tree that egui made for the previous frame. It acts through the
 input of that frame:

@@ -10,9 +10,9 @@ source, the generated output, and the runtime consumer.
 
 ## Feature gate
 
-Code can be live only with the `gui` feature or only in the headless build
-(`--no-default-features`). Before you remove it, check both feature
-configurations.
+Code can be live only with a backend feature: `covers` (the default) or
+`test-support` (the frontend tests). Before you remove it, check the
+headless build (`--no-default-features`) and the full workspace build.
 
 ## Migration
 

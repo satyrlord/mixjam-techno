@@ -10,14 +10,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 pub fn data_root() -> PathBuf {
     std::env::var_os("MIXJAM_TECHNO_DATA_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(default_data_root)
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 fn default_data_root() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(|p| PathBuf::from(p).join("MixJam Techno"))
@@ -25,8 +25,9 @@ fn default_data_root() -> PathBuf {
 }
 
 /// Tests never touch the user's data folder: their imports and settings go
-/// to a folder of their own in the system temporary folder.
-#[cfg(test)]
+/// to a folder of their own in the system temporary folder. The frontend
+/// tests get the same folder through the `test-support` feature.
+#[cfg(any(test, feature = "test-support"))]
 pub fn data_root() -> PathBuf {
     thread_local! {
         static ROOT: crate::test_folder::TestFolder =

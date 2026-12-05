@@ -7,19 +7,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// its contents, also when the test panics, so failed and stopped runs leave
 /// nothing behind.
 #[derive(Debug)]
-pub(crate) struct TestFolder(PathBuf);
+pub struct TestFolder(PathBuf);
 
 impl TestFolder {
     /// A new folder `{prefix}-{process}-{serial}` in the system temporary
     /// folder.
-    pub(crate) fn new(prefix: &str) -> Self {
+    pub fn new(prefix: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         Self::create_in(&std::env::temp_dir(), prefix, &NEXT)
     }
 
     /// A new folder `{prefix}-{process}-{serial}` in `root`, creating `root`
     /// if it does not exist.
-    pub(crate) fn new_in(root: &Path, prefix: &str) -> Self {
+    pub fn new_in(root: &Path, prefix: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         std::fs::create_dir_all(root).unwrap_or_else(|error| {
             panic!("Cannot create test root {}: {error}", root.display());
