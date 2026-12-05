@@ -356,11 +356,11 @@ vec3 comp() {
 }
 "#;
 
-/// Modern cyberpunk Shenzhen-inspired metropolis with giant physics fireworks,
-/// a crisp 3D-projected luminous drone swarm, and synchronized office skyscraper
-/// LED media facades, while all residential areas and cityscapes stay static.
+/// Neon waterfront metropolis at night with festival fireworks bursting behind
+/// the skyline, a crisp 3D-projected luminous drone swarm, subtle building
+/// window shimmer, and real-time rippling harbor water reflecting both sky shows.
 pub(super) const NEW_TOWN_BODY: &str = r#"
-// Cyberpunk fireworks palette cycling across classic neon & festival pyrotechnics.
+// Festival fireworks palette cycling across vivid gold, cyan, magenta, emerald, and coral.
 vec3 fw_palette(float id) {
     return cosine_palette(
         id,
@@ -371,160 +371,162 @@ vec3 fw_palette(float id) {
     );
 }
 
-// Continuous streak physics firework (smooth comet launch -> chrysanthemum/willow/ring/strobe).
+// Continuous streak physics firework (smooth comet launch -> peony/willow/ring/crackle/crossette).
 vec3 firework_slot(vec2 sp, float img_a, float t, float slot_id, float e, float k) {
-    float period = 3.0 + 0.70 * hash11(slot_id * 11.3 + 1.9);
-    float local_t = t * 0.58 + slot_id * 2.37;
+    float period = 2.65 + 0.65 * hash11(slot_id * 11.3 + 1.9);
+    float local_t = t * 0.64 + slot_id * 1.93;
     float seq = floor(local_t / period);
     float ph = fract(local_t / period);
     float seed = seq * 19.7 + slot_id * 7.31;
 
-    float active_prob = 0.38 + 0.62 * smoothstep(0.04, 0.42, e);
-    if (hash11(seed + 4.1) > active_prob) {
+    float launch_prob = 0.66 + 0.34 * smoothstep(0.02, 0.28, e);
+    if (hash11(seed + 4.1) > launch_prob) {
         return vec3(0.0);
     }
 
-    float bx = (0.12 + 0.76 * hash11(seed + 0.7)) * img_a;
-    float by = 0.59 + 0.28 * hash11(seed + 2.3);
-    float launch_y = 0.26;
-    float curve_x = (hash11(seed + 3.3) - 0.5) * 0.04;
+    float bx = (0.08 + 0.84 * hash11(seed + 0.7)) * img_a;
+    float by = 0.62 + 0.30 * hash11(seed + 2.3);
+    float launch_y = 0.42;
+    float curve_x = (hash11(seed + 3.3) - 0.5) * 0.045;
     vec3 col_a = fw_palette(hash11(seed + 6.1));
-    vec3 col_b = fw_palette(hash11(seed + 9.4) + 0.35);
-    float shell_type = floor(hash11(seed + 13.2) * 4.0);
+    vec3 col_b = fw_palette(hash11(seed + 9.4) + 0.38);
+    float shell_type = floor(hash11(seed + 13.2) * 5.0);
 
     vec3 acc = vec3(0.0);
-    // Stage 1: Continuous fiery ascending comet rocket streaking from behind skyline.
-    if (ph < 0.22) {
-        float u1 = ph / 0.22;
-        float u0 = max(u1 - 0.14, 0.0);
-        float e1 = 1.0 - pow(1.0 - u1, 1.8);
-        float e0 = 1.0 - pow(1.0 - u0, 1.8);
+    // Stage 1: Fiery ascending comet rocket launching cleanly from behind the skyline.
+    if (ph < 0.20) {
+        float u1 = ph / 0.20;
+        float u0 = max(u1 - 0.16, 0.0);
+        float e1 = 1.0 - pow(1.0 - u1, 1.85);
+        float e0 = 1.0 - pow(1.0 - u0, 1.85);
         vec2 head = vec2(bx + sin(u1 * PI) * curve_x, mix(launch_y, by, e1));
         vec2 tail = vec2(bx + sin(u0 * PI) * curve_x, mix(launch_y, by, e0));
         float d_seg = sd_segment(sp, tail, head);
         float d_tip = length(sp - head);
-        acc += vec3(1.0, 0.80, 0.42) * fade_out(0.0, 0.0026, d_seg) * 0.95;
-        acc += vec3(1.0, 0.94, 0.78) * exp(-d_tip * 220.0) * 1.2;
+        acc += vec3(1.0, 0.82, 0.44) * fade_out(0.0, 0.0028, d_seg) * 1.15;
+        acc += vec3(1.0, 0.95, 0.80) * exp(-d_tip * 200.0) * 1.45;
         return acc;
     }
 
-    // Stage 2: Ballistic explosion with continuous velocity-aligned spark streaks!
-    float bt = (ph - 0.22) / 0.78;
-    float bt0 = max(bt - 0.055, 0.0);
-    float burst_r = (0.115 + 0.088 * hash11(seed + 17.5)) * (0.80 + 0.40 * e + 0.18 * k);
-    float ex1 = 1.0 - exp(-bt * 4.2);
-    float ex0 = 1.0 - exp(-bt0 * 4.2);
-    float droop1 = 0.095 * bt * bt;
-    float droop0 = 0.095 * bt0 * bt0;
-    float fade = fade_out(0.18, 1.0, bt) * smoothstep(0.0, 0.035, bt);
+    // Stage 2: Ballistic explosion with velocity-aligned incandescent spark streaks.
+    float bt = (ph - 0.20) / 0.80;
+    float bt0 = max(bt - 0.062, 0.0);
+    float burst_r = (0.135 + 0.095 * hash11(seed + 17.5)) * (0.82 + 0.42 * e + 0.20 * k);
+    float ex1 = 1.0 - exp(-bt * 4.4);
+    float ex0 = 1.0 - exp(-bt0 * 4.4);
+    float droop1 = 0.105 * bt * bt;
+    float droop0 = 0.105 * bt0 * bt0;
+    float fade = fade_out(0.16, 1.0, bt) * smoothstep(0.0, 0.030, bt);
 
-    // Compact tight ignition core (never a giant white fog ball).
+    // Crisp hot ignition flash at the burst center.
     vec2 center = vec2(bx, by - droop1 * 0.35);
     float dc = length(sp - center);
-    acc += mix(vec3(1.0, 0.96, 0.88), col_a, 0.55) * exp(-dc * 68.0) * exp(-bt * 16.0) * 0.85;
+    acc += mix(vec3(1.0, 0.96, 0.88), col_a, 0.50) * exp(-dc * 56.0) * exp(-bt * 13.0) * 1.15;
 
-    if (dc > burst_r * 1.48) {
+    if (dc > burst_r * 1.55) {
         return acc;
     }
 
-    const int RAYS = 32;
+    const int RAYS = 36;
     for (int i = 0; i < RAYS; i++) {
         float fi = float(i);
         float h1 = hash11(seed * 3.1 + fi * 13.7);
         float h2 = hash11(seed * 5.7 + fi * 29.3);
-        float ang = (fi + (h1 - 0.5) * 0.38) / float(RAYS) * TAU;
+        float ang = (fi + (h1 - 0.5) * 0.32) / float(RAYS) * TAU;
         float rad_scale = (shell_type < 1.0)
-            ? (0.42 + 0.68 * h2)
+            ? (0.44 + 0.64 * h2)
             : (shell_type < 2.0)
-            ? (0.58 + 0.50 * h2)
+            ? (0.58 + 0.48 * h2)
             : (shell_type < 3.0)
-            ? (mod(fi, 2.0) < 0.5 ? 1.0 : 0.54)
-            : (0.38 + 0.72 * h2);
+            ? (mod(fi, 2.0) < 0.5 ? 1.0 : 0.52)
+            : (shell_type < 4.0)
+            ? (0.36 + 0.74 * h2)
+            : (mod(fi, 3.0) < 0.5 ? 1.05 : 0.64);
         vec2 vel = vec2(cos(ang), sin(ang)) * (burst_r * rad_scale);
-        float g_mul = (shell_type > 0.5 && shell_type < 1.5) ? 1.55 : 1.0;
+        float g_mul = (shell_type > 0.5 && shell_type < 1.5) ? 1.65 : 1.0;
         vec2 p_now = vec2(bx, by) + vel * ex1 - vec2(0.0, droop1 * g_mul);
         vec2 d_quick = sp - p_now;
-        if (dot(d_quick, d_quick) > 0.0009) {
+        if (dot(d_quick, d_quick) > 0.0012) {
             continue;
         }
         vec2 p_prev = vec2(bx, by) + vel * ex0 - vec2(0.0, droop0 * g_mul);
         float d_streak = sd_segment(sp, p_prev, p_now);
         float d_head = length(d_quick);
-        float streak = fade_out(0.0, mix(0.0034, 0.0015, bt), d_streak);
-        float tip = fade_out(0.0, mix(0.0046, 0.0020, bt), d_head);
-        float crackle = (shell_type > 2.5)
-            ? (0.32 + 0.68 * step(0.42, fract(sin(fi * 73.1 + bt * 38.0) * 43758.5)))
-            : (0.80 + 0.20 * sin(bt * 24.0 + fi * 5.0));
+        float streak = fade_out(0.0, mix(0.0038, 0.0017, bt), d_streak);
+        float tip = fade_out(0.0, mix(0.0052, 0.0022, bt), d_head);
+        float crackle = (shell_type > 2.5 && shell_type < 3.5)
+            ? (0.35 + 0.65 * step(0.40, fract(sin(fi * 73.1 + bt * 38.0) * 43758.5)))
+            : (0.82 + 0.18 * sin(bt * 24.0 + fi * 5.0));
         vec3 sc = (shell_type > 0.5 && shell_type < 1.5)
-            ? mix(vec3(1.0, 0.84, 0.44), vec3(1.0, 0.48, 0.14), bt)
-            : mix(col_a, col_b, step(0.5, mod(fi, 2.0)) * 0.75 + bt * 0.25);
-        acc += sc * (streak * 0.90 + tip * 0.80) * fade * crackle * (1.28 + 0.78 * u_fast.w);
+            ? mix(vec3(1.0, 0.86, 0.46), vec3(1.0, 0.50, 0.16), bt)
+            : mix(col_a, col_b, step(0.5, mod(fi, 2.0)) * 0.80 + bt * 0.20);
+        acc += sc * (streak * 1.05 + tip * 0.95) * fade * crackle * (1.42 + 0.85 * u_fast.w);
     }
     return acc;
 }
 
-// 3D-projected luminous cyberpunk drone swarm morphing smoothly between formations.
+// 3D-projected luminous drone swarm morphing smoothly across four iconic aerial formations.
 vec3 drone_pos_3d(float idx, float total, float form, float t, float e, float k) {
     float u = idx / total;
     float ang = u * TAU;
     if (form < 0.5) {
-        // Formation 0: 3D tilted orbital torus / cyber Saturn ring.
+        // Formation 0: Triple tilted orbital Saturn rings / gyroscope.
         float ring = floor(mod(idx, 3.0));
-        float major_r = 0.56 + 0.14 * ring + 0.05 * k;
-        float minor_a = ang * 4.0 + t * 0.9 + ring * 2.1;
+        float major_r = 0.52 + 0.16 * ring + 0.055 * k;
+        float minor_a = ang * 4.0 + t * 0.95 + ring * 2.1;
         float minor_r = 0.11 + 0.05 * e;
         return vec3(
             (major_r + minor_r * cos(minor_a)) * cos(ang),
-            minor_r * sin(minor_a) * 1.4,
+            minor_r * sin(minor_a) * 1.45,
             (major_r + minor_r * cos(minor_a)) * sin(ang)
         );
     } else if (form < 1.5) {
-        // Formation 1: Undulating 3D Shenzhen Cyber-Dragon ribbon driven by FFT spectrum.
-        float x = (u - 0.5) * 1.52;
+        // Formation 1: Wide undulating 3D Cyber-Dragon ribbon sculpted by the live spectrum.
+        float x = (u - 0.5) * 1.72;
         float spec = textureLod(u_spectrum, vec2(clamp(0.05 + 0.88 * u, 0.0, 1.0), 0.5), 0.0).r;
-        float lane = (mod(idx, 2.0) - 0.5) * 0.11;
-        float y = 0.24 * sin(u * TAU * 1.5 - t * 1.3) + (spec - 0.3) * 0.26 + lane;
-        float z = 0.32 * cos(u * TAU * 1.5 - t * 1.3);
+        float lane = (mod(idx, 2.0) - 0.5) * 0.12;
+        float y = 0.24 * sin(u * TAU * 1.5 - t * 1.35) + (spec - 0.28) * 0.28 + lane;
+        float z = 0.34 * cos(u * TAU * 1.5 - t * 1.35);
         return vec3(x, y, z);
     } else if (form < 2.5) {
-        // Formation 2: 3D rotating cyberpunk geometric diamond / octahedron.
-        float layer = floor(u * 4.0);
-        float lf = fract(u * 4.0) * TAU;
-        float h = mix(-0.40, 0.40, (layer + 0.5) / 4.0);
-        float r = (0.56 - abs(h) * 0.95) * (1.0 + 0.10 * k);
-        return vec3(cos(lf) * r, h, sin(lf) * r);
+        // Formation 2: Rotating 3D double-helix / faceted crystal spire.
+        float strand = mod(idx, 2.0) * PI;
+        float h = (u - 0.5) * 0.82;
+        float r = (0.58 - abs(h) * 0.65) * (1.0 + 0.12 * k);
+        float ha = u * TAU * 2.5 + strand + t * 0.75;
+        return vec3(cos(ha) * r, h, sin(ha) * r);
     }
-    // Formation 3: Radiant blooming 3D cyber-lotus / starburst.
+    // Formation 3: Radiant blooming 3D cyber-lotus starburst.
     float petals = 6.0;
-    float r = (0.20 + 0.44 * abs(sin(ang * petals * 0.5 + t * 0.4))) * (0.9 + 0.24 * e + 0.10 * k);
-    float z = 0.22 * cos(ang * petals - t * 0.7);
-    return vec3(cos(ang) * r, sin(ang) * r * 0.72, z);
+    float r = (0.22 + 0.48 * abs(sin(ang * petals * 0.5 + t * 0.45))) * (0.92 + 0.24 * e + 0.10 * k);
+    float z = 0.24 * cos(ang * petals - t * 0.75);
+    return vec3(cos(ang) * r, sin(ang) * r * 0.74, z);
 }
 
-// Rendered crisp in comp() so drones hover cleanly with zero downward trail drips or box edge.
+// Rendered crisp in comp() so drones hover cleanly above the skyline with zero blur trails.
 vec3 drone_swarm(vec2 sp, float img_a, float sky_mask, float t, float e, float k) {
     if (sky_mask < 0.01) {
         return vec3(0.0);
     }
-    vec2 arena = vec2(0.50 * img_a, 0.74);
+    vec2 arena = vec2(0.50 * img_a, 0.785);
     vec2 rel = sp - arena;
-    // Generous smooth-margin bounding ellipse skips >80% of pixels with zero visible edge.
-    vec2 bound = rel * vec2(1.45, 3.4);
+    // Generous smooth-margin bounding ellipse spans wide between the towers.
+    vec2 bound = rel * vec2(1.18, 2.55);
     if (dot(bound, bound) > 1.0) {
         return vec3(0.0);
     }
-    float morph_clock = u_beat_index / 32.0 + t * 0.015;
+    float morph_clock = u_beat_index / 24.0 + t * 0.022;
     float f0 = mod(floor(morph_clock), 4.0);
     float f1 = mod(f0 + 1.0, 4.0);
-    float mf = smoothstep(0.76, 1.0, fract(morph_clock));
+    float mf = smoothstep(0.72, 1.0, fract(morph_clock));
 
-    float yaw = t * 0.36;
-    float pitch = 0.32 + 0.14 * sin(t * 0.24);
+    float yaw = t * 0.38;
+    float pitch = 0.30 + 0.15 * sin(t * 0.26);
     mat2 ry = rot(yaw);
     mat2 rx = rot(pitch);
 
     vec3 acc = vec3(0.0);
-    const int DRONES = 56;
+    const int DRONES = 80;
     for (int i = 0; i < DRONES; i++) {
         float fi = float(i);
         vec3 dp = drone_pos_3d(fi, float(DRONES), f0, t, e, k);
@@ -533,70 +535,48 @@ vec3 drone_swarm(vec2 sp, float img_a, float sky_mask, float t, float e, float k
         }
         dp.xz = ry * dp.xz;
         dp.yz = rx * dp.yz;
-        dp.xy += 0.006 * vec2(sin(t * 2.7 + fi * 4.1), cos(t * 2.3 + fi * 3.7));
-        float persp = 1.0 / (2.55 - dp.z);
-        vec2 proj = dp.xy * vec2(0.68, 0.50) * persp;
+        dp.xy += 0.005 * vec2(sin(t * 2.6 + fi * 4.1), cos(t * 2.2 + fi * 3.7));
+        float persp = 1.0 / (2.40 - dp.z);
+        vec2 proj = dp.xy * vec2(0.84, 0.56) * persp;
         vec2 dd = rel - proj;
         float d2 = dot(dd, dd);
-        if (d2 > 0.0020) {
+        if (d2 > 0.0024) {
             continue;
         }
         float d = sqrt(d2);
-        float core = exp(-d2 / (0.0032 * 0.0032));
-        float halo = exp(-d * 185.0) * 0.38;
+        float core = exp(-d2 / (0.0036 * 0.0036));
+        float halo = exp(-d * 145.0) * 0.46;
         float u_spec = clamp(0.06 + 0.86 * (fi / float(DRONES)), 0.0, 1.0);
         float spec = textureLod(u_spectrum, vec2(u_spec, 0.5), 0.0).r;
         vec3 dcol = cosine_palette(
-            fi / float(DRONES) + t * 0.08 + u_bar_phase * 0.25,
-            vec3(0.45, 0.52, 0.62),
-            vec3(0.48, 0.44, 0.38),
+            fi / float(DRONES) + t * 0.09 + u_bar_phase * 0.25,
+            vec3(0.48, 0.54, 0.64),
+            vec3(0.50, 0.44, 0.38),
             vec3(1.0, 1.0, 1.0),
-            vec3(0.05, 0.38, 0.65)
+            vec3(0.04, 0.36, 0.66)
         );
-        float lum = (0.38 + 0.78 * e + 0.72 * spec + 0.28 * k) * clamp(persp * 2.1, 0.45, 1.25);
-        acc += mix(dcol, vec3(1.0), core * 0.55) * (core + halo) * lum;
+        float lum = (0.62 + 0.85 * e + 0.78 * spec + 0.34 * k) * clamp(persp * 2.15, 0.50, 1.30);
+        acc += mix(dcol, vec3(1.0), core * 0.58) * (core + halo) * lum;
     }
     return acc * sky_mask;
 }
 
-// Shenzhen Futian-style LED media-facade show masked STRICTLY to glass office skyscrapers.
-vec3 office_led_show(vec2 buv, vec3 bg_srgb, float office_mask, float tower_id, float t, float e, float k) {
-    if (office_mask < 0.01) {
-        return vec3(0.0);
-    }
-    float band = sample_spec(clamp(0.06 + tower_id * 0.82, 0.0, 1.0));
-    float h_norm = clamp((buv.y - 0.205) / 0.335, 0.0, 1.0);
+// Perspective harbor river wave heightfield: flowing current swells, wind chop,
+// and subtle concentric beat ripples radiating from the circular portal pier.
+float harbor_wave_height(vec2 buv, float img_a, float t, float e, float k) {
+    float persp = mix(1.0, 3.2, clamp(buv.y / 0.42, 0.0, 1.0));
+    vec2 wp = vec2((buv.x - 0.5) * img_a, buv.y * 1.45) * persp;
+    float w1 = sin(wp.x * 9.5 + wp.y * 22.0 - t * 1.55) * 0.42;
+    float w2 = sin(wp.x * 16.5 - wp.y * 18.0 + t * 1.15) * 0.28;
+    float w3 = sin(wp.y * 36.0 - t * 2.35 + sin(wp.x * 7.5 + t * 0.45) * 1.5) * 0.22;
+    float chop = (vnoise(wp * 5.2 + vec2(t * 0.38, -t * 0.22)) - 0.5) * 0.48;
+    float flow = (w1 + w2 + w3 + chop) * (0.45 + 0.75 * e);
 
-    // Fine 4K architectural LED floor strips & glass curtain-wall mullions.
-    float floor_strip = smoothstep(0.20, 0.85, sin(buv.y * 520.0));
-    float mullion = 0.50 + 0.50 * smoothstep(-0.1, 0.75, cos(buv.x * 680.0));
-    float grid = (0.24 + 0.76 * floor_strip) * mullion;
-
-    // 1. Live vertical FFT equalizer light columns rising up each office tower.
-    float eq_height = clamp(0.14 + 0.84 * band + 0.16 * k, 0.0, 1.05);
-    float eq_bar = fade_out(eq_height - 0.07, eq_height + 0.04, h_norm);
-
-    // 2. Sweeping horizontal cyberpunk neon light waves flowing across the CBD skyline.
-    float sweep = 0.5 + 0.5 * sin(buv.x * 16.0 - t * 1.8 - h_norm * 5.2 + u_bar_phase * TAU);
-    float ribbon = pow(sweep, 3.0);
-
-    // 3. Upward beat-synced data scanlines across the glass curtain walls.
-    float scan = exp(-abs(fract(h_norm * 2.0 - u_beat_phase) - 0.5) * 20.0) * (0.25 + 0.75 * u_fast.z);
-
-    vec3 neon = cosine_palette(
-        tower_id * 0.75 + h_norm * 0.35 + t * 0.05,
-        vec3(0.40, 0.48, 0.62),
-        vec3(0.45, 0.45, 0.38),
-        vec3(1.0, 1.0, 1.0),
-        vec3(0.08, 0.42, 0.72)
-    );
-    vec3 accent = mix(vec3(0.08, 0.90, 1.0), vec3(1.0, 0.20, 0.68), smoothstep(0.35, 0.85, h_norm));
-    vec3 led_col = mix(neon, accent, ribbon * 0.65);
-
-    float glass_luma = 0.45 + 0.55 * clamp(luma(bg_srgb) * 2.4, 0.0, 1.0);
-    float led_gain = 0.12 + 0.88 * smoothstep(0.02, 0.28, e);
-    float intensity = (eq_bar * 0.64 + ribbon * 0.48 + scan * 0.52) * grid * glass_luma * led_gain;
-    return led_col * intensity * office_mask * (0.68 + 0.85 * e + 0.30 * k);
+    // Concentric beat ripples spreading gently outward from the river pier.
+    vec2 rd = vec2((buv.x - 0.5005) * img_a, (buv.y - 0.365) * 2.5);
+    float dist = length(rd);
+    float ring = sin(dist * 34.0 - t * 4.4) * exp(-dist * 3.4) * (0.20 + 0.35 * e + 0.42 * k);
+    return flow + ring;
 }
 
 vec3 scene() {
@@ -606,9 +586,9 @@ vec3 scene() {
     vec2 sp = vec2(buv.x * img_a, buv.y);
 
     // Gravity-drooping incandescent trails strictly for the fireworks buffer in sky.
-    vec3 trail = prev_at(scene_pos() + vec2(0.0, 0.0012 * u_frame_scale), 0.86) * sky;
+    vec3 trail = prev_at(scene_pos() + vec2(0.0, 0.0012 * u_frame_scale), 0.87) * sky;
     vec3 fw = vec3(0.0);
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 8; i++) {
         fw += firework_slot(sp, img_a, u_time, float(i), energy(), kick());
     }
     return trail + fw * sky;
@@ -619,34 +599,70 @@ vec3 comp() {
     float img_a = backdrop_aspect();
     vec3 bg_srgb = texture(u_backdrop, buv).rgb;
     vec4 mask = texture(u_scene_mask, buv);
+    float t = u_time;
     float e = energy();
     float k = kick();
 
-    // Crisp LED media-facade light show STRICTLY on modern glass office skyscrapers (mask.g).
-    vec3 leds = office_led_show(buv, bg_srgb, mask.g, mask.b, u_time, e, k);
-    // Crisp 3D-projected luminous drone swarm hovering over the CBD towers (mask.r).
-    vec3 drones = drone_swarm(vec2(buv.x * img_a, buv.y), img_a, mask.r, u_time, e, k);
+    // Crisp 3D-projected luminous drone swarm hovering in the night sky (mask.r).
+    vec3 drones = drone_swarm(vec2(buv.x * img_a, buv.y), img_a, mask.r, t, e, k);
 
-    // Fireworks + tight atmospheric bloom (clean midnight sky, zero milky fog box).
-    vec3 col = pow(max(bg_srgb, 0.0), vec3(2.2)) + leds + (img(v_uv) + drones) * mask.r
-        + bloom(v_uv) * (0.12 * mask.g + 0.42 * mask.r);
+    // Subtle organic sparkle strictly on illuminated building windows & crowns (mask.b).
+    float win_pulse = 0.65 + 0.35 * sin(t * 2.8 + buv.x * 32.0 + buv.y * 18.0);
+    vec3 win_twinkle = bg_srgb * mask.b * win_pulse * (0.10 + 0.28 * e + 0.16 * k);
 
-    // Subtle colored harbor-water reflections strictly below the waterfront seawall (mask.a).
-    if (mask.a > 0.001) {
-        float depth = max(0.153 - buv.y, 0.0);
-        float ripple = sin(buv.y * 190.0 - u_time * 2.2 + sin(buv.x * 42.0) * 1.4) * 0.0032;
-        vec2 ref_uv = vec2(clamp(v_uv.x + ripple, 0.0, 1.0), clamp(v_uv.y + depth * max(u_cam.z, 1.0) * 3.8 + 0.16, 0.18, 0.96));
-        vec3 aerial_ref = soft(ref_uv, 3.0) * 0.40 + soft(ref_uv, 5.0) * 0.30;
-        float cbd_band = smoothstep(0.35, 0.42, buv.x) * fade_out(0.65, 0.71, buv.x);
-        vec3 cbd_glow = cosine_palette(
-            buv.x * 2.2 + u_time * 0.05,
-            vec3(0.35, 0.45, 0.60), vec3(0.45, 0.42, 0.38), vec3(1.0), vec3(0.08, 0.42, 0.72)
-        ) * cbd_band * (0.04 + 0.22 * e) * exp(-depth * 14.0);
-        float shimmer = 0.68 + 0.32 * sin(buv.y * 240.0 + u_time * 2.8 + buv.x * 28.0);
-        col += (aerial_ref + cbd_glow) * shimmer * mask.a * 0.85;
+    // Clean 4K skyline + vivid fireworks + 3D drone swarm + tight sky bloom.
+    vec3 col = pow(max(bg_srgb, 0.0), vec3(2.2))
+        + win_twinkle
+        + (img(v_uv) + drones) * mask.r
+        + bloom(v_uv) * (0.48 * mask.r);
+
+    // Real-time animated harbor water ripples + mirrored fireworks & drone reflections (mask.a).
+    float water = mask.a;
+    if (water > 0.002) {
+        float eps = 0.0055;
+        float h0 = harbor_wave_height(buv, img_a, t, e, k);
+        float hx = harbor_wave_height(buv + vec2(eps, 0.0), img_a, t, e, k);
+        float hy = harbor_wave_height(buv + vec2(0.0, eps), img_a, t, e, k);
+        vec2 wave_n = vec2(h0 - hx, h0 - hy);
+
+        float persp_amp = mix(1.0, 0.36, clamp(buv.y / 0.41, 0.0, 1.0));
+        float amp = (0.011 + 0.013 * e + 0.008 * k) * persp_amp;
+        vec2 water_uv = clamp(buv + wave_n * vec2(amp * 1.15, amp * 0.72), vec2(0.002), vec2(0.998));
+        float sample_w = textureLod(u_scene_mask, water_uv, 0.0).a;
+        vec2 safe_uv = mix(buv, water_uv, smoothstep(0.12, 0.62, sample_w));
+
+        vec3 water_srgb = textureLod(u_backdrop, safe_uv, 0.0).rgb;
+        vec3 water_lin = pow(max(water_srgb, 0.0), vec3(2.2));
+
+        // Mirror-reflect the live fireworks and 3D drone swarm across the rippling river.
+        const float HORIZON_Y = 0.406;
+        float depth = max(HORIZON_Y - buv.y, 0.0);
+        vec2 ref_buv = vec2(
+            clamp(buv.x + wave_n.x * 0.022 * persp_amp, 0.01, 0.99),
+            clamp(HORIZON_Y + depth * 1.25 + wave_n.y * 0.014 * persp_amp, 0.42, 0.98)
+        );
+        vec2 ref_screen_uv = (ref_buv - u_cam.xy) * max(u_cam.z, 1.0)
+            / max(backdrop_cover(), vec2(1e-4)) + 0.5;
+        vec3 fw_ref = vec3(0.0);
+        if (ref_screen_uv.x > 0.005 && ref_screen_uv.x < 0.995
+            && ref_screen_uv.y > 0.005 && ref_screen_uv.y < 0.995) {
+            fw_ref = soft(ref_screen_uv, 2.5) * 0.55 + soft(ref_screen_uv, 4.5) * 0.45;
+        }
+        vec3 drone_ref = drone_swarm(vec2(ref_buv.x * img_a, ref_buv.y), img_a, 1.0, t, e, k) * 0.58;
+
+        float shimmer = 0.66 + 0.34 * sin(buv.y * 210.0 - t * 3.1 + wave_n.x * 26.0);
+        float dist_fade = exp(-depth * 2.4);
+        water_lin += (fw_ref + drone_ref) * shimmer * dist_fade * 0.78;
+
+        // Silky wave-crest highlights picking up the harbor neon glow.
+        float crest = pow(clamp(wave_n.y * 3.4 + 0.12, 0.0, 1.0), 3.2);
+        vec3 glint_col = mix(vec3(0.32, 0.62, 0.95), vec3(1.0, 0.72, 0.36), smoothstep(0.15, 0.85, water_srgb.r - water_srgb.b + 0.5));
+        water_lin += glint_col * crest * (0.06 + 0.18 * e + 0.10 * k);
+
+        col = mix(col, water_lin, water);
     }
 
-    return soft_hdr(col) * mix(1.0, vignette(v_uv), 0.30);
+    return soft_hdr(col) * mix(1.0, vignette(v_uv), 0.28);
 }
 "#;
 
