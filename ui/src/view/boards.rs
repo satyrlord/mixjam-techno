@@ -392,8 +392,17 @@ impl MixJamApp {
         buses: FxBuses,
         board: MasterChain,
     ) {
-        // One track is the usual edit. The master level, or more than one
-        // track in a frame, stays one undo step through the whole mixer.
+        self.apply_mixer_level_changes(ui, &mut changes, master);
+        self.apply_mixer_board_changes(ui, &changes, buses, board);
+        self.apply_mixer_group_and_panel_changes(ui, changes);
+    }
+
+    fn apply_mixer_level_changes(
+        &mut self,
+        ui: &egui::Ui,
+        changes: &mut mixer::Changes,
+        master: f32,
+    ) {
         let command = match changes.tracks.len() {
             0 if !changes.master => None,
             1 if !changes.master => changes
@@ -416,6 +425,15 @@ impl MixJamApp {
             self.apply(result);
             ui.ctx().request_repaint();
         }
+    }
+
+    fn apply_mixer_board_changes(
+        &mut self,
+        ui: &egui::Ui,
+        changes: &mixer::Changes,
+        buses: FxBuses,
+        board: MasterChain,
+    ) {
         if changes.fx {
             let result = self.session.edit(EditCommand::SetEffects(buses));
             self.apply(result);
@@ -424,6 +442,22 @@ impl MixJamApp {
         if changes.bypass {
             let result = self.session.edit(EditCommand::SetMaster(board));
             self.apply(result);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn apply_mixer_group_and_panel_changes(&mut self, ui: &egui::Ui, changes: mixer::Changes) {
+        if let Some(groups) = changes.lane_groups {
+            let result = self.session.edit(EditCommand::SetLaneGroups(groups));
+            self.apply(result);
+            self.reconcile_selection();
+            ui.ctx().request_repaint();
+        }
+        if let Some(group_index) = changes.select_group {
+            self.select_group(group_index);
+            if !self.panels.room.inspector {
+                self.open_inspector();
+            }
             ui.ctx().request_repaint();
         }
         if let Some(bus) = changes.open {

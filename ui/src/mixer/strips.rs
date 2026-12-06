@@ -83,6 +83,7 @@ fn show_mixer(
                      Bypass skips them.",
                 ),
                 master,
+                None,
                 Controls::Master {
                     state,
                     bypassed: &mut bypassed,
@@ -107,57 +108,155 @@ fn empty_bank_notice(ui: &mut egui::Ui, scale: f32) {
     });
 }
 
-/// The strips of the occupied tracks, in track order, at the strip scale
-/// and height.
+/// Ordered occupied track strips and preceding lane group strips.
 fn track_strips(
     ui: &mut egui::Ui,
     project: &Project,
-    occupied: &[usize],
+    occupied: &OccupiedTracks,
     summaries: &[(String, String)],
     [scale, height]: [f32; 2],
     result: &mut Changes,
 ) {
     let any_solo = project.any_solo();
-    for &index in occupied {
-        ui.scope_builder(
-            egui::UiBuilder::new().id_salt(("mixer_track", index)),
+    let ordered = project.ordered_occupied_tracks(occupied);
+    let mut updated_groups: Option<Vec<LaneGroup>> = None;
+    for index in ordered {
+        let status = project.group_status(index);
+        if let Some(status) = status
+            && status.first_in_group
+        {
+            render_group_strip(
+                ui,
+                project,
+                status.index,
+                any_solo,
+                [scale, height],
+                &mut updated_groups,
+                result,
+            );
+        }
+        render_track_strip(
+            ui,
+            project,
+            index,
+            summaries,
+            any_solo,
+            [scale, height],
+            result,
+        );
+    }
+    if updated_groups.is_some() {
+        result.lane_groups = updated_groups;
+    }
+}
+
+fn render_group_strip(
+    ui: &mut egui::Ui,
+    project: &Project,
+    group_index: usize,
+    any_solo: bool,
+    [scale, height]: [f32; 2],
+    updated_groups: &mut Option<Vec<LaneGroup>>,
+    result: &mut Changes,
+) {
+    let source = updated_groups
+        .as_ref()
+        .and_then(|list| list.get(group_index))
+        .or_else(|| project.lane_groups.get(group_index))
+        .cloned();
+    let Some(mut group) = source else {
+        return;
+    };
+    let subtitle = format!("{} · {}", group.role.name(), group.tracks.len());
+    let hint = format!(
+        "Lane group {} ({}). Adjusts shared gain, Mute, and Solo across {} lanes.",
+        group.name,
+        group.role.name(),
+        group.tracks.len(),
+    );
+    let mut select = false;
+    let mut gain = group.gain;
+    let accent = super::super::view::group_color(group.role.name());
+    let strip_name = format!("Group {}", group.name);
+    let changed = ui
+        .scope_builder(
+            egui::UiBuilder::new().id_salt(("mixer_group", group_index)),
             |ui| {
-                let (summary, detail) = &summaries[index];
-                let track = &project.tracks[index];
-                let mut mix = track.mix();
-                let mut gain = mix.gain;
-                let mut open_eq = false;
-                let changed = strip(
+                strip(
                     ui,
                     scale,
                     height,
-                    (
-                        &format!("Track {}", index + 1),
-                        summary.as_str(),
-                        detail.as_str(),
-                    ),
+                    (&strip_name, subtitle.as_str(), hint.as_str()),
                     &mut gain,
-                    Controls::Track(TrackControls {
-                        mix: &mut mix,
-                        automated: std::array::from_fn(|bus| {
-                            !track.automation.sends[bus].is_empty()
-                        }),
-                        pan_automated: !track.automation.pan.is_empty(),
-                        any_solo,
-                        eq_on: track.processing_on(),
-                        open_eq: &mut open_eq,
-                    }),
-                );
-                mix.gain = gain;
-                if changed {
-                    result.tracks.push((index, mix));
-                }
-                if open_eq {
-                    result.eq = Some(index);
-                }
+                    Some(accent),
+                    Controls::Group {
+                        group: &mut group,
+                        solo_elsewhere: any_solo && !project.group_has_solo_member(group_index),
+                        select_group: &mut select,
+                    },
+                )
             },
-        );
+        )
+        .inner;
+    group.gain = gain;
+    if changed {
+        let list = updated_groups.get_or_insert_with(|| project.lane_groups.clone());
+        list[group_index] = group;
     }
+    if select {
+        result.select_group = Some(group_index);
+    }
+}
+
+fn render_track_strip(
+    ui: &mut egui::Ui,
+    project: &Project,
+    index: usize,
+    summaries: &[(String, String)],
+    any_solo: bool,
+    [scale, height]: [f32; 2],
+    result: &mut Changes,
+) {
+    let accent = project
+        .group_status(index)
+        .map(|s| super::super::view::group_color(s.role.name()));
+    ui.scope_builder(
+        egui::UiBuilder::new().id_salt(("mixer_track", index)),
+        |ui| {
+            let (summary, detail) = &summaries[index];
+            let track = &project.tracks[index];
+            let mut mix = track.mix();
+            let mut gain = mix.gain;
+            let mut open_eq = false;
+            let changed = strip(
+                ui,
+                scale,
+                height,
+                (
+                    &format!("Track {}", index + 1),
+                    summary.as_str(),
+                    detail.as_str(),
+                ),
+                &mut gain,
+                accent,
+                Controls::Track(TrackControls {
+                    mix: &mut mix,
+                    silence: project.track_silence(index, any_solo),
+                    automated: std::array::from_fn(|bus| !track.automation.sends[bus].is_empty()),
+                    pan_automated: !track.automation.pan.is_empty(),
+                    eq_on: track.processing_on(),
+                    open_eq: &mut open_eq,
+                }),
+            );
+            mix.gain = gain;
+            if changed {
+                result.tracks.push((index, mix));
+            }
+            if open_eq {
+                result.eq = Some(index);
+            }
+        },
+    );
 }
 
 /// The return strips of the four FX buses, at the strip scale and height.
@@ -221,6 +320,11 @@ fn master_summary(bypass: bool, pedals: usize) -> String {
 /// or the Master strip's meter and Bypass.
 enum Controls<'a> {
     Track(TrackControls<'a>),
+    Group {
+        group: &'a mut LaneGroup,
+        solo_elsewhere: bool,
+        select_group: &'a mut bool,
+    },
     Master {
         state: MasterState<'a>,
         /// Whether Bypass was pressed.
@@ -231,12 +335,12 @@ enum Controls<'a> {
 struct TrackControls<'a> {
     /// The track's mix; the strip edits its gain through its own argument.
     mix: &'a mut TrackMix,
+    /// Precomputed silence cause (including owning lane group mute/solo).
+    silence: Option<Silence>,
     /// Which sends an automation lane moves instead of the knob.
     automated: [bool; BUSES],
     /// Whether the pan lane moves the pan instead of the knob.
     pan_automated: bool,
-    /// Whether any track was soloed when the mixer was laid out.
-    any_solo: bool,
     /// Whether the track's channel EQ, drive, compressor, or ducker is on or
     /// its width is not 100%, and whether its EQ button was pressed.
     eq_on: bool,
@@ -249,10 +353,27 @@ pub(in super::super) const FADER_MAJOR_TICK_ALPHA: f32 = 0.36;
 /// Urgency of a strip's status line: direct silence (Muted / No output),
 /// passive silence (Solo elsewhere), or neutral readout (pan / return level).
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum StatusTone {
+pub(super) enum StatusTone {
     Normal,
     Passive,
     Alert,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StripKind {
+    Track,
+    Group,
+    Master,
+}
+
+impl Controls<'_> {
+    fn kind(&self) -> StripKind {
+        match self {
+            Self::Track(_) => StripKind::Track,
+            Self::Group { .. } => StripKind::Group,
+            Self::Master { .. } => StripKind::Master,
+        }
+    }
 }
 
 fn strip_header(
@@ -260,17 +381,17 @@ fn strip_header(
     rect: Rect,
     scale: f32,
     identity: (&str, &str, &str),
-    master: bool,
+    kind: StripKind,
     gain: &mut f32,
 ) -> bool {
     if theme::hardware() {
-        return strip_header_display(ui, rect, scale, identity, master, gain);
+        return strip_header_display(ui, rect, scale, identity, kind, gain);
     }
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
     let (name, summary, detail) = identity;
     // Master ends the signal chain: its name takes the heading face at the
     // section size, which holds its rank even in Aero's light, wide face.
-    if master {
+    if kind == StripKind::Master {
         ui.painter().text(
             at(54.0, 14.0),
             Align2::CENTER_CENTER,
@@ -278,6 +399,16 @@ fn strip_header(
             FontId::new(theme::type_size::SECTION * scale, theme::heading_family()),
             roles().strip_text,
         );
+    } else if kind == StripKind::Group {
+        let galley = ui.painter().layout_job(super::super::view::elided(
+            name.strip_prefix("Group ").unwrap_or(name),
+            13.0 * scale,
+            roles().strip_text,
+            96.0 * scale,
+            1,
+        ));
+        let pos = at(54.0, 14.0) - galley.size() / 2.0;
+        ui.painter().galley(pos, galley, roles().strip_text);
     } else {
         text(ui, at(54.0, 14.0), name, 13.0 * scale, roles().strip_text);
     }
@@ -301,31 +432,42 @@ fn strip_header_display(
     rect: Rect,
     scale: f32,
     identity: (&str, &str, &str),
-    master: bool,
+    kind: StripKind,
     gain: &mut f32,
 ) -> bool {
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
-    let (name, summary, detail) = identity;
-    let (title, title_x, title_size, value_x, value_w) = if master {
-        (name, 11.5, 9.5 * scale, 47.0, 50.0)
-    } else {
-        (
+    let (name, mut summary, detail) = identity;
+    let (title, title_x, title_size, value_x, value_w) = match kind {
+        StripKind::Master => (name, 11.5, 9.5, 47.0, 50.0),
+        StripKind::Group => {
+            summary = name.strip_prefix("Group ").unwrap_or(name);
+            ("Grp", 11.5, 9.5, 34.0, 63.0)
+        }
+        StripKind::Track => (
             name.strip_prefix("Track ").unwrap_or(name),
             13.0,
-            11.0 * scale,
+            11.0,
             34.0,
             63.0,
-        )
+        ),
     };
-    let title_color = if master {
+    let title_color = if kind == StripKind::Master {
         theme::HARDWARE_LIT
     } else {
         theme::HARDWARE_LEGEND
     };
-    let display = open_strip_display(ui, rect, scale, title, title_x, title_size, title_color);
+    let display = open_strip_display(
+        ui,
+        rect,
+        scale,
+        title,
+        title_x,
+        title_size * scale,
+        title_color,
+    );
     let value_rect = Rect::from_min_size(at(value_x, 8.5), Vec2::new(value_w, 17.0) * scale);
     let changed = gain_value(ui, value_rect, scale, name, gain);
-    let summary_color = if master && summary == "Bypassed" {
+    let summary_color = if kind == StripKind::Master && summary == "Bypassed" {
         theme::HARDWARE_AMBER
     } else {
         theme::HARDWARE_LEGEND_DIM
@@ -393,7 +535,7 @@ fn paint_display_subtitle(
     );
 }
 
-fn panel_groove(ui: &egui::Ui, rect: Rect, y: f32, scale: f32) {
+pub(super) fn panel_groove(ui: &egui::Ui, rect: Rect, y: f32, scale: f32) {
     hardware::panel::groove_h(
         ui.painter(),
         (rect.left() + 8.0 * scale)..=(rect.right() - 8.0 * scale),
@@ -407,13 +549,14 @@ fn strip(
     height: f32,
     identity: (&str, &str, &str),
     gain: &mut f32,
+    accent: Option<Color32>,
     controls: Controls<'_>,
 ) -> bool {
     let name = identity.0;
     let rect = strip_frame(ui, scale, height, false);
+    paint_strip_accent(ui.painter(), rect, scale, accent);
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
-    let master = matches!(controls, Controls::Master { .. });
-    let mut changed = strip_header(ui, rect, scale, identity, master, gain);
+    let mut changed = strip_header(ui, rect, scale, identity, controls.kind(), gain);
     let hardware = theme::hardware();
     // Leave room for the cap at silence above the send knobs.
     let top = if hardware { 68.0 } else { 84.0 };
@@ -428,12 +571,49 @@ fn strip(
         changed |= *gain != 1.0;
         *gain = 1.0;
     }
+    strip_controls_footer(ui, scale, height, rect, name, controls) || changed
+}
+
+fn paint_strip_accent(painter: &egui::Painter, rect: Rect, scale: f32, accent: Option<Color32>) {
+    if let Some(accent) = accent {
+        painter.rect_filled(
+            Rect::from_min_max(
+                rect.min + Vec2::new(6.0, 2.0) * scale,
+                Pos2::new(rect.right() - 6.0 * scale, rect.top() + 4.5 * scale),
+            ),
+            1.0 * scale,
+            accent.gamma_multiply(0.85),
+        );
+    }
+}
+
+fn strip_controls_footer(
+    ui: &mut egui::Ui,
+    scale: f32,
+    height: f32,
+    rect: Rect,
+    name: &str,
+    controls: Controls<'_>,
+) -> bool {
     match controls {
         Controls::Master { state, bypassed } => {
             master_footer(ui, rect, scale, height / scale, state, bypassed);
-            changed
+            false
         }
-        Controls::Track(track) => track_controls(ui, scale, height, rect, name, track) || changed,
+        Controls::Group {
+            group,
+            solo_elsewhere,
+            select_group,
+        } => super::group_strip::group_controls(
+            ui,
+            scale,
+            height,
+            rect,
+            group,
+            solo_elsewhere,
+            select_group,
+        ),
+        Controls::Track(track) => track_controls(ui, scale, height, rect, name, track),
     }
 }
 
@@ -495,18 +675,17 @@ fn track_controls(
     let foot = height / scale;
     let TrackControls {
         mix,
+        silence,
         automated,
         pan_automated,
-        any_solo,
         eq_on,
         open_eq,
     } = controls;
     changed |= track_sends(ui, rect, scale, foot, name, mix, automated);
     changed |= track_pan(ui, rect, scale, foot, name, mix, pan_automated);
-    let silence = mix.silence(any_solo);
     let tone = match silence {
         Some(Silence::Muted | Silence::NoOutput) => StatusTone::Alert,
-        Some(Silence::SoloElsewhere) => StatusTone::Passive,
+        Some(Silence::SoloElsewhere | Silence::GroupMuted) => StatusTone::Passive,
         None => StatusTone::Normal,
     };
     let status_y = if theme::hardware() {
@@ -713,7 +892,7 @@ fn return_header_display(
     hardware::display::glass(ui, display, hardware::display::WELL_RADIUS * scale);
 }
 
-fn paint_status_display(
+pub(super) fn paint_status_display(
     ui: &mut egui::Ui,
     rect: Rect,
     scale: f32,
@@ -933,6 +1112,7 @@ fn return_state(bus: &FxBus, automated: bool) -> String {
 fn track_state(silence: Option<Silence>, pan_automated: bool, pan: f32) -> String {
     match silence {
         Some(Silence::Muted) => "Muted".into(),
+        Some(Silence::GroupMuted) => "Group muted".into(),
         Some(Silence::NoOutput) => "No output".into(),
         Some(Silence::SoloElsewhere) => "Solo elsewhere".into(),
         None if pan_automated => "Pan automated".into(),

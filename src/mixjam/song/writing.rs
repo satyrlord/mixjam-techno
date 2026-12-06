@@ -4,8 +4,8 @@ use super::{
     FORMAT_VERSION,
     migration::Saved,
     model::{
-        Conflict, Document, Lane, Missing, Notice, Placement, Reference, Sample, SavedSection,
-        Song, SongBus, SongBuses,
+        Conflict, Document, Lane, Missing, Notice, Placement, Reference, Sample, SavedLaneGroup,
+        SavedSection, Song, SongBus, SongBuses,
     },
 };
 use crate::{
@@ -59,6 +59,77 @@ fn write_lanes(project: &Project) -> Vec<Lane> {
     lanes
 }
 
+fn write_lane_groups(project: &Project) -> Option<Vec<SavedLaneGroup>> {
+    (!project.lane_groups.is_empty()).then(|| {
+        project
+            .lane_groups
+            .iter()
+            .map(|group| SavedLaneGroup {
+                name: group.name.clone(),
+                role: group.role,
+                tracks: group.tracks.iter().map(|track| track + 1).collect(),
+                gain: (group.gain != 1.0).then_some(group.gain),
+                muted: group.muted.then_some(true),
+                solo: group.solo.then_some(true),
+                collapsed: group.collapsed.then_some(true),
+            })
+            .collect()
+    })
+}
+
+fn write_song(project: &Project) -> Song {
+    Song {
+        title: project.title.clone(),
+        author: project.author.clone(),
+        bpm: project.bpm,
+        master_gain: project.master_gain,
+        loop_region: project.loop_region,
+        sections: (!project.sections.is_empty()).then(|| {
+            project
+                .sections
+                .iter()
+                .map(|section| SavedSection {
+                    start_tick: section.start_tick,
+                    name: section.name.clone(),
+                })
+                .collect()
+        }),
+        lane_groups: write_lane_groups(project),
+    }
+}
+
+fn write_missing_samples(project: &Project) -> Vec<Missing> {
+    project
+        .missing_samples
+        .iter()
+        .map(|sample| Missing {
+            id: sample.id,
+            name: sample.name.clone(),
+            source_bpm: sample.source_bpm,
+            sample_rate: sample.sample_rate,
+            nominal_ticks: sample.nominal_ticks,
+            length_inferred: sample.length_inferred,
+            reference: match sample.reference.clone() {
+                MissingReference::Native { product, native_id } => {
+                    Reference::Native { product, native_id }
+                }
+                MissingReference::External { path, origin } => Reference::External { path, origin },
+                MissingReference::Generated {
+                    product,
+                    kind,
+                    data,
+                } => Reference::Generated {
+                    product,
+                    kind,
+                    data,
+                },
+            },
+            reason: sample.reason.clone(),
+            metadata: sample.metadata.clone(),
+        })
+        .collect()
+}
+
 impl Document {
     pub(super) fn new(project: &Project, created_at: String, modified_at: String) -> Self {
         Self {
@@ -66,23 +137,7 @@ impl Document {
             app_version: crate::APP_VERSION.into(),
             created_at,
             modified_at,
-            song: Song {
-                title: project.title.clone(),
-                author: project.author.clone(),
-                bpm: project.bpm,
-                master_gain: project.master_gain,
-                loop_region: project.loop_region,
-                sections: (!project.sections.is_empty()).then(|| {
-                    project
-                        .sections
-                        .iter()
-                        .map(|section| SavedSection {
-                            start_tick: section.start_tick,
-                            name: section.name.clone(),
-                        })
-                        .collect()
-                }),
-            },
+            song: write_song(project),
             master: Some(Saved::Known(project.master)),
             fx_buses: Some(Saved::Known(SongBuses(
                 project
@@ -110,37 +165,7 @@ impl Document {
                     origin: sample.origin,
                 })
                 .collect(),
-            missing_samples: project
-                .missing_samples
-                .iter()
-                .map(|sample| Missing {
-                    id: sample.id,
-                    name: sample.name.clone(),
-                    source_bpm: sample.source_bpm,
-                    sample_rate: sample.sample_rate,
-                    nominal_ticks: sample.nominal_ticks,
-                    length_inferred: sample.length_inferred,
-                    reference: match sample.reference.clone() {
-                        MissingReference::Native { product, native_id } => {
-                            Reference::Native { product, native_id }
-                        }
-                        MissingReference::External { path, origin } => {
-                            Reference::External { path, origin }
-                        }
-                        MissingReference::Generated {
-                            product,
-                            kind,
-                            data,
-                        } => Reference::Generated {
-                            product,
-                            kind,
-                            data,
-                        },
-                    },
-                    reason: sample.reason.clone(),
-                    metadata: sample.metadata.clone(),
-                })
-                .collect(),
+            missing_samples: write_missing_samples(project),
             sample_conflicts: project
                 .sample_conflicts
                 .iter()

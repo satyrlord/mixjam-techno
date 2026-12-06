@@ -13,7 +13,7 @@ fn unsupported_song_version_lists_all_supported_versions() {
     document["formatVersion"] = json!(song::FORMAT_VERSION + 1);
     fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
     let error = load_song(&path, &Library::empty()).unwrap_err();
-    assert_eq!(error, "Only MixJam format versions 7 to 29 are supported.");
+    assert_eq!(error, "Only MixJam format versions 7 to 30 are supported.");
 }
 
 #[test]

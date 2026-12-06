@@ -110,10 +110,11 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Response, Sense, S
 mod ui_icons;
 use crate::ui_icons::{RailIcon, RailIcons};
 use mixjam_techno::application::{
-    Clip, EQ_BAND_MAX, EQ_FREQUENCIES, EditCommand, EffectsState, LibraryView, MAX_LIBRARY_FOLDERS,
-    MasterChain, MeterReading, MissingReference, MissingSample, Pcm, PedalKind, Product, Project,
-    SOURCE_BPM, SUPPORTED_BPMS, Sample, Session, Step, StepSynthState, StretchSettings,
-    TEMPO_RANGE, TICKS_PER_BAR, TRACK_COUNT, TrackMix, TrackSwitch, Trig, automation,
+    Clip, EQ_BAND_MAX, EQ_FREQUENCIES, EditCommand, EffectsState, GroupStatus, LaneGroup, LaneRole,
+    LibraryView, MAX_LANE_GROUP_NAME, MAX_LIBRARY_FOLDERS, MasterChain, MeterReading,
+    MissingReference, MissingSample, OccupiedTracks, Pcm, PedalKind, Product, Project, SOURCE_BPM,
+    SUPPORTED_BPMS, Sample, Session, Step, StepSynthState, StretchSettings, TEMPO_RANGE,
+    TICKS_PER_BAR, TRACK_COUNT, TrackMix, TrackSwitch, Trig, automation,
 };
 
 #[cfg(test)]

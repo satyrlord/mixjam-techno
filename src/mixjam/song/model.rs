@@ -57,6 +57,13 @@ pub(super) struct Song {
         deserialize_with = "present"
     )]
     pub(super) sections: Option<Vec<SavedSection>>,
+    // Version 30 added role-based lane groups; songs without them omit the key.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub(super) lane_groups: Option<Vec<SavedLaneGroup>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -64,6 +71,38 @@ pub(super) struct Song {
 pub(super) struct SavedSection {
     pub(super) start_tick: u32,
     pub(super) name: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SavedLaneGroup {
+    pub(super) name: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::engine::optional_bool",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) collapsed: Option<bool>,
+    pub(super) role: crate::engine::LaneRole,
+    #[serde(
+        default,
+        deserialize_with = "crate::engine::optional_bool",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) muted: Option<bool>,
+    pub(super) tracks: Vec<usize>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) gain: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "crate::engine::optional_bool",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) solo: Option<bool>,
 }
 
 #[derive(Deserialize, Serialize)]

@@ -46,14 +46,17 @@ import numpy as np
 _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+_RUNTIME = str(Path(_HERE).parent / 'runtime')
+if _RUNTIME not in sys.path:
+    sys.path.insert(0, _RUNTIME)
 
 import wavio  # noqa: E402
+from mixjam_song import FORMAT_VERSION, validate_lane_groups  # noqa: E402
 
 TICKS_PER_BAR = 256
 MAX_BARS = 4096  # MAX_TICKS / TICKS_PER_BAR in src/engine.rs
 MAX_SECTION_NAME = 48  # src/engine.rs
 TICKS_PER_BEAT = 64
-FORMAT_VERSION = 29
 IMPORTED_ID_START = 1_000_000
 TRACKS = 64
 # The repeat lane's values: off, then 1/4 to 1/64 notes (REPEAT_STEPS in src/automation.rs).
@@ -301,6 +304,7 @@ class Song:
         self.master = board()
         self.master_gain = 1.0
         self.sections = []
+        self.lane_groups = []
         self.palette = self.palette_path = self.palette_roots = self.palette_keys = None
 
     def use_palette(self, path):
@@ -718,12 +722,16 @@ class Song:
             lane['placements'] = sorted(lane['placements'], key=lambda p: p['startTick'])
             lanes.append(lane)
         now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        song_body = dict(title=self.title, author=self.author, bpm=self.bpm,
+                         masterGain=self.master_gain, loopRegion=None)
+        if self.sections:
+            song_body['sections'] = self.song_sections()
+        if self.lane_groups:
+            song_body['laneGroups'] = self.song_lane_groups()
         return {
             'formatVersion': FORMAT_VERSION, 'appVersion': 'tools-song',
             'createdAt': now, 'modifiedAt': now,
-            'song': dict(title=self.title, author=self.author, bpm=self.bpm,
-                         masterGain=self.master_gain, loopRegion=None,
-                         **({'sections': self.song_sections()} if self.sections else {})),
+            'song': song_body,
             'master': self.master if master else board_off(self.master),
             'fxBuses': [dict(bus, returnAutomation=lane) if lane else bus
                         for bus, lane in zip(self.fx, self.returns)],
@@ -731,6 +739,24 @@ class Song:
             'samples': list(self.samples.values()), 'missingSamples': [], 'sampleConflicts': [],
             'importNotices': [], 'sourceNotices': [], 'libraries': [],
         }
+
+    def lane_group(self, name, role, tracks, gain_db=0.0, muted=False, solo=False, collapsed=False):
+        """Combine 1-based tracks into a group. Each track needs a clip or Solo at save."""
+        if not isinstance(gain_db, Real) or not -math.inf < gain_db <= db(4.0):
+            raise ValueError('Lane group gain must be finite and at most 20 log10(4) dB.')
+        linear = 0.0 if gain_db <= -60 else gain(gain_db)
+        entry = {'name': name, 'role': str(role).strip().lower(),
+                 'tracks': [_whole_track(track) for track in tracks], 'gain': linear,
+                 'muted': muted, 'solo': solo, 'collapsed': collapsed}
+        validate_lane_groups([*self.lane_groups, entry])
+        entry = {key: value for key, value in entry.items()
+                 if not (key == 'gain' and value == 1.0 or value is False)}
+        self.lane_groups.append(entry)
+        return entry
+
+    def song_lane_groups(self):
+        validate_lane_groups(self.lane_groups, self.lanes)
+        return [dict(group, tracks=list(group['tracks'])) for group in self.lane_groups]
 
     def section(self, name, first_bar, bars):
         """Name a span of the form. The song shows it as a bookmark, and the reports use it."""

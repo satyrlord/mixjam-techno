@@ -141,8 +141,12 @@ impl MixJamApp {
         }) else {
             return;
         };
+        let clip_rect = self.clip_rect(clip, rect);
+        if !clip_rect.is_positive() {
+            return;
+        }
         self.clip_menu.clip = Some(clip.id);
-        self.clip_menu.anchor = self.clip_rect(clip, rect).left_bottom();
+        self.clip_menu.anchor = clip_rect.left_bottom();
         egui::Popup::open_id(ctx, egui::Popup::default_response_id(response));
     }
 

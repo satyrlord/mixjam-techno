@@ -46,13 +46,13 @@ pub(super) const CARRY_FRAMES: u64 = 4096;
 /// master gain during playback: about 23 ms, so the move does not click.
 const GLIDE_FRAMES: u64 = 1024;
 
-/// Each track's left and right level: fader, polarity, pan, and the master
-/// gain. A track whose pan lane has points leaves its pan knob out: the lane
-/// pans it frame by frame in its chain.
+/// Each track's left and right level: track fader, polarity, owning group
+/// fader, pan, and master gain. A track whose pan lane has points leaves its
+/// pan knob out: the lane pans it frame by frame in its chain.
 pub(crate) fn track_levels(project: &Project) -> [[f32; 2]; crate::engine::TRACK_COUNT] {
     std::array::from_fn(|index| {
         let track = &project.tracks[index];
-        let gain = track.effective_gain() * project.master_gain;
+        let gain = project.effective_track_gain(index) * project.master_gain;
         let pan = if track.automation.pan.is_empty() {
             track.pan
         } else {

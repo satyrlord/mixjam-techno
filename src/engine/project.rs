@@ -22,6 +22,9 @@ pub struct Project {
     /// Named parts of the song, in time order. Songs without sections leave it empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<Section>,
+    /// Role-based lane subgroups combining occupied tracks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lane_groups: Vec<super::LaneGroup>,
     #[serde(default)]
     pub imported_samples: ImportedSamples,
     #[serde(default)]
@@ -141,6 +144,7 @@ impl Default for Project {
             clips: Vec::new(),
             loop_region: None,
             sections: Vec::new(),
+            lane_groups: Vec::new(),
             imported_samples: ImportedSamples::default(),
             missing_samples: Vec::new(),
             sample_conflicts: Vec::new(),
@@ -193,6 +197,7 @@ impl Project {
 
     pub fn any_solo(&self) -> bool {
         self.tracks.iter().any(|track| track.solo)
+            || self.lane_groups.iter().any(|group| group.solo)
     }
 
     /// The tracks, from 0, that hold a clip or are soloed, in order. A solo

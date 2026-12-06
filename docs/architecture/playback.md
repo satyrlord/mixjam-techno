@@ -28,9 +28,13 @@ peaks between displayed readings and does not change the audio analysis.
 ## Track levels and polarity
 
 Track gain is a nonnegative amplitude. Polarity is a separate persistent
-boolean. Playback and export use `Track::effective_gain()` to apply the sign.
+boolean. Playback and export use `Project::effective_track_gain()` to apply
+the sign and multiply each member track by the gain of its lane group. This
+level affects the dry mix, FX sends, and keys. A group fader uses the same
+playback glide as a track fader.
 The Mixer shows the gain as `20 * log10(amplitude)` dB, and zero amplitude is
-negative infinity. The model admits track and master gains from 0 through 4.
+negative infinity. The model admits track, group, and master gains from 0
+through 4.
 New Mixer edits usually stop at +12 dB (about 3.9811 amplitude). An exact
 track value of 4 in a saved song stays the same through load and focus. Clip
 gain is 0 through 2.
@@ -38,8 +42,11 @@ gain is 0 through 2.
 A polarity change ends a gain or pan gesture and makes a discrete undo step.
 Silence keeps the polarity. Unity changes only the amplitude. L/R, Mute, Solo,
 the channel EQ switch, and the channel EQ Reset are also discrete undo steps.
-`Track::audible()` applies Mute and Solo for playback and export. When a track
-has Solo on, only the tracks with Solo on play. Mute has priority over Solo.
+`Project::track_silence()` applies the track and group switches for playback
+and export. When a track or group has Solo on, tracks with Solo on and members
+of each soloed group can play. Track and group Mute have priority over Solo.
+Group names, roles, member order, and collapse state can change without
+rebuilding the prepared mix when each track keeps the same routing and gain.
 
 ## The prepared mix
 

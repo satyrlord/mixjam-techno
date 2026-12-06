@@ -1,5 +1,5 @@
 //! The requests of the control channel: the values a request carries and the command set.
-use super::SectionArgs;
+use super::{LaneGroupArgs, SectionArgs};
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -194,6 +194,10 @@ pub enum Request {
     SetSections {
         sections: Vec<SectionArgs>,
     },
+    SetLaneGroups {
+        groups: Vec<LaneGroupArgs>,
+    },
+    AutoGroupLanes,
     /// Replace a track's automation lane, or with `bus` an FX bus's return
     /// lane.
     Automate {

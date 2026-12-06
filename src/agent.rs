@@ -13,10 +13,10 @@ mod views;
 pub use album::album_reply;
 pub use client::{request_line, run_client, run_client_on, send};
 pub use reply::{
-    ArrangementView, Body, BusView, Busy, ClipView, ConflictView, LibraryState, MissingView,
-    Outcome, PathPromptView, ProviderView, ReviewProblem, SampleView, ScanView, SectionArgs,
-    SectionView, Selection, SongView, StateView, Status, StepNoteView, StepSynthView, Tools,
-    TrackView, Transport, UiNode, UnloadedView, encode,
+    ArrangementRowView, ArrangementView, Body, BusView, Busy, ClipView, ConflictView,
+    LaneGroupArgs, LaneGroupView, LibraryState, MissingView, Outcome, PathPromptView, ProviderView,
+    ReviewProblem, SampleView, ScanView, SectionArgs, SectionView, Selection, SongView, StateView,
+    Status, StepNoteView, StepSynthView, Tools, TrackView, Transport, UiNode, UnloadedView, encode,
 };
 pub use request::{Modifier, PointerAction, Request, Value};
 pub use server::{Responder, Server};
@@ -68,6 +68,10 @@ Arrangement (the lanes have no separate controls)
                          Replace the song's sections. Pass [] to remove them.
                          Each section starts at its bar (or \"tick\") and
                          lasts until the next one. Names are 1 to 48 characters.
+  set_lane_groups groups=[{\"name\":\"Bass\",\"role\":\"bass\",\"tracks\":[1,2]},...]
+                         Replace role-based lane groups. Pass [] to clear.
+                         Optional gain/gain_db, muted, solo, collapsed.
+  auto_group_lanes       Group ungrouped tracks that share a sample role.
   automate track=N lane=volume|send1..send4|filter|pan|repeat|repeatgate|pitch|compression
                          points=[[BAR,VALUE],...]
                          Replace one automation lane of a track. Pass [] to

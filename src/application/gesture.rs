@@ -1,5 +1,6 @@
 //! Continuous control gestures: quick edits of one control form one undo step.
-use super::{ClipSound, EditCommand, Knob, Project, Session, TRACK_COUNT};
+use super::groups::changed_group_gain_index;
+use super::{ClipSound, EditCommand, Knob, LaneGroup, Project, Session, TRACK_COUNT};
 
 /// One continuously adjustable control. Edits of the same control in quick
 /// succession, such as the frames of a slider drag, form one undo step.
@@ -18,6 +19,8 @@ pub(super) enum Gesture {
     /// The trim or one knob of the master pedalboard.
     Pedal(Knob),
     Fx(usize, FxControl),
+    /// The gain fader of one role-based lane group.
+    LaneGroupGain(usize),
 }
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum TrackControl {
@@ -68,75 +71,91 @@ impl Gesture {
                 fades,
                 pitch_cents,
                 reverse,
-            } => {
-                let clip = project.clips.iter().find(|clip| clip.id == *id)?;
-                // A switch is a step of its own.
-                if clip.reverse != *reverse {
-                    return None;
-                }
-                let mut controls = Vec::new();
-                if clip.start_tick != *start_tick {
-                    controls.push(ClipControl::Start);
-                }
-                // A length change can shorten the fades to fit by itself.
-                let (before, after) = if clip.length_ticks == *length_ticks {
-                    (clip.fades, *fades)
-                } else {
-                    (clip.fades.fit(*length_ticks), fades.fit(*length_ticks))
-                };
-                if before.fade_in != after.fade_in {
-                    controls.push(ClipControl::FadeIn);
-                }
-                if before.fade_out != after.fade_out {
-                    controls.push(ClipControl::FadeOut);
-                }
-                if clip.pitch_cents != *pitch_cents {
-                    controls.push(ClipControl::Pitch);
-                }
-                if clip.gain != *gain {
-                    controls.push(ClipControl::Gain);
-                }
-                if clip.offset_frames != *offset_frames {
-                    controls.push(ClipControl::Trim);
-                }
-                if clip.length_ticks != *length_ticks {
-                    controls.push(ClipControl::Length);
-                }
-                match controls[..] {
-                    [control] => Some(Self::Clip(*id, control)),
-                    _ => None,
-                }
-            }
+            } => Self::clip_edit(
+                project,
+                *id,
+                (*start_tick, *gain, *offset_frames, *length_ticks),
+                *fades,
+                *pitch_cents,
+                *reverse,
+            ),
             EditCommand::SetMixer {
                 tracks,
                 master_gain,
-            } if tracks.len() == project.tracks.len() => {
-                let mut controls = Vec::new();
-                for (index, (old, new)) in project.tracks.iter().zip(tracks).enumerate() {
-                    Self::track_controls(index, old, new, &mut controls)?;
-                }
-                if project.master_gain != *master_gain {
-                    controls.push(Self::Master);
-                }
-                if controls.len() == 1 {
-                    controls.pop()
-                } else {
-                    None
-                }
-            }
-            EditCommand::SetTrack { index, track } => {
-                let mut controls = Vec::new();
-                Self::track_controls(*index, project.tracks.get(*index)?, track, &mut controls)?;
-                if controls.len() == 1 {
-                    controls.pop()
-                } else {
-                    None
-                }
-            }
+            } => Self::mixer_edit(project, tracks, *master_gain),
+            EditCommand::SetTrack { index, track } => Self::track_edit(project, *index, track),
             EditCommand::SetMaster(chain) => project.master.changed_knob(chain).map(Self::Pedal),
             EditCommand::SetEffects(buses) => Self::fx(&project.fx, buses),
+            EditCommand::SetLaneGroups(groups) => Self::lane_group_edit(project, groups),
             _ => None,
         }
+    }
+
+    fn clip_edit(
+        project: &Project,
+        id: u64,
+        scalars: (u32, f32, u32, u32),
+        fades: crate::engine::Fades,
+        pitch_cents: i32,
+        reverse: bool,
+    ) -> Option<Self> {
+        let (start_tick, gain, offset_frames, length_ticks) = scalars;
+        let clip = project.clips.iter().find(|clip| clip.id == id)?;
+        if clip.reverse != reverse {
+            return None;
+        }
+        let mut controls = Vec::new();
+        let (before, after) = if clip.length_ticks == length_ticks {
+            (clip.fades, fades)
+        } else {
+            (clip.fades.fit(length_ticks), fades.fit(length_ticks))
+        };
+        let checks = [
+            (clip.start_tick != start_tick, ClipControl::Start),
+            (before.fade_in != after.fade_in, ClipControl::FadeIn),
+            (before.fade_out != after.fade_out, ClipControl::FadeOut),
+            (clip.pitch_cents != pitch_cents, ClipControl::Pitch),
+            (clip.gain != gain, ClipControl::Gain),
+            (clip.offset_frames != offset_frames, ClipControl::Trim),
+            (clip.length_ticks != length_ticks, ClipControl::Length),
+        ];
+        for (differs, control) in checks {
+            if differs {
+                controls.push(control);
+            }
+        }
+        match controls[..] {
+            [control] => Some(Self::Clip(id, control)),
+            _ => None,
+        }
+    }
+
+    fn mixer_edit(
+        project: &Project,
+        tracks: &[crate::engine::Track],
+        master_gain: f32,
+    ) -> Option<Self> {
+        if tracks.len() != project.tracks.len() {
+            return None;
+        }
+        let mut controls = Vec::new();
+        for (index, (old, new)) in project.tracks.iter().zip(tracks).enumerate() {
+            Self::track_controls(index, old, new, &mut controls)?;
+        }
+        if project.master_gain != master_gain {
+            controls.push(Self::Master);
+        }
+        (controls.len() == 1).then(|| controls.pop()).flatten()
+    }
+
+    fn track_edit(project: &Project, index: usize, track: &crate::engine::Track) -> Option<Self> {
+        let mut controls = Vec::new();
+        Self::track_controls(index, project.tracks.get(index)?, track, &mut controls)?;
+        (controls.len() == 1).then(|| controls.pop()).flatten()
+    }
+
+    fn lane_group_edit(project: &Project, groups: &[LaneGroup]) -> Option<Self> {
+        changed_group_gain_index(&project.lane_groups, groups).map(Self::LaneGroupGain)
     }
 
     /// The requested control, before fitting the fades to each clip.

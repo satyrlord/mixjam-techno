@@ -41,6 +41,9 @@ pub(super) enum Command {
     Sounds,
     Overview,
     Inspector,
+    AutoGroupLanes,
+    ExpandLaneGroups,
+    CollapseLaneGroups,
     /// An automation lane: a track lane, a bus's return lane, or Off.
     Lane(Option<Lane>, Option<usize>),
 }
@@ -154,6 +157,18 @@ const DESCRIPTIONS: &[(Command, &str)] = &[
         Command::Lane(None, None),
         "Hide automation and edit clips again",
     ),
+    (
+        Command::AutoGroupLanes,
+        "Group ungrouped tracks sharing a musical role",
+    ),
+    (
+        Command::ExpandLaneGroups,
+        "Show member tracks under every lane group",
+    ),
+    (
+        Command::CollapseLaneGroups,
+        "Fold every lane group into its summary row",
+    ),
 ];
 
 const LANE_DESCRIPTIONS: &[(Lane, &str)] = &[
@@ -203,6 +218,11 @@ impl Command {
         all.extend(view::TRACK_LANES.map(|lane| Self::Lane(Some(lane), None)));
         all.extend((0..fx::BUSES).map(|bus| Self::Lane(Some(Lane::Send(bus)), None)));
         all.extend((0..fx::BUSES).map(|bus| Self::Lane(None, Some(bus))));
+        all.extend([
+            Self::AutoGroupLanes,
+            Self::ExpandLaneGroups,
+            Self::CollapseLaneGroups,
+        ]);
         all
     }
 
@@ -242,6 +262,9 @@ impl Command {
         (Self::Sounds, "Sounds panel"),
         (Self::Overview, "Song overview"),
         (Self::Inspector, "Inspector"),
+        (Self::AutoGroupLanes, "Auto-group tracks by role"),
+        (Self::ExpandLaneGroups, "Expand all groups"),
+        (Self::CollapseLaneGroups, "Collapse all groups"),
     ];
 
     const SHORTCUTS: &'static [(Self, &'static str)] = &[
@@ -276,13 +299,31 @@ impl Command {
         if let Some((group, _)) = RAIL.iter().find(|(_, tools)| tools.contains(&self)) {
             return group;
         }
-        match self {
-            Self::RecentFiles => "File",
-            Self::Options | Self::Help => "Application",
-            Self::PlayPause | Self::StepSynthListen => "Transport",
-            Self::Undo | Self::Redo | Self::Duplicate | Self::SelectAll => "Edit",
-            Self::Lane(..) => "Automation",
-            _ => "Panels",
+        self.non_rail_group()
+    }
+
+    fn non_rail_group(self) -> &'static str {
+        const GROUPS: &[(Command, &str)] = &[
+            (Command::RecentFiles, "File"),
+            (Command::Options, "Application"),
+            (Command::Help, "Application"),
+            (Command::PlayPause, "Transport"),
+            (Command::StepSynthListen, "Transport"),
+            (Command::Undo, "Edit"),
+            (Command::Redo, "Edit"),
+            (Command::Duplicate, "Edit"),
+            (Command::SelectAll, "Edit"),
+            (Command::AutoGroupLanes, "Arrangement"),
+            (Command::ExpandLaneGroups, "Arrangement"),
+            (Command::CollapseLaneGroups, "Arrangement"),
+        ];
+        if let Some((_, group)) = GROUPS.iter().find(|(command, _)| *command == self) {
+            return group;
+        }
+        if matches!(self, Self::Lane(..)) {
+            "Automation"
+        } else {
+            "Panels"
         }
     }
 
@@ -368,6 +409,7 @@ impl MixJamApp {
     pub(super) fn run_command(&mut self, command: Command, ctx: &egui::Context) {
         if self.run_file_command(command, ctx)
             || self.run_edit_command(command)
+            || self.run_group_command(command)
             || self.run_board_command(command)
             || self.run_tool_command(command, ctx)
             || self.run_playback_command(command)
@@ -399,6 +441,16 @@ impl MixJamApp {
             Command::Redo => self.history_step(true),
             Command::Duplicate => self.duplicate_selection(),
             Command::SelectAll => self.select_all_clips(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn run_group_command(&mut self, command: Command) -> bool {
+        match command {
+            Command::AutoGroupLanes => self.auto_group_command(),
+            Command::ExpandLaneGroups => self.set_all_groups_collapsed(false),
+            Command::CollapseLaneGroups => self.set_all_groups_collapsed(true),
             _ => return false,
         }
         true
@@ -558,6 +610,32 @@ impl MixJamApp {
             self.score_tools.automation_lane,
             self.score_tools.return_lane,
         ) == (lane, bus)
+    }
+
+    fn auto_group_command(&mut self) {
+        match self.session.auto_grouped_lanes() {
+            Ok(groups) => {
+                let result = self
+                    .session
+                    .edit_discrete(EditCommand::SetLaneGroups(groups));
+                self.apply(result);
+            }
+            Err(error) => self.error(error),
+        }
+    }
+
+    fn set_all_groups_collapsed(&mut self, collapsed: bool) {
+        let mut groups = self.session.project().lane_groups.clone();
+        if groups.is_empty() {
+            return;
+        }
+        for group in &mut groups {
+            group.collapsed = collapsed;
+        }
+        let result = self
+            .session
+            .edit_discrete(EditCommand::SetLaneGroups(groups));
+        self.apply(result);
     }
 
     fn board_command_active(&self, command: Command) -> Option<bool> {

@@ -314,6 +314,7 @@ impl Editor {
             ensure_space(&proposed, None, c.track, c.start_tick, c.length_ticks)?;
             proposed.clips.push(c.clone());
         }
+        proposed.sanitize_lane_groups();
         let result = additions.iter().map(|c| c.id).collect();
         self.transact(|p| *p = proposed)?;
         Ok(result)

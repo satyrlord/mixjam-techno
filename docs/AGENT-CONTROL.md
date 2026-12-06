@@ -54,6 +54,10 @@ selected clip.
 
 `key`, `type`, `pointer`, and `scroll` send keyboard and mouse input to a
 position. `state` gives the position of the arrangement and of each clip.
+`arrangement.rows` lists the rows from `top` in steps of `row_height`.
+A row's `kind` is `group`, `track`, or `add`. Its `group` indexes
+`song.lane_groups` from 1, or its `track` gives the 1-based track number.
+`arrangement.tracks` lists only the track numbers.
 
 `ui` lists only the controls on screen, and a folded panel lists none. To open
 a panel, click the `Sounds`, `Inspector`, `Boards`, `Overview`, or `Tools`
@@ -62,9 +66,11 @@ switch of the status bar. To restore a maximised score, click
 `layout.json`.
 
 Mixer strips use `Track N mute`, `Track N EQ`, `Track N left output`, and
-`Track N right output`. Arrangement lane headers keep `Arrangement track N
-mute`, `Arrangement track N solo`, and `Arrangement track N pan`. Inspector
-controls start with `Inspector track` or `Inspector clip`.
+`Track N right output`, while Lane Group strips use `Group NAME mute`,
+`Group NAME solo`, and `Inspect group NAME`. Arrangement headers keep
+`Arrangement track N mute`, `Arrangement track N solo`, `Arrangement track N
+pan`, `Collapse lane group NAME`, and `Expand lane group NAME`. Inspector
+controls start with `Inspector track`, `Inspector group`, or `Inspector clip`.
 `key key=K modifiers=["ctrl"]` opens the All commands list. Its search field is
 `Find a command`.
 

@@ -121,7 +121,7 @@ The Python tests check these items:
 - The Album Review lookup tool in `tools/album-review/`, offline.
 - The byte preservation of the pinned font assets through the Git line-ending
   conversion.
-- The `.mixjam` projection (formats 8 through 29 to schema-4 JSON) in
+- The `.mixjam` projection (formats 8 through 30 to schema-4 JSON) in
   `tools/runtime/mixjam_song.py`.
 - The change measurements of `tools/measure-change.py`.
 

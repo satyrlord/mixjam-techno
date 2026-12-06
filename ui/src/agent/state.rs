@@ -197,20 +197,32 @@ impl MixJamApp {
                 record_track: self.recording.track + 1,
             },
             busy: self.agent_busy(),
-            arrangement: self
-                .score
-                .rect
-                .zip(self.score.drop_rect)
-                .map(|(lanes, visible)| ArrangementView {
-                    visible: rect_view(visible),
-                    left: lanes.left(),
-                    top: lanes.top(),
-                    bar_width: self.score.bar_width,
-                    row_height: self.score.row_height,
-                    tracks: self.score.tracks.iter().map(|track| track + 1).collect(),
-                }),
+            arrangement: self.agent_arrangement_view(),
             step_synth: self.agent_step_synth(),
         }
+    }
+
+    fn agent_arrangement_view(&self) -> Option<ArrangementView> {
+        use crate::lanes::ArrangementRow;
+        use wire::ArrangementRowView;
+        let score = &self.score;
+        let (lanes, visible) = score.rect.zip(score.drop_rect)?;
+        let rows = score.rows.iter().map(|&row| match row {
+            ArrangementRow::GroupHeader(group) => ArrangementRowView::Group { group: group + 1 },
+            ArrangementRow::Track(track) if Some(track) == score.add_track => {
+                ArrangementRowView::Add { track: track + 1 }
+            }
+            ArrangementRow::Track(track) => ArrangementRowView::Track { track: track + 1 },
+        });
+        Some(ArrangementView {
+            visible: rect_view(visible),
+            left: lanes.left(),
+            top: lanes.top(),
+            bar_width: score.bar_width,
+            row_height: score.row_height,
+            tracks: score.tracks.iter().map(|track| track + 1).collect(),
+            rows: rows.collect(),
+        })
     }
 
     fn agent_step_synth(&self) -> wire::StepSynthView {

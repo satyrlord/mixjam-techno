@@ -683,7 +683,7 @@ pub(super) fn text(ui: &egui::Ui, pos: Pos2, value: &str, size: f32, color: Colo
     );
 }
 
-fn button(
+pub(super) fn button(
     ui: &mut egui::Ui,
     rect: Rect,
     label: &str,

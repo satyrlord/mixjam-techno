@@ -1,8 +1,12 @@
 //! Typed edit commands and how a session applies them, with undo and redo.
 use super::gesture::Gesture;
+use super::groups::{
+    command_changes_group_gains_only, group_gains_differ_only, group_only_metadata_differs,
+    groups_metadata_differs_for_project,
+};
 use super::{
-    Fades, MasterChain, Product, Project, Section, Session, TICKS_PER_BAR, TRACK_COUNT, Track,
-    TrackMix, check_pitch, duration_ticks,
+    Fades, LaneGroup, MasterChain, Product, Project, Section, Session, TICKS_PER_BAR, TRACK_COUNT,
+    Track, TrackMix, check_pitch, duration_ticks,
 };
 use std::{
     collections::{BTreeSet, HashMap},
@@ -15,6 +19,8 @@ pub enum EditCommand {
     SetLoop(Option<[u32; 2]>),
     /// Replace the song's sections. They do not change the sound.
     SetSections(Vec<Section>),
+    /// Replace the song's role-based lane groups.
+    SetLaneGroups(Vec<LaneGroup>),
     SetMixer {
         tracks: Vec<Track>,
         master_gain: f32,
@@ -224,8 +230,9 @@ fn levels_differ_only(old: &Track, new: &Track) -> bool {
 enum LivePart {
     /// The master pedalboard and the FX buses.
     MasterAndFx,
-    Sections,
-    /// The master gain, and each track's level, pan, and polarity.
+    /// Non-audio arrangement metadata such as sections or group labels/collapse.
+    Metadata,
+    /// The master gain, track level/pan/polarity, or lane group gain.
     Levels,
 }
 
@@ -243,6 +250,7 @@ fn same_apart_from(a: &Project, b: &Project, part: LivePart) -> bool {
         clips,
         loop_region,
         sections,
+        lane_groups,
         imported_samples,
         missing_samples,
         sample_conflicts,
@@ -254,34 +262,104 @@ fn same_apart_from(a: &Project, b: &Project, part: LivePart) -> bool {
         fx,
         return_automation,
     } = a;
-    let tracks_same = if part == LivePart::Levels {
-        tracks.len() == b.tracks.len()
-            && tracks
-                .iter()
-                .zip(&b.tracks)
-                .all(|(a, b)| levels_differ_only(a, b))
-    } else {
-        *tracks == b.tracks
-    };
-    *schema_version == b.schema_version
-        && *bpm == b.bpm
-        && *pitch_ratio == b.pitch_ratio
-        && *loop_region == b.loop_region
-        && (part == LivePart::Levels || *master_gain == b.master_gain)
-        && (part == LivePart::MasterAndFx || (*master == b.master && *fx == b.fx))
-        && (part == LivePart::Sections || *sections == b.sections)
-        && *title == b.title
-        && *author == b.author
+    scalar_fields_match(
+        (*schema_version, *bpm, *pitch_ratio, *loop_region),
+        (title, author),
+        b,
+    ) && live_part_fields_match(
+        (*master_gain, master, fx, sections, lane_groups, tracks),
+        b,
+        part,
+    ) && *clips == b.clips
         && *return_automation == b.return_automation
-        && *libraries == b.libraries
-        && *source_settings == b.source_settings
-        && *import_notices == b.import_notices
-        && *source_notices == b.source_notices
-        && *sample_conflicts == b.sample_conflicts
-        && *missing_samples == b.missing_samples
-        && *imported_samples == b.imported_samples
-        && tracks_same
-        && *clips == b.clips
+        && collections_match(
+            (
+                imported_samples,
+                missing_samples,
+                sample_conflicts,
+                import_notices,
+            ),
+            (source_notices, source_settings, libraries),
+            b,
+        )
+}
+
+fn scalar_fields_match(
+    numbers: (u32, f64, f64, Option<[u32; 2]>),
+    names: (&str, &str),
+    b: &Project,
+) -> bool {
+    numbers.0 == b.schema_version
+        && numbers.1 == b.bpm
+        && numbers.2 == b.pitch_ratio
+        && numbers.3 == b.loop_region
+        && names.0 == b.title
+        && names.1 == b.author
+}
+
+fn live_part_fields_match(
+    fields: (
+        f32,
+        &MasterChain,
+        &crate::fx::FxBuses,
+        &Vec<Section>,
+        &Vec<LaneGroup>,
+        &Vec<Track>,
+    ),
+    b: &Project,
+    part: LivePart,
+) -> bool {
+    let (master_gain, master, fx, sections, lane_groups, tracks) = fields;
+    let level_ok = part == LivePart::Levels || master_gain == b.master_gain;
+    let master_ok = part == LivePart::MasterAndFx || (*master == b.master && *fx == b.fx);
+    let sections_ok = part == LivePart::Metadata || *sections == b.sections;
+    level_ok
+        && master_ok
+        && sections_ok
+        && lane_groups_match_for_part(lane_groups, b, part)
+        && tracks_match_for_part(tracks, b, part)
+}
+
+fn tracks_match_for_part(tracks: &[Track], b: &Project, part: LivePart) -> bool {
+    if part != LivePart::Levels {
+        return tracks == b.tracks;
+    }
+    tracks.len() == b.tracks.len()
+        && tracks
+            .iter()
+            .zip(&b.tracks)
+            .all(|(old, new)| levels_differ_only(old, new))
+}
+
+fn lane_groups_match_for_part(groups: &[LaneGroup], b: &Project, part: LivePart) -> bool {
+    match part {
+        LivePart::Metadata => true,
+        LivePart::Levels => group_gains_differ_only(groups, &b.lane_groups),
+        LivePart::MasterAndFx => groups == b.lane_groups,
+    }
+}
+
+fn collections_match(
+    a_samples: (
+        &crate::engine::ImportedSamples,
+        &Vec<crate::engine::MissingSample>,
+        &Vec<crate::engine::SampleConflict>,
+        &Vec<crate::engine::ImportNotice>,
+    ),
+    a_sources: (
+        &Vec<String>,
+        &std::collections::BTreeMap<String, String>,
+        &Vec<crate::products::LibraryBinding>,
+    ),
+    b: &Project,
+) -> bool {
+    *a_samples.0 == b.imported_samples
+        && *a_samples.1 == b.missing_samples
+        && *a_samples.2 == b.sample_conflicts
+        && *a_samples.3 == b.import_notices
+        && *a_sources.0 == b.source_notices
+        && *a_sources.1 == b.source_settings
+        && *a_sources.2 == b.libraries
 }
 
 /// The one part that a history step from `before` to `after` changed, when
@@ -292,14 +370,34 @@ fn live_step(before: &Project, after: &Project) -> Option<LivePart> {
         && same_apart_from(before, after, LivePart::MasterAndFx)
     {
         Some(LivePart::MasterAndFx)
-    } else if before.sections != after.sections
-        && same_apart_from(before, after, LivePart::Sections)
-    {
-        Some(LivePart::Sections)
+    } else if is_live_metadata_step(before, after) {
+        Some(LivePart::Metadata)
     } else if same_apart_from(before, after, LivePart::Levels) {
         Some(LivePart::Levels)
     } else {
         None
+    }
+}
+
+fn is_live_metadata_step(before: &Project, after: &Project) -> bool {
+    same_apart_from(before, after, LivePart::Metadata)
+        && (before.sections != after.sections || group_only_metadata_differs(before, after))
+}
+
+fn removes_group_member_solo(project: &Project, old_tracks: &[Track]) -> bool {
+    project
+        .lane_groups
+        .iter()
+        .flat_map(|group| &group.tracks)
+        .any(|&track| {
+            old_tracks[track].solo && project.tracks.get(track).is_some_and(|track| !track.solo)
+        })
+}
+
+fn set_track_switch(project: &mut Project, track: usize, switch: TrackSwitch, on: bool) {
+    *switch.get_mut(&mut project.tracks[track]) = on;
+    if switch == TrackSwitch::Solo && !on && project.track_group(track).is_some() {
+        project.sanitize_lane_groups();
     }
 }
 
@@ -552,7 +650,12 @@ impl Session {
     fn edit_live_part(&self, command: &EditCommand) -> Option<LivePart> {
         match command {
             EditCommand::SetMaster(_) | EditCommand::SetEffects(_) => Some(LivePart::MasterAndFx),
-            EditCommand::SetSections(_) => Some(LivePart::Sections),
+            EditCommand::SetSections(_) => Some(LivePart::Metadata),
+            EditCommand::SetLaneGroups(groups)
+                if groups_metadata_differs_for_project(self.project(), groups) =>
+            {
+                Some(LivePart::Metadata)
+            }
             _ if self.changes_levels_only(command) => Some(LivePart::Levels),
             _ => None,
         }
@@ -572,6 +675,9 @@ impl Session {
             EditCommand::SetTrack { index, track } => {
                 levels_differ_only(&self.project().tracks[*index], track)
             }
+            EditCommand::SetLaneGroups(_) => {
+                command_changes_group_gains_only(self.project(), command)
+            }
             _ => false,
         }
     }
@@ -581,7 +687,7 @@ impl Session {
             Some(LivePart::MasterAndFx) if self.project().side_keys() == keys => {
                 self.master_changed()
             }
-            Some(LivePart::Sections) => self.sections_changed(),
+            Some(LivePart::Metadata) => self.sections_changed(),
             Some(LivePart::Levels) => self.levels_changed(),
             _ => self.changed(),
         }
@@ -595,12 +701,10 @@ impl Session {
         sound_indices: &[usize],
     ) -> Result<(), String> {
         match command {
-            EditCommand::SetTempo(bpm) => {
-                self.editor
-                    .set_control(continuing, bpm, |p| &mut p.bpm, Project::validate_bpm)
-            }
-            EditCommand::SetMaster(chain) => self.set_master_control(continuing, chain),
-            EditCommand::SetEffects(fx) => self.set_effects_control(continuing, fx),
+            EditCommand::SetTempo(_)
+            | EditCommand::SetMaster(_)
+            | EditCommand::SetEffects(_)
+            | EditCommand::SetLaneGroups(_) => self.apply_control_command(command, continuing),
             EditCommand::SetLoop(_)
             | EditCommand::SetSections(_)
             | EditCommand::SetSwitch { .. }
@@ -613,6 +717,29 @@ impl Session {
                 self.apply_clip_edit(command, continuing, clip_index, sound_indices)
             }
             EditCommand::SetTrackMix { .. } => unreachable!("track mix normalized before applying"),
+        }
+    }
+
+    fn apply_control_command(
+        &mut self,
+        command: EditCommand,
+        continuing: bool,
+    ) -> Result<(), String> {
+        match command {
+            EditCommand::SetTempo(bpm) => {
+                self.editor
+                    .set_control(continuing, bpm, |p| &mut p.bpm, Project::validate_bpm)
+            }
+            EditCommand::SetMaster(chain) => self.set_master_control(continuing, chain),
+            EditCommand::SetEffects(fx) => self.set_effects_control(continuing, fx),
+            EditCommand::SetLaneGroups(groups) => self.editor.set_control(
+                continuing,
+                groups,
+                |p| &mut p.lane_groups,
+                // Only a gain change can continue the gesture.
+                Project::validate_lane_group_gains,
+            ),
+            _ => unreachable!("non-control edit sent as control command"),
         }
     }
 
@@ -648,12 +775,11 @@ impl Session {
         self.editor.transact(|p| match command {
             EditCommand::SetLoop(region) => p.loop_region = region,
             EditCommand::SetSections(sections) => p.sections = sections,
-            EditCommand::SetSwitch { track, switch, on } => {
-                *switch.get_mut(&mut p.tracks[track]) = on
-            }
+            EditCommand::SetSwitch { track, switch, on } => set_track_switch(p, track, switch, on),
             EditCommand::DeleteClips(ids) => {
                 let ids: BTreeSet<_> = ids.into_iter().collect();
                 p.clips.retain(|clip| !ids.contains(&clip.id));
+                p.sanitize_lane_groups();
             }
             _ => unreachable!("continuous edit sent as a discrete command"),
         })
@@ -686,14 +812,26 @@ impl Session {
         index: usize,
         track: Track,
     ) -> Result<(), String> {
-        self.editor.set_control(
+        self.editor.transact_control(
             continuing,
-            track,
-            |p| &mut p.tracks[index],
+            |p| {
+                let old_track = std::mem::replace(&mut p.tracks[index], track);
+                // Removing a solo can empty a slot. Solo is a discrete edit.
+                if !continuing
+                    && old_track.solo
+                    && !p.tracks[index].solo
+                    && p.track_group(index).is_some()
+                {
+                    p.sanitize_lane_groups();
+                }
+                let changed = old_track != p.tracks[index];
+                (old_track, changed)
+            },
             |p| {
                 p.validate_track(index)?;
                 p.validate_keys()
             },
+            |p, old_track| p.tracks[index] = old_track,
         )
     }
 
@@ -706,12 +844,13 @@ impl Session {
         self.editor.transact_control(
             continuing,
             |p| {
-                let old = (
-                    std::mem::replace(&mut p.tracks, tracks),
-                    std::mem::replace(&mut p.master_gain, master_gain),
-                );
-                let changed = old.0 != p.tracks || old.1 != p.master_gain;
-                (old, changed)
+                let old_tracks = std::mem::replace(&mut p.tracks, tracks);
+                let old_master = std::mem::replace(&mut p.master_gain, master_gain);
+                if !continuing && removes_group_member_solo(p, &old_tracks) {
+                    p.sanitize_lane_groups();
+                }
+                let changed = old_tracks != p.tracks || old_master != p.master_gain;
+                ((old_tracks, old_master), changed)
             },
             |p| {
                 p.validate_master_gain()?;
@@ -913,7 +1052,7 @@ impl Session {
             .and_then(|before| live_step(before, self.project()))
         {
             Some(LivePart::MasterAndFx) => self.master_changed(),
-            Some(LivePart::Sections) => self.sections_changed(),
+            Some(LivePart::Metadata) => self.sections_changed(),
             Some(LivePart::Levels) => self.levels_changed(),
             None => return false,
         }

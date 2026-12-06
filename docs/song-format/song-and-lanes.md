@@ -23,6 +23,18 @@ the song, its loop spans one bar, bounded by the timeline. A song without
 sections omits the key. Earlier formats reject the key, even when its list is
 empty. Sections do not change the sound.
 
+From version 30, `song` can also hold `laneGroups`. This is a list of
+role-based groups: `{"name", "role", "tracks", "gain", "muted", "solo",
+"collapsed"}`. Each `name` is 1 to 32 single-line trimmed characters, unique
+without regard to case. `role` is kebab-case: `bass`, `drum`, `orchestra`,
+`voice`, `effect`, `keys`, `sphere`, `sequence`, or `loop`. `tracks` is a
+non-empty list of 1-based occupied track numbers without duplicates across
+groups. A track is occupied if it has clips or its Solo switch is on.
+`gain` is an amplitude from 0 to 4 (default 1), and `muted`,
+`solo`, and `collapsed` default to `false`. A song without groups omits the
+key. Group fields reject `null`. Earlier formats reject `laneGroups`, even
+when its list is empty.
+
 **Save** names a new song after its file. **Save as** renames a song whose
 title is its earlier file name. An imported title stays.
 

@@ -95,6 +95,9 @@ pub struct TrackView {
     /// Filter lane slope (`12db` or `24db`).
     pub filter_slope: crate::automation::FilterSlope,
     pub clips: usize,
+    /// Owning role-based lane group name, if grouped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 /// One FX bus: its effect, its Return knob, and its return lane.
@@ -164,6 +167,33 @@ pub struct SectionView {
     pub name: String,
 }
 
+/// One role-based lane group in a `set_lane_groups` request. Tracks count
+/// from 1.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LaneGroupArgs {
+    pub name: String,
+    pub role: String,
+    pub tracks: Vec<usize>,
+    pub gain_db: Option<f32>,
+    pub gain: Option<f32>,
+    pub muted: Option<bool>,
+    pub solo: Option<bool>,
+    pub collapsed: Option<bool>,
+}
+
+/// A role-based lane group in the song state view.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LaneGroupView {
+    pub name: String,
+    pub role: &'static str,
+    pub tracks: Vec<usize>,
+    pub gain: f32,
+    pub muted: bool,
+    pub solo: bool,
+    pub collapsed: bool,
+}
+
 /// The song and its sources, as the session holds them.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SongView {
@@ -177,6 +207,8 @@ pub struct SongView {
     /// The first and last looped bar.
     pub loop_bars: Option<[u32; 2]>,
     pub sections: Vec<SectionView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lane_groups: Vec<LaneGroupView>,
     pub end_tick: u32,
     /// Tracks that hold clips or have Solo on, including empty soloed tracks.
     pub tracks: Vec<TrackView>,
@@ -238,7 +270,7 @@ pub struct PathPromptView {
 }
 
 /// Where the lanes are in the window. A position maps to a tick through
-/// `left` and `bar_width`, and to a track through `tracks` and `row_height`.
+/// `left` and `bar_width`, and to a row through `top` and `row_height`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ArrangementView {
     /// The visible part of the lanes: left, top, width, and height.
@@ -248,8 +280,25 @@ pub struct ArrangementView {
     pub top: f32,
     pub bar_width: f32,
     pub row_height: f32,
-    /// The track of each row, top to bottom. The last can be the empty Add row.
+    /// Visible track slots, including the empty Add track when shown.
     pub tracks: Vec<usize>,
+    /// Every displayed row, in order from `top`.
+    pub rows: Vec<ArrangementRowView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ArrangementRowView {
+    /// Group index in `song.lane_groups`, starting from 1.
+    Group {
+        group: usize,
+    },
+    Track {
+        track: usize,
+    },
+    Add {
+        track: usize,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

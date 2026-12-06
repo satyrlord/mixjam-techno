@@ -383,3 +383,154 @@ fn library_bindings_require_unique_products_and_nonempty_roots() {
     project.libraries[1].root.clear();
     assert!(project.validate().is_err());
 }
+
+#[test]
+fn lane_roles_and_group_validation_enforce_names_tracks_and_bounds() {
+    assert_eq!(LaneRole::parse("bass"), Ok(LaneRole::Bass));
+    assert_eq!(LaneRole::parse(" Drum "), Ok(LaneRole::Drum));
+    assert_eq!(LaneRole::from_category("Keys"), Some(LaneRole::Keys));
+    assert_eq!(LaneRole::Bass.badge(), "BA");
+    assert_eq!(LaneRole::Effect.badge(), "FX");
+    assert!(LaneRole::parse("unknown").is_err());
+
+    let mut editor = Editor::new(Project::default());
+    editor.place(1, 0, 0, 256).unwrap();
+    editor.place(2, 2, 0, 256).unwrap();
+    editor.place(3, 5, 0, 256).unwrap();
+    let project = editor.project().clone();
+    let occupied = project.occupied_tracks();
+
+    assert!(
+        lane_groups_error(
+            &[LaneGroup::new("Bass", LaneRole::Bass, vec![0, 5])],
+            &occupied
+        )
+        .is_ok()
+    );
+    for name in [
+        "   ",
+        " Bass",
+        "Bass ",
+        "Bass\nLine",
+        "Bass\tLine",
+        "Bass\u{2028}Line",
+    ] {
+        let group = LaneGroup::new(name, LaneRole::Bass, vec![0]);
+        assert!(lane_groups_error(&[group], &occupied).is_err(), "{name:?}");
+    }
+    assert!(
+        lane_groups_error(
+            &[LaneGroup::new(
+                "a".repeat(MAX_LANE_GROUP_NAME + 1),
+                LaneRole::Bass,
+                vec![0]
+            )],
+            &occupied
+        )
+        .is_err()
+    );
+    assert!(
+        lane_groups_error(
+            &[
+                LaneGroup::new("Bass", LaneRole::Bass, vec![0]),
+                LaneGroup::new("bass", LaneRole::Drum, vec![2]),
+            ],
+            &occupied
+        )
+        .is_err()
+    );
+    assert!(
+        lane_groups_error(
+            &[LaneGroup::new("Empty", LaneRole::Bass, vec![])],
+            &occupied
+        )
+        .is_err()
+    );
+    assert!(
+        lane_groups_error(
+            &[LaneGroup::new("Unocc", LaneRole::Bass, vec![1])],
+            &occupied
+        )
+        .is_err()
+    );
+    for track in [TRACK_COUNT, usize::MAX] {
+        let group = LaneGroup::new("Out of range", LaneRole::Bass, vec![track]);
+        assert!(lane_groups_error(&[group], &occupied).is_err());
+    }
+    assert!(
+        lane_groups_error(
+            &[LaneGroup::new("Dup", LaneRole::Bass, vec![0, 0])],
+            &occupied
+        )
+        .is_err()
+    );
+    assert!(
+        lane_groups_error(
+            &[
+                LaneGroup::new("A", LaneRole::Bass, vec![0]),
+                LaneGroup::new("B", LaneRole::Drum, vec![0, 2]),
+            ],
+            &occupied
+        )
+        .is_err()
+    );
+    let mut bad_gain = LaneGroup::new("Loud", LaneRole::Bass, vec![0]);
+    bad_gain.gain = 4.5;
+    assert!(lane_groups_error(&[bad_gain], &occupied).is_err());
+}
+
+#[test]
+fn internal_project_json_preserves_group_gains_close_to_unity() {
+    let mut editor = Editor::new(Project::default());
+    editor.place(1, 0, 0, 256).unwrap();
+    let mut group = LaneGroup::new("Bass", LaneRole::Bass, vec![0]);
+    group.gain = 1.0_f32.next_down();
+    let project = editor.into_project().with_lane_groups(vec![group]).unwrap();
+    let reopened = Project::parse_json(&serde_json::to_vec(&project).unwrap()).unwrap();
+    assert_eq!(
+        reopened.lane_groups[0].gain.to_bits(),
+        project.lane_groups[0].gain.to_bits()
+    );
+}
+
+#[test]
+fn lane_group_silence_order_ordering_and_sanitization() {
+    let mut editor = Editor::new(Project::default());
+    editor.place(1, 0, 0, 256).unwrap();
+    editor.place(2, 2, 0, 256).unwrap();
+    editor.place(3, 5, 0, 256).unwrap();
+    let mut group = LaneGroup::new("Bass", LaneRole::Bass, vec![5, 0]);
+    group.gain = 0.5;
+    let mut project = editor
+        .project()
+        .clone()
+        .with_lane_groups(vec![group])
+        .unwrap();
+
+    // Ordered tracks group [5, 0] contiguously at anchor slot 0.
+    assert_eq!(
+        project.ordered_occupied_tracks(&project.occupied_tracks()),
+        vec![5, 0, 2]
+    );
+    assert_eq!(project.effective_track_gain(0), 0.5);
+    assert_eq!(project.effective_track_gain(2), 1.0);
+
+    // Silence precedence: Track Muted > GroupMuted > NoOutput > SoloElsewhere.
+    project.lane_groups[0].solo = true;
+    assert!(project.any_solo());
+    assert!(project.track_sounds(0, true));
+    assert_eq!(project.track_silence(2, true), Some(Silence::SoloElsewhere));
+
+    project.tracks[0].muted = true;
+    assert_eq!(project.track_silence(0, true), Some(Silence::Muted));
+    project.tracks[0].muted = false;
+    project.lane_groups[0].muted = true;
+    project.tracks[5].solo = true;
+    assert_eq!(project.track_silence(5, true), Some(Silence::GroupMuted));
+    assert!(!Silence::GroupMuted.is_own());
+
+    // Sanitization drops emptied tracks and prunes empty groups.
+    project.clips.retain(|c| c.track != 0);
+    project.sanitize_lane_groups();
+    assert_eq!(project.lane_groups[0].tracks, vec![5]);
+}

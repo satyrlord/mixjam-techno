@@ -54,17 +54,32 @@ pub struct TrackMix {
 impl TrackMix {
     /// Why the mix cannot hear a track with these settings, if it cannot:
     /// its Mute, then its outputs, then another track's solo. `any_solo` is
-    /// whether any track of the song is soloed.
+    /// whether any track or lane group of the song is soloed.
     pub fn silence(&self, any_solo: bool) -> Option<Silence> {
+        self.silence_in_group(any_solo, false, false)
+    }
+
+    /// Why the mix cannot hear a track with these settings inside an optional
+    /// lane group: track mute, group mute, outputs, then solo elsewhere.
+    pub fn silence_in_group(
+        &self,
+        any_solo: bool,
+        group_muted: bool,
+        group_solo: bool,
+    ) -> Option<Silence> {
         if self.muted {
-            Some(Silence::Muted)
-        } else if !self.left_enabled && !self.right_enabled {
-            Some(Silence::NoOutput)
-        } else if any_solo && !self.solo {
-            Some(Silence::SoloElsewhere)
-        } else {
-            None
+            return Some(Silence::Muted);
         }
+        if group_muted {
+            return Some(Silence::GroupMuted);
+        }
+        if !self.left_enabled && !self.right_enabled {
+            return Some(Silence::NoOutput);
+        }
+        if any_solo && !(self.solo || group_solo) {
+            return Some(Silence::SoloElsewhere);
+        }
+        None
     }
 }
 
@@ -72,17 +87,19 @@ impl TrackMix {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Silence {
     Muted,
+    /// Its owning lane group is muted.
+    GroupMuted,
     /// Both the left and the right output are off.
     NoOutput,
-    /// Another track is soloed.
+    /// Another track or lane group is soloed.
     SoloElsewhere,
 }
 
 impl Silence {
-    /// Whether the cause is a setting of the track itself, not of another
-    /// track.
+    /// Whether the cause is a setting of the track itself, not of its group or
+    /// another track.
     pub fn is_own(self) -> bool {
-        !matches!(self, Self::SoloElsewhere)
+        !matches!(self, Self::SoloElsewhere | Self::GroupMuted)
     }
 }
 

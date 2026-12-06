@@ -10,7 +10,10 @@ import math
 from copy import deepcopy
 from pathlib import Path
 
-FORMAT_VERSION = 29
+FORMAT_VERSION = 30
+MAX_LANE_GROUP_NAME = 32  # src/engine/groups.rs
+LANE_ROLES = ('bass', 'drum', 'orchestra', 'voice', 'effect', 'keys', 'sphere', 'sequence', 'loop')
+_GROUP_SWITCHES = ('muted', 'solo', 'collapsed')
 
 
 def _reference(reference):
@@ -175,6 +178,80 @@ def _channel_strip(lane, version):
 _NO_FADES = {'in': {'ticks': 0, 'curve': 'linear'}, 'out': {'ticks': 0, 'curve': 'linear'}}
 
 
+def validate_lane_groups(groups, lanes=None):
+    """Validate saved group records. The writer checks occupancy after placements are added."""
+    if not isinstance(groups, list) or len(groups) > 64:
+        raise ValueError('Lane groups must be a list of up to 64 records.')
+    names, tracks = set(), set()
+    for group in groups:
+        _validate_group_fields(group, names)
+        _validate_group_tracks(group['tracks'], lanes, tracks)
+
+
+def _validate_group_fields(group, names):
+    required = {'name', 'role', 'tracks'}
+    allowed = required | {'gain', *_GROUP_SWITCHES}
+    if not isinstance(group, dict) or not required <= group.keys() <= allowed:
+        raise ValueError('Lane groups require name, role, and tracks, with optional mixer controls.')
+    name = group['name']
+    if (not isinstance(name, str) or name != name.strip() or not 1 <= len(name) <= MAX_LANE_GROUP_NAME
+            or any(ord(c) < 32 or 127 <= ord(c) < 160 or 0xD800 <= ord(c) <= 0xDFFF
+                   or c in '\u2028\u2029' for c in name)):
+        raise ValueError(f'Lane group names must be 1 to {MAX_LANE_GROUP_NAME} trimmed characters on one line.')
+    if name.lower() in names:
+        raise ValueError(f'Duplicate lane group name {name!r}.')
+    names.add(name.lower())
+    if group['role'] not in LANE_ROLES:
+        raise ValueError(f'Unknown lane group role {group["role"]!r}.')
+    gain = group.get('gain', 1.0)
+    if type(gain) not in (int, float) or not 0 <= gain <= 4:
+        raise ValueError('Lane group amplitude must be from 0 to 4.')
+    if any(type(group.get(key, False)) is not bool for key in _GROUP_SWITCHES):
+        raise ValueError('Lane group switches must be booleans.')
+
+
+def _validate_group_tracks(tracks, lanes, assigned):
+    if not isinstance(tracks, list) or not tracks:
+        raise ValueError('A lane group must contain at least one track.')
+    for track in tracks:
+        if type(track) is not int or not 1 <= track <= 64:
+            raise ValueError('Lane group track numbers must be integers from 1 to 64.')
+        if track in assigned:
+            raise ValueError(f'Track {track} belongs to more than one lane group.')
+        assigned.add(track)
+        if lanes is not None and (track > len(lanes) or not _occupied(lanes[track - 1])):
+            raise ValueError(f'A lane group references empty track {track}.')
+
+
+def _occupied(lane):
+    return lane['placements'] or lane.get('solo', False)
+
+
+def saved_lane_groups(document):
+    song = document['song']
+    if 'laneGroups' not in song:
+        return []
+    if document['formatVersion'] < 30:
+        raise ValueError(f'Version {document["formatVersion"]} songs cannot contain laneGroups.')
+    groups = song['laneGroups']
+    validate_lane_groups(groups, document['lanes'])
+    return groups
+
+
+def _lane_groups(document):
+    try:
+        groups = saved_lane_groups(document)
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
+    return [
+        {'name': group['name'], 'role': group['role'],
+         'tracks': [track - 1 for track in group['tracks']],
+         **({'gain': group['gain']} if group.get('gain', 1.0) != 1.0 else {}),
+         **{key: True for key in _GROUP_SWITCHES if group.get(key, False)}}
+        for group in groups
+    ]
+
+
 def read_song(path):
     document = json.loads(Path(path).read_text(encoding='utf-8'))
     version = document['formatVersion']
@@ -189,6 +266,7 @@ def read_song(path):
               **({'reverse': True} if item.get('reverse') else {})}
              for track, lane in enumerate(document['lanes']) for item in lane['placements']]
     returns = _return_automation(document)
+    lane_groups = _lane_groups(document)
     imported = []
     for item in document['samples']:
         sample = {'id': item['id'], 'name': item['name'], 'group_name': item['groupName'],
@@ -225,6 +303,7 @@ def read_song(path):
         'loop_region': song['loopRegion'],
         'sections': [{'start_tick': section['startTick'], 'name': section['name']}
                      for section in song.get('sections', [])],
+        **({'lane_groups': lane_groups} if lane_groups else {}),
         'imported_samples': imported,
         'missing_samples': [
             {'id': item['id'], 'name': item['name'], 'source_bpm': item['sourceBpm'],

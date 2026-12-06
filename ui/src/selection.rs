@@ -2,13 +2,15 @@
 //! and deleting clips, the clip previews, and undo and redo.
 use super::*;
 
-/// The selected sound, clips, and track, and what an empty lane click does.
+/// The selected sound, clips, track, or lane group, and what an empty lane click does.
 pub(super) struct SelectionState {
     pub(super) sample: Option<u32>,
     pub(super) clip: Option<u64>,
     pub(super) clips: BTreeSet<u64>,
     /// The track whose page the Inspector shows while no clip is selected.
     pub(super) track: Option<usize>,
+    /// The lane group whose page the Inspector shows while no clip or track is selected.
+    pub(super) group: Option<String>,
     /// A click on an empty lane places the selected sound. Choosing a clip
     /// turns this off, so the next empty click only clears the selection.
     pub(super) place_on_click: bool,
@@ -21,9 +23,29 @@ impl Default for SelectionState {
             clip: None,
             clips: BTreeSet::new(),
             track: None,
+            group: None,
             place_on_click: true,
         }
     }
+}
+
+fn neighboring_clip(
+    candidates: impl Iterator<Item = (usize, u32, u64)>,
+    current: (usize, u32, u64),
+    dx: i32,
+    dy: i32,
+) -> Option<u64> {
+    let (row, tick, _) = current;
+    candidates
+        .filter(|&(other, start, _)| {
+            if dy == 0 {
+                other == row && start.cmp(&tick) == dx.cmp(&0)
+            } else {
+                other.cmp(&row) == dy.cmp(&0)
+            }
+        })
+        .min_by_key(|&(other, start, _)| (other.abs_diff(row), start.abs_diff(tick)))
+        .map(|(_, _, id)| id)
 }
 
 impl MixJamApp {
@@ -32,6 +54,7 @@ impl MixJamApp {
         self.selection.clip = None;
         self.selection.clips.clear();
         self.selection.track = None;
+        self.selection.group = None;
         // Project and library replacement invalidate every in-flight gesture.
         self.boards.view_generation = self.boards.view_generation.wrapping_add(1);
         self.boards.summaries = Default::default();
@@ -68,13 +91,10 @@ impl MixJamApp {
     }
 
     pub(super) fn reconcile_selection(&mut self) {
-        self.selection.clips.retain(|id| {
-            self.session
-                .project()
-                .clips
-                .iter()
-                .any(|clip| clip.id == *id)
-        });
+        let project = self.session.project();
+        self.selection
+            .clips
+            .retain(|id| project.clips.iter().any(|clip| clip.id == *id));
         self.selection.clip = self.selection.clips.iter().next().copied();
         if self
             .selection
@@ -83,10 +103,17 @@ impl MixJamApp {
         {
             self.selection.track = None;
         }
-        if self.selection.sample.is_some_and(|id| {
-            self.session.library().sample_by_id(id).is_none()
-                && self.session.missing_sample(id).is_none()
-        }) {
+        if self.selection.group.is_some() && self.selected_group_index().is_none() {
+            self.selection.group = None;
+        }
+        self.reconcile_sample_selection();
+    }
+
+    fn reconcile_sample_selection(&mut self) {
+        if let Some(id) = self.selection.sample
+            && self.session.library().sample_by_id(id).is_none()
+            && self.session.missing_sample(id).is_none()
+        {
             self.selection.sample = None;
         }
     }
@@ -115,6 +142,19 @@ impl MixJamApp {
     pub(super) fn place(&mut self, sample_id: u32, track: usize, tick: u32) {
         if let Err(error) = self.try_place(sample_id, track, tick) {
             self.error(error);
+        }
+    }
+
+    pub(super) fn place_in_group_at(&mut self, sample_id: u32, group_index: usize, tick: u32) {
+        match self.session.place_in_group(sample_id, group_index, tick) {
+            Ok((_track, id)) => {
+                self.selection.track = None;
+                self.selection.group = None;
+                self.selection.clip = Some(id);
+                self.selection.clips = [id].into_iter().collect();
+                self.sync_notice();
+            }
+            Err(error) => self.error(error),
         }
     }
 
@@ -164,6 +204,7 @@ impl MixJamApp {
     /// so the Inspector never falls back to it once the clips are gone.
     pub(super) fn select_clip(&mut self, id: u64, additive: bool) {
         self.selection.track = None;
+        self.selection.group = None;
         if let Some(clip) = self.session.project().clips.iter().find(|c| c.id == id) {
             self.selection.sample = Some(clip.sample_id);
         }
@@ -199,48 +240,27 @@ impl MixJamApp {
         self.apply(result);
     }
 
-    /// Choose the next clip along a track (`dx`) or the nearest clip on the
-    /// next used track (`dy`). Without a selection, choose the first clip.
+    /// Choose the next clip along a lane, or the nearest clip on the next
+    /// visible lane. Without a visible selection, choose the first shown clip.
     pub(super) fn step_clip_selection(&mut self, dx: i32, dy: i32) {
-        let clips = &self.session.project().clips;
-        let current = self
-            .selection
-            .clip
-            .and_then(|id| clips.iter().find(|clip| clip.id == id));
-        let next = match current {
-            None => clips
-                .iter()
-                .min_by_key(|clip| (clip.track, clip.start_tick)),
-            Some(current) if dy == 0 => clips
-                .iter()
-                .filter(|clip| clip.track == current.track)
-                .filter(|clip| {
-                    if dx > 0 {
-                        clip.start_tick > current.start_tick
-                    } else {
-                        clip.start_tick < current.start_tick
-                    }
-                })
-                .min_by_key(|clip| clip.start_tick.abs_diff(current.start_tick)),
-            Some(current) => clips
-                .iter()
-                .filter(|clip| {
-                    if dy > 0 {
-                        clip.track > current.track
-                    } else {
-                        clip.track < current.track
-                    }
-                })
-                .min_by_key(|clip| {
-                    (
-                        clip.track.abs_diff(current.track),
-                        clip.start_tick.abs_diff(current.start_tick),
-                    )
-                }),
-        };
-        if let Some(id) = next.map(|clip| clip.id) {
+        if let Some(id) = self.next_visible_clip(dx, dy) {
             self.select_clip(id, false);
             self.selection.place_on_click = false;
+        }
+    }
+
+    fn next_visible_clip(&self, dx: i32, dy: i32) -> Option<u64> {
+        let visible_clips = self.session.project().clips.iter().filter_map(|clip| {
+            self.score.row_by_track[clip.track].map(|row| (row, clip.start_tick, clip.id))
+        });
+        let current = visible_clips
+            .clone()
+            .find(|&(_, _, id)| self.selection.clip == Some(id));
+        match current {
+            Some(current) => neighboring_clip(visible_clips, current, dx, dy),
+            None => visible_clips
+                .min_by_key(|&(row, tick, _)| (row, tick))
+                .map(|(_, _, id)| id),
         }
     }
 

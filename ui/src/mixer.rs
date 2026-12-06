@@ -12,6 +12,8 @@ use mixjam_techno::application::{
 mod buttons;
 #[path = "mixer/gain.rs"]
 mod gain;
+#[path = "mixer/group_strip.rs"]
+mod group_strip;
 #[path = "mixer/material.rs"]
 mod material;
 #[path = "mixer/strips.rs"]
@@ -38,6 +40,8 @@ pub(super) use strips::{MasterState, show};
 #[derive(Default)]
 pub(super) struct Changes {
     pub tracks: Vec<(usize, TrackMix)>,
+    pub lane_groups: Option<Vec<LaneGroup>>,
+    pub select_group: Option<usize>,
     pub master: bool,
     pub fx: bool,
     pub bypass: bool,

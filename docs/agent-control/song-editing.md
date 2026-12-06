@@ -38,12 +38,18 @@ decay`, `Filter env`, and `Env decay`.
 
 The arrangement lanes are one painted surface. These requests edit them
 without positions: `place`, `move_clips`, `delete_clips`, `select`, `seek`,
-`set_loop`, `set_sections`, `automate`, and `clip`. These edits use the same
-history as manual edits.
+`set_loop`, `set_sections`, `set_lane_groups`, `auto_group_lanes`, `automate`,
+and `clip`. These edits use the same history as manual edits.
 
 `set_sections` replaces the named sections of the song. Each section has its
 first `bar` (or `tick`) and its `name`. `state` lists them under
 `song.sections`.
+
+`set_lane_groups` replaces the song's role-based lane groups (`name`, `role`,
+1-based `tracks`, and optional `gain` or `gain_db`, `muted`, `solo`, and
+`collapsed`). Each replacement is one undo step. `auto_group_lanes` groups
+ungrouped tracks that share a sample role. `state` exposes them under
+`song.lane_groups` and each track's `group`.
 
 `clip` sets the gain, trim, length, fades, pitch, and `reverse=true|false` of
 one clip. `state` gives the `reverse` of each clip.

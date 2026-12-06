@@ -29,7 +29,7 @@ part's gain before you try again.
 
 Lane renders are cached in DIR (default: lane-cache beside OUT_DIR). A lane
 whose tracks, source audio, FX buses, tempo, master gain, and renderer build did
-not change since an earlier render comes from the cache. Only format-18 to 29 songs
+not change since an earlier render comes from the cache. Only format-18 to 30 songs
 with direct absolute imported WAV paths and no library, missing-source, or
 conflict dependencies use the cache. The cache keeps the most recently used
 4 GB in its own versioned subfolder. --no-cache renders every lane.
@@ -67,6 +67,7 @@ from lanes import add, lane_groups, lane_roles, mix_down, read_meta, song_end_ti
 from mixjam import (FORMAT_VERSION, IMPORTED_ID_START, MAX_BARS, TICKS_PER_BAR,
                     atomic_write_text, board_off as _board_off, read_wav, valid_section_name,
                     write_wav)  # noqa: E402
+from mixjam_song import saved_lane_groups  # noqa: E402
 
 # Lane renders kept for later rounds; the lanes of a 7-minute song take about 1.6 GB.
 CACHE_LIMIT = 4 * 2 ** 30
@@ -194,6 +195,30 @@ def copy(document):
     return json.loads(json.dumps(document))
 
 
+def _prune_lane_groups(part):
+    groups = part['song'].get('laneGroups')
+    if not groups:
+        return
+    occupied = {
+        index for index, lane in enumerate(part['lanes'], 1)
+        if lane['placements'] or lane.get('solo', False)
+    }
+    kept = []
+    for group in groups:
+        tracks = [track for track in group['tracks'] if track in occupied]
+        if tracks:
+            kept.append(dict(group, tracks=tracks))
+    if kept:
+        part['song']['laneGroups'] = kept
+    else:
+        part['song'].pop('laneGroups', None)
+    if not any(group.get('solo', False) for group in kept):
+        discarded_solo = next((group for group in groups if group.get('solo', False)), None)
+        if discarded_solo:
+            # Its first track now has no clips. Keep the song's Solo filter in this slice.
+            part['lanes'][discarded_solo['tracks'][0] - 1]['solo'] = True
+
+
 def solo(document, tracks):
     """The premaster with only `tracks` playing, for a group without external keys."""
     part = board_off(copy(document))
@@ -201,6 +226,7 @@ def solo(document, tracks):
         if index not in tracks:
             lane['placements'] = []
             lane.pop('automation', None)
+    _prune_lane_groups(part)
     if any(point['value'] for track in tracks
            for point in part['lanes'][track - 1].get('automation', {}).get('repeat', [])):
         # Repeat can sound after the lane's final clip. Removing other lanes
@@ -239,6 +265,7 @@ def keyed_document(document, tracks):
         if index not in members:
             lane['placements'] = []
             lane.pop('automation', None)
+    _prune_lane_groups(part)
     # Removing unrelated clips must not shorten Repeat on a selected or key track,
     # or start the FX tail before the full song's end. This bound enters the cache key.
     end = song_end_tick(document)
@@ -403,7 +430,9 @@ def lane_key(part, tracks, keyed, fingerprints=None):
     context = {k: v for k, v in part.items() if k not in
                ('song', 'master', 'fxBuses', 'lanes', 'samples', 'createdAt', 'modifiedAt')}
     inputs = dict(formatVersion=part['formatVersion'], keyed=keyed, tracks=sorted(tracks),
-                  anySolo=any(lane['solo'] for lane in part['lanes']), song=song, master=part['master'],
+                  anySolo=(any(lane['solo'] for lane in part['lanes'])
+                           or any(g.get('solo', False) for g in part['song'].get('laneGroups', []))),
+                  song=song, master=part['master'],
                   fxBuses=part['fxBuses'], context=context, lanes=lanes, renderer=renderer)
     if keyed:
         # Earlier keyed renders could cache a lane from an incomplete stem set.
@@ -575,6 +604,10 @@ def render_lanes(document, groups, out, jobs=None, cache=None):
     With a `cache` folder, a lane whose render inputs did not change since an earlier render
     comes from the cache instead of a new render.
     """
+    try:
+        saved_lane_groups(document)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     jobs = jobs or max(1, min(MAX_JOBS, (os.cpu_count() or 2) // 2))
     fingerprints = source_fingerprints(document) if cache else None
 

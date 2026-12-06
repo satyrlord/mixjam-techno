@@ -30,6 +30,7 @@ mod effects_tests;
 mod eq_window_tests;
 mod inspector_tests;
 mod keyboard_tests;
+mod lane_groups_tests;
 mod layout_tests;
 mod libraries_tests;
 mod mastering_board_tests;

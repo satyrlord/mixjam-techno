@@ -222,7 +222,8 @@ impl MixJamApp {
         let project = self.session.project();
         let lane = rect.x_range().shrink(INSET);
         let x = |tick: f32| lane.min + tick / span * lane.span();
-        let tracks = project.occupied_tracks();
+        let occupied = project.occupied_tracks();
+        let tracks = project.ordered_occupied_tracks(&occupied);
         let mut row_of = [None; TRACK_COUNT];
         for (row, &track) in tracks.iter().enumerate() {
             row_of[track] = Some(row);
@@ -243,7 +244,7 @@ impl MixJamApp {
                     .filter(|_| self.session.missing_sample(clip.sample_id).is_none())
                     .map_or(roles().raised, |sample| group_color(&sample.group_name))
             });
-            if !project.tracks[clip.track].sounds(any_solo) {
+            if !project.track_sounds(clip.track, any_solo) {
                 color = roles().canvas.lerp_to_gamma(color, 0.3);
             }
             let left = x(clip.start_tick as f32);
@@ -287,18 +288,15 @@ impl MixJamApp {
             sections,
             canvas: roles().canvas,
         };
-        if self
-            .overview
-            .lines
-            .as_ref()
-            .is_none_or(|(old, _)| *old != key)
-        {
-            self.overview.lines = Some((key, Arc::new(self.clip_lines(rect, span, sections))));
-        }
+        self.refresh_overview_lines(rect, span, sections, key);
         if let Some((_, mesh)) = &self.overview.lines
             && !mesh.is_empty()
         {
             painter.add(egui::Shape::Mesh(mesh.clone()));
+        }
+        let project = self.session.project();
+        if !project.lane_groups.is_empty() {
+            paint_overview_group_dividers(&painter, rect, project, sections);
         }
         if let Some([start, end]) = project.loop_region {
             painter.rect_filled(
@@ -379,6 +377,17 @@ impl MixJamApp {
                 1,
             ));
             painter.galley(Pos2::new(left + 4.0, rect.top() + 5.0), name, color);
+        }
+    }
+
+    fn refresh_overview_lines(&mut self, rect: Rect, span: f32, sections: bool, key: ClipLinesKey) {
+        if self
+            .overview
+            .lines
+            .as_ref()
+            .is_none_or(|(old, _)| *old != key)
+        {
+            self.overview.lines = Some((key, Arc::new(self.clip_lines(rect, span, sections))));
         }
     }
 }
@@ -487,6 +496,33 @@ fn vertical_chevron(painter: &egui::Painter, at: Pos2, direction: f32, color: Co
     let back = tip - Vec2::new(0.0, direction * 5.0);
     painter.line_segment([back + Vec2::new(-5.0, 0.0), tip], stroke);
     painter.line_segment([back + Vec2::new(5.0, 0.0), tip], stroke);
+}
+
+fn paint_overview_group_dividers(
+    painter: &egui::Painter,
+    rect: Rect,
+    project: &Project,
+    sections: bool,
+) {
+    let occupied = project.occupied_tracks();
+    let tracks = project.ordered_occupied_tracks(&occupied);
+    if tracks.is_empty() {
+        return;
+    }
+    let lane = rect.x_range().shrink(INSET);
+    let top = rect.top() + if sections { 22.0 } else { 6.0 };
+    let row_height = (rect.bottom() - 8.0 - top) / tracks.len() as f32;
+    for (row, pair) in tracks.windows(2).enumerate() {
+        let prev = project.track_group_index(pair[0]);
+        let next = project.track_group_index(pair[1]);
+        if prev != next {
+            let y = top + (row + 1) as f32 * row_height;
+            painter.line_segment(
+                [Pos2::new(lane.min, y), Pos2::new(lane.max, y)],
+                Stroke::new(1.0_f32, roles().line.gamma_multiply(0.55)),
+            );
+        }
+    }
 }
 
 #[cfg(test)]

@@ -4,6 +4,76 @@
 use super::mixer::{FaderRange, fader_pointer, gain_keys, gain_semantics};
 use super::*;
 
+/// One visual row in the arrangement timeline and lane header column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ArrangementRow {
+    GroupHeader(usize),
+    Track(usize),
+}
+
+/// Ordered visual rows, visible track slots, and `track -> visual_row` lookup
+/// for the arrangement. Ungrouped songs emit only `Track` rows in ascending
+/// slot order.
+pub(super) struct ArrangementLayout {
+    pub(super) rows: Vec<ArrangementRow>,
+    pub(super) visible_tracks: Vec<usize>,
+    pub(super) row_by_track: [Option<usize>; TRACK_COUNT],
+    pub(super) occupied_visible_count: usize,
+}
+
+impl ArrangementLayout {
+    pub(super) fn build(
+        project: &Project,
+        occupied: &OccupiedTracks,
+        add_track: Option<usize>,
+    ) -> Self {
+        let mut rows = Vec::with_capacity(occupied.len() + project.lane_groups.len() + 1);
+        let mut visible_tracks = Vec::with_capacity(occupied.len() + 1);
+        let mut row_by_track = [None; TRACK_COUNT];
+        for track in project.ordered_occupied_tracks(occupied) {
+            push_occupied_row(
+                project,
+                track,
+                &mut rows,
+                &mut visible_tracks,
+                &mut row_by_track,
+            );
+        }
+        let occupied_visible_count = visible_tracks.len();
+        if let Some(add) = add_track {
+            row_by_track[add] = Some(rows.len());
+            rows.push(ArrangementRow::Track(add));
+            visible_tracks.push(add);
+        }
+        Self {
+            rows,
+            visible_tracks,
+            row_by_track,
+            occupied_visible_count,
+        }
+    }
+}
+
+fn push_occupied_row(
+    project: &Project,
+    track: usize,
+    rows: &mut Vec<ArrangementRow>,
+    visible_tracks: &mut Vec<usize>,
+    row_by_track: &mut [Option<usize>; TRACK_COUNT],
+) {
+    if let Some(status) = project.group_status(track) {
+        if status.first_in_group {
+            rows.push(ArrangementRow::GroupHeader(status.index));
+        }
+        if project.lane_groups[status.index].collapsed {
+            return;
+        }
+    }
+    row_by_track[track] = Some(rows.len());
+    rows.push(ArrangementRow::Track(track));
+    visible_tracks.push(track);
+}
+
 /// The lane header's width.
 pub(super) const LANE_HEADER_WIDTH: f32 = 196.0;
 /// Where each part of the header sits, from its left edge: the track number,
@@ -29,6 +99,16 @@ pub(super) fn first_sounds(project: &Project) -> [Option<u32>; TRACK_COUNT] {
         }
     }
     first.map(|slot| slot.map(|(_, _, sample)| sample))
+}
+
+pub(super) fn create_unique_role_group(list: &mut Vec<LaneGroup>, track: usize, role: LaneRole) {
+    let mut name = role.name().to_string();
+    let mut suffix = 2usize;
+    while list.iter().any(|g| g.name.eq_ignore_ascii_case(&name)) {
+        name = format!("{} {suffix}", role.name());
+        suffix += 1;
+    }
+    list.push(LaneGroup::new(name, role, vec![track]));
 }
 
 /// A lane's name: the sound family of its first clip's sound, else "Track N".

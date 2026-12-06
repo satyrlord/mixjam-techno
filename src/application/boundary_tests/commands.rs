@@ -211,3 +211,158 @@ fn accepted_commands_that_change_nothing_are_not_edits() {
     assert!(!session.unsaved());
     assert_eq!(session.revision, revision);
 }
+
+#[test]
+fn set_lane_groups_undoes_redoes_and_rejects_invalid_group() {
+    let dir = fixture_dir();
+    let bass = dir.join("Sub Bass.wav");
+    Pcm {
+        sample_rate: 1000,
+        channels: 1,
+        samples: vec![0.4; 1000],
+    }
+    .write_wav(&bass)
+    .unwrap();
+    let mut session = Session::headless(Arc::new(Library::empty()), Project::default()).unwrap();
+    let src = session.register_file(&bass, "Sub Bass", 140.0).unwrap();
+    session.place(src, 0, 0).unwrap();
+    session.place(src, 1, 0).unwrap();
+
+    let groups = vec![LaneGroup::new("Bass", LaneRole::Bass, vec![0, 1])];
+    session
+        .edit_discrete(EditCommand::SetLaneGroups(groups.clone()))
+        .unwrap();
+    assert_eq!(session.project().lane_groups, groups);
+
+    let err = session
+        .edit_discrete(EditCommand::SetLaneGroups(vec![LaneGroup::new(
+            "Invalid",
+            LaneRole::Bass,
+            vec![0, 2],
+        )]))
+        .unwrap_err();
+    assert!(err.contains("empty"));
+    assert_eq!(session.project().lane_groups, groups);
+
+    assert!(session.history_step(false).unwrap());
+    assert!(session.project().lane_groups.is_empty());
+    assert!(session.history_step(true).unwrap());
+    assert_eq!(session.project().lane_groups, groups);
+}
+
+#[test]
+fn group_collapse_gain_and_solo_respect_live_classification_and_sanitization() {
+    let dir = fixture_dir();
+    let bass_wav = dir.join("Deep Bassline.wav");
+    let drum_wav = dir.join("Kick Hit.wav");
+    for path in [&bass_wav, &drum_wav] {
+        Pcm {
+            sample_rate: 1000,
+            channels: 1,
+            samples: vec![0.5; 1000],
+        }
+        .write_wav(path)
+        .unwrap();
+    }
+    let mut session = Session::headless(Arc::new(Library::empty()), Project::default()).unwrap();
+    let bass_src = session
+        .register_file(&bass_wav, "Synth Bass", 140.0)
+        .unwrap();
+    let drum_src = session
+        .register_file(&drum_wav, "Drum Loops", 140.0)
+        .unwrap();
+    session.place(bass_src, 0, 0).unwrap();
+    session.place(bass_src, 2, 0).unwrap();
+    session.place(drum_src, 4, 0).unwrap();
+    session.place(drum_src, 5, 0).unwrap();
+
+    assert_eq!(session.infer_track_role(0), Some(LaneRole::Bass));
+    assert_eq!(session.infer_track_role(4), Some(LaneRole::Drum));
+    let auto = session.auto_grouped_lanes().unwrap();
+    assert_eq!(auto.len(), 2);
+    session
+        .edit_discrete(EditCommand::SetLaneGroups(auto))
+        .unwrap();
+
+    // Collapse is UI metadata only: must not dirty audio render.
+    session.render_dirty = false;
+    let mut collapsed = session.project().lane_groups.clone();
+    collapsed[0].collapsed = true;
+    session
+        .edit_discrete(EditCommand::SetLaneGroups(collapsed))
+        .unwrap();
+    assert!(!session.render_dirty);
+
+    // Continuous group gain drags coalesce under Gesture::LaneGroupGain without render rebuild.
+    let mut gained = session.project().lane_groups.clone();
+    gained[0].gain = 0.7;
+    session.edit(EditCommand::SetLaneGroups(gained)).unwrap();
+    let mut invalid_gain = session.project().lane_groups.clone();
+    invalid_gain[0].gain = f32::NAN;
+    assert!(
+        session
+            .edit(EditCommand::SetLaneGroups(invalid_gain))
+            .is_err()
+    );
+    assert_eq!(session.project().lane_groups[0].gain, 0.7);
+    let mut gained_more = session.project().lane_groups.clone();
+    gained_more[0].gain = 0.5;
+    session
+        .edit(EditCommand::SetLaneGroups(gained_more))
+        .unwrap();
+    assert!(!session.render_dirty);
+    session.hold_gestures();
+    assert!(session.history_step(false).unwrap());
+    assert!((session.project().lane_groups[0].gain - 1.0).abs() < 1e-6);
+
+    // place_in_group places a new clip into an empty track appended to the group.
+    let before_len = session.project().lane_groups[0].tracks.len();
+    session.place_in_group(bass_src, 0, 128).unwrap();
+    assert_eq!(
+        session.project().lane_groups[0].tracks.len(),
+        before_len + 1
+    );
+
+    // Unsoloing and deleting all clips from a grouped track keeps lane_groups valid.
+    let extra_track = *session.project().lane_groups[0].tracks.last().unwrap();
+    session
+        .edit_discrete(EditCommand::SetSwitch {
+            track: extra_track,
+            switch: TrackSwitch::Solo,
+            on: true,
+        })
+        .unwrap();
+    let clip_id = session
+        .project()
+        .clips
+        .iter()
+        .find(|c| c.track == extra_track)
+        .unwrap()
+        .id;
+    session
+        .edit_discrete(EditCommand::DeleteClips(vec![clip_id]))
+        .unwrap();
+    assert_eq!(session.project().track_group_index(extra_track), Some(0));
+    let mut tracks = session.project().tracks.clone();
+    tracks[extra_track].solo = false;
+    for edit in [
+        EditCommand::SetSwitch {
+            track: extra_track,
+            switch: TrackSwitch::Solo,
+            on: false,
+        },
+        EditCommand::SetTrack {
+            index: extra_track,
+            track: Box::new(tracks[extra_track].clone()),
+        },
+        EditCommand::SetMixer {
+            tracks,
+            master_gain: session.project().master_gain,
+        },
+    ] {
+        session.edit_discrete(edit).unwrap();
+        assert!(session.project().track_group_index(extra_track).is_none());
+        assert!(session.history_step(false).unwrap());
+        assert_eq!(session.project().track_group_index(extra_track), Some(0));
+    }
+}

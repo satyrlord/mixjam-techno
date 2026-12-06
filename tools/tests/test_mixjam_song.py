@@ -439,6 +439,36 @@ class SongProjectionTests(unittest.TestCase):
         self.assertEqual(project['clips'][1]['fades']['in']['ticks'], 0)
         self.assertEqual(self.project(document)['clips'][0]['fades']['in']['ticks'], 0)
 
+    def test_version_30_projects_lane_groups_and_omits_when_absent(self):
+        self.assertEqual(FORMAT_VERSION, 30)
+        earlier = self.project(self.document())
+        ungrouped = self.document(30)
+        ungrouped['master'] = copy.deepcopy(earlier['master'])
+        ungrouped['fxBuses'] = copy.deepcopy(earlier['fx'])
+        self.assertNotIn('lane_groups', self.project(ungrouped))
+        grouped = copy.deepcopy(ungrouped)
+        grouped['lanes'] *= 4
+        grouped['lanes'][0]['solo'] = True
+        grouped['song']['laneGroups'] = [
+            {'name': 'Bass', 'role': 'bass', 'tracks': [1, 4], 'gain': 0.5, 'muted': True, 'collapsed': True}
+        ]
+        projected = self.project(grouped)
+        self.assertEqual(
+            projected['lane_groups'],
+            [{'name': 'Bass', 'role': 'bass', 'tracks': [0, 3], 'gain': 0.5, 'muted': True, 'collapsed': True}],
+        )
+
+        for field, value in (('gain', None), ('role', 'Bass'), ('tracks', [1, 1]),
+                             ('tracks', [5]), ('muted', 1), ('name', ' Bass')):
+            with self.subTest(field=field, value=value):
+                invalid = copy.deepcopy(grouped)
+                invalid['song']['laneGroups'][0][field] = value
+                with self.assertRaisesRegex(RuntimeError, '[Ll]ane group'):
+                    self.project(invalid)
+        grouped['formatVersion'] = 29
+        with self.assertRaisesRegex(RuntimeError, 'cannot contain laneGroups'):
+            self.project(grouped)
+
 
 if __name__ == '__main__':
     unittest.main()

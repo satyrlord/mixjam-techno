@@ -3,17 +3,21 @@
 use super::{
     FORMAT_VERSION,
     migration::{Booster, PEAK2_KEYS, Saved, current_booster_keys, threshold_without_master_gain},
-    model::{Document, Reference, point_arrays_have_objects, saved_buses},
+    model::{
+        Document, Lane, Placement, Reference, SavedLaneGroup, point_arrays_have_objects,
+        saved_buses,
+    },
 };
 use crate::{
-    automation::FilterSlope,
+    automation::{Automation, FilterSlope},
     compressor::Compressor,
     engine::{
-        Clip, ImportNotice, ImportedSample, MissingReference, MissingSample,
-        PROJECT_SCHEMA_VERSION, Project, SampleConflict, TRACK_COUNT, TRACK_MONO_BELOW,
+        Clip, ImportNotice, ImportedSample, LaneGroup, MissingReference, MissingSample,
+        PROJECT_SCHEMA_VERSION, Project, SampleConflict, Section, TRACK_COUNT, TRACK_MONO_BELOW,
         TRACK_WIDTH, Track,
     },
     eq::ChannelEq,
+    fx::{BUSES, FxBuses},
     master::MasterChain,
     mixjam::text,
 };
@@ -105,297 +109,12 @@ fn read_lane_compressor(
 
 impl Document {
     pub(super) fn into_project(self) -> Result<Project, String> {
-        if !(8..=FORMAT_VERSION).contains(&self.format_version) {
-            return Err("This MixJam format version is not supported.".into());
-        }
-        if !text(&self.app_version) || !text(&self.created_at) || !text(&self.modified_at) {
-            return Err("The MixJam document metadata is invalid.".into());
-        }
-        if self.lanes.len() != TRACK_COUNT {
-            return Err("The MixJam song must have 64 lanes.".into());
-        }
-        if self.format_version == 8
-            && (!self.song.master_gain.is_finite() || !(0.0..=2.0).contains(&self.song.master_gain))
-        {
-            return Err("Legacy master amplitude must be from 0 to 2.".into());
-        }
-        if self.format_version < 17 {
-            let master_key = self.master.as_ref().is_some_and(|master| {
-                let master = master.json();
-                [
-                    "ejayCompressor",
-                    "boosterCompressor",
-                    "busCompressor",
-                    "multiband",
-                    "limiter",
-                ]
-                .into_iter()
-                .any(|name| {
-                    master
-                        .get(name)
-                        .is_some_and(|pedal| pedal.get("key").is_some())
-                })
-            });
-            let fx_key = self
-                .fx_buses
-                .as_ref()
-                .map(Saved::json)
-                .as_ref()
-                .and_then(serde_json::Value::as_array)
-                .is_some_and(|buses| {
-                    buses.iter().any(|bus| {
-                        bus.get("module")
-                            .is_some_and(|module| module.get("duckKey").is_some())
-                    })
-                });
-            if master_key || fx_key {
-                return Err(format!(
-                    "Version {} songs cannot contain key or duckKey.",
-                    self.format_version
-                ));
-            }
-        }
-        if self.format_version < 19 && self.song.sections.is_some() {
-            return Err(format!(
-                "Version {} songs cannot contain sections.",
-                self.format_version
-            ));
-        }
-        check_master_record(self.format_version, self.master.as_ref())?;
-        let invalid =
-            |error: serde_json::Error| format!("The master pedalboard is invalid: {error}");
-        let master = match (self.format_version, self.master) {
-            (16.., Some(master)) => master.settings().map_err(invalid)?,
-            (version @ 12.., Some(master)) => {
-                serde_json::from_value(current_booster_keys(master.migration_json()?, version)?)
-                    .map_err(invalid)?
-            }
-            (11, Some(master)) => serde_json::from_value::<Booster>(current_booster_keys(
-                master.migration_json()?,
-                11,
-            )?)
-            .map_err(invalid)?
-            .into_board(),
-            (version @ 11.., None) => {
-                return Err(format!("Version {version} songs require master."));
-            }
-            (_, None) => MasterChain::default(),
-            (version, Some(_)) => {
-                return Err(format!("Version {version} songs cannot contain master."));
-            }
-        };
-        if self.format_version < 15 && master.bypass {
-            return Err(format!(
-                "Version {} songs cannot contain master bypass.",
-                self.format_version
-            ));
-        }
-        let (fx, return_automation) = match (self.format_version, self.fx_buses) {
-            (version @ 13.., Some(buses)) => saved_buses(&buses, version)?,
-            (version @ 13.., None) => {
-                return Err(format!("Version {version} songs require fxBuses."));
-            }
-            (_, None) => Default::default(),
-            (version, Some(_)) => {
-                return Err(format!("Version {version} songs cannot contain fxBuses."));
-            }
-        };
-        let mut tracks = Vec::with_capacity(TRACK_COUNT);
-        let mut clips = Vec::new();
-        for (track, lane) in self.lanes.into_iter().enumerate() {
-            let sends = match (self.format_version, lane.sends) {
-                (13.., Some(sends)) => sends,
-                (version @ 13.., None) => {
-                    return Err(format!("Version {version} lanes require sends."));
-                }
-                (_, None) => [0.0; crate::fx::BUSES],
-                (version, Some(_)) => {
-                    return Err(format!("Version {version} lanes cannot contain sends."));
-                }
-            };
-            if self.format_version < 14 && lane.automation.is_some() {
-                return Err(format!(
-                    "Version {} lanes cannot contain automation.",
-                    self.format_version
-                ));
-            }
-            let automation = match lane.automation {
-                Some(automation) => {
-                    let json = automation.json();
-                    let Some(record) = json.as_object() else {
-                        return Err("The automation must be a JSON object.".into());
-                    };
-                    if self.format_version < 20 && record.contains_key("pan") {
-                        return Err(format!(
-                            "Version {} lanes cannot contain pan automation.",
-                            self.format_version
-                        ));
-                    }
-                    if self.format_version < 21 && record.contains_key("repeat") {
-                        return Err(format!(
-                            "Version {} lanes cannot contain repeat automation.",
-                            self.format_version
-                        ));
-                    }
-                    if self.format_version < 23 && record.contains_key("repeatGate") {
-                        return Err(format!(
-                            "Version {} lanes cannot contain repeat gate automation.",
-                            self.format_version
-                        ));
-                    }
-                    if self.format_version < 24 && record.contains_key("pitch") {
-                        return Err(format!(
-                            "Version {} lanes cannot contain pitch automation.",
-                            self.format_version
-                        ));
-                    }
-                    if self.format_version < 26 && record.contains_key("compression") {
-                        return Err(format!(
-                            "Version {} lanes cannot contain compression automation.",
-                            self.format_version
-                        ));
-                    }
-                    let lanes_are_objects = [
-                        "volume",
-                        "filter",
-                        "pan",
-                        "repeat",
-                        "repeatGate",
-                        "pitch",
-                        "compression",
-                    ]
-                    .iter()
-                    .filter_map(|key| record.get(*key))
-                    .all(point_arrays_have_objects);
-                    let sends_are_objects = record
-                        .get("sends")
-                        .and_then(serde_json::Value::as_array)
-                        .is_none_or(|sends| sends.iter().all(point_arrays_have_objects));
-                    if !lanes_are_objects || !sends_are_objects {
-                        return Err("The automation points must be JSON objects.".into());
-                    }
-                    automation
-                        .settings()
-                        .map_err(|error| format!("The automation is invalid: {error}"))?
-                }
-                None => Default::default(),
-            };
-            if self.format_version < 17 && lane.ducker.is_some() {
-                return Err(format!(
-                    "Version {} lanes cannot contain ducker.",
-                    self.format_version
-                ));
-            }
-            if self.format_version < 18 && (lane.compressor.is_some() || lane.width.is_some()) {
-                return Err(format!(
-                    "Version {} lanes cannot contain compressor or width.",
-                    self.format_version
-                ));
-            }
-            if self.format_version < 22 && lane.drive.is_some() {
-                return Err(format!(
-                    "Version {} lanes cannot contain drive.",
-                    self.format_version
-                ));
-            }
-            if self.format_version < 15 && lane.eq.is_some() {
-                return Err(format!(
-                    "Version {} lanes cannot contain eq.",
-                    self.format_version
-                ));
-            }
-            if self.format_version < 29
-                && (lane.mono_below_hz.is_some()
-                    || lane.filter_resonance.is_some()
-                    || lane.filter_slope.is_some())
-            {
-                return Err(format!(
-                    "Version {} lanes cannot contain v29 channel strip keys.",
-                    self.format_version
-                ));
-            }
-            let compressor = read_lane_compressor(self.format_version, lane.compressor)?;
-            let eq = read_lane_eq(self.format_version, lane.eq)?;
-            let mut settings = Track {
-                gain: lane.gain,
-                polarity_inverted: lane.polarity_inverted.unwrap_or(false),
-                pan: lane.pan,
-                left_enabled: lane.left_enabled,
-                right_enabled: lane.right_enabled,
-                muted: lane.muted.unwrap_or(false),
-                solo: lane.solo.unwrap_or(false),
-                sends,
-                automation,
-                eq,
-                drive: lane.drive.unwrap_or_default(),
-                compressor,
-                width: lane.width.unwrap_or(TRACK_WIDTH.default),
-                mono_below_hz: lane.mono_below_hz.unwrap_or(TRACK_MONO_BELOW.default),
-                filter_resonance: lane.filter_resonance.unwrap_or(0.0),
-                filter_slope: lane.filter_slope.unwrap_or(FilterSlope::Slope12),
-                ducker: lane.ducker.unwrap_or_default(),
-            };
-            if self.format_version < 18 && lane.ducker.is_some() {
-                settings.ducker.threshold =
-                    threshold_without_master_gain(settings.ducker.threshold, self.song.master_gain);
-            }
-            if self.format_version == 8 {
-                if lane.polarity_inverted.is_some() {
-                    return Err("Version 8 lanes cannot contain polarityInverted.".into());
-                }
-                if !lane.gain.is_finite() || !(-2.0..=4.0).contains(&lane.gain) {
-                    return Err("Legacy track gain must be from -2 to 4.".into());
-                }
-                settings.set_legacy_gain(lane.gain);
-            } else if lane.polarity_inverted.is_none() {
-                return Err(format!(
-                    "Version {} lanes require polarityInverted.",
-                    self.format_version
-                ));
-            }
-            if self.format_version < 10 {
-                if lane.muted.is_some() || lane.solo.is_some() {
-                    return Err(format!(
-                        "Version {} lanes cannot contain muted or solo.",
-                        self.format_version
-                    ));
-                }
-            } else if lane.muted.is_none() || lane.solo.is_none() {
-                return Err(format!(
-                    "Version {} lanes require muted and solo.",
-                    self.format_version
-                ));
-            }
-            tracks.push(settings);
-            for placement in lane.placements {
-                if self.format_version < 14
-                    && (placement.fades.is_some() || placement.pitch_cents.is_some())
-                {
-                    return Err(format!(
-                        "Version {} placements cannot contain fades or pitchCents.",
-                        self.format_version
-                    ));
-                }
-                if self.format_version < 23 && placement.reverse.is_some() {
-                    return Err(format!(
-                        "Version {} placements cannot contain reverse.",
-                        self.format_version
-                    ));
-                }
-                clips.push(Clip {
-                    id: placement.id,
-                    sample_id: placement.sample_id,
-                    track,
-                    start_tick: placement.start_tick,
-                    length_ticks: placement.duration_ticks,
-                    offset_frames: placement.offset_frames,
-                    gain: placement.gain,
-                    fades: placement.fades.unwrap_or_default(),
-                    pitch_cents: placement.pitch_cents.unwrap_or(0),
-                    reverse: placement.reverse.unwrap_or(false),
-                });
-            }
-        }
+        self.validate_document_header()?;
+        let version = self.format_version;
+        let master = read_master_board(version, self.master)?;
+        let (fx, return_automation) = read_fx_buses(version, self.fx_buses)?;
+        let (tracks, mut clips) = read_lanes(version, self.song.master_gain, self.lanes)?;
+        let lane_groups = read_lane_groups(version, self.song.lane_groups)?;
         // Lanes group the placements. Identity order restores one arrangement
         // order for every lane layout, which is also the order of an import.
         clips.sort_by_key(|clip| clip.id);
@@ -414,75 +133,16 @@ impl Document {
                 .sections
                 .unwrap_or_default()
                 .into_iter()
-                .map(|section| crate::engine::Section {
+                .map(|section| Section {
                     start_tick: section.start_tick,
                     name: section.name,
                 })
                 .collect(),
-            imported_samples: self
-                .samples
-                .into_iter()
-                .map(|sample| ImportedSample {
-                    id: sample.id,
-                    name: sample.name,
-                    group_name: sample.group_name,
-                    path: sample.path,
-                    source_bpm: sample.source_bpm,
-                    source_sample_rate: sample.source_sample_rate,
-                    origin: sample.origin,
-                })
-                .collect(),
-            missing_samples: self
-                .missing_samples
-                .into_iter()
-                .map(|sample| MissingSample {
-                    id: sample.id,
-                    name: sample.name,
-                    source_bpm: sample.source_bpm,
-                    sample_rate: sample.sample_rate,
-                    nominal_ticks: sample.nominal_ticks,
-                    length_inferred: sample.length_inferred,
-                    reference: match sample.reference {
-                        Reference::Native { product, native_id } => {
-                            MissingReference::Native { product, native_id }
-                        }
-                        Reference::External { path, origin } => {
-                            MissingReference::External { path, origin }
-                        }
-                        Reference::Generated {
-                            product,
-                            kind,
-                            data,
-                        } => MissingReference::Generated {
-                            product,
-                            kind,
-                            data,
-                        },
-                    },
-                    reason: sample.reason,
-                    metadata: sample.metadata,
-                })
-                .collect(),
-            sample_conflicts: self
-                .sample_conflicts
-                .into_iter()
-                .map(|conflict| SampleConflict {
-                    reference: conflict.reference,
-                    sample_ids: conflict.sample_ids,
-                    candidates: conflict.candidates,
-                    selected: conflict.selected,
-                    confirmed: conflict.confirmed,
-                    source_spans: conflict.source_spans,
-                })
-                .collect(),
-            import_notices: self
-                .import_notices
-                .into_iter()
-                .map(|notice| ImportNotice {
-                    source_bpm: notice.source_bpm,
-                    target_bpm: notice.target_bpm,
-                })
-                .collect(),
+            lane_groups,
+            imported_samples: convert_imported_samples(self.samples),
+            missing_samples: convert_missing_samples(self.missing_samples),
+            sample_conflicts: convert_conflicts(self.sample_conflicts),
+            import_notices: convert_notices(self.import_notices),
             source_notices: self.source_notices,
             source_settings: self.source_settings,
             libraries: self.libraries,
@@ -493,4 +153,474 @@ impl Document {
         project.validate()?;
         Ok(project)
     }
+
+    fn validate_document_header(&self) -> Result<(), String> {
+        if !(8..=FORMAT_VERSION).contains(&self.format_version) {
+            return Err("This MixJam format version is not supported.".into());
+        }
+        if !text(&self.app_version) || !text(&self.created_at) || !text(&self.modified_at) {
+            return Err("The MixJam document metadata is invalid.".into());
+        }
+        if self.lanes.len() != TRACK_COUNT {
+            return Err("The MixJam song must have 64 lanes.".into());
+        }
+        self.validate_v8_master_gain()?;
+        if self.format_version < 19 && self.song.sections.is_some() {
+            return Err(format!(
+                "Version {} songs cannot contain sections.",
+                self.format_version
+            ));
+        }
+        reject_pre_v17_keys(
+            self.format_version,
+            self.master.as_ref(),
+            self.fx_buses.as_ref(),
+        )
+    }
+
+    fn validate_v8_master_gain(&self) -> Result<(), String> {
+        if self.format_version == 8
+            && (!self.song.master_gain.is_finite() || !(0.0..=2.0).contains(&self.song.master_gain))
+        {
+            return Err("Legacy master amplitude must be from 0 to 2.".into());
+        }
+        Ok(())
+    }
+}
+
+fn reject_pre_v17_keys(
+    version: u32,
+    master: Option<&Saved<MasterChain>>,
+    fx_buses: Option<&Saved<super::model::SongBuses>>,
+) -> Result<(), String> {
+    if version >= 17 {
+        return Ok(());
+    }
+    let master_key = master.is_some_and(master_has_key);
+    let fx_key = fx_buses.is_some_and(fx_has_duck_key);
+    if master_key || fx_key {
+        return Err(format!(
+            "Version {version} songs cannot contain key or duckKey."
+        ));
+    }
+    Ok(())
+}
+
+fn master_has_key(master: &Saved<MasterChain>) -> bool {
+    let json = master.json();
+    [
+        "ejayCompressor",
+        "boosterCompressor",
+        "busCompressor",
+        "multiband",
+        "limiter",
+    ]
+    .into_iter()
+    .any(|name| {
+        json.get(name)
+            .is_some_and(|pedal| pedal.get("key").is_some())
+    })
+}
+
+fn fx_has_duck_key(buses: &Saved<super::model::SongBuses>) -> bool {
+    buses.json().as_array().is_some_and(|items| {
+        items
+            .iter()
+            .any(|bus| bus.get("module").and_then(|m| m.get("duckKey")).is_some())
+    })
+}
+
+fn read_master_board(
+    version: u32,
+    master: Option<Saved<MasterChain>>,
+) -> Result<MasterChain, String> {
+    check_master_record(version, master.as_ref())?;
+    let board = match (version, master) {
+        (11.., Some(saved)) => decode_saved_master(version, saved)?,
+        (11.., None) => return Err(format!("Version {version} songs require master.")),
+        (_, None) => MasterChain::default(),
+        (_, Some(_)) => return Err(format!("Version {version} songs cannot contain master.")),
+    };
+    if version < 15 && board.bypass {
+        return Err(format!(
+            "Version {version} songs cannot contain master bypass."
+        ));
+    }
+    Ok(board)
+}
+
+fn decode_saved_master(version: u32, saved: Saved<MasterChain>) -> Result<MasterChain, String> {
+    if version >= 16 {
+        saved
+            .settings()
+            .map_err(|error| format!("The master pedalboard is invalid: {error}"))
+    } else {
+        decode_legacy_master(version, saved)
+    }
+}
+
+fn decode_legacy_master(version: u32, saved: Saved<MasterChain>) -> Result<MasterChain, String> {
+    let invalid = |error: serde_json::Error| format!("The master pedalboard is invalid: {error}");
+    let migrated = current_booster_keys(saved.migration_json()?, version)?;
+    if version == 11 {
+        serde_json::from_value::<Booster>(migrated)
+            .map_err(invalid)
+            .map(Booster::into_board)
+    } else {
+        serde_json::from_value(migrated).map_err(invalid)
+    }
+}
+
+fn read_fx_buses(
+    version: u32,
+    buses: Option<Saved<super::model::SongBuses>>,
+) -> Result<(FxBuses, [Vec<crate::automation::Point>; BUSES]), String> {
+    match (version, buses) {
+        (13.., Some(saved)) => saved_buses(&saved, version),
+        (13.., None) => Err(format!("Version {version} songs require fxBuses.")),
+        (_, None) => Ok(Default::default()),
+        (_, Some(_)) => Err(format!("Version {version} songs cannot contain fxBuses.")),
+    }
+}
+
+fn read_lanes(
+    version: u32,
+    master_gain: f32,
+    lanes: Vec<Lane>,
+) -> Result<(Vec<Track>, Vec<Clip>), String> {
+    let mut tracks = Vec::with_capacity(TRACK_COUNT);
+    let mut clips = Vec::new();
+    for (track, lane) in lanes.into_iter().enumerate() {
+        let (settings, lane_clips) = read_single_lane(version, master_gain, track, lane)?;
+        tracks.push(settings);
+        clips.extend(lane_clips);
+    }
+    Ok((tracks, clips))
+}
+
+fn read_single_lane(
+    version: u32,
+    master_gain: f32,
+    track: usize,
+    lane: Lane,
+) -> Result<(Track, Vec<Clip>), String> {
+    let sends = read_lane_sends(version, lane.sends)?;
+    check_lane_version_keys(version, &lane)?;
+    let has_ducker = lane.ducker.is_some();
+    let automation = read_lane_automation(version, lane.automation)?;
+    let compressor = read_lane_compressor(version, lane.compressor)?;
+    let eq = read_lane_eq(version, lane.eq)?;
+    let placements = lane.placements;
+    let switches = (lane.gain, lane.polarity_inverted, lane.muted, lane.solo);
+    let mut settings = Track {
+        gain: lane.gain,
+        polarity_inverted: lane.polarity_inverted.unwrap_or(false),
+        pan: lane.pan,
+        left_enabled: lane.left_enabled,
+        right_enabled: lane.right_enabled,
+        muted: lane.muted.unwrap_or(false),
+        solo: lane.solo.unwrap_or(false),
+        sends,
+        automation,
+        eq,
+        drive: lane.drive.unwrap_or_default(),
+        compressor,
+        width: lane.width.unwrap_or(TRACK_WIDTH.default),
+        mono_below_hz: lane.mono_below_hz.unwrap_or(TRACK_MONO_BELOW.default),
+        filter_resonance: lane.filter_resonance.unwrap_or(0.0),
+        filter_slope: lane.filter_slope.unwrap_or(FilterSlope::Slope12),
+        ducker: lane.ducker.unwrap_or_default(),
+    };
+    adjust_migrated_ducker(version, master_gain, has_ducker, &mut settings);
+    validate_lane_switches(version, switches, &mut settings)?;
+    let clips = read_lane_placements(version, track, placements)?;
+    Ok((settings, clips))
+}
+
+fn adjust_migrated_ducker(version: u32, master_gain: f32, has_ducker: bool, settings: &mut Track) {
+    if version < 18 && has_ducker {
+        settings.ducker.threshold =
+            threshold_without_master_gain(settings.ducker.threshold, master_gain);
+    }
+}
+
+fn read_lane_sends(version: u32, sends: Option<[f32; BUSES]>) -> Result<[f32; BUSES], String> {
+    match (version, sends) {
+        (13.., Some(sends)) => Ok(sends),
+        (13.., None) => Err(format!("Version {version} lanes require sends.")),
+        (_, None) => Ok([0.0; BUSES]),
+        (_, Some(_)) => Err(format!("Version {version} lanes cannot contain sends.")),
+    }
+}
+
+fn check_lane_version_keys(version: u32, lane: &Lane) -> Result<(), String> {
+    let checks = [
+        (14, lane.automation.is_some(), "automation"),
+        (15, lane.eq.is_some(), "eq"),
+        (17, lane.ducker.is_some(), "ducker"),
+        (
+            18,
+            lane.compressor.is_some() || lane.width.is_some(),
+            "compressor or width",
+        ),
+        (22, lane.drive.is_some(), "drive"),
+        (
+            29,
+            lane.mono_below_hz.is_some()
+                || lane.filter_resonance.is_some()
+                || lane.filter_slope.is_some(),
+            "v29 channel strip keys",
+        ),
+    ];
+    for (min_ver, present, label) in checks {
+        if version < min_ver && present {
+            return Err(format!("Version {version} lanes cannot contain {label}."));
+        }
+    }
+    Ok(())
+}
+
+fn read_lane_automation(
+    version: u32,
+    saved: Option<Saved<Automation>>,
+) -> Result<Automation, String> {
+    let Some(automation) = saved else {
+        return Ok(Automation::default());
+    };
+    let json = automation.json();
+    let record = json
+        .as_object()
+        .ok_or("The automation must be a JSON object.")?;
+    check_automation_version_keys(version, record)?;
+    let lanes_are_objects = [
+        "volume",
+        "filter",
+        "pan",
+        "repeat",
+        "repeatGate",
+        "pitch",
+        "compression",
+    ]
+    .iter()
+    .filter_map(|key| record.get(*key))
+    .all(point_arrays_have_objects);
+    let sends_are_objects = record
+        .get("sends")
+        .and_then(serde_json::Value::as_array)
+        .is_none_or(|sends| sends.iter().all(point_arrays_have_objects));
+    if !lanes_are_objects || !sends_are_objects {
+        return Err("The automation points must be JSON objects.".into());
+    }
+    automation
+        .settings()
+        .map_err(|error| format!("The automation is invalid: {error}"))
+}
+
+fn check_automation_version_keys(
+    version: u32,
+    record: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), String> {
+    let gates = [
+        (20, "pan", "pan"),
+        (21, "repeat", "repeat"),
+        (23, "repeatGate", "repeat gate"),
+        (24, "pitch", "pitch"),
+        (26, "compression", "compression"),
+    ];
+    for (min_ver, key, label) in gates {
+        if version < min_ver && record.contains_key(key) {
+            return Err(format!(
+                "Version {version} lanes cannot contain {label} automation."
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_lane_switches(
+    version: u32,
+    switches: (f32, Option<bool>, Option<bool>, Option<bool>),
+    settings: &mut Track,
+) -> Result<(), String> {
+    let (gain, polarity_inverted, muted, solo) = switches;
+    validate_lane_polarity(version, gain, polarity_inverted, settings)?;
+    validate_lane_mute_solo(version, muted, solo)
+}
+
+fn validate_lane_polarity(
+    version: u32,
+    gain: f32,
+    polarity_inverted: Option<bool>,
+    settings: &mut Track,
+) -> Result<(), String> {
+    if version == 8 {
+        if polarity_inverted.is_some() {
+            return Err("Version 8 lanes cannot contain polarityInverted.".into());
+        }
+        if !gain.is_finite() || !(-2.0..=4.0).contains(&gain) {
+            return Err("Legacy track gain must be from -2 to 4.".into());
+        }
+        settings.set_legacy_gain(gain);
+    } else if polarity_inverted.is_none() {
+        return Err(format!("Version {version} lanes require polarityInverted."));
+    }
+    Ok(())
+}
+
+fn validate_lane_mute_solo(
+    version: u32,
+    muted: Option<bool>,
+    solo: Option<bool>,
+) -> Result<(), String> {
+    if version < 10 {
+        if muted.is_some() || solo.is_some() {
+            return Err(format!(
+                "Version {version} lanes cannot contain muted or solo."
+            ));
+        }
+    } else if muted.is_none() || solo.is_none() {
+        return Err(format!("Version {version} lanes require muted and solo."));
+    }
+    Ok(())
+}
+
+fn read_lane_placements(
+    version: u32,
+    track: usize,
+    placements: Vec<Placement>,
+) -> Result<Vec<Clip>, String> {
+    let mut clips = Vec::with_capacity(placements.len());
+    for placement in placements {
+        if version < 14 && (placement.fades.is_some() || placement.pitch_cents.is_some()) {
+            return Err(format!(
+                "Version {version} placements cannot contain fades or pitchCents."
+            ));
+        }
+        if version < 23 && placement.reverse.is_some() {
+            return Err(format!(
+                "Version {version} placements cannot contain reverse."
+            ));
+        }
+        clips.push(Clip {
+            id: placement.id,
+            sample_id: placement.sample_id,
+            track,
+            start_tick: placement.start_tick,
+            length_ticks: placement.duration_ticks,
+            offset_frames: placement.offset_frames,
+            gain: placement.gain,
+            fades: placement.fades.unwrap_or_default(),
+            pitch_cents: placement.pitch_cents.unwrap_or(0),
+            reverse: placement.reverse.unwrap_or(false),
+        });
+    }
+    Ok(clips)
+}
+
+fn read_lane_groups(
+    version: u32,
+    saved: Option<Vec<SavedLaneGroup>>,
+) -> Result<Vec<LaneGroup>, String> {
+    if version < 30 && saved.is_some() {
+        return Err(format!(
+            "Version {version} songs cannot contain laneGroups."
+        ));
+    }
+    let Some(groups) = saved else {
+        return Ok(Vec::new());
+    };
+    groups.into_iter().map(convert_saved_lane_group).collect()
+}
+
+fn convert_saved_lane_group(saved: SavedLaneGroup) -> Result<LaneGroup, String> {
+    let mut tracks = Vec::with_capacity(saved.tracks.len());
+    for number in saved.tracks {
+        if !(1..=TRACK_COUNT).contains(&number) {
+            return Err(format!(
+                "Lane group `{}` track {number} must be from 1 to {TRACK_COUNT}.",
+                saved.name.trim()
+            ));
+        }
+        tracks.push(number - 1);
+    }
+    Ok(LaneGroup {
+        name: saved.name,
+        role: saved.role,
+        tracks,
+        gain: saved.gain.unwrap_or(1.0),
+        muted: saved.muted.unwrap_or(false),
+        solo: saved.solo.unwrap_or(false),
+        collapsed: saved.collapsed.unwrap_or(false),
+    })
+}
+
+fn convert_imported_samples(samples: Vec<super::model::Sample>) -> crate::engine::ImportedSamples {
+    samples
+        .into_iter()
+        .map(|sample| ImportedSample {
+            id: sample.id,
+            name: sample.name,
+            group_name: sample.group_name,
+            path: sample.path,
+            source_bpm: sample.source_bpm,
+            source_sample_rate: sample.source_sample_rate,
+            origin: sample.origin,
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
+fn convert_missing_samples(samples: Vec<super::model::Missing>) -> Vec<MissingSample> {
+    samples
+        .into_iter()
+        .map(|sample| MissingSample {
+            id: sample.id,
+            name: sample.name,
+            source_bpm: sample.source_bpm,
+            sample_rate: sample.sample_rate,
+            nominal_ticks: sample.nominal_ticks,
+            length_inferred: sample.length_inferred,
+            reference: match sample.reference {
+                Reference::Native { product, native_id } => {
+                    MissingReference::Native { product, native_id }
+                }
+                Reference::External { path, origin } => MissingReference::External { path, origin },
+                Reference::Generated {
+                    product,
+                    kind,
+                    data,
+                } => MissingReference::Generated {
+                    product,
+                    kind,
+                    data,
+                },
+            },
+            reason: sample.reason,
+            metadata: sample.metadata,
+        })
+        .collect()
+}
+
+fn convert_conflicts(conflicts: Vec<super::model::Conflict>) -> Vec<SampleConflict> {
+    conflicts
+        .into_iter()
+        .map(|conflict| SampleConflict {
+            reference: conflict.reference,
+            sample_ids: conflict.sample_ids,
+            candidates: conflict.candidates,
+            selected: conflict.selected,
+            confirmed: conflict.confirmed,
+            source_spans: conflict.source_spans,
+        })
+        .collect()
+}
+
+fn convert_notices(notices: Vec<super::model::Notice>) -> Vec<ImportNotice> {
+    notices
+        .into_iter()
+        .map(|notice| ImportNotice {
+            source_bpm: notice.source_bpm,
+            target_bpm: notice.target_bpm,
+        })
+        .collect()
 }

@@ -4,6 +4,7 @@
 //! `score_lanes.rs` and the lane headers in `track_headers.rs`, then draws the
 //! ruler and applies the headers' changes.
 use super::*;
+use crate::lanes::{ArrangementLayout, ArrangementRow};
 use mixjam_techno::application::MAX_TICKS;
 
 /// The score's zoom, follow mode, and loop drag, and its layout as last drawn
@@ -12,6 +13,7 @@ pub(in super::super) struct ScoreState {
     pub(in super::super) rect: Option<Rect>,
     pub(in super::super) drop_rect: Option<Rect>,
     pub(in super::super) ruler_rect: Option<Rect>,
+    pub(in super::super) rows: Vec<ArrangementRow>,
     pub(in super::super) tracks: Vec<usize>,
     pub(in super::super) row_by_track: [Option<usize>; TRACK_COUNT],
     pub(in super::super) add_track: Option<usize>,
@@ -31,6 +33,7 @@ impl Default for ScoreState {
             rect: None,
             drop_rect: None,
             ruler_rect: None,
+            rows: Vec::new(),
             tracks: Vec::new(),
             row_by_track: [None; TRACK_COUNT],
             add_track: None,
@@ -47,7 +50,9 @@ impl Default for ScoreState {
 
 /// One frame's score layout, shared by the lanes, the lane headers, and the ruler.
 pub(super) struct ScoreFrame {
-    /// The tracks shown as rows, in order: the used ones, then the add row.
+    /// Visual rows shown in the score: group headers, expanded tracks, and add row.
+    pub(super) rows: Vec<ArrangementRow>,
+    /// The tracks shown as rows, in order: visible occupied ones, then the add row.
     pub(super) tracks: Vec<usize>,
     /// The empty track that the last row offers, if any.
     pub(super) add_track: Option<usize>,
@@ -88,6 +93,8 @@ pub(super) struct HeaderChanges {
     pub(super) routes: Vec<(usize, TrackSwitch, bool)>,
     /// A lane pan knob that moved: the track and its new pan.
     pub(super) pans: Vec<(usize, f32)>,
+    /// Updated lane groups from header toggles or track group menu actions.
+    pub(super) groups: Option<Vec<LaneGroup>>,
 }
 
 impl MixJamApp {
@@ -124,24 +131,24 @@ impl MixJamApp {
     }
 
     /// Choose this frame's rows and lay out the score, and allocate the ruler strip.
-    fn score_frame(&mut self, ui: &mut egui::Ui, occupied: &[usize]) -> ScoreFrame {
-        let occupied_count = occupied.len();
-        self.score.add_track =
-            if self.recording.track < TRACK_COUNT && !occupied.contains(&self.recording.track) {
-                Some(self.recording.track)
-            } else {
-                (0..TRACK_COUNT).find(|index| !occupied.contains(index))
-            };
-        self.score.tracks.clear();
-        self.score.tracks.extend_from_slice(occupied);
-        self.score.tracks.extend(self.score.add_track);
-        self.score.row_by_track.fill(None);
-        for (row, &track) in self.score.tracks.iter().enumerate() {
-            self.score.row_by_track[track] = Some(row);
-        }
+    fn score_frame(&mut self, ui: &mut egui::Ui, occupied: &OccupiedTracks) -> ScoreFrame {
+        self.score.add_track = if self.recording.track < TRACK_COUNT
+            && !occupied.as_slice().contains(&self.recording.track)
+        {
+            Some(self.recording.track)
+        } else {
+            (0..TRACK_COUNT).find(|index| !occupied.as_slice().contains(index))
+        };
+        let layout =
+            ArrangementLayout::build(self.session.project(), occupied, self.score.add_track);
+        self.score.rows = layout.rows;
+        self.score.tracks = layout.visible_tracks;
+        self.score.row_by_track = layout.row_by_track;
+        let rows = self.score.rows.clone();
         let tracks = self.score.tracks.clone();
         let add_track = self.score.add_track;
-        let row_count = tracks.len();
+        let occupied_count = layout.occupied_visible_count;
+        let row_count = rows.len();
         // The Lane height option sets it; it stays the same at any window or
         // panel size, so more room shows more rows.
         let row_height = self.session.options().lane_height.points();
@@ -168,6 +175,7 @@ impl MixJamApp {
         self.score.bar_width = bar_width;
         let width = bars as f32 * bar_width;
         ScoreFrame {
+            rows,
             tracks,
             add_track,
             occupied_count,
@@ -258,8 +266,15 @@ impl MixJamApp {
                 ui.set_clip_rect(labels.intersect(ui.clip_rect()));
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let first_sounds = lanes::first_sounds(self.session.project());
-                for &index in &frame.tracks {
-                    self.lane_header(ui, frame, index, first_sounds[index], headers);
+                for &row in &frame.rows {
+                    match row {
+                        ArrangementRow::GroupHeader(group_index) => {
+                            self.group_header(ui, frame, group_index, headers);
+                        }
+                        ArrangementRow::Track(index) => {
+                            self.lane_header(ui, frame, index, first_sounds[index], headers);
+                        }
+                    }
                 }
             },
         );
@@ -428,6 +443,12 @@ impl MixJamApp {
             };
             let result = self.session.edit(EditCommand::SetTrackMix { index, mix });
             self.apply(result);
+            ui.ctx().request_repaint();
+        }
+        if let Some(groups) = headers.groups {
+            let result = self.session.edit(EditCommand::SetLaneGroups(groups));
+            self.apply(result);
+            self.reconcile_selection();
             ui.ctx().request_repaint();
         }
     }

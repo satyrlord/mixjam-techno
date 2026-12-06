@@ -501,3 +501,75 @@ fn serialized_song_limit_includes_formatting_and_preserves_the_destination() {
     assert!(save_with_limit(&project, &path, saved_length - 1).is_err());
     assert!(!path.exists());
 }
+
+#[test]
+fn version_30_lane_groups_roundtrip_and_reject_in_earlier_versions() {
+    use crate::engine::{LaneGroup, LaneRole};
+    let mut project = Project::default();
+    project.clips.push(crate::engine::Clip {
+        id: 1,
+        sample_id: 5,
+        track: 0,
+        start_tick: 0,
+        length_ticks: 256,
+        offset_frames: 0,
+        gain: 1.0,
+        fades: Default::default(),
+        pitch_cents: 0,
+        reverse: false,
+    });
+    project.clips.push(crate::engine::Clip {
+        id: 2,
+        sample_id: 6,
+        track: 3,
+        start_tick: 0,
+        length_ticks: 256,
+        offset_frames: 0,
+        gain: 1.0,
+        fades: Default::default(),
+        pitch_cents: 0,
+        reverse: false,
+    });
+    project.lane_groups = vec![LaneGroup {
+        name: "Bass".into(),
+        role: LaneRole::Bass,
+        tracks: vec![0, 3],
+        gain: f32::from_bits(1.0_f32.to_bits() - 1),
+        muted: true,
+        solo: false,
+        collapsed: true,
+    }];
+    let folder = crate::test_folder::TestFolder::new("mixjam-v30-lane-groups");
+    let path = folder.join("grouped.mixjam");
+    save(&project, &path).unwrap();
+
+    let raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(raw["formatVersion"], 30);
+    assert_eq!(
+        raw["song"]["laneGroups"][0]["tracks"],
+        serde_json::json!([1, 4])
+    );
+    let reopened = parse(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(reopened.lane_groups, project.lane_groups);
+
+    for (field, invalid) in [
+        ("role", serde_json::json!("Bass")),
+        ("gain", serde_json::Value::Null),
+    ] {
+        let mut malformed = raw.clone();
+        malformed["song"]["laneGroups"][0][field] = invalid;
+        assert!(parse(&serde_json::to_vec(&malformed).unwrap()).is_err());
+    }
+
+    // Earlier song versions reject song.laneGroups strictly.
+    let mut legacy = raw.clone();
+    legacy["formatVersion"] = serde_json::json!(29);
+    let err = parse(&serde_json::to_vec(&legacy).unwrap()).unwrap_err();
+    assert!(err.contains("laneGroups"), "{err}");
+
+    // Empty lane groups are omitted on save.
+    project.lane_groups.clear();
+    let ungrouped =
+        serde_json::to_value(Document::new(&project, timestamp(0), timestamp(0))).unwrap();
+    assert!(ungrouped["song"].get("laneGroups").is_none());
+}

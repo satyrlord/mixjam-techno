@@ -534,3 +534,54 @@ fn playback_asks_for_an_audio_threads_priority_once_per_thread() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn lane_group_gain_mute_solo_and_live_levels_affect_mix() {
+    use crate::engine::{LaneGroup, LaneRole};
+    let mut editor = crate::engine::Editor::new(Project::default());
+    editor.place(1, 0, 0, 256).unwrap();
+    editor.place(1, 2, 0, 256).unwrap();
+    let mut group = LaneGroup::new("Bass", LaneRole::Bass, vec![0]);
+    group.gain = 0.5;
+    let mut project = editor
+        .project()
+        .clone()
+        .with_lane_groups(vec![group])
+        .unwrap();
+    let samples = HashMap::from([(
+        1,
+        Pcm {
+            sample_rate: 44_100,
+            channels: 2,
+            samples: vec![0.4; 8192],
+        },
+    )]);
+
+    let levels = crate::audio::frames::track_levels(&project);
+    let expected_grouped = project.tracks[0].gain * 0.5 * project.master_gain;
+    let expected_ungrouped = project.tracks[2].gain * project.master_gain;
+    assert!((levels[0][0] - expected_grouped).abs() < 1e-6);
+    assert!((levels[2][0] - expected_ungrouped).abs() < 1e-6);
+    assert!((levels[0][0] - 0.5 * levels[2][0]).abs() < 1e-6);
+
+    let live = MasterControl::new(&project.master);
+    live.set_levels(&project);
+    let mix_gain = render_with_samples(&project, &samples).unwrap().samples;
+
+    // Group mute silences member track 0 while leaving track 2 audible.
+    project.lane_groups[0].muted = true;
+    let mix_muted = render_with_samples(&project, &samples).unwrap().samples;
+    assert!(mix_muted[0].abs() < mix_gain[0].abs());
+
+    // Group solo isolates member track 0 and silences track 2.
+    project.lane_groups[0].muted = false;
+    project.lane_groups[0].solo = true;
+    project.tracks[0].gain = 1.0;
+    let mix_solo = render_with_samples(&project, &samples).unwrap().samples;
+    let expected_solo = 0.4 * project.effective_track_gain(0) * project.master_gain;
+    assert!(
+        mix_solo[0] > 0.0 && (mix_solo[0] - expected_solo).abs() < 0.01,
+        "mix_solo[0]={} expected={expected_solo}",
+        mix_solo[0]
+    );
+}

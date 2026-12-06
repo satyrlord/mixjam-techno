@@ -46,18 +46,7 @@ impl Mix {
             quality,
             render_quality,
         );
-        for clip in &project.clips {
-            if missing.contains(&clip.sample_id) {
-                continue;
-            }
-            let source = samples
-                .get(&(clip.sample_id, clip.pitch_cents))
-                .ok_or_else(|| format!("Sample {} is missing.", clip.sample_id))?;
-            let track = &project.tracks[clip.track];
-            if track.sounds(any_solo) {
-                tracks.add(track, sources.voice(clip, track, source)?);
-            }
-        }
+        tracks.add_clips(project, &missing, samples, &mut sources, any_solo)?;
         let drives = tracks.assign_drives();
         let TrackChains {
             voices,
@@ -65,10 +54,7 @@ impl Mix {
             keys,
             ..
         } = tracks;
-        let fed = std::array::from_fn(|bus| {
-            voices.iter().any(|voice| voice.sends[bus] > 0.0)
-                || chains.iter().any(|chain| chain.feeds(bus))
-        });
+        let fed = fed_buses(&voices, &chains);
         Ok(Self {
             quality,
             render_quality,
@@ -90,6 +76,13 @@ impl Mix {
             returns: ReturnLanes::new(&project.return_automation, frames_per_tick),
         })
     }
+}
+
+fn fed_buses(voices: &[Voice], chains: &[TrackChain]) -> [bool; crate::fx::BUSES] {
+    std::array::from_fn(|bus| {
+        voices.iter().any(|voice| voice.sends[bus] > 0.0)
+            || chains.iter().any(|chain| chain.feeds(bus))
+    })
 }
 
 // Supplies the tempo and Pitch lane shared by a track's voices.
@@ -228,11 +221,11 @@ impl TrackChains {
     ) -> Self {
         let mut keys: Vec<TrackChain> = Vec::new();
         // A ducker works when its own track sounds; its key may be silent.
-        let ducker_keys = project
-            .tracks
-            .iter()
-            .filter(|track| track.ducker.on && track.sounds(any_solo))
-            .map(|track| track.ducker.key_track());
+        let ducker_keys = (0..project.tracks.len())
+            .filter(|&index| {
+                project.tracks[index].ducker.on && project.track_sounds(index, any_solo)
+            })
+            .map(|index| project.tracks[index].ducker.key_track());
         for key in ducker_keys.chain(side_keys.iter().copied()) {
             if !keys.iter().any(|chain| chain.track == key) {
                 keys.push(TrackChain::new(
@@ -253,6 +246,29 @@ impl TrackChains {
             quality,
             render_quality,
         }
+    }
+
+    fn add_clips(
+        &mut self,
+        project: &Project,
+        missing: &std::collections::HashSet<u32>,
+        samples: &HashMap<SourceKey, Arc<Pcm>>,
+        sources: &mut VoiceSources<'_>,
+        any_solo: bool,
+    ) -> Result<(), String> {
+        for clip in &project.clips {
+            if missing.contains(&clip.sample_id) {
+                continue;
+            }
+            let source = samples
+                .get(&(clip.sample_id, clip.pitch_cents))
+                .ok_or_else(|| format!("Sample {} is missing.", clip.sample_id))?;
+            if project.track_sounds(clip.track, any_solo) {
+                let track = &project.tracks[clip.track];
+                self.add(track, sources.voice(clip, track, source)?);
+            }
+        }
+        Ok(())
     }
 
     fn add(&mut self, track: &crate::engine::Track, voice: Voice) {

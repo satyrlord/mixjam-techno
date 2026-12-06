@@ -1,7 +1,7 @@
 //! Views of a session for replies: the song, transport, samples, and library as the channel reports them.
 use super::{
-    BusView, Busy, ClipView, ConflictView, LibraryState, MissingView, ProviderView, SampleView,
-    ScanView, SectionView, SongView, TrackView, Transport, UnloadedView,
+    BusView, Busy, ClipView, ConflictView, LaneGroupView, LibraryState, MissingView, ProviderView,
+    SampleView, ScanView, SectionView, SongView, TrackView, Transport, UnloadedView,
 };
 use crate::application::{Clip, Product, Project, Sample, Session, TICKS_PER_BAR};
 use std::path::PathBuf;
@@ -90,6 +90,7 @@ fn track_views(project: &Project) -> Vec<TrackView> {
             filter_resonance: track.filter_resonance,
             filter_slope: track.filter_slope,
             clips,
+            group: project.track_group(index).map(|(_, g)| g.name.clone()),
         })
         .collect()
 }
@@ -153,6 +154,34 @@ fn library_state(session: &Session) -> LibraryState {
     }
 }
 
+fn section_views(project: &Project) -> Vec<SectionView> {
+    project
+        .sections
+        .iter()
+        .map(|section| SectionView {
+            bar: bar_of(section.start_tick),
+            tick: section.start_tick,
+            name: section.name.clone(),
+        })
+        .collect()
+}
+
+fn lane_group_views(project: &Project) -> Vec<LaneGroupView> {
+    project
+        .lane_groups
+        .iter()
+        .map(|group| LaneGroupView {
+            name: group.name.clone(),
+            role: group.role.name(),
+            tracks: group.tracks.iter().map(|track| track + 1).collect(),
+            gain: group.gain,
+            muted: group.muted,
+            solo: group.solo,
+            collapsed: group.collapsed,
+        })
+        .collect()
+}
+
 pub fn song_view(session: &Session) -> SongView {
     let project = session.project();
     let missing_by_id: std::collections::HashMap<u32, _> = session
@@ -173,15 +202,8 @@ pub fn song_view(session: &Session) -> SongView {
                 end.div_ceil(TICKS_PER_BAR).max(start / TICKS_PER_BAR + 1),
             ]
         }),
-        sections: project
-            .sections
-            .iter()
-            .map(|section| SectionView {
-                bar: bar_of(section.start_tick),
-                tick: section.start_tick,
-                name: section.name.clone(),
-            })
-            .collect(),
+        sections: section_views(project),
+        lane_groups: lane_group_views(project),
         end_tick: project.end_tick(),
         tracks: track_views(project),
         clips: project

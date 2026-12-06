@@ -3,6 +3,64 @@
 use super::*;
 
 #[test]
+fn agent_lane_group_gain_requests_are_separate_undo_steps() {
+    let (ctx, mut app, port) = agent_fixture();
+    for gain in [1.0, 0.75, 0.5] {
+        let groups =
+            format!(r#"groups=[{{"name":"Bass","role":"bass","tracks":[1],"gain":{gain}}}]"#);
+        let reply = agent(&ctx, &mut app, &port, &["set_lane_groups", &groups]);
+        assert_eq!(reply["ok"], true, "{reply}");
+    }
+    let reply = agent(
+        &ctx,
+        &mut app,
+        &port,
+        &[
+            "set_lane_groups",
+            r#"groups=[{"name":"Bass","role":"bass","tracks":[1],"gain_db":-1e300}]"#,
+        ],
+    );
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert_eq!(app.session.project().lane_groups[0].gain, 0.5);
+
+    assert!(app.session.history_step(false).unwrap());
+    assert_eq!(app.session.project().lane_groups[0].gain, 0.75);
+    assert!(app.session.history_step(false).unwrap());
+    assert_eq!(app.session.project().lane_groups[0].gain, 1.0);
+}
+
+#[test]
+fn agent_arrangement_rows_map_group_headers_and_keep_track_numbers() {
+    let (ctx, mut app, port) = agent_fixture();
+    let reply = agent(
+        &ctx,
+        &mut app,
+        &port,
+        &[
+            "set_lane_groups",
+            r#"groups=[{"name":"Bass","role":"bass","tracks":[1],"collapsed":true}]"#,
+        ],
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let state = agent(&ctx, &mut app, &port, &["state"]);
+    let arrangement = &state["arrangement"];
+    assert_eq!(
+        arrangement["rows"][0],
+        serde_json::json!({"kind": "group", "group": 1})
+    );
+    assert!(
+        !arrangement["tracks"]
+            .as_array()
+            .unwrap()
+            .contains(&1.into())
+    );
+    assert_eq!(
+        arrangement["rows"].as_array().unwrap().last().unwrap()["kind"],
+        "add"
+    );
+}
+
+#[test]
 fn agent_scopes_step_synth_toolbar_controls_with_its_board() {
     let (ctx, mut app, port) = agent_fixture();
     let (_, missing) = missing_fixture();

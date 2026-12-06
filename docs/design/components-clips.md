@@ -43,6 +43,10 @@ ghosts show. A Drag Label then names that track or reads Outside the timeline.
 The drop cancels with a status message. Off the lanes, a dragged sound shows a
 150 by 30-point Drag Label with its name in Canvas text.
 
+A palette sound dropped or click-placed on a lane group summary uses a free
+track and adds it to the group. Moving or copying an existing clip requires a
+track row.
+
 A palette sound that you arm for click placement shows a tinted outline where it
 will land. The selection of a clip, or Esc, ends click placement. A click on an
 empty lane then only clears the selection. Enter on the focused Sounds list
@@ -53,7 +57,8 @@ places its current sound on the recording track at the playhead.
 Lane headers carry small square M and S switches that fill Coral and Accent when
 on, and a small pan knob. The lanes are one Tab stop with an Accent outline:
 
-- Arrow keys choose a clip.
+- Arrow keys choose a clip. Up and Down follow the visible track order and
+  skip the tracks of collapsed lane groups.
 - Alt+arrows move the selection by a bar or a track.
 - Ctrl+Alt+arrows move it by a sixteenth.
 - Enter previews.

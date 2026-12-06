@@ -82,13 +82,18 @@ Additional format-29 channel-strip methods and arguments:
   resonance (`0` to `100` percent) and slope (`'12db'` or `'24db'`).
 
 The library and the application reject a lane setting outside the range of its
-control. The
-ranges of all lane, clip, and automation controls are in
+control. The ranges of all lane, clip, and automation controls are in
 [Control ranges](../../.github/skills/song-review/REFERENCE-CONTROLS.md#control-ranges).
+
+Use `song.lane_group(name, role, tracks, gain_db=0, muted=False, solo=False,
+collapsed=False)` for a shared fader, Mute, and Solo. Each 1-based track must
+have a clip or Solo enabled when the song is saved. The
+[song format](../../docs/song-format/song-and-lanes.md#song) lists the role keys
+and name limits.
 
 ## Earlier songs
 
-The song tools accept formats 18 to 29. `render.py` does not pass sample folders
+The song tools accept formats 18 to 30. `render.py` does not pass sample folders
 to the application. `measure.py` checks linked paths from its working directory.
 For an earlier song or a library-relative WAV, make a working copy in the
 [current song format](../../docs/SONG-FORMAT.md).

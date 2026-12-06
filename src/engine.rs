@@ -1,4 +1,5 @@
 mod editor;
+mod groups;
 mod load;
 mod project;
 mod samples;
@@ -9,6 +10,7 @@ mod validate;
 
 pub use editor::Editor;
 pub(crate) use editor::ensure_space;
+pub use groups::{GroupStatus, LaneGroup, LaneRole, MAX_LANE_GROUP_NAME, lane_groups_error};
 pub use load::normalize_import;
 pub use project::{OccupiedTracks, Project};
 pub use samples::{

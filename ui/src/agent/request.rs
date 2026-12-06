@@ -34,6 +34,8 @@ impl MixJamApp {
             | Request::Seek { .. }
             | Request::SetLoop { .. }
             | Request::SetSections { .. }
+            | Request::SetLaneGroups { .. }
+            | Request::AutoGroupLanes
             | Request::Automate { .. }
             | Request::Clip { .. } => {
                 if let Some(modal) = self.blocking_modal(ctx) {

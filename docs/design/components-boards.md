@@ -5,12 +5,16 @@
 In Vintage, Mixer uses compact ivory strips in a graphite surround. Studio uses
 raised hardware panels with recessed displays, while Aero uses its theme
 surfaces. Track identity and gain are first in the hierarchy. Strips show only
-for occupied tracks. Track and Master strips are 108 points wide. Master stays
-outside the horizontal track scroller, and the scroller keeps its scroll bar
-visible. Track numbers, sound summaries, dB gain values, pan descriptions, and
-output state stay grouped in each strip. In Studio, lane number, dB value, and
-sound summary share one header display recess, and the status text sits in its
-own display recess. A track with several different sounds shows the first sound
+for occupied tracks, with each active 108-point Lane Group strip shown ahead of
+its member track strips under a matching top accent bar. Track, Lane Group,
+and Master strips are 108 points wide. Master stays outside the horizontal
+track scroller, and the scroller keeps its scroll bar visible. Track numbers,
+sound summaries, dB gain values, pan descriptions, and output state stay grouped
+in each strip, while each Lane Group strip shows a role plate, status text,
+gain rail, Mute/Solo switches, and a `Group` inspect button. In Studio, the
+track number, dB value, and sound summary share one header display recess. A
+group name fills the line below its gain value. The status text has its own
+display recess. A track with several different sounds shows the first sound
 to play, then "+N" for the others. Hover lists all names. Narrow strips keep the
 visible tracks without larger controls.
 
@@ -26,7 +30,7 @@ rows of buttons sit at the foot of a track strip:
   neutral letter elsewhere).
 
 The status line under pan tells why a track is silent. The order is Muted, then
-No output (both L and R off), then Solo elsewhere.
+Group muted, then No output (both L and R off), then Solo elsewhere.
 
 Gain runs from negative infinity (silence) to +12 dB, with 0 dB at unity.
 Negative dB attenuates the signal. The label and initial entry text show one

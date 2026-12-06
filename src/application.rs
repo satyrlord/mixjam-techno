@@ -13,13 +13,13 @@ pub use crate::{
     compat::rejected_import_path,
     effects::EffectsState,
     engine::{
-        CLIP_SILENCE_DB, Clip, FILTER_RESONANCE, Fade, FadeCurve, Fades, MAX_CLIP_GAIN,
-        MAX_MIXER_GAIN_DB, MAX_PITCH_CENTS, MAX_SECTION_NAME, MAX_TICKS, MissingReference,
-        MissingSample, OccupiedTracks, PITCH_RANGE, Project, SOURCE_BPM, SUPPORTED_BPMS,
-        SampleConflict, Section, Silence, TEMPO_RANGE, TICKS_PER_BAR, TICKS_PER_BEAT, TRACK_COUNT,
-        TRACK_MONO_BELOW, TRACK_WIDTH, Track, TrackMix, amplitude_to_db, check_pitch, clip_gain_db,
-        clip_gain_from_db, clip_gain_max_db, db_to_amplitude, frames_per_tick_at, playback_bpm,
-        tick_seconds,
+        CLIP_SILENCE_DB, Clip, FILTER_RESONANCE, Fade, FadeCurve, Fades, GroupStatus, LaneGroup,
+        LaneRole, MAX_CLIP_GAIN, MAX_LANE_GROUP_NAME, MAX_MIXER_GAIN_DB, MAX_PITCH_CENTS,
+        MAX_SECTION_NAME, MAX_TICKS, MissingReference, MissingSample, OccupiedTracks, PITCH_RANGE,
+        Project, SOURCE_BPM, SUPPORTED_BPMS, SampleConflict, Section, Silence, TEMPO_RANGE,
+        TICKS_PER_BAR, TICKS_PER_BEAT, TRACK_COUNT, TRACK_MONO_BELOW, TRACK_WIDTH, Track, TrackMix,
+        amplitude_to_db, check_pitch, clip_gain_db, clip_gain_from_db, clip_gain_max_db,
+        db_to_amplitude, frames_per_tick_at, lane_groups_error, playback_bpm, tick_seconds,
     },
     library::{MAX_LIBRARY_FOLDERS, Sample},
     master::{
@@ -111,6 +111,7 @@ mod boundary_tests;
 mod edit;
 mod files;
 mod gesture;
+mod groups;
 mod library;
 mod recent_files;
 mod recording;

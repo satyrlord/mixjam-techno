@@ -379,10 +379,8 @@ impl Session {
     pub fn sample_track_map(&mut self) -> Arc<SampleTrackMap> {
         let project = self.editor.project();
         let any_solo = project.any_solo();
-        let audible: Vec<bool> = project
-            .tracks
-            .iter()
-            .map(|track| track.sounds(any_solo))
+        let audible: Vec<bool> = (0..project.tracks.len())
+            .map(|index| project.track_sounds(index, any_solo))
             .collect();
         if let Some(cached) = &self.visualizer.track_map
             && cached.revision == self.revision

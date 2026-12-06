@@ -66,6 +66,9 @@
 //! - Version 29 adds `cutSlope` to `eq`, `scHpfHz` to `compressor`, and
 //!   `monoBelowHz`, `filterResonance`, and `filterSlope` to lanes. Earlier
 //!   songs open with lossless migration defaults and reject those keys.
+//! - Version 30 adds `laneGroups` to `song`, grouping 1-based lane numbers
+//!   under named role subgroups with optional `gain`, `muted`, `solo`, and
+//!   `collapsed`. Earlier songs open with no lane groups and reject the key.
 //! - A placement names its audio by `sampleId`. Product catalog IDs resolve
 //!   through `libraries`; other IDs resolve through `samples`, which link WAV
 //!   files by path. Placements also keep their trim offset and gain.
@@ -81,4 +84,4 @@ mod writing;
 pub(super) use reading::parse;
 pub(super) use writing::save;
 
-pub(super) const FORMAT_VERSION: u32 = 29;
+pub(super) const FORMAT_VERSION: u32 = 30;

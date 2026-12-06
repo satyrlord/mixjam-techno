@@ -21,18 +21,19 @@ keeps that lane's previous WAV. Use `--no-cache` to render every lane.
 
 The lane cache needs these conditions:
 
-- The song is format 18 to 29.
+- The song is format 18 to 30.
 - The song has directly linked, absolute, imported WAV paths with a source
   tempo.
 - The song has no native, library, missing-source, conflict, or origin
   dependency.
 - The song has no sections, or all its sections are valid.
 - Any format-29 channel-strip keys (`cutSlope`, `scHpfHz`, `monoBelowHz`,
-  `filterResonance`, `filterSlope`) are valid and appear only in format 29.
+  `filterResonance`, `filterSlope`) are valid and appear in format 29 or later.
 
 Other songs still render, with no cache reuse. Cache keys include the content
 of the source files, the render settings, the global Solo state, the master
-gain, and the renderer build. A gain change needs a new render. The tool does
+gain, lane group settings, and the renderer build. A gain change needs a new
+render. The tool does
 not rescale cached PCM.
 
 Repeat lane renders keep the duration of the whole song. Captured audio can

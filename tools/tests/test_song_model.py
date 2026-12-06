@@ -705,6 +705,61 @@ class SongTests(unittest.TestCase):
                     self.assertEqual(song.fx[0]['module']['type'], module_type)
                     self.assertAlmostEqual(song.fx[0]['returnLevel'], float(percent) / 100.0)
 
+    def test_lane_group_validates_prunes_for_render_and_tracks_solo_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            wav = Path(folder) / 'bass.wav'
+            mixjam.write_wav(wav, 12000, np.full((6000, 2), 0.2))
+            song = mixjam.Song('groups')
+            song.lane(1, 'Sub', 'bass')
+            song.lane(2, 'Top', 'bass')
+            song.phrase(1, wav, 1)
+            song.phrase(2, wav, 1)
+            song.phrase(3, wav, 1)
+            group = song.lane_group('Bass', 'bass', [1, 2], gain_db=-6.0, solo=True, collapsed=True)
+            self.assertEqual(group['tracks'], [1, 2])
+            self.assertEqual(group['role'], 'bass')
+            self.assertTrue(group['solo'])
+            with self.assertRaises(ValueError):
+                song.lane_group('Bass', 'bass', [3])
+            with self.assertRaises(ValueError):
+                song.lane_group('Other', 'bass', [2])
+            with self.assertRaises(ValueError):
+                song.lane_group('BadRole', 'unknown', [3])
+
+            doc = song.document()
+            self.assertEqual(doc['formatVersion'], 30)
+            self.assertEqual(doc['song']['laneGroups'][0]['tracks'], [1, 2])
+            part = render.solo(doc, [1])
+            self.assertEqual(part['song']['laneGroups'][0]['tracks'], [1])
+            fake_fp = {s['id']: 'fp' for s in part['samples']}
+            with mock.patch.object(render, 'exe_stamp', return_value='stamp'):
+                k1 = render.lane_key(part, [1], False, fake_fp)
+                part['song']['laneGroups'][0]['solo'] = False
+                k2 = render.lane_key(part, [1], False, fake_fp)
+            self.assertNotEqual(k1, k2)
+
+            for slice_song in (render.solo, render.keyed_document):
+                with self.subTest(slice=slice_song.__name__):
+                    excluded = slice_song(doc, [3])
+                    self.assertTrue(excluded['lanes'][0]['solo'])
+                    self.assertFalse(excluded['lanes'][2]['solo'])
+                    self.assertNotIn('laneGroups', excluded['song'])
+
+    def test_lane_group_writer_validates_names_gain_and_occupancy(self):
+        song = mixjam.Song('groups')
+        song.lanes[0]['solo'] = True
+        for name in (' Bass', 'Bass\nBreak', 'Bass\u2028Break'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                song.lane_group(name, 'bass', [1])
+        for level in (13, float('nan'), float('inf')):
+            with self.subTest(level=level), self.assertRaises(ValueError):
+                song.lane_group('Bass', 'bass', [1], gain_db=level)
+        song.lane_group('Bass', 'bass', [1, 2])
+        with self.assertRaisesRegex(ValueError, 'empty track 2'):
+            song.document()
+        song.lanes[1]['solo'] = True
+        self.assertEqual(song.document()['song']['laneGroups'][0]['tracks'], [1, 2])
+
 
 if __name__ == '__main__':
     unittest.main()

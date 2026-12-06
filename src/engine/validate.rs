@@ -141,6 +141,7 @@ impl Project {
             self.validate_return_lane(bus)?;
         }
         self.validate_tracks()?;
+        self.validate_lane_groups()?;
         self.validate_keys()
     }
 
@@ -313,8 +314,18 @@ fn validate_track_mix(track: &super::Track) -> Result<(), String> {
     Ok(())
 }
 
-fn valid_mixer_gain(g: f32) -> bool {
+pub(crate) fn valid_mixer_gain(g: f32) -> bool {
     // Earlier tracks could reach exactly 4.0 (+12.041 dB). Retain that value
     // when reopening a song; ordinary mixer controls stop at +12 dB.
     g.is_finite() && (0.0..=4.0).contains(&g)
+}
+
+impl super::Project {
+    pub(crate) fn validate_lane_groups(&self) -> Result<(), String> {
+        if self.lane_groups.is_empty() {
+            return Ok(());
+        }
+        let occupied = self.occupied_tracks();
+        super::lane_groups_error(&self.lane_groups, &occupied)
+    }
 }

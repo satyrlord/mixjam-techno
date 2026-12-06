@@ -179,8 +179,9 @@ impl MasterControl {
             *switched = enabled;
         }
         self.level_sequence.fetch_add(1, Ordering::SeqCst);
-        for (stored, track) in self.gain_and_pan.iter().zip(&project.tracks) {
-            let gain = u64::from((track.effective_gain() * project.master_gain).to_bits());
+        for (index, (stored, track)) in self.gain_and_pan.iter().zip(&project.tracks).enumerate() {
+            let gain =
+                u64::from((project.effective_track_gain(index) * project.master_gain).to_bits());
             let pan = u64::from(track.pan.to_bits());
             stored.store(gain | (pan << 32), Ordering::SeqCst);
         }

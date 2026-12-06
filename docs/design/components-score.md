@@ -20,14 +20,21 @@ scrolls. The selection chooses the page:
   - SECTIONS: a 3-point bar in the color of each section, its name, and its
     bars. A click on a section row scrolls the score to that section. It
     never moves the playhead.
+  - LANE GROUPS: any role-based lane groups and an `Auto-group by role` button
+    to group ungrouped lanes that share a sample role.
 - A track: a click on its name in the lane header selects it. The click also
   opens a folded Inspector, and the name then has Raised fill and a 2-point
   accent edge. If the Inspector is open on the track, a second click on the
   name shows the song. The page shows:
+  - LANE GROUP: a selector that assigns the track to None, a new role group,
+    or an existing lane group.
   - CHANNEL PROCESSING: the EQ response curve and the EQ, Drive, Compressor,
     and Ducker switches. The curve is the button that opens the channel EQ
     window with every dial: "Open EQ" in its corner, and an accent edge on
     hover.
+- A lane group: clicking a group header in the score or `Group` on a mixer
+  group strip shows its `GROUP` identity fields, `MIX` gain and switches,
+  `MEMBER LANES` list with add/remove/reorder controls, and `Ungroup`.
 - One clip: the sound's name, then two lines: its category, and its bars and
   track. Below them is a picture of the clip at the panel's width. The picture
   shows its category fill and waveform, its shaded fades, its gain line, and a
@@ -49,12 +56,12 @@ scrolls. The selection chooses the page:
   "Some play backwards" for a mixed selection. The two pitch fields adjust
   semitones and cents separately, within the clip's pitch limits.
 
-The controls have the names "Inspector track ..." and "Inspector clip ...".
-These names never match a name in the Mixer or the clip menu. Every edit is one
-undo step, and the handles on the clips stay. The scroll bar takes its own
-room, so it never covers a card. The folded strip is 28 points wide, with a
-chevron and INSPECTOR read top to bottom. A click anywhere on the strip opens
-the Inspector. A maximised score hides both.
+The controls have the names "Inspector track ...", "Inspector group ...", and
+"Inspector clip ...". These names never match a name in the Mixer or the clip
+menu. Every edit is one undo step, and the handles on the clips stay. The scroll
+bar takes its own room, so it never covers a card. The folded strip is 28
+points wide, with a chevron and INSPECTOR read top to bottom. A click anywhere
+on the strip opens the Inspector. A maximised score hides both.
 
 ## Room for the panels
 
@@ -81,10 +88,12 @@ it shows:
   Text and the other sections use Muted. Every second section has a shade of
   Canvas at 55%.
 - Each clip is one thin line in its category color. Each shown track has one
-  row. The lines use the same ticks as the clip rectangles of the score. A
-  missing sound draws in Raised. A muted or solo-silenced track mixes 30% of
-  its color into Canvas. The lines are one mesh. The application builds the
-  mesh again only if the song, catalog, theme, strip, or span changes.
+  row in group-first arrangement order, with role dividers between lane groups.
+  The lines use the same ticks as the clip rectangles of the score. A missing
+  sound draws in Raised. A track silenced by Mute, Group mute, or another
+  solo mixes 30% of its color into Canvas. The lines are one mesh. The
+  application builds the mesh again only if the song, catalog, theme, strip,
+  or span changes.
 - The loop, as a 2-point accent line along the bottom.
 - The visible window of the score, as a frame: Text at 8% fill and an 85%
   1-point stroke, inside the strip.

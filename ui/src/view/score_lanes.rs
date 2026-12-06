@@ -1,7 +1,9 @@
 //! The score's lanes: the grid, the clips with their waveforms or notes, the
 //! overlays and the playhead, and the clicks, menus, and drags on the lanes.
+use super::group_headers::paint_group_timeline_row;
 use super::timeline::ScoreFrame;
 use super::*;
+use crate::lanes::ArrangementRow;
 use std::ops::ControlFlow;
 
 impl MixJamApp {
@@ -17,7 +19,7 @@ impl MixJamApp {
         let response = self.lanes_response(ui, rect);
         let painter = ui.painter_at(rect).with_clip_rect(canvas_clip);
         let visible = ui.clip_rect().intersect(rect);
-        paint_lane_grid(&painter, frame, rect, canvas_clip, visible);
+        self.paint_lane_grid(&painter, frame, rect, canvas_clip, visible);
         let shows_handles = self.clip_handles(ui, &response, rect);
         self.paint_clips(&painter, rect, visible, frame.bar_width, shows_handles);
         self.paint_lane_overlays(ui, &response, &painter, frame, rect, visible);
@@ -118,62 +120,96 @@ impl MixJamApp {
     ) {
         let tick_width = bar_width / TICKS_PER_BAR as f32;
         self.load_step_patterns();
-        let preview = self.gestures.handle_drag.as_ref().map(|drag| &drag.preview);
-        for clip in &self.session.project().clips {
-            let clip = preview.filter(|p| p.id == clip.id).unwrap_or(clip);
+        let preview = self
+            .gestures
+            .handle_drag
+            .as_ref()
+            .map(|drag| drag.preview.clone());
+        let clips = self.session.project().clips.clone();
+        for clip in &clips {
+            let clip = preview.as_ref().filter(|p| p.id == clip.id).unwrap_or(clip);
             let clip_rect = self.clip_rect(clip, rect);
             if visible.intersects(clip_rect) {
-                let sample = self.session.library().sample_by_id(clip.sample_id);
-                let missing = self.session.missing_sample(clip.sample_id);
-                let bpm = sample.map_or(self.session.project().bpm, |sample| {
-                    self.session
-                        .project()
-                        .sample_playback_bpm(sample.id, sample.source_bpm)
-                });
-                // A Step synth sound saved with its pattern draws notes. Only
-                // clips on screen ask for their sound's peaks.
-                let body = match (sample, missing) {
-                    (Some(sample), None) => {
-                        if self.clip_paint.has_notes(sample.id) {
-                            self.clip_paint
-                                .clip_notes(clip, sample, bpm)
-                                .map(|notes| waveform::ClipBody::Notes(notes, tick_width))
-                        } else {
-                            clip_wave(
-                                &mut self.clip_paint.waves,
-                                &self.session,
-                                clip,
-                                sample,
-                                tick_width,
-                                bpm,
-                            )
-                            .map(waveform::ClipBody::Wave)
-                        }
-                    }
-                    _ => None,
-                };
-                draw_clip(
+                self.paint_single_clip(
                     painter,
+                    clip,
                     clip_rect,
-                    sample,
-                    missing,
-                    self.selection.clips.contains(&clip.id),
-                    clip.reverse,
-                    body,
+                    visible,
+                    (bar_width, tick_width),
+                    shows_handles,
                 );
-                draw_fades(painter, clip_rect, clip, sample, bar_width, bpm);
-                let handles = shows_handles == Some(clip.id);
-                if handles || self.selection.clips.contains(&clip.id) {
-                    draw_gain_line(painter, clip_rect, clip.gain);
-                }
-                if handles && let Some(sample) = sample {
-                    draw_fade_handles(painter, clip_rect, clip, sample, bar_width, bpm);
-                    draw_gain_handle(painter, clip_rect, visible, clip.gain);
-                }
             }
         }
-        // Forget the waveforms and notes of deleted clips.
-        let clip_count = self.session.project().clips.len();
+        self.prune_clip_paint_cache(clips.len());
+    }
+
+    fn paint_single_clip(
+        &mut self,
+        painter: &egui::Painter,
+        clip: &Clip,
+        clip_rect: Rect,
+        visible: Rect,
+        widths: (f32, f32),
+        shows_handles: Option<u64>,
+    ) {
+        let (bar_width, tick_width) = widths;
+        let sample = self.session.library().sample_by_id(clip.sample_id).cloned();
+        let missing = self.session.missing_sample(clip.sample_id).cloned();
+        let bpm = sample.as_ref().map_or(self.session.project().bpm, |s| {
+            self.session
+                .project()
+                .sample_playback_bpm(s.id, s.source_bpm)
+        });
+        let selected = self.selection.clips.contains(&clip.id);
+        let body = sample
+            .as_ref()
+            .filter(|_| missing.is_none())
+            .and_then(|s| self.clip_body(clip, s, tick_width, bpm));
+        draw_clip(
+            painter,
+            clip_rect,
+            sample.as_ref(),
+            missing.as_ref(),
+            selected,
+            clip.reverse,
+            body,
+        );
+        draw_fades(painter, clip_rect, clip, sample.as_ref(), bar_width, bpm);
+        let handles = shows_handles == Some(clip.id);
+        if handles || selected {
+            draw_gain_line(painter, clip_rect, clip.gain);
+        }
+        if handles && let Some(sample) = sample.as_ref() {
+            draw_fade_handles(painter, clip_rect, clip, sample, bar_width, bpm);
+            draw_gain_handle(painter, clip_rect, visible, clip.gain);
+        }
+    }
+
+    fn clip_body(
+        &mut self,
+        clip: &Clip,
+        sample: &Sample,
+        tick_width: f32,
+        bpm: f64,
+    ) -> Option<waveform::ClipBody<'_>> {
+        if self.clip_paint.has_notes(sample.id) {
+            self.clip_paint
+                .clip_notes(clip, sample, bpm)
+                .map(|notes| waveform::ClipBody::Notes(notes, tick_width))
+        } else {
+            clip_wave(
+                &mut self.clip_paint.waves,
+                &self.session,
+                clip,
+                sample,
+                tick_width,
+                bpm,
+            )
+            .map(waveform::ClipBody::Wave)
+        }
+    }
+
+    fn prune_clip_paint_cache(&mut self, clip_count: usize) {
         if self.clip_paint.waves.len() > clip_count || self.clip_paint.notes.len() > clip_count {
             let ids: BTreeSet<u64> = self
                 .session
@@ -199,23 +235,7 @@ impl MixJamApp {
         visible: Rect,
     ) {
         let bar_width = frame.bar_width;
-        let row_height = frame.row_height;
-        // Dim the lanes that the mix cannot hear: muted, without an output, or
-        // silenced by another track's solo.
-        let project = self.session.project();
-        let any_solo = project.any_solo();
-        for (row, &track) in frame.tracks.iter().enumerate().take(frame.occupied_count) {
-            if !project.tracks[track].sounds(any_solo) {
-                painter.rect_filled(
-                    Rect::from_min_size(
-                        Pos2::new(rect.left(), rect.top() + row as f32 * row_height),
-                        Vec2::new(frame.width, row_height),
-                    ),
-                    0.0,
-                    roles().canvas.gamma_multiply(0.6),
-                );
-            }
-        }
+        self.dim_silenced_rows(painter, frame, rect);
         self.paint_drop_preview(ui, response, painter, rect, visible);
         if response.has_focus() {
             painter.rect_stroke(
@@ -245,6 +265,35 @@ impl MixJamApp {
         );
     }
 
+    fn dim_silenced_rows(&self, painter: &egui::Painter, frame: &ScoreFrame, rect: Rect) {
+        let project = self.session.project();
+        let any_solo = project.any_solo();
+        for (row_index, &kind) in frame.rows.iter().enumerate() {
+            let silenced = match kind {
+                ArrangementRow::GroupHeader(group_index) => {
+                    !project.group_sounds(group_index, any_solo)
+                }
+                ArrangementRow::Track(track) if frame.add_track != Some(track) => {
+                    !project.track_sounds(track, any_solo)
+                }
+                ArrangementRow::Track(_) => false,
+            };
+            if silenced {
+                painter.rect_filled(
+                    Rect::from_min_size(
+                        Pos2::new(
+                            rect.left(),
+                            rect.top() + row_index as f32 * frame.row_height,
+                        ),
+                        Vec2::new(frame.width, frame.row_height),
+                    ),
+                    0.0,
+                    roles().canvas.gamma_multiply(0.6),
+                );
+            }
+        }
+    }
+
     fn incoming_sample(&self, response: &Response) -> Option<&Sample> {
         // Show where a dragged or click-placed sound will land.
         let id = match &self.gestures.drag {
@@ -271,26 +320,13 @@ impl MixJamApp {
         if let Some(sample) = self.incoming_sample(response)
             && let Some(pos) = ui.input(|i| i.pointer.latest_pos())
             && visible.contains(pos)
-            && let Some(track) = self.timeline_track_at(pos)
+            && let Some((row, _)) = self.timeline_row_at(pos)
             && let Some(length_ticks) = self.session.placement_ticks(sample.id)
             && self.clip_at(pos, rect).is_none()
         {
             let fine = ui.input(|i| i.modifiers.ctrl);
-            let ghost = self.clip_rect(
-                &Clip {
-                    id: 0,
-                    sample_id: sample.id,
-                    track,
-                    start_tick: self.position_tick(pos.x, rect, fine),
-                    length_ticks,
-                    offset_frames: 0,
-                    gain: 1.0,
-                    fades: Default::default(),
-                    pitch_cents: 0,
-                    reverse: false,
-                },
-                rect,
-            );
+            let tick = self.position_tick(pos.x, rect, fine);
+            let ghost = self.row_rect(row, tick, length_ticks, rect);
             painter.rect_filled(
                 ghost,
                 3.0,
@@ -309,40 +345,90 @@ impl MixJamApp {
     /// empty lane places the selected sound or clears the selection. A
     /// placement outside every track ends the frame's lane input.
     fn lane_clicks(&mut self, ui: &egui::Ui, response: &Response, rect: Rect) -> ControlFlow<()> {
-        if (response.clicked() || response.double_clicked())
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            let hit = self.clip_at(pos, rect).cloned();
-            if let Some(clip) = hit {
-                if self.score_tools.erase {
-                    let result = self.session.delete(clip.id);
-                    // The erased clip may be part of the selection.
-                    self.reconcile_selection();
-                    self.apply(result);
-                } else {
-                    self.select_clip(clip.id, ui.input(|i| i.modifiers.shift));
-                    self.selection.place_on_click = false;
-                    if response.double_clicked() {
-                        self.preview(clip.sample_id);
-                    }
-                }
-            } else if let Some(sample) = self
-                .selection
-                .sample
-                .filter(|_| self.selection.place_on_click && !ui.input(|i| i.modifiers.shift))
-            {
-                let Some(track) = self.timeline_track_at(pos) else {
-                    return ControlFlow::Break(());
-                };
-                let tick = self.position_tick(pos.x, rect, ui.input(|i| i.modifiers.ctrl));
-                self.place(sample, track, tick);
-            } else if !ui.input(|i| i.modifiers.shift) {
-                self.selection.clip = None;
-                self.selection.clips.clear();
-                self.selection.track = None;
+        if !(response.clicked() || response.double_clicked()) {
+            return ControlFlow::Continue(());
+        }
+        let Some(pos) = response.interact_pointer_pos() else {
+            return ControlFlow::Continue(());
+        };
+        if let Some(clip) = self.clip_at(pos, rect).cloned() {
+            self.handle_clip_click(ui, response.double_clicked(), &clip);
+            return ControlFlow::Continue(());
+        }
+        self.handle_empty_lane_click(ui, response.double_clicked(), rect, pos)
+    }
+
+    fn handle_clip_click(&mut self, ui: &egui::Ui, double_clicked: bool, clip: &Clip) {
+        if self.score_tools.erase {
+            let result = self.session.delete(clip.id);
+            self.reconcile_selection();
+            self.apply(result);
+        } else {
+            self.select_clip(clip.id, ui.input(|i| i.modifiers.shift));
+            self.selection.place_on_click = false;
+            if double_clicked {
+                self.preview(clip.sample_id);
             }
         }
+    }
+
+    fn handle_empty_lane_click(
+        &mut self,
+        ui: &egui::Ui,
+        double_clicked: bool,
+        rect: Rect,
+        pos: Pos2,
+    ) -> ControlFlow<()> {
+        let shift = ui.input(|i| i.modifiers.shift);
+        if self.selection.place_on_click
+            && !shift
+            && let Some(sample) = self.selection.sample
+        {
+            return self.place_sample_at_row(ui, rect, pos, sample);
+        }
+        if !shift {
+            self.click_empty_row_target(pos, double_clicked);
+        }
         ControlFlow::Continue(())
+    }
+
+    fn place_sample_at_row(
+        &mut self,
+        ui: &egui::Ui,
+        rect: Rect,
+        pos: Pos2,
+        sample: u32,
+    ) -> ControlFlow<()> {
+        let fine = ui.input(|i| i.modifiers.ctrl);
+        let tick = self.position_tick(pos.x, rect, fine);
+        match self.timeline_row_at(pos) {
+            Some((_, ArrangementRow::Track(track))) => self.place(sample, track, tick),
+            Some((_, ArrangementRow::GroupHeader(group))) => {
+                self.place_in_group_at(sample, group, tick)
+            }
+            None => return ControlFlow::Break(()),
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn click_empty_row_target(&mut self, pos: Pos2, double_clicked: bool) {
+        self.selection.clip = None;
+        self.selection.clips.clear();
+        self.selection.track = None;
+        if let Some((_, ArrangementRow::GroupHeader(group_index))) = self.timeline_row_at(pos) {
+            if double_clicked {
+                let mut groups = self.session.project().lane_groups.clone();
+                if let Some(group) = groups.get_mut(group_index) {
+                    group.collapsed = !group.collapsed;
+                    let result = self.session.edit(EditCommand::SetLaneGroups(groups));
+                    self.apply(result);
+                }
+            } else {
+                self.select_group(group_index);
+            }
+        } else {
+            self.selection.group = None;
+        }
     }
 
     /// A right-click picks the clip under the pointer, and the clip menu opens
@@ -500,63 +586,101 @@ impl MixJamApp {
     }
 }
 
-/// Paint the lane rows, the bar lines, and the hint on the empty add row.
-fn paint_lane_grid(
+impl MixJamApp {
+    /// Paint the lane rows, group summary bands, bar lines, and add-row hint.
+    fn paint_lane_grid(
+        &self,
+        painter: &egui::Painter,
+        frame: &ScoreFrame,
+        rect: Rect,
+        canvas_clip: Rect,
+        visible: Rect,
+    ) {
+        let (width, row_height) = (frame.width, frame.row_height);
+        painter.rect_filled(rect, 0.0, roles().canvas);
+        let mut alternating = 0usize;
+        for (row_index, &kind) in frame.rows.iter().enumerate() {
+            let row = Rect::from_min_size(
+                Pos2::new(rect.left(), rect.top() + row_index as f32 * row_height),
+                Vec2::new(width, row_height),
+            );
+            self.paint_grid_row(painter, frame, row, visible, kind, &mut alternating);
+        }
+        paint_bar_lines(painter, frame, rect, visible);
+        if frame.add_track.is_some() {
+            let row_index = frame.rows.len() - 1;
+            paint_add_track_hint(painter, rect, canvas_clip, row_index, width, row_height);
+        }
+    }
+
+    fn paint_grid_row(
+        &self,
+        painter: &egui::Painter,
+        frame: &ScoreFrame,
+        row: Rect,
+        visible: Rect,
+        kind: ArrangementRow,
+        alternating: &mut usize,
+    ) {
+        match kind {
+            ArrangementRow::GroupHeader(group_index) => {
+                paint_group_timeline_row(
+                    painter,
+                    row,
+                    visible,
+                    self.session.project(),
+                    group_index,
+                    frame.bar_width,
+                );
+            }
+            ArrangementRow::Track(track) if frame.add_track != Some(track) => {
+                let fill = if (*alternating).is_multiple_of(2) {
+                    roles().canvas
+                } else {
+                    roles().row_alternate
+                };
+                *alternating += 1;
+                painter.rect_filled(row, 0.0, fill);
+                painter.line_segment(
+                    [row.left_bottom(), row.right_bottom()],
+                    Stroke::new(1.0_f32, roles().line.gamma_multiply(0.6)),
+                );
+            }
+            ArrangementRow::Track(_) => {}
+        }
+    }
+}
+
+fn paint_add_track_hint(
     painter: &egui::Painter,
-    frame: &ScoreFrame,
     rect: Rect,
     canvas_clip: Rect,
-    visible: Rect,
+    row_index: usize,
+    width: f32,
+    row_height: f32,
 ) {
-    let (width, row_height) = (frame.width, frame.row_height);
-    painter.rect_filled(rect, 0.0, roles().canvas);
-    for track in 0..frame.occupied_count {
-        let row = Rect::from_min_size(
-            Pos2::new(rect.left(), rect.top() + track as f32 * row_height),
-            Vec2::new(width, row_height),
-        );
-        painter.rect_filled(
-            row,
-            0.0,
-            if track % 2 == 0 {
-                roles().canvas
-            } else {
-                roles().row_alternate
-            },
-        );
-        painter.line_segment(
-            [row.left_bottom(), row.right_bottom()],
-            Stroke::new(1.0_f32, roles().line.gamma_multiply(0.6)),
-        );
-    }
-    paint_bar_lines(painter, frame, rect, visible);
-    if frame.add_track.is_some() {
-        let target = Rect::from_min_size(
-            Pos2::new(
-                rect.left(),
-                rect.top() + frame.occupied_count as f32 * row_height,
-            ),
-            Vec2::new(width, row_height),
-        )
-        .intersect(canvas_clip);
-        // The longest hint that fits the visible lanes, so a narrow score
-        // never cuts it; none when even the shortest does not fit.
-        let hint = [
-            "Drop a sound here for a new track",
-            "Drop a sound for a new track",
-            "Drop a sound here",
-        ]
-        .into_iter()
-        .map(|text| painter.layout_no_wrap(text.into(), FontId::proportional(13.0), roles().muted))
-        .find(|hint| hint.size().x + 12.0 <= target.width());
-        if let Some(hint) = hint
-            && target.height() >= hint.size().y + 2.0
-        {
-            // Clear the bar lines behind the hint.
-            let area = Rect::from_center_size(target.center(), hint.size());
-            painter.rect_filled(area.expand2(Vec2::new(6.0, 1.0)), 0.0, roles().canvas);
-            painter.galley(area.min, hint, roles().muted);
-        }
+    let target = Rect::from_min_size(
+        Pos2::new(rect.left(), rect.top() + row_index as f32 * row_height),
+        Vec2::new(width, row_height),
+    )
+    .intersect(canvas_clip);
+    // The longest hint that fits the visible lanes, so a narrow score
+    // never cuts it; none when even the shortest does not fit.
+    let hint = [
+        "Drop a sound here for a new track",
+        "Drop a sound for a new track",
+        "Drop a sound here",
+    ]
+    .into_iter()
+    .map(|text| painter.layout_no_wrap(text.into(), FontId::proportional(13.0), roles().muted))
+    .find(|hint| hint.size().x + 12.0 <= target.width());
+    if let Some(hint) = hint
+        && target.height() >= hint.size().y + 2.0
+    {
+        // Clear the bar lines behind the hint.
+        let area = Rect::from_center_size(target.center(), hint.size());
+        painter.rect_filled(area.expand2(Vec2::new(6.0, 1.0)), 0.0, roles().canvas);
+        painter.galley(area.min, hint, roles().muted);
     }
 }
 

@@ -15,6 +15,8 @@ pub(super) use clip_edit::*;
 #[path = "view/clip_paint.rs"]
 mod clip_paint;
 pub(super) use clip_paint::*;
+#[path = "view/group_headers.rs"]
+mod group_headers;
 #[path = "view/header.rs"]
 mod header;
 pub(super) use header::*;
