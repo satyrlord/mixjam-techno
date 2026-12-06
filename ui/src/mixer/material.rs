@@ -119,10 +119,10 @@ pub(super) fn floor(painter: &egui::Painter, rect: Rect) {
 pub(super) fn strip_body(painter: &egui::Painter, rect: Rect, is_return: bool) {
     if theme::hardware() {
         let shadow = egui::epaint::Shadow {
-            offset: [3, 5],
-            blur: 4,
+            offset: [1, 2],
+            blur: 3,
             spread: 0,
-            color: Color32::from_black_alpha(153),
+            color: Color32::from_black_alpha(72),
         };
         painter.add(shadow.as_shape(rect, egui::CornerRadius::same(2)));
         hardware::panel::panel(painter, rect, 2.0);
@@ -148,6 +148,12 @@ pub(super) fn strip_body(painter: &egui::Painter, rect: Rect, is_return: bool) {
             },
         );
     }
+}
+
+/// Secondary text ink on a track strip, tinted from the strip's own surface
+/// so subtitles, scale marks, and neutral status recede cleanly without gray.
+pub(super) fn strip_muted() -> Color32 {
+    roles().strip_text.lerp_to_gamma(roles().strip, 0.24)
 }
 
 /// Paints an Inspector clip card in the strips' material: the ivory in

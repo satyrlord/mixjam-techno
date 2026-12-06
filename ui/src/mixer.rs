@@ -26,6 +26,8 @@ use gain::*;
 pub(super) use gain::{FaderRange, fader_pointer, gain_keys, gain_semantics};
 #[cfg(test)]
 pub(super) use gain::{GAIN_FINE_STEP_DB, GAIN_STEP_DB, gain_rail, useful_taper_span};
+#[cfg(test)]
+pub(super) use strips::FADER_MAJOR_TICK_ALPHA;
 pub(super) use strips::{MasterState, show};
 
 /// What the mixer changed: the mix of each edited track with its index,

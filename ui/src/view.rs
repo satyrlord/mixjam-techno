@@ -436,19 +436,26 @@ fn loading_card_body(
     loading: &mixjam_techno::application::LoadingState,
 ) -> bool {
     controls::apply_palette(ui, controls::Palette::Utility);
-    ui.set_min_width(340.0);
+    let max_width = (ui.ctx().content_rect().width() - 96.0).clamp(320.0, 520.0);
+    let min_width = 340.0_f32.min(max_width);
+    ui.set_min_width(min_width);
+    ui.set_max_width(max_width);
     ui.horizontal(|ui| {
         controls::spinner(ui, 11.0);
         ui.add_space(6.0);
-        ui.label(
-            egui::RichText::new(&loading.title)
-                .size(15.0)
-                .strong()
-                .color(roles().legend),
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(&loading.title)
+                    .size(15.0)
+                    .strong()
+                    .color(roles().legend),
+            )
+            .wrap(),
         );
     });
     ui.add_space(10.0);
-    controls::progress(ui, &loading.detail, loading.fraction, 320.0);
+    let bar_width = ui.min_rect().width().clamp(min_width, max_width);
+    controls::progress(ui, &loading.detail, loading.fraction, bar_width);
     if !loading.cancellable_scan {
         return false;
     }
@@ -457,4 +464,57 @@ fn loading_card_body(
         controls::button(ui, "Cancel scan", controls::ButtonRole::Secondary).clicked()
     })
     .inner
+}
+
+#[cfg(test)]
+mod loading_card_tests {
+    use super::*;
+
+    #[test]
+    fn loading_card_keeps_long_title_and_detail_unclipped() {
+        let ctx = egui::Context::default();
+        configure_style(&ctx);
+        let loading = mixjam_techno::application::LoadingState {
+            title: "Preparing Postcards - stage 4 v18.mixjam…".into(),
+            detail: "Rendering tracks and effects until playback is ready…".into(),
+            fraction: None,
+            cancellable_scan: false,
+        };
+        let mut output = egui::FullOutput::default();
+        for _ in 0..3 {
+            output = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 900.0))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    draw_loading_card(ctx, &loading);
+                },
+            );
+        }
+        for expected in [loading.title.as_str(), loading.detail.as_str()] {
+            let (text, clip) = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == expected => {
+                        Some((text, shape.clip_rect))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("expected loading card text {expected:?}"));
+            assert!(
+                text.pos.x >= clip.left() - 0.5,
+                "{expected:?} clipped on left: pos.x={} clip.left={}",
+                text.pos.x,
+                clip.left()
+            );
+            assert!(
+                text.pos.x + text.galley.size().x <= clip.right() + 0.5,
+                "{expected:?} clipped on right: right={} clip.right={}",
+                text.pos.x + text.galley.size().x,
+                clip.right()
+            );
+        }
+    }
 }

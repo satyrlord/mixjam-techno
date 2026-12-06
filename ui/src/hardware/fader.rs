@@ -85,6 +85,9 @@ pub(in super::super) fn horizontal_slot(
     );
 }
 
+/// Alpha of major (L, C, R) horizontal pan ticks in Studio hardware.
+pub(in super::super) const PAN_MAJOR_TICK_ALPHA: f32 = 0.38;
+
 /// Paints 9 scale ticks below a horizontal pan slot (majors at L, C, R).
 pub(in super::super) fn pan_ticks(
     painter: &egui::Painter,
@@ -103,7 +106,7 @@ pub(in super::super) fn pan_ticks(
         let x = pixel_center(painter, egui::lerp(left..=right, step as f32 / 8.0));
         let major = matches!(step, 0 | 4 | 8);
         let len = if major { 5.0 } else { 3.0 } * scale;
-        let alpha = if major { 0.60 } else { 0.28 };
+        let alpha = if major { PAN_MAJOR_TICK_ALPHA } else { 0.14 };
         painter.vline(
             x,
             top_y..=(top_y + len),

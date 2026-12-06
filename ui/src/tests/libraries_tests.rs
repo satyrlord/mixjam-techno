@@ -606,6 +606,34 @@ fn loading_overlay_shows_animated_progress_during_scan_and_clears_when_ready() {
 }
 
 #[test]
+fn command_list_capture_shows_the_list_after_startup_loading() {
+    let root = reserve_settings_folder();
+    let folder = root.join("samples");
+    sound_folder(&folder);
+    let session = Session::headless(Arc::new(Library::empty()), Project::default())
+        .unwrap()
+        .with_settings_root(root.to_path_buf());
+    let capture = (Some(root.join("commands.bmp")), "command-list".to_owned());
+    let mut app =
+        MixJamApp::with_capture(session, DEFAULT_STATUS.to_owned(), false, capture).unwrap();
+    let ctx = egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    app.libraries.open = false;
+    app.try_scan_library_folders(vec![folder], 140.0).unwrap();
+    assert_eq!(app.blocking_modal(&ctx), Some("Loading"));
+    // Draw without polling so the startup scan still takes precedence.
+    let _ = ctx.run(egui::RawInput::default(), |ctx| app.command_list(ctx));
+    assert!(app.commands.is_none());
+
+    finish_scan(&ctx, &mut app);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let ready = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(app.blocking_modal(&ctx), Some("All commands"));
+    assert!(has_control(&ready, "Find a command"));
+}
+
+#[test]
 fn register_file_keeps_original_folder_category() {
     let dir = reserve_settings_folder();
     let drum_dir = dir.join("Drum");

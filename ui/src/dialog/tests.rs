@@ -201,3 +201,69 @@ fn fitted_modal_keeps_short_wide_content_above_the_horizontal_scrollbar() {
         );
     }
 }
+
+#[test]
+fn modal_title_and_body_text_stay_within_their_clip_rects() {
+    let ctx = egui::Context::default();
+    configure_style(&ctx);
+    let body_text = "The song and the recorded take have unsaved changes that will be lost unless you save them before closing.";
+    let title = "Save your changes before closing this project?";
+    let mut output = egui::FullOutput::default();
+    for _ in 0..3 {
+        output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(960.0, 720.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                modal(ctx, "Save your changes?", title, |ui| {
+                    ui.label(body_text);
+                });
+            },
+        );
+    }
+    let (body, body_clip) = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == body_text => {
+                Some((text, shape.clip_rect))
+            }
+            _ => None,
+        })
+        .expect("modal body text must be painted");
+    assert!(
+        body.pos.x >= body_clip.left() - 0.5,
+        "modal body clipped on left: pos.x={} clip.left={}",
+        body.pos.x,
+        body_clip.left()
+    );
+    assert!(
+        body.pos.x + body.galley.size().x <= body_clip.right() + 0.5,
+        "modal body clipped on right: right={} clip.right={}",
+        body.pos.x + body.galley.size().x,
+        body_clip.right()
+    );
+    let (header, header_clip) = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == title_text(title) => {
+                Some((text, shape.clip_rect))
+            }
+            _ => None,
+        })
+        .expect("modal header title must be painted");
+    assert!(
+        header.pos.x >= header_clip.left() - 0.5,
+        "modal title clipped on left: pos.x={} clip.left={}",
+        header.pos.x,
+        header_clip.left()
+    );
+    assert!(
+        header.pos.x + header.galley.size().x <= header_clip.right() + 0.5,
+        "modal title clipped on right: right={} clip.right={}",
+        header.pos.x + header.galley.size().x,
+        header_clip.right()
+    );
+}

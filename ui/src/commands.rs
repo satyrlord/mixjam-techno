@@ -593,26 +593,30 @@ impl MixJamApp {
             self.commands = None;
             return;
         }
-        let Some(mut list) = self.commands.take() else {
+        let Some(mut list) = self.commands.take().or_else(|| {
+            // Startup loading can close the fixture before the screenshot.
+            self.capture_view_is("command-list")
+                .then(CommandList::default)
+        }) else {
             return;
         };
-        let (up, down, enter, tab) = ctx.input_mut(|input| {
-            (
-                input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
-                input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
-                input.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
-                input.key_pressed(egui::Key::Tab),
-            )
-        });
-        if up || down || tab {
-            // egui queues focus movement before widgets consume their keys.
-            // Tab has no other stop to go to: the search is the only one.
-            ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+        let modal = self.show_command_list(ctx, &mut list);
+        if let Some(command) = modal.inner {
+            self.run_command(command, ctx);
+        } else if !modal.should_close() {
+            self.commands = Some(list);
         }
-        let mut run = None;
-        const NO_MATCH: &str = "Nothing matches. Clear the field to see the whole list again.";
+    }
+
+    fn show_command_list(
+        &self,
+        ctx: &egui::Context,
+        list: &mut CommandList,
+    ) -> egui::ModalResponse<Option<Command>> {
+        let (up, down, enter) = command_list_keys(ctx);
+        let moved = up || down;
         let width = (ctx.content_rect().width() - 32.0).clamp(280.0, 580.0);
-        let modal = egui::Modal::new(egui::Id::new("command-list"))
+        egui::Modal::new(egui::Id::new("command-list"))
             .frame(
                 egui::Frame::new()
                     .fill(roles().panel)
@@ -624,33 +628,12 @@ impl MixJamApp {
                 name_dialog(ui, "All commands");
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let field = egui::Frame::new()
-                    .fill(roles().raised)
-                    .inner_margin(egui::Margin::symmetric(14, 10))
-                    .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut list.query)
-                                .hint_text(
-                                    egui::RichText::new(
-                                        "Everything is listed below. Type to narrow it.",
-                                    )
-                                    .color(roles().muted),
-                                )
-                                .desired_width(f32::INFINITY)
-                                .frame(false)
-                                .font(egui::FontId::proportional(14.0)),
-                        )
-                    })
-                    .inner;
-                let field = name_control(field, "Find a command");
-                // The search keeps the text cursor while the list shows, so
-                // the scroll parts of the list are never Tab stops and a
-                // press on the scroll bar does not stop the typed words.
-                if !field.has_focus() {
-                    field.request_focus();
-                }
-                if field.changed() {
+                if command_search(ui, &mut list.query).changed() {
                     list.current = 0;
+                    egui::scroll_area::State::default().store(
+                        ctx,
+                        ui.make_persistent_id(egui::Id::new("command-list-results")),
+                    );
                 }
                 let shown = matching(&list.query);
                 if down {
@@ -659,61 +642,109 @@ impl MixJamApp {
                 if up {
                     list.current = list.current.saturating_sub(1);
                 }
-                if enter {
-                    run = shown.get(list.current).copied();
-                }
                 let height = (ctx.content_rect().height() * 0.66).max(200.0);
-                if field.changed() {
-                    egui::scroll_area::State::default().store(
-                        ctx,
-                        ui.make_persistent_id(egui::Id::new("command-list-results")),
-                    );
-                }
-                egui::ScrollArea::vertical()
+                let clicked = egui::ScrollArea::vertical()
                     .id_salt("command-list-results")
                     .max_height(height)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                        ui.add_space(4.0);
-                        if shown.is_empty() {
-                            ui.add_space(12.0);
-                            ui.vertical_centered(|ui| {
-                                ui.label(egui::RichText::new(NO_MATCH).color(roles().muted));
-                            });
-                            ui.add_space(12.0);
-                        }
-                        let mut group = "";
-                        for (index, command) in shown.iter().enumerate() {
-                            if command.group() != group {
-                                group = command.group();
-                                // Aligned with the names below it.
-                                ui.horizontal(|ui| {
-                                    ui.add_space(26.0 - ui.spacing().item_spacing.x);
-                                    ui.vertical(|ui| view::lane_menu_heading(ui, group));
-                                });
-                            }
-                            let current = index == list.current;
-                            let response = command_row(ui, self, *command, current);
-                            if current && (up || down) {
-                                response.scroll_to_me(None);
-                            }
-                            if response.clicked() {
-                                run = Some(*command);
-                            }
-                        }
-                        ui.add_space(6.0);
-                    });
+                        command_results(ui, self, &shown, list.current, moved)
+                    })
+                    .inner;
                 view::name_scroll_area(ui, "command-list-results", "Command list");
-            });
-        if run.is_none() && modal.should_close() {
-            return;
-        }
-        if let Some(command) = run {
-            self.run_command(command, ctx);
-            return;
-        }
-        self.commands = Some(list);
+                clicked.or(if enter {
+                    shown.get(list.current).copied()
+                } else {
+                    None
+                })
+            })
     }
+}
+
+fn command_list_keys(ctx: &egui::Context) -> (bool, bool, bool) {
+    let (up, down, enter, tab) = ctx.input_mut(|input| {
+        (
+            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+            input.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+            input.key_pressed(egui::Key::Tab),
+        )
+    });
+    if up || down || tab {
+        // egui queues focus movement before widgets consume their keys.
+        // Keep the text cursor in the only Tab stop.
+        ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    }
+    (up, down, enter)
+}
+
+fn command_search(ui: &mut egui::Ui, query: &mut String) -> Response {
+    let field = egui::Frame::new()
+        .fill(roles().raised)
+        .inner_margin(egui::Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::singleline(query)
+                    .hint_text(
+                        egui::RichText::new("Everything is listed below. Type to narrow it.")
+                            .color(roles().muted),
+                    )
+                    .desired_width(f32::INFINITY)
+                    .frame(false)
+                    .font(egui::FontId::proportional(14.0)),
+            )
+        })
+        .inner;
+    let field = name_control(field, "Find a command");
+    // Keep the text cursor after a press on the results scroll bar.
+    if !field.has_focus() {
+        field.request_focus();
+    }
+    field
+}
+
+fn command_results(
+    ui: &mut egui::Ui,
+    app: &MixJamApp,
+    shown: &[Command],
+    current: usize,
+    scrolled_by_key: bool,
+) -> Option<Command> {
+    ui.add_space(4.0);
+    if shown.is_empty() {
+        ui.add_space(12.0);
+        ui.vertical_centered(|ui| {
+            let hint = "Nothing matches. Clear the field to see the whole list again.";
+            ui.add(egui::Label::new(egui::RichText::new(hint).color(roles().muted)).wrap());
+        });
+        ui.add_space(12.0);
+    }
+    let mut clicked = None;
+    let mut group = "";
+    for (index, command) in shown.iter().copied().enumerate() {
+        if command.group() != group {
+            group = command.group();
+            command_group_heading(ui, group);
+        }
+        let selected = index == current;
+        let response = command_row(ui, app, command, selected);
+        if selected && scrolled_by_key {
+            response.scroll_to_me(None);
+        }
+        if response.clicked() {
+            clicked = Some(command);
+        }
+    }
+    ui.add_space(6.0);
+    clicked
+}
+
+fn command_group_heading(ui: &mut egui::Ui, group: &str) {
+    // Align the heading with the command names below it.
+    ui.horizontal(|ui| {
+        ui.add_space(26.0 - ui.spacing().item_spacing.x);
+        ui.vertical(|ui| view::lane_menu_heading(ui, group));
+    });
 }
 
 /// One row of the command list: the state mark, the name, what it does,

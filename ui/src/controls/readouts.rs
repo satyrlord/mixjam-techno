@@ -83,13 +83,12 @@ fn paint_status_body(
         ),
         Sense::hover(),
     );
+    let x = (area.center().x - galley.mesh_bounds.center().x)
+        .max(area.left() - galley.mesh_bounds.left());
     let origin = if galley.mesh_bounds.height() <= rect.height() {
-        area.center() - galley.mesh_bounds.center().to_vec2()
+        Pos2::new(x, area.center().y - galley.mesh_bounds.center().y)
     } else {
-        Pos2::new(
-            area.center().x - galley.mesh_bounds.center().x,
-            area.top() - galley.mesh_bounds.top(),
-        )
+        Pos2::new(x, area.top() - galley.mesh_bounds.top())
     };
     ui.painter().galley(origin, galley, color);
     let spoken = if error {
@@ -109,19 +108,22 @@ fn paint_status_body(
 /// Keep status text above the fill so contrast does not change with progress.
 /// No numeric value is reported until the total amount of work is known.
 pub(crate) fn progress(ui: &mut egui::Ui, label: &str, fraction: Option<f32>, width: f32) {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::hover());
-    let text =
-        ui.painter()
-            .layout_no_wrap(label.into(), FontId::proportional(13.0), roles().legend);
+    let width = width.max(1.0);
+    let job = egui::text::LayoutJob::simple(
+        label.into(),
+        FontId::proportional(13.0),
+        roles().legend,
+        width,
+    );
+    let text = ui.painter().layout_job(job);
+    let rail_height = 10.0;
+    let height = (text.size().y + 6.0 + rail_height).max(30.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
-        .galley(
-            Pos2::new(rect.center().x - text.size().x / 2.0, rect.top()),
-            text,
-            roles().legend,
-        );
+        .galley(rect.left_top(), text, roles().legend);
     let rail = Rect::from_min_max(
-        rect.left_bottom() - Vec2::new(0.0, 10.0),
+        rect.left_bottom() - Vec2::new(0.0, rail_height),
         rect.right_bottom(),
     );
     well(ui, rail);

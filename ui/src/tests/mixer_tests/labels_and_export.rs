@@ -345,7 +345,9 @@ fn mixer_pan_reaches_full_pan_at_the_painted_end_ticks() {
             egui::Shape::LineSegment {
                 points: [top, bottom],
                 stroke,
-            } if stroke.color == theme::HARDWARE_LEGEND.gamma_multiply(0.60)
+            } if stroke.color
+                == theme::HARDWARE_LEGEND
+                    .gamma_multiply(crate::hardware::fader::PAN_MAJOR_TICK_ALPHA)
                 && top.x == bottom.x
                 && pan.x_range().contains(top.x)
                 && (top.y - pan.center().y - 6.0).abs() < 0.1
@@ -510,7 +512,7 @@ fn every_fader_label_has_a_bright_tick_at_its_own_gain() {
     app.boards.module = BottomModule::Mixer;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let bright = theme::HARDWARE_LEGEND.gamma_multiply(0.60);
+    let bright = theme::HARDWARE_LEGEND.gamma_multiply(crate::mixer::FADER_MAJOR_TICK_ALPHA);
     for label in ["+12", "0", "\u{2212}12", "\u{2212}24", "\u{2212}inf"] {
         let text = text_rect(&output, label);
         let nearest = output
@@ -558,16 +560,21 @@ fn mixer_keys_follow_the_lit_color_rule() {
             .iter()
             .filter_map(|shape| match &shape.shape {
                 egui::Shape::Rect(filled)
-                    if (filled.rect.center() - rect.center()).length() <= 2.0
-                        && (filled.rect.width() - rect.width()).abs() <= 2.0
-                        && (filled.rect.height() - rect.height()).abs() <= 2.0 =>
+                    if rect.expand(2.0).contains(filled.rect.center())
+                        && filled.rect.width() <= rect.width() + 2.0
+                        && filled.rect.height() <= rect.height() + 2.0 =>
                 {
                     classify_key_hue(filled.fill)
+                }
+                egui::Shape::Circle(circle)
+                    if rect.expand(2.0).contains(circle.center) && circle.radius <= 4.0 =>
+                {
+                    classify_key_hue(circle.fill)
                 }
                 _ => None,
             })
             .next()
-            .unwrap_or_else(|| panic!("Missing backlit face hue on {name}"))
+            .unwrap_or_else(|| panic!("Missing lit indicator hue on {name}"))
     }
 
     let (ctx, mut app) = fixture();

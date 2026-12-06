@@ -130,6 +130,62 @@ fn loading_status_keeps_text_above_visible_rail() {
 }
 
 #[test]
+fn long_progress_label_wraps_left_aligned_without_clipping() {
+    let label = "Rendering tracks and effects until playback is ready…";
+    for width in [220.0, 320.0] {
+        let ctx = egui::Context::default();
+        let output = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                apply_palette(ui, Palette::Utility);
+                progress(ui, label, None, width);
+            });
+        });
+        let (text, clip) = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == label => {
+                    Some((text, shape.clip_rect))
+                }
+                _ => None,
+            })
+            .expect("progress label must be painted");
+        let rail = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect)
+                    if rect.fill == roles().ink && rect.rect.height() == 10.0 =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .expect("progress rail must be painted");
+        assert!(
+            text.pos.x >= clip.left() - 0.5,
+            "left edge clipped at width {width}: pos.x={} clip.left={}",
+            text.pos.x,
+            clip.left()
+        );
+        assert!(
+            text.pos.x + text.galley.size().x <= clip.right() + 0.5,
+            "right edge clipped at width {width}: right={} clip.right={}",
+            text.pos.x + text.galley.size().x,
+            clip.right()
+        );
+        assert!(
+            (text.pos.x - rail.left()).abs() <= 0.5,
+            "progress text must align with the rail at width {width}"
+        );
+        assert!(
+            text.pos.y + text.galley.size().y <= rail.top(),
+            "wrapped progress text must stay above the rail at width {width}"
+        );
+    }
+}
+
+#[test]
 fn spinner_paints_rotating_arc_and_requests_repaint() {
     let ctx = egui::Context::default();
     let output = ctx.run(egui::RawInput::default(), |ctx| {

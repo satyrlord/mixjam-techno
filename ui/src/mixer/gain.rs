@@ -206,6 +206,12 @@ pub(super) fn gain_value(
     let hardware = theme::hardware();
     if !hardware {
         ui.painter().rect_filled(rect, 3.0, roles().strip_face);
+        ui.painter().rect_stroke(
+            rect,
+            3.0,
+            Stroke::new(1.0 * scale, roles().strip_edge.gamma_multiply(0.45)),
+            egui::StrokeKind::Inside,
+        );
     }
     let before = *gain;
     let layout = if hardware {
@@ -476,7 +482,7 @@ fn paint_gain_slot(ui: &egui::Ui, rect: Rect, scale: f32) {
     ui.painter().rect_stroke(
         slot.expand(1.0 * scale),
         4.0,
-        Stroke::new(1.0 * scale, roles().strip_edge),
+        Stroke::new(1.0 * scale, roles().strip_edge.gamma_multiply(0.45)),
         egui::StrokeKind::Outside,
     );
 }

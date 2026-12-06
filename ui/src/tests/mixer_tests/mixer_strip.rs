@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn mixer_output_switches_show_a_bar_only_when_enabled() {
+    each_theme(|theme| {
+        let (ctx, mut app) = fixture();
+        ctx.enable_accesskit();
+        app.boards.module = BottomModule::Mixer;
+
+        for on in [true, false] {
+            for switch in [TrackSwitch::Left, TrackSwitch::Right] {
+                app.session
+                    .edit(EditCommand::SetSwitch {
+                        track: 0,
+                        switch,
+                        on,
+                    })
+                    .unwrap();
+            }
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            for label in ["Track 1 left output", "Track 1 right output"] {
+                let key = screen(&output).node(label).rect();
+                let bar = output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, egui::Shape::Rect(bar)
+                        if key.contains_rect(bar.rect)
+                            && (bar.rect.center().x - key.center().x).abs() <= 1.0
+                            && bar.rect.center().y < key.center().y
+                            && (8.0..=14.0).contains(&bar.rect.width())
+                            && (1.0..=3.0).contains(&bar.rect.height()))
+                });
+                assert_eq!(bar, on, "{theme:?} {label}: indicator presence");
+            }
+        }
+    });
+}
+
+#[test]
 fn mixer_master_stays_visible_while_scrolling_all_tracks_at_supported_sizes() {
     for size in [
         Vec2::new(960.0, 720.0),
@@ -133,9 +168,16 @@ fn arrangement_and_mixer_switches_mirror_states_edits_and_history() {
                     painted.label() == switch.letter() && rect.contains(painted.rect().min)
                 })
                 .unwrap_or_else(|| panic!("Missing painted state for {label}"));
+            let routing = matches!(switch, TrackSwitch::Left | TrackSwitch::Right);
             assert_eq!(
                 painted.format().color,
-                if enabled {
+                if routing {
+                    if enabled {
+                        theme::HARDWARE_LEGEND
+                    } else {
+                        theme::HARDWARE_LEGEND_DIM
+                    }
+                } else if enabled {
                     theme::HARDWARE_KEY_INK
                 } else {
                     theme::HARDWARE_LEGEND

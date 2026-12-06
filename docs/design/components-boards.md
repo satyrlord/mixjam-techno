@@ -21,8 +21,9 @@ rows of buttons sit at the foot of a track strip:
   where EQ and Solo light lime and Mute lights amber. Elsewhere, the 26 by
   24-point EQ button fills amber while track EQ, drive, compressor, ducker, or
   filter is on or width or bass mono differs from default.
-- The lower row: polarity invert (amber when inverted), L, and R (lime when
-  enabled in Studio).
+- The lower row: polarity invert (amber when inverted), L, and R (quiet lime
+  indicator bar on a resting key when enabled in Studio, quiet accent bar and
+  neutral letter elsewhere).
 
 The status line under pan tells why a track is silent. The order is Muted, then
 No output (both L and R off), then Solo elsewhere.
@@ -76,9 +77,10 @@ bars keep all controls reachable when the user makes the window smaller.
 
 Four 16-point send knobs sit below the gain rail of each track, with send bus
 numbers printed below them in Studio (bright when non-zero, dim at zero). After
-the tracks, four return strips hold the FX bus return levels, input switches
-(lime when on), limiter switches (lime when on), and Edit buttons. Edit opens
-the selected bus on the FX returns board.
+the tracks, four return strips hold the FX bus return levels, quiet input and
+limiter switches (small lit indicator dot when on, hollow dot and struck label
+when off), and Edit buttons. Edit opens the selected bus on the FX returns
+board.
 
 While an automation lane sets a send or a pan, a thin ring marks its knob or
 slider. The lane pan knob uses the same mark.
@@ -130,18 +132,22 @@ Paint one texel per physical pixel with aligned bounds. Tile the materials.
 Do not change the size of a texture at runtime.
 
 In Aero and Vintage, native mixer buttons use Mixer Face at rest and the shared
-Raised on hover. Keyboard focus changes their one-point border to Mixer Amber.
+Raised on hover. Compact Unity and Center buttons use a darker shade of the
+strip surface. Keyboard focus changes their one-point border to Mixer Amber.
 It also adds a two-point Mixer Ink ring, because amber alone is not legible on
 ivory. The gain rail, pan rail, and value field show the same ink ring or a
-cream edge. Each 28 by 24-point Mixer M/S/L/R button pairs its letter with a
-12 by 2-point indicator bar using Accent when on and Muted when off. In Studio,
-backlit frosted keys obey the lit color rule: lime for active EQ, S, L, R,
-Input, and Limiter; amber for active M, polarity, and Master bypass; coral only
-for record and errors. Arrangement lane headers keep small square M and S
-switches that fill Coral and Accent when on, plus a small pan knob. Both expose
-the same checked state and an on/off tooltip for the track. Lane controls show
-keyboard focus. A lane edit requests a repaint, so that the mixer refreshes
-even if the pointer stops. Pan stays independent of L/R.
+cream edge. Each 28 by 24-point Mixer M/S/L/R button gains a 12 by 2-point
+indicator bar when on. M lights amber, S lights Accent, and L and R use a
+muted accent bar with a neutral letter. In Studio, active EQ and S light the
+full key in lime. M, polarity, and Master bypass light the full key in amber.
+Studio uses quiet lime bars or inlaid dots on resting keys for default-on L,
+R, Input, and Limiter. Coral is reserved for record and errors. Arrangement
+lane headers keep
+small square M and S switches that fill Coral and Accent when on, plus a small
+pan knob. Both expose the same checked state and an on/off tooltip for the
+track. Lane controls show keyboard focus. A lane edit requests a repaint, so
+that the mixer refreshes even if the pointer stops. Pan stays independent of
+L/R.
 
 The empty Mixer shows one instruction that tells how to add a sound to the
 arrangement. The frontend sends edits to the application layer. Visual

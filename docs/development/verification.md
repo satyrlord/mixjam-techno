@@ -109,7 +109,8 @@ The capture cases include these views:
 - `automation-menu` opens the Automation lane menu over the song with fades and
   automation. Track 9 of that song plays a Step synth sequence with its saved
   pattern. The clip shows the notes.
-- `command-list` opens the command list over the default song.
+- `command-list` opens the command list over the default song after startup
+  loading finishes.
 - `fx-board` shows the four FX Returns cards. `fx-deep-edit`,
   `fx-deep-edit-delay`, and `fx-deep-edit-reverb` open the editors for Drive,
   Delay, and Reverb.

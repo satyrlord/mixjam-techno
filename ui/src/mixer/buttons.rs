@@ -134,7 +134,7 @@ fn send_knob_face(
             if response.has_focus() {
                 roles().strip_lit
             } else {
-                roles().strip_slot
+                roles().strip_edge.gamma_multiply(0.75)
             },
         ),
     );
@@ -147,13 +147,18 @@ fn send_knob_face(
             .collect();
         ui.painter().add(egui::Shape::line(
             arc,
-            Stroke::new(2.0 * scale, roles().strip_lit),
+            Stroke::new(1.75 * scale, roles().strip_lit),
         ));
     }
     let pointer = Vec2::angled((-225.0 + 270.0 * value).to_radians());
+    let pointer_color = if value > 0.0 {
+        roles().legend
+    } else {
+        roles().muted.gamma_multiply(0.65)
+    };
     ui.painter().line_segment(
         [center, center + pointer * (radius - 3.0 * scale)],
-        Stroke::new(1.5 * scale, roles().legend),
+        Stroke::new(1.5 * scale, pointer_color),
     );
     if automated {
         ui.painter().circle_stroke(
@@ -197,16 +202,70 @@ pub(crate) fn bus_switches(
         let response = if look.quiet() {
             lamp_face(ui, rect, &key, short, *on)
         } else {
-            button(
-                ui,
-                rect,
-                label,
-                &key,
-                scale,
-                (*on).then_some((roles().strip_lit, hardware::key::Lit::Lime)),
-            )
+            strip_bus_switch(ui, rect, label, &key, scale, *on)
         };
         toggle(response, &key, on, hint);
+    }
+}
+
+/// A return-strip Input or Limiter switch: rests on a quiet key face with an
+/// inlaid status dot when on (its default state), and dims/strikes its label
+/// when off so an inactive bus stands out without neon slabs across every bus.
+fn strip_bus_switch(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    label: &str,
+    key: &str,
+    scale: f32,
+    on: bool,
+) -> Response {
+    let response = face_lit(ui, rect, key, scale, None, None);
+    let offset = hardware_pressed_offset(&response);
+    let lamp = Pos2::new(rect.left() + 12.0 * scale, rect.center().y) + offset;
+    let label_pos = Pos2::new(rect.left() + 21.0 * scale, rect.center().y) + offset;
+    let radius = 2.2 * scale;
+    let ink = if theme::hardware() {
+        paint_quiet_hardware_dot(ui.painter(), lamp, radius, on);
+        if on {
+            theme::HARDWARE_LEGEND
+        } else {
+            theme::HARDWARE_LEGEND_DIM
+        }
+    } else if on {
+        ui.painter().circle_filled(lamp, radius, roles().lamp_on);
+        roles().legend
+    } else {
+        let dim = roles().muted.gamma_multiply(0.75);
+        ui.painter()
+            .circle_stroke(lamp, radius, Stroke::new(1.0 * scale, dim));
+        dim
+    };
+    let font = if theme::hardware() {
+        FontId::new(10.0 * scale, theme::print_family())
+    } else {
+        FontId::proportional(10.0 * scale)
+    };
+    let bounds = ui
+        .painter()
+        .text(label_pos, Align2::LEFT_CENTER, label, font, ink);
+    if !on {
+        ui.painter().hline(
+            (bounds.left() - 1.0 * scale)..=(bounds.right() + 1.0 * scale),
+            bounds.center().y,
+            Stroke::new(1.0 * scale, ink.gamma_multiply(0.75)),
+        );
+    }
+    response
+}
+
+/// An inlaid Studio hardware LED dot without a wide radial halo, keeping
+/// default-on utility switches calm while preserving the lime lit-color rule.
+fn paint_quiet_hardware_dot(painter: &egui::Painter, center: Pos2, radius: f32, on: bool) {
+    painter.circle_filled(center, radius + 0.8, Color32::from_rgb(8, 9, 10));
+    if on {
+        painter.circle_filled(center, radius, theme::HARDWARE_LIT.gamma_multiply(0.88));
+    } else {
+        painter.circle_filled(center, radius, Color32::from_rgb(38, 41, 44));
     }
 }
 
@@ -355,11 +414,6 @@ pub(super) fn bypass_button(ui: &mut egui::Ui, rect: Rect, scale: f32, bypass: &
             hardware_ink(*bypass, ui.is_enabled()),
         );
     } else {
-        let (lamp, label) = if *bypass {
-            (roles().ink, roles().ink)
-        } else {
-            (roles().muted, roles().legend)
-        };
         paint_lamp_and_label(
             ui,
             rect,
@@ -368,8 +422,8 @@ pub(super) fn bypass_button(ui: &mut egui::Ui, rect: Rect, scale: f32, bypass: &
                 offset,
                 text: "Bypass",
                 size: 10.0 * scale,
-                lamp,
-                ink: label,
+                lamp: bypass.then_some(roles().ink),
+                ink: if *bypass { roles().ink } else { roles().legend },
             },
         );
     }
@@ -385,67 +439,114 @@ pub(super) fn bypass_button(ui: &mut egui::Ui, rect: Rect, scale: f32, bypass: &
 
 /// "Reset {name} gain to unity". Returns whether it was pressed.
 pub(super) fn unity_button(ui: &mut egui::Ui, rect: Rect, scale: f32, name: &str) -> bool {
-    let label = if theme::hardware() { "U" } else { "Unity" };
-    button(
-        ui,
-        rect,
-        label,
-        &format!("Reset {name} gain to unity"),
-        scale,
-        None,
-    )
-    .hover_hint("Set gain to 0.0 dB (unity). Polarity stays unchanged.")
-    .clicked()
+    let key = format!("Reset {name} gain to unity");
+    let response = if theme::hardware() {
+        button(ui, rect, "U", &key, scale, None)
+    } else {
+        utility_button(ui, rect, "Unity", &key, scale)
+    };
+    response
+        .hover_hint("Set gain to 0.0 dB (unity). Polarity stays unchanged.")
+        .clicked()
 }
 
 /// "Center {name} pan". Returns whether it was pressed.
 pub(super) fn center_button(ui: &mut egui::Ui, rect: Rect, scale: f32, name: &str) -> bool {
-    let label = if theme::hardware() { "C" } else { "Center" };
-    button(ui, rect, label, &format!("Center {name} pan"), scale, None)
+    let key = format!("Center {name} pan");
+    let response = if theme::hardware() {
+        button(ui, rect, "C", &key, scale, None)
+    } else {
+        utility_button(ui, rect, "Center", &key, scale)
+    };
+    response
         .hover_hint("Reset pan to center. Output routing stays unchanged.")
         .clicked()
 }
 
-fn style_pan_visuals(
-    ui: &mut egui::Ui,
-    scale: f32,
-    slot: Color32,
-    ring: Color32,
-    active_ring: Color32,
-) {
-    if theme::hardware() {
-        hardware::fader::hide_slider_visuals(ui);
-        return;
-    }
-    let widgets = &mut ui.visuals_mut().widgets;
-    widgets.inactive.bg_fill = slot;
-    widgets.inactive.fg_stroke = Stroke::new(1.5 * scale, ring);
-    for state in [&mut widgets.hovered, &mut widgets.active] {
-        state.bg_fill = roles().cap;
-        state.fg_stroke = Stroke::new(1.5 * scale, active_ring);
-    }
+/// A quiet tonal utility pill (`Unity`, `Center`) on Aero and Vintage strips:
+/// recesses gently into the strip surface instead of punching a dark block.
+fn utility_button(ui: &mut egui::Ui, rect: Rect, label: &str, name: &str, scale: f32) -> Response {
+    let response = ui.interact(rect, ui.id().with(name), Sense::click());
+    let shade = if response.hovered() { 0.24 } else { 0.14 };
+    let fill = roles().strip.lerp_to_gamma(roles().strip_slot, shade);
+    let edge = if response.has_focus() {
+        roles().strip_lit
+    } else {
+        roles().strip_edge.gamma_multiply(0.8)
+    };
+    ui.painter().rect_filled(rect, 2.0, fill);
+    ui.painter().rect_stroke(
+        rect,
+        2.0,
+        Stroke::new(1.0 * scale, edge),
+        egui::StrokeKind::Inside,
+    );
+    focus_ring(ui, &response, rect, scale);
+    text(ui, rect.center(), label, 9.5 * scale, roles().strip_text);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), name)
+    });
+    response
 }
 
-fn paint_hardware_pan_slider(ui: &egui::Ui, response: &Response, scale: f32, pan: f32) {
+fn paint_pan_slider(ui: &egui::Ui, response: &Response, scale: f32, pan: f32) {
     let inset = controls::horizontal_slider_inset(ui, response.rect.height());
     let left = response.rect.left() + inset;
     let right = response.rect.right() - inset;
     let fraction = ((pan + 1.0) / 2.0).clamp(0.0, 1.0);
     let cap = Pos2::new(egui::lerp(left..=right, fraction), response.rect.center().y);
-    hardware::fader::horizontal_slot(ui.painter(), left, right, cap.y, scale);
-    hardware::fader::pan_ticks(ui.painter(), left, right, cap.y + 6.0 * scale, scale);
-    hardware::fader::paint_slider_cap(ui.painter(), cap, scale, response.enabled());
-    hardware::fader::paint_slider_focus(
-        ui.painter(),
-        cap,
-        scale,
-        false,
-        response.enabled() && response.hovered(),
+    if theme::hardware() {
+        hardware::fader::horizontal_slot(ui.painter(), left, right, cap.y, scale);
+        hardware::fader::pan_ticks(ui.painter(), left, right, cap.y + 6.0 * scale, scale);
+        hardware::fader::paint_slider_cap(ui.painter(), cap, scale, response.enabled());
+        hardware::fader::paint_slider_focus(
+            ui.painter(),
+            cap,
+            scale,
+            false,
+            response.enabled() && response.hovered(),
+        );
+        return;
+    }
+    let painter = ui.painter();
+    let slot = Rect::from_min_max(
+        Pos2::new(left - 3.0 * scale, cap.y - 2.0 * scale),
+        Pos2::new(right + 3.0 * scale, cap.y + 2.0 * scale),
+    );
+    painter.rect_filled(slot, 2.0 * scale, roles().strip_slot);
+    let mid_x = (left + right) * 0.5;
+    painter.vline(
+        mid_x,
+        (cap.y - 4.0 * scale)..=(cap.y + 4.0 * scale),
+        Stroke::new(1.0 * scale, strip_muted().gamma_multiply(0.60)),
+    );
+    let cap_rect = Rect::from_center_size(cap, Vec2::new(8.0, 13.0) * scale);
+    painter.rect_filled(
+        cap_rect.translate(Vec2::new(0.0, 1.0 * scale)),
+        2.0 * scale,
+        Color32::from_black_alpha(64),
+    );
+    let cap_fill = if response.hovered() || response.dragged() {
+        roles().cap.lerp_to_gamma(Color32::WHITE, 0.14)
+    } else {
+        roles().cap
+    };
+    painter.rect_filled(cap_rect, 2.0 * scale, cap_fill);
+    painter.rect_stroke(
+        cap_rect,
+        2.0 * scale,
+        Stroke::new(0.8 * scale, roles().strip_slot.gamma_multiply(0.8)),
+        egui::StrokeKind::Inside,
+    );
+    painter.vline(
+        cap.x,
+        (cap_rect.top() + 2.5 * scale)..=(cap_rect.bottom() - 2.5 * scale),
+        Stroke::new(1.2 * scale, roles().ink),
     );
 }
 
-/// A track's pan in `rect`: "{name} pan". The rail is a dark slot and the idle
-/// handle keeps a cap-coloured edge on it. Returns whether it changed.
+/// A track's pan in `rect`: "{name} pan". The rail is a slim dark slot with a
+/// clean solid cap handle. Returns whether it changed.
 pub(in super::super) fn pan_slider(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -455,17 +556,14 @@ pub(in super::super) fn pan_slider(
     automated: bool,
 ) -> bool {
     let roles = roles();
-    let (slot, ring, active_ring) = (roles.strip_slot, roles.cap, roles.strip_slot);
     let mut changed = false;
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.spacing_mut().slider_width = rect.width();
         ui.spacing_mut().interact_size.y = 16.0 * scale;
-        style_pan_visuals(ui, scale, slot, ring, active_ring);
+        hardware::fader::hide_slider_visuals(ui);
         let response = pan_control(ui, name, pan, automated);
         changed = response.changed();
-        if theme::hardware() {
-            paint_hardware_pan_slider(ui, &response, scale, *pan);
-        }
+        paint_pan_slider(ui, &response, scale, *pan);
         // The send knob's ring, so an automated pan reads the same way.
         if automated {
             ui.painter().rect_stroke(
@@ -684,6 +782,11 @@ fn face_lit(
     } else {
         roles().strip_face
     });
+    let resting_edge = if flat_lit.is_some() {
+        roles().strip_slot.gamma_multiply(0.70)
+    } else {
+        roles().strip_edge.gamma_multiply(0.45)
+    };
     ui.painter().rect_filled(rect, 2.0, fill);
     ui.painter().rect_stroke(
         rect,
@@ -693,7 +796,7 @@ fn face_lit(
             if response.has_focus() {
                 roles().strip_lit
             } else {
-                roles().strip_slot
+                resting_edge
             },
         ),
         egui::StrokeKind::Inside,
@@ -749,36 +852,51 @@ struct LampLabel<'a> {
     offset: Vec2,
     text: &'a str,
     size: f32,
-    lamp: Color32,
+    lamp: Option<Color32>,
     ink: Color32,
 }
 
 /// Paint a strip key's top lamp bar and centered label below it.
 fn paint_lamp_and_label(ui: &egui::Ui, rect: Rect, spec: LampLabel<'_>) {
-    ui.painter().rect_filled(
-        Rect::from_center_size(
-            rect.center_top() + Vec2::new(0.0, 5.0) * spec.scale + spec.offset,
-            Vec2::new(12.0, 2.0) * spec.scale,
-        ),
-        1.0,
-        spec.lamp,
-    );
-    let center = rect.center() + Vec2::new(0.0, 3.0) * spec.scale + spec.offset;
-    if theme::hardware() {
-        hardware::key::label(
-            ui,
-            Rect::from_center_size(center, rect.size()),
-            spec.text,
-            spec.size,
-            spec.ink,
+    if let Some(lamp) = spec.lamp {
+        ui.painter().rect_filled(
+            Rect::from_center_size(
+                rect.center_top() + Vec2::new(0.0, 5.0) * spec.scale + spec.offset,
+                Vec2::new(12.0, 2.0) * spec.scale,
+            ),
+            1.0,
+            lamp,
         );
-    } else {
-        text(ui, center, spec.text, spec.size, spec.ink);
     }
+    let center = rect.center() + Vec2::new(0.0, 3.0) * spec.scale + spec.offset;
+    text(ui, center, spec.text, spec.size, spec.ink);
 }
 
-/// A strip's switch face: a frosted backlit key in Studio hardware (amber for
-/// Mute, lime for Solo/Left/Right), or a lamp bar over the letter elsewhere.
+/// Indicator bar and letter ink for a non-hardware strip switch.
+fn flat_switch_colors(
+    switch: TrackSwitch,
+    enabled: bool,
+    routing: bool,
+) -> (Option<Color32>, Color32) {
+    if !enabled {
+        return (None, roles().muted);
+    }
+    if routing {
+        let lamp = roles().accent.lerp_to_gamma(roles().strip_face, 0.35);
+        return (Some(lamp), roles().legend);
+    }
+    let color = if switch == TrackSwitch::Mute {
+        roles().lamp_warn
+    } else {
+        roles().accent
+    };
+    (Some(color), color)
+}
+
+/// A strip's switch face. Mute and Solo are exception switches: full backlit
+/// keys in Studio hardware (amber/lime) and vivid lamp+letter elsewhere.
+/// L and R are default-on stereo routing switches: quiet indicator bar on a
+/// resting dark key so active Mute/Solo/EQ stand out immediately.
 fn strip_switch(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -787,31 +905,19 @@ fn strip_switch(
     switch: TrackSwitch,
     enabled: bool,
 ) -> Response {
-    let lit = if enabled {
-        Some(match switch {
-            TrackSwitch::Mute => hardware::key::Lit::Amber,
-            TrackSwitch::Solo | TrackSwitch::Left | TrackSwitch::Right => hardware::key::Lit::Lime,
-        })
+    let routing = matches!(switch, TrackSwitch::Left | TrackSwitch::Right);
+    let lit = (enabled && !routing).then_some(if switch == TrackSwitch::Mute {
+        hardware::key::Lit::Amber
     } else {
-        None
-    };
+        hardware::key::Lit::Lime
+    });
     let response = face_lit(ui, rect, label, scale, None, lit);
     let offset = hardware_pressed_offset(&response);
     if theme::hardware() {
-        hardware::key::label(
-            ui,
-            rect.translate(offset),
-            switch.letter(),
-            10.5 * scale,
-            hardware_ink(enabled, ui.is_enabled()),
-        );
+        paint_hardware_strip_switch(ui, rect, scale, offset, switch, enabled, routing);
         return response;
     }
-    let ink = if enabled {
-        roles().accent
-    } else {
-        roles().muted
-    };
+    let (lamp, ink) = flat_switch_colors(switch, enabled, routing);
     paint_lamp_and_label(
         ui,
         rect,
@@ -820,11 +926,52 @@ fn strip_switch(
             offset,
             text: switch.letter(),
             size: 11.0 * scale,
-            lamp: ink,
+            lamp,
             ink,
         },
     );
     response
+}
+
+fn paint_hardware_strip_switch(
+    ui: &egui::Ui,
+    rect: Rect,
+    scale: f32,
+    offset: Vec2,
+    switch: TrackSwitch,
+    enabled: bool,
+    routing: bool,
+) {
+    if !routing {
+        hardware::key::label(
+            ui,
+            rect.translate(offset),
+            switch.letter(),
+            10.5 * scale,
+            hardware_ink(enabled, ui.is_enabled()),
+        );
+        return;
+    }
+    let ink = if enabled {
+        ui.painter().rect_filled(
+            Rect::from_center_size(
+                rect.center_top() + Vec2::new(0.0, 3.5) * scale + offset,
+                Vec2::new(10.0, 1.8) * scale,
+            ),
+            0.9 * scale,
+            theme::HARDWARE_LIT.gamma_multiply(0.84),
+        );
+        theme::HARDWARE_LEGEND
+    } else {
+        theme::HARDWARE_LEGEND_DIM
+    };
+    hardware::key::label(
+        ui,
+        rect.translate(Vec2::new(0.0, 2.0) * scale + offset),
+        switch.letter(),
+        9.5 * scale,
+        ink,
+    );
 }
 
 /// `text` with a line through it, for a switch that is off.

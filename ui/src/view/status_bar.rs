@@ -488,117 +488,35 @@ impl MixJamApp {
         logged: bool,
         short_idle: bool,
     ) {
-        let StatusLine {
-            text: status,
-            error,
-            age,
-            settled,
-            now,
-        } = line;
-        let showing = error && age.is_some_and(|age| age < STATUS_ERROR_FADE);
+        let showing = line.error && line.age.is_some_and(|age| age < STATUS_ERROR_FADE);
         let unread = self.status_log.unread_errors(showing);
-        let alone = status.is_empty();
-        let mark = logged.then(|| {
-            // Beside the status it shares the status's Tab stop; alone it is
-            // the Tab stop.
-            let sense = if alone { Sense::click() } else { Sense::CLICK };
-            let (rect, mark) = ui.allocate_exact_size(Vec2::new(STATUS_MARK_WIDTH, 24.0), sense);
-            let name = match unread {
-                0 => "Recent messages".to_owned(),
-                1 => "Recent messages, 1 unread error".to_owned(),
-                count => format!("Recent messages, {count} unread errors"),
-            };
-            mark.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
-            (rect, mark)
-        });
-        // An old error keeps its Coral in a dot before it, unless the mark's
-        // count already shows it.
-        let faded = error && age.is_some_and(|age| age >= STATUS_ERROR_FADE);
-        if faded && unread == 0 {
-            let (dot, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
-            ui.painter().circle_filled(dot.center(), 3.0, roles().coral);
-        }
-        let color = if error && !faded {
-            roles().coral
-        } else {
-            roles().muted
-        };
-        let line = (!alone).then(|| {
-            let text = if short_idle {
-                IDLE_SHORT
-            } else {
-                status.as_str()
-            };
-            // The faded-error dot and notices can change the preceding widget
-            // count. Keep the status's focus ID.
-            let line = ui
-                .scope_builder(egui::UiBuilder::new().id("status-bar-message"), |ui| {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(text).size(STATUS_TEXT).color(color))
-                            .truncate()
-                            .sense(Sense::click()),
-                    )
-                })
-                .inner;
-            let spoken = if error {
-                format!("Error: {status}")
-            } else {
-                status.clone()
-            };
-            ui.ctx().accesskit_node_builder(line.id, |node| {
-                node.set_role(egui::accesskit::Role::Button);
-                node.set_label("Status");
-                node.set_value(spoken);
-                node.set_live(egui::accesskit::Live::Polite);
-                match unread {
-                    0 => {}
-                    1 => node.set_description("1 unread error"),
-                    count => node.set_description(format!("{count} unread errors")),
-                }
-            });
-            line
-        });
-        let response = match (line, &mark) {
-            (Some(line), Some((_, mark))) => line | mark.clone(),
-            (Some(line), None) => line,
-            (None, Some((_, mark))) => mark.clone(),
-            (None, None) => unreachable!("the status or the log has text"),
-        }
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
         let popup_id = ui.make_persistent_id("status-history-popup");
-        let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-        if let Some((rect, _)) = mark {
-            // Unread errors take the clock's place until the popup has shown
-            // them.
-            if unread > 0 {
-                paint_count(ui, rect.center(), unread);
-            } else {
-                let lit = response.hovered() || response.has_focus() || open;
-                let ink = if lit { roles().text } else { roles().muted };
-                paint_clock(ui.painter(), rect.center(), ink);
-            }
-        }
-        focus_outline(ui, &response, roles().accent);
-        // A click shows the message whole, with the ones before it.
-        let response = response.hover_hint(if alone {
-            "Click for recent messages.".to_owned()
-        } else {
-            format!("{status}\n\nClick for recent messages.")
-        });
-        let shown = (!settled).then_some(age).flatten().is_some();
-        let current = (!alone).then_some((status.as_str(), error));
-        let popup = egui::Popup::from_toggle_button_response(&response)
+        let response = status_history_trigger(ui, &line, popup_id, logged, unread, short_idle);
+        self.show_status_history(ui, &response, popup_id, &line);
+    }
+
+    fn show_status_history(
+        &mut self,
+        ui: &mut egui::Ui,
+        response: &egui::Response,
+        popup_id: egui::Id,
+        line: &StatusLine,
+    ) {
+        let shown = !line.settled && line.age.is_some();
+        let current = (!line.text.is_empty()).then_some((line.text.as_str(), line.error));
+        let popup_width = 440.0_f32.min((ui.ctx().content_rect().width() - 24.0).max(200.0));
+        let popup = egui::Popup::from_toggle_button_response(response)
             .id(popup_id)
             .align(egui::RectAlign::TOP_START)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .width(440.0)
+            .width(popup_width)
             .show(|ui| {
                 let recent = egui::ScrollArea::vertical()
                     .id_salt("status-history")
                     .max_height(ui.ctx().content_rect().height() * 0.65)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                        self.status_log.show_recent(ui, current, shown, now)
+                        self.status_log.show_recent(ui, current, shown, line.now)
                     });
                 name_scroll_area(ui, "status-history", "Recent messages");
                 recent.inner
@@ -645,6 +563,128 @@ impl MixJamApp {
         );
         version_link(ui, version).hover_hint("Open MixJam Techno on GitHub");
     }
+}
+
+fn status_history_trigger(
+    ui: &mut egui::Ui,
+    line: &StatusLine,
+    popup_id: egui::Id,
+    logged: bool,
+    unread: usize,
+    short_idle: bool,
+) -> egui::Response {
+    let alone = line.text.is_empty();
+    let mark = logged.then(|| status_history_mark(ui, alone, unread));
+    let message = status_message(ui, line, short_idle, unread);
+    let response = match (message, &mark) {
+        (Some(message), Some((_, mark))) => message | mark.clone(),
+        (Some(message), None) => message,
+        (None, Some((_, mark))) => mark.clone(),
+        (None, None) => unreachable!("the status or the log has text"),
+    }
+    .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if let Some((rect, _)) = mark {
+        paint_history_mark(ui, rect.center(), unread, &response, popup_id);
+    }
+    focus_outline(ui, &response, roles().accent);
+    response.hover_hint(if alone {
+        "Click for recent messages.".to_owned()
+    } else {
+        format!("{}\n\nClick for recent messages.", line.text)
+    })
+}
+
+fn status_history_mark(ui: &mut egui::Ui, alone: bool, unread: usize) -> (Rect, egui::Response) {
+    // The mark shares the status's Tab stop when the status is visible.
+    let sense = if alone { Sense::click() } else { Sense::CLICK };
+    let (rect, mark) = ui.allocate_exact_size(Vec2::new(STATUS_MARK_WIDTH, 24.0), sense);
+    let name = match unread {
+        0 => "Recent messages".to_owned(),
+        1 => "Recent messages, 1 unread error".to_owned(),
+        count => format!("Recent messages, {count} unread errors"),
+    };
+    mark.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+    (rect, mark)
+}
+
+fn paint_history_mark(
+    ui: &egui::Ui,
+    center: Pos2,
+    unread: usize,
+    response: &egui::Response,
+    popup_id: egui::Id,
+) {
+    // Unread errors take the clock's place until the user sees the popup.
+    if unread > 0 {
+        paint_count(ui, center, unread);
+    } else {
+        let lit = response.hovered()
+            || response.has_focus()
+            || egui::Popup::is_id_open(ui.ctx(), popup_id);
+        paint_clock(
+            ui.painter(),
+            center,
+            if lit { roles().text } else { roles().muted },
+        );
+    }
+}
+
+fn status_message_color(ui: &mut egui::Ui, line: &StatusLine, unread: usize) -> Color32 {
+    // An old error keeps a Coral dot unless the history mark counts it.
+    let faded = line.error && line.age.is_some_and(|age| age >= STATUS_ERROR_FADE);
+    if faded && unread == 0 {
+        let (dot, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
+        ui.painter().circle_filled(dot.center(), 3.0, roles().coral);
+    }
+    if line.error && !faded {
+        roles().coral
+    } else {
+        roles().muted
+    }
+}
+
+fn status_message(
+    ui: &mut egui::Ui,
+    line: &StatusLine,
+    short_idle: bool,
+    unread: usize,
+) -> Option<egui::Response> {
+    let color = status_message_color(ui, line, unread);
+    if line.text.is_empty() {
+        return None;
+    }
+    let text = if short_idle { IDLE_SHORT } else { &line.text };
+    // Keep the focus ID when the faded-error dot or notices appear.
+    let message = ui
+        .scope_builder(egui::UiBuilder::new().id("status-bar-message"), |ui| {
+            ui.add(
+                egui::Label::new(egui::RichText::new(text).size(STATUS_TEXT).color(color))
+                    .truncate()
+                    .sense(Sense::click()),
+            )
+        })
+        .inner;
+    name_status_message(ui, &message, line, unread);
+    Some(message)
+}
+
+fn name_status_message(ui: &egui::Ui, message: &egui::Response, line: &StatusLine, unread: usize) {
+    let spoken = if line.error {
+        format!("Error: {}", line.text)
+    } else {
+        line.text.clone()
+    };
+    ui.ctx().accesskit_node_builder(message.id, |node| {
+        node.set_role(egui::accesskit::Role::Button);
+        node.set_label("Status");
+        node.set_value(spoken);
+        node.set_live(egui::accesskit::Live::Polite);
+        match unread {
+            0 => {}
+            1 => node.set_description("1 unread error"),
+            count => node.set_description(format!("{count} unread errors")),
+        }
+    });
 }
 
 #[path = "status_bar/widgets.rs"]

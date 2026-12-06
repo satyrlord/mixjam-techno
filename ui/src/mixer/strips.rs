@@ -49,9 +49,7 @@ fn show_mixer(
                     .max_height(height + 14.0)
                     .show(ui, |ui| {
                         if occupied.is_empty() {
-                            ui.add_space(22.0);
-                            ui.label(heading("No tracks", 15.0));
-                            ui.label("Place a sound in the arrangement.");
+                            empty_bank_notice(ui, scale);
                         } else {
                             ui.horizontal_top(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0 * scale;
@@ -94,6 +92,19 @@ fn show_mixer(
         });
     });
     result
+}
+
+/// Padded empty-state notice inside the track bank when no track holds clips.
+fn empty_bank_notice(ui: &mut egui::Ui, scale: f32) {
+    ui.add_space(20.0 * scale);
+    ui.horizontal(|ui| {
+        ui.add_space(18.0 * scale);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0 * scale;
+            ui.label(heading("No tracks", 15.0));
+            ui.label(egui::RichText::new("Place a sound in the arrangement.").color(roles().muted));
+        });
+    });
 }
 
 /// The strips of the occupied tracks, in track order, at the strip scale
@@ -232,6 +243,18 @@ struct TrackControls<'a> {
     open_eq: &'a mut bool,
 }
 
+/// Alpha of major (labelled) fader scale ticks in Studio hardware.
+pub(in super::super) const FADER_MAJOR_TICK_ALPHA: f32 = 0.36;
+
+/// Urgency of a strip's status line: direct silence (Muted / No output),
+/// passive silence (Solo elsewhere), or neutral readout (pan / return level).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StatusTone {
+    Normal,
+    Passive,
+    Alert,
+}
+
 fn strip_header(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -264,7 +287,7 @@ fn strip_header(
         egui::Label::new(
             egui::RichText::new(summary)
                 .size(11.0 * scale)
-                .color(roles().strip_text),
+                .color(strip_muted()),
         )
         .truncate(),
     )
@@ -294,13 +317,18 @@ fn strip_header_display(
             63.0,
         )
     };
-    let display = open_strip_display(ui, rect, scale, title, title_x, title_size);
+    let title_color = if master {
+        theme::HARDWARE_LIT
+    } else {
+        theme::HARDWARE_LEGEND
+    };
+    let display = open_strip_display(ui, rect, scale, title, title_x, title_size, title_color);
     let value_rect = Rect::from_min_size(at(value_x, 8.5), Vec2::new(value_w, 17.0) * scale);
     let changed = gain_value(ui, value_rect, scale, name, gain);
     let summary_color = if master && summary == "Bypassed" {
         theme::HARDWARE_AMBER
     } else {
-        theme::HARDWARE_VALUE
+        theme::HARDWARE_LEGEND_DIM
     };
     paint_display_subtitle(ui, rect, [scale, 9.0], summary_color, summary, Some(detail));
     hardware::display::glass(ui, display, hardware::display::WELL_RADIUS * scale);
@@ -314,6 +342,7 @@ fn open_strip_display(
     title: &str,
     title_x: f32,
     title_size: f32,
+    title_color: Color32,
 ) -> Rect {
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
     let display = Rect::from_min_size(at(8.0, 8.0), Vec2::new(92.0, 36.0) * scale);
@@ -327,7 +356,7 @@ fn open_strip_display(
         Align2::LEFT_CENTER,
         title,
         FontId::new(title_size, theme::value_family()),
-        theme::HARDWARE_LIT,
+        title_color,
     );
     display
 }
@@ -341,8 +370,8 @@ fn paint_display_subtitle(
     hint: Option<&str>,
 ) {
     let subtitle_rect = Rect::from_min_size(
-        rect.min + Vec2::new(11.0, 26.0) * scale,
-        Vec2::new(88.0, 15.0) * scale,
+        rect.min + Vec2::new(12.0, 26.0) * scale,
+        Vec2::new(84.0, 15.0) * scale,
     );
     ui.scope_builder(
         egui::UiBuilder::new()
@@ -441,10 +470,12 @@ fn master_footer(
         state.metering,
         roles().strip_text,
     );
-    // In line with the Edit buttons of the return strips beside it.
+    // Bottom-aligned with the Edit buttons on return strips and the lower
+    // switch row on track strips.
+    let footer_y = foot - if theme::hardware() { 31.0 } else { 28.0 };
     *bypassed = bypass_button(
         ui,
-        Rect::from_min_size(at(14.0, foot - 40.0), Vec2::new(80.0, 24.0) * scale),
+        Rect::from_min_size(at(14.0, footer_y), Vec2::new(80.0, 24.0) * scale),
         scale,
         state.bypass,
     );
@@ -473,6 +504,11 @@ fn track_controls(
     changed |= track_sends(ui, rect, scale, foot, name, mix, automated);
     changed |= track_pan(ui, rect, scale, foot, name, mix, pan_automated);
     let silence = mix.silence(any_solo);
+    let tone = match silence {
+        Some(Silence::Muted | Silence::NoOutput) => StatusTone::Alert,
+        Some(Silence::SoloElsewhere) => StatusTone::Passive,
+        None => StatusTone::Normal,
+    };
     let status_y = if theme::hardware() {
         foot - 69.0
     } else {
@@ -484,7 +520,7 @@ fn track_controls(
         scale,
         status_y,
         &track_state(silence, pan_automated, mix.pan),
-        silence.is_some(),
+        tone,
     );
     changed | track_switches(ui, rect, [scale, foot], name, mix, eq_on, open_eq)
 }
@@ -577,7 +613,7 @@ fn return_strip(
             at(54.0, 31.0),
             bus.module.label(),
             11.0 * scale,
-            roles().legend,
+            roles().muted,
         );
     }
     let before = *bus;
@@ -593,7 +629,14 @@ fn return_strip(
     );
     bus.return_level = level;
     if hardware {
-        paint_status_display(ui, rect, scale, 125.0, &return_state(bus, automated), false);
+        paint_status_display(
+            ui,
+            rect,
+            scale,
+            125.0,
+            &return_state(bus, automated),
+            StatusTone::Normal,
+        );
         panel_groove(ui, rect, 144.0, scale);
     } else {
         text(
@@ -601,7 +644,7 @@ fn return_strip(
             at(54.0, 116.0),
             &return_state(bus, automated),
             11.0 * scale,
-            roles().legend,
+            roles().muted,
         );
     }
     let [y1, y2] = if hardware {
@@ -619,12 +662,10 @@ fn return_strip(
         &name,
         bus,
     );
+    let footer_y = height / scale - if hardware { 31.0 } else { 28.0 };
     let edit = edit_button(
         ui,
-        Rect::from_min_size(
-            at(14.0, height / scale - 40.0),
-            Vec2::new(80.0, 24.0) * scale,
-        ),
+        Rect::from_min_size(at(14.0, footer_y), Vec2::new(80.0, 24.0) * scale),
         scale,
         &name,
     );
@@ -640,7 +681,15 @@ fn return_header_display(
     automated: bool,
 ) {
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y) * scale;
-    let display = open_strip_display(ui, rect, scale, name, 13.0, 11.0 * scale);
+    let display = open_strip_display(
+        ui,
+        rect,
+        scale,
+        name,
+        13.0,
+        11.0 * scale,
+        theme::HARDWARE_LEGEND,
+    );
     let level = if automated {
         "Auto".to_owned()
     } else {
@@ -657,7 +706,7 @@ fn return_header_display(
         ui,
         rect,
         [scale, 9.0],
-        theme::HARDWARE_VALUE,
+        theme::HARDWARE_LEGEND_DIM,
         bus.module.label(),
         None,
     );
@@ -670,11 +719,16 @@ fn paint_status_display(
     scale: f32,
     y: f32,
     message: &str,
-    silent: bool,
+    tone: StatusTone,
 ) {
     let center = rect.min + Vec2::new(54.0, y) * scale;
     if !theme::hardware() {
-        text(ui, center, message, 11.0 * scale, roles().strip_text);
+        let ink = if tone == StatusTone::Alert {
+            roles().strip_text
+        } else {
+            strip_muted()
+        };
+        text(ui, center, message, 11.0 * scale, ink);
         return;
     }
     let display = Rect::from_center_size(center, Vec2::new(92.0, 15.0) * scale);
@@ -683,10 +737,10 @@ fn paint_status_display(
         display,
         hardware::display::WELL_RADIUS * scale,
     );
-    let ink = if silent {
-        theme::HARDWARE_AMBER
-    } else {
-        theme::HARDWARE_VALUE
+    let ink = match tone {
+        StatusTone::Alert => theme::HARDWARE_AMBER,
+        StatusTone::Passive => theme::HARDWARE_AMBER.gamma_multiply(0.68),
+        StatusTone::Normal => theme::HARDWARE_LEGEND_DIM,
     };
     ui.painter().text(
         display.center(),
@@ -703,6 +757,7 @@ fn paint_fader_scale(ui: &egui::Ui, rail: Rect, zero_y: f32, scale: f32) {
         paint_hardware_fader_scale(ui, rail, scale);
         return;
     }
+    let muted = strip_muted();
     // Each label is centred on its level. The labels carry no ticks: a tick
     // before a minus sign read as a second minus.
     for (db, label) in [(12.0, "+12"), (-12.0, "−12"), (-24.0, "−24")] {
@@ -714,22 +769,22 @@ fn paint_fader_scale(ui: &egui::Ui, rail: Rect, zero_y: f32, scale: f32) {
             Pos2::new(rail.right() + 4.0 * scale, y),
             Align2::LEFT_CENTER,
             label,
-            FontId::proportional(10.0 * scale),
-            roles().strip_text,
+            FontId::proportional(9.5 * scale),
+            muted,
         );
     }
     ui.painter().text(
         Pos2::new(rail.right() + 4.0 * scale, rail.bottom()),
         Align2::LEFT_CENTER,
         "−inf",
-        FontId::proportional(10.0 * scale),
-        roles().strip_text,
+        FontId::proportional(9.5 * scale),
+        muted,
     );
     ui.painter().text(
         Pos2::new(rail.left() - 4.0 * scale, zero_y),
         Align2::RIGHT_CENTER,
         "0",
-        FontId::proportional(10.0 * scale),
+        FontId::proportional(9.5 * scale),
         roles().strip_text,
     );
 }
@@ -756,22 +811,27 @@ fn paint_hardware_fader_scale(ui: &egui::Ui, rail: Rect, scale: f32) {
         // A labelled tick moves to its label's exact gain.
         let fraction = mark.map_or(even, |(at, _)| *at);
         let y = egui::lerp(rail.bottom()..=rail.top(), fraction);
-        let outer = if major { 18.0 } else { 15.0 } * scale;
+        let outer = if major { 16.5 } else { 13.5 } * scale;
         let inner = 9.0 * scale;
-        let alpha = if major { 0.60 } else { 0.25 };
+        let alpha = if major { FADER_MAJOR_TICK_ALPHA } else { 0.13 };
         let stroke = Stroke::new(1.0 * scale, theme::HARDWARE_LEGEND.gamma_multiply(alpha));
         painter.hline((fx - outer)..=(fx - inner), y, stroke);
         painter.hline((fx + inner)..=(fx + outer), y, stroke);
     }
-    let label_x = fx + 21.0 * scale;
+    let label_x = fx + 20.0 * scale;
     for (fraction, label) in marks {
         let y = egui::lerp(rail.bottom()..=rail.top(), fraction);
+        let ink = if label == "0" {
+            theme::HARDWARE_LEGEND
+        } else {
+            theme::HARDWARE_LEGEND_DIM
+        };
         painter.text(
             Pos2::new(label_x, y),
             Align2::LEFT_CENTER,
             label,
-            FontId::new(10.0 * scale, theme::print_family()),
-            theme::HARDWARE_LEGEND,
+            FontId::new(9.5 * scale, theme::print_family()),
+            ink,
         );
     }
 }

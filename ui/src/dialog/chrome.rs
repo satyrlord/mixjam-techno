@@ -16,7 +16,7 @@ pub(super) fn shell_header(
 ) -> ShellResponse {
     drag_title(ui, frame, header, geometry);
     collapse_key(ui, frame, header);
-    paint_title(ui, frame.spec.title, header);
+    paint_title(ui, frame.spec.title, header, frame.spec.help);
     ShellResponse {
         help: frame.spec.help && help_key(ui, frame.spec.identity, header),
         close: frame.spec.close && close_key(ui, frame, header),
@@ -54,10 +54,11 @@ pub(super) fn collapse_key(ui: &mut egui::Ui, frame: &Frame, header: Rect) {
     }
 }
 
-pub(super) fn paint_title(ui: &mut egui::Ui, title: &str, header: Rect) {
+pub(super) fn paint_title(ui: &mut egui::Ui, title: &str, header: Rect, has_help: bool) {
+    let right_inset = if has_help { 88.0 } else { 48.0 };
     let title_rect = Rect::from_min_max(
         header.min + Vec2::new(48.0, 0.0),
-        header.max - Vec2::new(88.0, 0.0),
+        header.max - Vec2::new(right_inset, 0.0),
     );
     let (size, color, tracking) = if theme::hardware() {
         (17.0, Color32::from_rgb(228, 231, 231), 1.2)
@@ -71,12 +72,12 @@ pub(super) fn paint_title(ui: &mut egui::Ui, title: &str, header: Rect) {
     );
     job.sections[0].format.line_height = Some(size * theme::HEADING_LINE);
     job.sections[0].format.extra_letter_spacing = tracking;
+    job.wrap = egui::text::TextWrapping::truncate_at_width(title_rect.width().max(1.0));
     let galley = ui.painter().layout_job(job);
+    let max_left = (title_rect.right() - galley.size().x).max(title_rect.left());
+    let x = (header.center().x - galley.size().x / 2.0).clamp(title_rect.left(), max_left);
     ui.painter().with_clip_rect(title_rect).galley(
-        Pos2::new(
-            (header.center().x - galley.size().x / 2.0).max(title_rect.left()),
-            header.center().y - galley.size().y / 2.0,
-        ),
+        Pos2::new(x, header.center().y - galley.size().y / 2.0),
         galley,
         color,
     );

@@ -53,8 +53,18 @@ colors:
   meter-red: "#ec4434"
   mixer-metal: "#c9c2af"
   mixer-ink: "#1c1d1a"
-  mixer-face: "#1d2122"
-  mixer-amber: "#f5c156"
+  mixer-face: "#222626"
+  mixer-amber: "#dcac52"
+  hardware-panel-top: "#393c41"
+  hardware-panel-bottom: "#25272b"
+  hardware-key-top: "#3f4348"
+  hardware-key-bottom: "#282b2f"
+  hardware-key-ink: "#12150e"
+  hardware-legend: "#ced1d0"
+  hardware-legend-dim: "#aaafb2"
+  hardware-value: "#d6e2c4"
+  hardware-display: "#090b0c"
+  hardware-amber: "#f6b240"
 typography:
   display:
     fontFamily: "Syncopate"
@@ -205,7 +215,7 @@ components:
 
 ## Overview
 
-**Design goal:** "A clear live-set score"
+The design goal is "A clear live-set score."
 
 MixJam Techno is a native desktop studio for Windows, built in Rust
 (`eframe`/`egui` at 100% display scaling). The multitrack Arrangement is the
@@ -303,6 +313,12 @@ Mixer strips.
   `modular-primary`, `modular-danger`): Define dark recessed bays, value wells,
   pale-metal primary buttons, and rust-red destructive triggers (`Confirm
   discard`). `mixer-metal` and `mixer-ink` paint Vintage Mixer strips.
+- **Studio Hardware Surfaces & Readouts** (`hardware-panel-top`,
+  `hardware-panel-bottom`, `hardware-key-top`, `hardware-key-bottom`,
+  `hardware-key-ink`, `hardware-legend`, `hardware-legend-dim`,
+  `hardware-value`, `hardware-display`, `hardware-amber`): Paint coated
+  graphite panels, unlit key faces, printed legends, recessed display faces
+  and values, and hardware warning/reduction amber in Studio.
 
 ### Bespoke Pedal & FX Motifs
 
@@ -568,6 +584,42 @@ faders, compact `U` (Unity) and `C` (Center) keys, and routing switches. The
 512pt-high Step synth board displays 1, 2, or 4 bars of 16 steps by 25 visible
 pitch rows.
 
+## Do's and Don'ts
+
+### Do
+
+- **Do** give every surface the current theme's roles and material. Keep
+  `Syncopate` for the `MIXJAM` product mark in all themes.
+- **Do** keep track numbers stable and give every widget an explicit accessible
+  name. Verify changed layouts at `960x720` (`100%` display scaling).
+- **Do** bound pedal and FX motif borders below the header divider
+  (`HEADER + 4pt`, `y = 72`) without a redundant top stripe.
+- **Do** preserve these five owner-accepted compact exceptions:
+  - Mixer `U` (Unity) and `C` (Center) keys, and rail controls below 24pt.
+    The accessible names and tooltips keep the full words.
+  - Step synth `14pt` cells on a `16pt` row pitch.
+  - Icon-only collapsible rail mode (names stay in tooltips).
+  - Both the category menu and the chip row in Sounds.
+  - No web or mobile `Platform` tag for Windows desktop.
+
+### Do not
+
+- **Don't** mix materials across themes. Use no ivory strips in Studio or Aero,
+  no metal bevels in Aero, and no plastic gloss in Studio.
+- **Don't** resize controls for a single theme. A size by importance (large
+  dials for main values, small dials for trims) applies to all three themes.
+- **Don't** put hardware materials on the arrangement, the Sounds panel, or the
+  Inspector in Studio.
+- **Don't** add dust, fingerprints, scratches, or wear to Studio hardware.
+- **Don't** branch on a theme inside tool bodies or interaction logic. Add
+  semantic roles to the theme registry or extend shared painters instead.
+- **Don't** use color as the sole cue for state, selection, or sound category.
+- **Don't** put application rules in the visual layer.
+- **Don't** cite screenshots as evidence for DSP parity, hardware behavior, or
+  screen-reader support.
+- **Don't** let decorative frames or corner hardware overlap pedal nameplate
+  text or move buttons.
+
 ## Detailed design pages
 
 These pages hold the per-panel chapters and state matrices.
@@ -613,39 +665,3 @@ These pages hold the per-panel chapters and state matrices.
   the pitch grid, scale, tempo, voice, and actions.
 - [Options, dialogs, and feedback](design/components-dialogs.md): Options,
   utility windows, blocking dialogs, empty states.
-
-## Rules
-
-### Do
-
-- **Do** give every surface the current theme's roles and material. Keep
-  `Syncopate` for the `MIXJAM` product mark in all themes.
-- **Do** keep track numbers stable and give every widget an explicit accessible
-  name. Verify changed layouts at `960x720` (`100%` display scaling).
-- **Do** bound pedal and FX motif borders below the header divider
-  (`HEADER + 4pt`, `y = 72`) without a redundant top stripe.
-- **Do** preserve these five owner-accepted compact exceptions:
-  - Mixer `U` (Unity) and `C` (Center) keys, and rail controls below 24pt.
-    The accessible names and tooltips keep the full words.
-  - Step synth `14pt` cells on a `16pt` row pitch.
-  - Icon-only collapsible rail mode (names stay in tooltips).
-  - Both the category menu and the chip row in Sounds.
-  - No web or mobile `Platform` tag for Windows desktop.
-
-### Do not
-
-- **Do not** mix materials across themes. Use no ivory strips in Studio or Aero,
-  no metal bevels in Aero, and no plastic gloss in Studio.
-- **Do not** resize controls for a single theme. A size by importance (large
-  dials for main values, small dials for trims) applies to all three themes.
-- **Do not** put hardware materials on the arrangement, the Sounds panel, or the
-  Inspector in Studio.
-- **Do not** add dust, fingerprints, scratches, or wear to Studio hardware.
-- **Do not** branch on a theme inside tool bodies or interaction logic. Add
-  semantic roles to the theme registry or extend shared painters instead.
-- **Do not** use color as the sole cue for state, selection, or sound category.
-- **Do not** put application rules in the visual layer.
-- **Do not** cite screenshots as evidence for DSP parity, hardware behavior, or
-  screen-reader support.
-- **Do not** let decorative frames or corner hardware overlap pedal nameplate
-  text or move buttons.
