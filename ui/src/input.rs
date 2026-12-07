@@ -147,6 +147,10 @@ impl MixJamApp {
         let ringed = [
             (self.options.is_some(), options::labels::WINDOW),
             (self.sample_libraries_open(), libraries::TITLE),
+            (
+                self.visualizer.export_dialog.open,
+                visualizer::export_dialog::WINDOW_TITLE,
+            ),
         ]
         .into_iter()
         .find(|(open, identity)| {

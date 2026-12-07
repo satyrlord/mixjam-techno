@@ -7,7 +7,6 @@ use eframe::egui::{
     self, Color32, FontId, Galley, Pos2, Rect, Vec2,
     text::{LayoutJob, TextWrapping},
 };
-use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
 use mixjam_techno::application::options::VisualizerOptions;
 use mixjam_techno::application::{SampleClipTag, SampleTrackMap, TRACK_COUNT};
 use std::sync::{Arc, Mutex};
@@ -79,14 +78,10 @@ const SLOT_ANCHORS: [SlotAnchor; MAX_VISIBLE_LABELS] = [
 ];
 
 pub(in super::super) struct SampleStageState<'a> {
-    pub(in super::super) bands: &'a BandFeatures,
-    pub(in super::super) beat: &'a BeatClock,
+    pub(in super::super) party: PartyStageState<'a>,
     pub(in super::super) track_peaks: &'a [f32; TRACK_COUNT],
     pub(in super::super) sample_map: &'a SampleTrackMap,
     pub(in super::super) overlay: &'a Arc<Mutex<SampleOverlayState>>,
-    pub(in super::super) generation: u64,
-    pub(in super::super) playing_mix: bool,
-    pub(in super::super) fullscreen: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -307,16 +302,9 @@ pub(in super::super) fn draw(
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
 ) {
-    let party_stage = PartyStageState {
-        bands: stage.bands,
-        beat: stage.beat,
-        generation: stage.generation,
-        playing_mix: stage.playing_mix,
-        fullscreen: stage.fullscreen,
-    };
     party::draw_backdrop_stage(
         ctx,
-        &party_stage,
+        &stage.party,
         host,
         opts,
         opts_changed,
@@ -329,15 +317,15 @@ fn draw_overlay_stage(ui: &egui::Ui, area: Rect, stage: &SampleStageState<'_>, g
     if area.width() < 240.0 || area.height() < 160.0 {
         return;
     }
-    let kick_punch = if stage.playing_mix {
-        stage.bands.punch[0].clamp(0.0, 1.0)
+    let kick_punch = if stage.party.playing_mix {
+        stage.party.bands.punch[0].clamp(0.0, 1.0)
     } else {
         0.0
     };
     let mut overlay = super::lock_ok(stage.overlay);
     let dt = overlay.step_now(
-        stage.playing_mix,
-        stage.beat.tick,
+        stage.party.playing_mix,
+        stage.party.beat.tick,
         stage.track_peaks,
         stage.sample_map,
     );

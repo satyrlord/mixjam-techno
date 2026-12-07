@@ -50,6 +50,8 @@ pub(super) struct AutoAdvanceConfig {
     pub(super) enabled: bool,
     pub(super) sections: bool,
     pub(super) bars: u32,
+    /// Bit `1 << preset` skips that preset during auto-advance cycles.
+    pub(super) excluded_mask: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,6 +238,7 @@ pub(super) struct PartySequencer {
     auto_playing: bool,
     last_landscape: Option<usize>,
     last_gate: Option<usize>,
+    excluded_mask: u64,
 }
 
 impl Default for PartySequencer {
@@ -278,6 +281,7 @@ impl Default for PartySequencer {
             auto_playing: false,
             last_landscape: None,
             last_gate: None,
+            excluded_mask: 0,
         }
     }
 }
@@ -380,11 +384,18 @@ fn closing_fade_target(beat: &BeatClock, bar: f32, level: f32) -> Option<f32> {
     Some((tail_ramp * quiet_fade).clamp(0.0, 1.0))
 }
 
-fn next_in_cycle(cycle: &[usize], last: Option<usize>) -> usize {
-    match last.and_then(|prev| cycle.iter().position(|&id| id == prev)) {
-        Some(pos) => cycle[(pos + 1) % cycle.len()],
-        None => cycle[0],
-    }
+fn is_excluded(excluded_mask: u64, preset: usize) -> bool {
+    preset < u64::BITS as usize && (excluded_mask & (1_u64 << preset)) != 0
+}
+
+fn next_in_cycle(cycle: &[usize], last: Option<usize>, excluded_mask: u64) -> usize {
+    let start = last
+        .and_then(|prev| cycle.iter().position(|&id| id == prev))
+        .map_or(0, |pos| (pos + 1) % cycle.len());
+    (0..cycle.len())
+        .map(|offset| cycle[(start + offset) % cycle.len()])
+        .find(|&id| !is_excluded(excluded_mask, id))
+        .unwrap_or(cycle[start])
 }
 
 pub(super) fn smoothstep(low: f32, high: f32, x: f32) -> f32 {

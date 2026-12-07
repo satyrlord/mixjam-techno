@@ -76,3 +76,11 @@ The timing of these steps is in
 The optional FPS counter appears in a corner of the stage below the toolbar.
 It uses a small monospace label on a dark plate. Fullscreen (`F11` or
 double-click) hides the toolbar. `Esc` exits fullscreen or closes the window.
+
+## Export MP4
+
+The toolbar in each mode opens **Export MP4** in the main window. The
+dialog uses the shared tool shell and keeps Tab inside while it is on top.
+Scene filters affect the export cycle. The dialog shows the active output
+path and progress during the export. Choosing an existing destination
+requires explicit confirmation before rendering starts.

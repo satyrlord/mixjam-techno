@@ -1,6 +1,19 @@
 use super::render::*;
 use super::*;
 
+#[test]
+fn preset_menus_keep_the_four_winter_realms_in_their_group() {
+    let (_, winter, landscapes) = partition_preset_groups();
+    assert_eq!(
+        winter
+            .iter()
+            .map(|&id| PRESETS[id].name)
+            .collect::<Vec<_>>(),
+        ["Aurora", "Old Town", "New Town", "Zen Village"]
+    );
+    assert_eq!(landscapes.len(), 17);
+}
+
 /// What the shaders get for one window frame.
 fn frame(host: &Arc<Mutex<PartyGlHost>>, playing_mix: bool) -> Arc<PartyUniformFrame> {
     let bands = BandFeatures {
@@ -17,11 +30,13 @@ fn frame(host: &Arc<Mutex<PartyGlHost>>, playing_mix: bool) -> Arc<PartyUniformF
         generation: 1,
         playing_mix,
         fullscreen: false,
+        video_export_active: false,
     };
     let auto = AutoAdvanceConfig {
         enabled: false,
         sections: false,
         bars: 16,
+        excluded_mask: 0,
     };
     let picture = Picture {
         shutter_blur: true,
@@ -89,6 +104,7 @@ fn offline_feedback_and_shutter_keep_low_frame_rate_step() {
         generation: 1,
         playing_mix: true,
         fullscreen: true,
+        video_export_active: true,
     };
     let mut host = PartyGlHost::default();
     let frame = host.prepare_offline_frame(
@@ -98,6 +114,7 @@ fn offline_feedback_and_shutter_keep_low_frame_rate_step() {
             enabled: false,
             sections: false,
             bars: 16,
+            excluded_mask: 0,
         },
         Picture {
             shutter_blur: true,

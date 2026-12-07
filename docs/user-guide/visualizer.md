@@ -44,6 +44,23 @@ itself, so you do not set an offset. The **Visualizer** page of
 grain and its opacity, two kinds of motion blur for Sample and Party, and an
 FPS counter for every mode.
 
+## Export an MP4
+
+Select **Export MP4…** in the Visualizer toolbar. The export uses Party
+visuals, even when the window shows Analyzer or Sample. Put `ffmpeg` on
+PATH before you export.
+
+1. Select the resolution and frame rate.
+2. Select **Current song mix** or choose an **External WAV file**. An
+   external WAV uses the current song's tempo and section bookmarks.
+3. Select the starting scene. With **Auto-advance** on, clear the scenes
+   you want to skip. Keep one landscape and one gate tunnel available.
+4. Choose the output path and select **Export MP4**. To replace a file,
+   select **Replace existing MP4** when asked.
+
+You can cancel while the app prepares audio or renders frames. Wait for
+cancellation to finish before starting another export.
+
 ## Keyboard shortcuts inside Visualizer
 
 - `1`, `2`, `3`: Analyzer, Sample, and Party

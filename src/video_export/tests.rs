@@ -1,4 +1,4 @@
-use super::encoder::{complete_video_output, publish_video_output};
+use super::encoder::complete_video_output;
 use super::*;
 use crate::test_folder::TestFolder;
 use std::sync::{Mutex, mpsc};
@@ -116,8 +116,27 @@ fn completed_staging_file_replaces_output_by_rename() {
     std::fs::write(&output, b"old complete video").unwrap();
     std::fs::write(&staging, b"new complete video").unwrap();
 
-    publish_video_output(&staging, &output).unwrap();
+    complete_video_output(Ok(()), &staging, &output, true).unwrap();
 
+    assert_eq!(std::fs::read(&output).unwrap(), b"new complete video");
+    assert!(!staging.exists());
+}
+
+#[test]
+fn new_video_publication_preserves_a_file_created_after_staging() {
+    let dir = TestFolder::new("mixjam-video-publish-new");
+    let output = dir.as_path().join("out.mp4");
+    let staging = dir.as_path().join(".out.temporary.mp4");
+    std::fs::write(&staging, b"new complete video").unwrap();
+    std::fs::write(&output, b"other writer's video").unwrap();
+
+    assert!(complete_video_output(Ok(()), &staging, &output, false).is_err());
+    assert_eq!(std::fs::read(&output).unwrap(), b"other writer's video");
+    assert!(!staging.exists());
+
+    std::fs::remove_file(&output).unwrap();
+    std::fs::write(&staging, b"new complete video").unwrap();
+    complete_video_output(Ok(()), &staging, &output, false).unwrap();
     assert_eq!(std::fs::read(&output).unwrap(), b"new complete video");
     assert!(!staging.exists());
 }
@@ -130,10 +149,37 @@ fn failed_encode_discards_stage_and_preserves_existing_output() {
     std::fs::write(&output, b"old complete video").unwrap();
     std::fs::write(&staging, b"partial video").unwrap();
 
-    assert!(complete_video_output(Err("ffmpeg failed".into()), &staging, &output).is_err());
+    assert!(complete_video_output(Err("ffmpeg failed".into()), &staging, &output, true).is_err());
 
     assert_eq!(std::fs::read(&output).unwrap(), b"old complete video");
     assert!(!staging.exists());
+}
+
+#[test]
+fn preparation_cancellation_disconnects_the_plan_receiver_and_waits_for_cleanup() {
+    let (plan_sender, receiver) = mpsc::sync_channel(0);
+    let (release_worker, wait_for_release) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = Arc::clone(&cancel);
+    let mut prep = VideoExportPrep {
+        receiver: Some(receiver),
+        cancel,
+        thread: Some(thread::spawn(move || {
+            wait_for_release.recv().unwrap();
+            assert!(worker_cancel.load(Ordering::Acquire));
+            assert!(matches!(
+                plan_sender.try_send(Err("Video export cancelled.".into())),
+                Err(mpsc::TrySendError::Disconnected(_))
+            ));
+        })),
+    };
+
+    prep.request_cancel();
+    assert!(!prep.poll_cancelled());
+    assert!(prep.try_take().is_none());
+    release_worker.send(()).unwrap();
+    prep.thread.take().unwrap().join().unwrap();
+    assert!(prep.poll_cancelled());
 }
 
 #[test]
@@ -157,6 +203,7 @@ fn cancelling_encoder_discards_stage_and_preserves_existing_output() {
         temp_wav: None,
         output: output.clone(),
         staging_output: staging.clone(),
+        replace_existing: true,
         finished: false,
     };
     encoder.cancel();
@@ -266,11 +313,30 @@ fn dropping_prep_cancels_without_blocking_caller() {
         let _ = tx;
     });
     let prep = VideoExportPrep {
-        receiver: _rx,
+        receiver: Some(_rx),
         cancel: cancel_flag,
         thread: Some(handle),
     };
     drop(prep);
     assert!(cancel.load(Ordering::Acquire));
     assert!(started.elapsed() < std::time::Duration::from_millis(200));
+}
+
+#[test]
+fn shutting_down_prep_releases_the_worker_then_waits_for_cleanup() {
+    let (plan_sender, plan_receiver) = mpsc::sync_channel(0);
+    let (cleaned_sender, cleaned_receiver) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = Arc::clone(&cancel);
+    let mut prep = VideoExportPrep {
+        receiver: Some(plan_receiver),
+        cancel,
+        thread: Some(thread::spawn(move || {
+            assert!(plan_sender.send(Err("cancelled".into())).is_err());
+            assert!(worker_cancel.load(Ordering::Acquire));
+            cleaned_sender.send(()).unwrap();
+        })),
+    };
+    prep.cancel_and_wait();
+    assert!(cleaned_receiver.try_recv().is_ok());
 }

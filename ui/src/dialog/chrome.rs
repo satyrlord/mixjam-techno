@@ -213,7 +213,7 @@ pub(super) fn scrolled_body<R>(
         foreground_color: true,
         ..egui::style::ScrollStyle::solid()
     };
-    let scrolled = egui::ScrollArea::new([spec.scroll; 2])
+    let scrolled = egui::ScrollArea::new(spec.scroll)
         .id_salt("hardware-scroll")
         .auto_shrink([false, false])
         .min_scrolled_height(0.0)
@@ -234,11 +234,12 @@ pub(super) fn fit_height<R>(
     sizes: (&mut Geometry, &mut Vec2),
 ) {
     let (geometry, min) = sizes;
-    let horizontal_bar = if scrolled.content_size.x > scrolled.inner_rect.width() {
-        content.spacing().scroll.allocated_width()
-    } else {
-        0.0
-    };
+    let horizontal_bar =
+        if frame.spec.scroll[0] && scrolled.content_size.x > scrolled.inner_rect.width() {
+            content.spacing().scroll.allocated_width()
+        } else {
+            0.0
+        };
     let fitted =
         (scrolled.content_size.y + chrome + horizontal_bar).min(frame.spec.viewport.height());
     geometry.size.y = fitted;

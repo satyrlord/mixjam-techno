@@ -41,6 +41,7 @@ impl Rig {
                 enabled: true,
                 sections: false,
                 bars: cadence,
+                excluded_mask: 0,
             },
             playing: true,
         }
@@ -471,6 +472,7 @@ fn a_switch_by_hand_while_stopped_takes_six_seconds() {
         enabled: false,
         sections: false,
         bars: 16,
+        excluded_mask: 0,
     };
     let beat = BeatClock::default();
 
@@ -503,6 +505,7 @@ fn a_timed_morph_uses_elapsed_time_when_a_frame_is_stalled() {
         enabled: false,
         sections: false,
         bars: 16,
+        excluded_mask: 0,
     };
     let beat = BeatClock::default();
 
@@ -530,6 +533,7 @@ fn a_new_timed_morph_does_not_consume_a_stall_before_the_pick() {
         enabled: false,
         sections: false,
         bars: 16,
+        excluded_mask: 0,
     };
     seq.update_beat(&mut preset, auto, &mut false, &BeatClock::default(), false);
     assert_eq!(seq.outgoing, Some(0));
@@ -546,6 +550,7 @@ fn an_interrupted_morph_catches_up_from_a_snapshot_in_one_second() {
         enabled: false,
         sections: false,
         bars: 16,
+        excluded_mask: 0,
     };
     let beat = BeatClock::default();
     let mut preset = 1;
@@ -639,6 +644,7 @@ fn sections_mode_arrives_on_each_section_downbeat_and_holds_last_section() {
         enabled: true,
         sections: true,
         bars: 16,
+        excluded_mask: 0,
     };
     let mut arrivals = Vec::new();
     let mut departures = Vec::new();
@@ -710,6 +716,7 @@ fn sections_mode_morphs_cleanly_across_very_short_sections() {
         enabled: true,
         sections: true,
         bars: 16,
+        excluded_mask: 0,
     };
     let mut saw_morph = false;
     for step in 0..=(8 * 32) {
@@ -924,24 +931,80 @@ fn seeking_back_to_the_opening_rearms_the_fade_once() {
         enabled: false,
         sections: false,
         bars: 16,
+        excluded_mask: 0,
     };
     let mut seq = PartySequencer::default();
     let mut preset = 0;
     let mut changed = false;
-    for bar in [0.5_f32, 0.1, 0.2] {
+    let mut step_at = |bar: f32| {
         let beat =
             BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 120.0, &sections);
         seq.advance_offline_motion(1.0 / 30.0, 0.0, 1.0, 0.0, &beat, true);
         seq.update_beat(&mut preset, auto, &mut changed, &beat, true);
-        if bar == 0.1 {
-            assert!(seq.fade_visibility < 0.1, "seek={}", seq.fade_visibility);
+        seq.fade_visibility
+    };
+    let before_seek = step_at(4.0);
+    assert!(before_seek > 0.5, "before seek={before_seek}");
+    let after_seek = step_at(0.1);
+    assert!(after_seek < 0.1, "after seek={after_seek}");
+
+    // At the same position, the fade target stays fixed. The second frame
+    // moves closer only if it keeps the progress made on the seek frame.
+    let next_frame = step_at(0.1);
+    assert!(next_frame > after_seek, "{after_seek} -> {next_frame}");
+    let advancing = step_at(0.2);
+    assert!(advancing > next_frame, "{next_frame} -> {advancing}");
+}
+
+#[test]
+fn excluded_mask_skips_new_town_and_updates_upcoming_and_tunnel_tint() {
+    // Sunlit Glade (27) sits right before New Town (8), which sits before Azure Cliffs (28).
+    let mask = 1_u64 << 8;
+    let mut rig = Rig::new(27, 8);
+    rig.auto.excluded_mask = mask;
+    let mut visited = Vec::new();
+    rig.play(0.0, 13.0, |_, seq| {
+        if visited.last().copied() != Some(seq.current) {
+            visited.push(seq.current);
         }
-        if bar == 0.2 {
-            assert!(
-                seq.fade_visibility > 0.0,
-                "progress={}",
-                seq.fade_visibility
+        if kind_of(seq.current) == PresetKind::Gate {
+            assert_eq!(seq.upcoming(), Some(28));
+            let tint = seq.tunnel_tint(|p| {
+                if p == 8 {
+                    [1.0, 0.0, 0.0]
+                } else if p == 28 {
+                    [0.0, 0.0, 1.0]
+                } else {
+                    [0.0, 1.0, 0.0]
+                }
+            });
+            assert_eq!(
+                tint[0], 0.0,
+                "tunnel tint must not blend toward excluded preset"
             );
         }
-    }
+    });
+    assert!(
+        !visited.contains(&8),
+        "New Town must be skipped: {visited:?}"
+    );
+    assert!(
+        visited.contains(&28),
+        "Azure Cliffs must follow tunnel: {visited:?}"
+    );
+}
+
+#[test]
+fn excluded_mask_skips_excluded_tunnel_and_falls_back_when_all_excluded() {
+    let tunnel_skip = 1_u64 << GATE_CYCLE[0];
+    assert_eq!(next_in_cycle(&GATE_CYCLE, None, tunnel_skip), GATE_CYCLE[1]);
+    assert_eq!(next_in_cycle(&LANDSCAPE_CYCLE, Some(27), 1_u64 << 8), 28);
+
+    let all_landscapes = LANDSCAPE_CYCLE
+        .iter()
+        .fold(0_u64, |acc, &id| acc | (1_u64 << id));
+    assert_eq!(
+        next_in_cycle(&LANDSCAPE_CYCLE, Some(LANDSCAPE_CYCLE[0]), all_landscapes),
+        LANDSCAPE_CYCLE[1]
+    );
 }

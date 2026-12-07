@@ -1,0 +1,578 @@
+//! Floating "Export MP4" dialog opened from the Visualizer toolbar.
+
+use super::super::theme::roles;
+use super::super::{controls, dialog, form, name_control};
+use super::party::{is_winter_preset, partition_preset_groups};
+use super::shaders::{GATE_CYCLE, LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS, PresetKind};
+use super::video_export::VideoExportProgress;
+use eframe::egui::{self, Align, Layout};
+use mixjam_techno::application::VideoExportConfig;
+use mixjam_techno::application::options::VisualizerOptions;
+use std::path::{Path, PathBuf};
+
+pub(in super::super) const WINDOW_TITLE: &str = "Export MP4";
+const DIALOG_WIDTH: f32 = 580.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in super::super) enum VideoResolution {
+    P1080,
+    #[default]
+    P1440,
+    Uhd4K,
+}
+
+impl VideoResolution {
+    pub(in super::super) const ALL: [Self; 3] = [Self::P1080, Self::P1440, Self::Uhd4K];
+
+    pub(in super::super) fn label(self) -> &'static str {
+        match self {
+            Self::P1080 => "1080p (1920x1080)",
+            Self::P1440 => "1440p (2560x1440)",
+            Self::Uhd4K => "4K (3840x2160)",
+        }
+    }
+
+    pub(in super::super) fn dimensions(self) -> (u32, u32) {
+        match self {
+            Self::P1080 => (1920, 1080),
+            Self::P1440 => (2560, 1440),
+            Self::Uhd4K => (3840, 2160),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in super::super) enum VideoAudioSource {
+    #[default]
+    SongMix,
+    ExternalWav,
+}
+
+#[derive(Default)]
+pub(in super::super) struct VideoExportDialog {
+    pub(in super::super) open: bool,
+    pub(in super::super) resolution: VideoResolution,
+    pub(in super::super) fps: u32,
+    pub(in super::super) audio_source: VideoAudioSource,
+    pub(in super::super) external_wav_path: String,
+    pub(in super::super) output_path: String,
+    pub(in super::super) start_preset: usize,
+    pub(in super::super) excluded_mask: u64,
+    pub(in super::super) feedback: Option<(String, bool)>,
+    pub(super) replacement: Option<PathBuf>,
+    initialized: bool,
+}
+
+impl VideoExportDialog {
+    pub(in super::super) fn open_with_defaults(
+        &mut self,
+        opts: &VisualizerOptions,
+        suggested_output: Option<PathBuf>,
+    ) {
+        self.open = true;
+        if !self.initialized {
+            self.fps = opts.frame_rate.fps();
+            self.start_preset = opts.party_preset % PRESET_COUNT;
+            self.initialized = true;
+        }
+        if self.output_path.trim().is_empty()
+            && let Some(path) = suggested_output
+        {
+            self.output_path = path.display().to_string();
+        }
+        self.reconcile_start_preset();
+    }
+
+    pub(in super::super) fn set_output_path(&mut self, path: &Path) {
+        self.output_path = path.display().to_string();
+        self.feedback = None;
+        self.replacement = None;
+    }
+
+    pub(in super::super) fn set_external_wav_path(&mut self, path: &Path) {
+        self.external_wav_path = path.display().to_string();
+        self.audio_source = VideoAudioSource::ExternalWav;
+        self.feedback = None;
+    }
+
+    pub(in super::super) fn set_feedback(&mut self, message: String, error: bool) {
+        self.feedback = Some((message, error));
+    }
+
+    pub(in super::super) fn reset_song_paths(&mut self, suggested_output: Option<PathBuf>) {
+        self.output_path =
+            suggested_output.map_or_else(String::new, |path| path.display().to_string());
+        self.external_wav_path.clear();
+        self.audio_source = VideoAudioSource::SongMix;
+        self.feedback = None;
+        self.replacement = None;
+    }
+
+    pub(in super::super) fn is_excluded(&self, preset: usize) -> bool {
+        preset < u64::BITS as usize && (self.excluded_mask & (1_u64 << preset)) != 0
+    }
+
+    pub(in super::super) fn set_excluded(&mut self, preset: usize, excluded: bool) {
+        if preset >= PRESET_COUNT {
+            return;
+        }
+        let bit = 1_u64 << preset;
+        if excluded {
+            if self.can_exclude(preset) {
+                self.excluded_mask |= bit;
+                self.reconcile_start_preset();
+            }
+        } else {
+            self.excluded_mask &= !bit;
+        }
+    }
+
+    pub(in super::super) fn can_exclude(&self, preset: usize) -> bool {
+        if self.is_excluded(preset) {
+            return true;
+        }
+        let cycle: &[usize] = match PRESETS[preset % PRESET_COUNT].kind {
+            PresetKind::Landscape => &LANDSCAPE_CYCLE,
+            PresetKind::Gate => &GATE_CYCLE,
+        };
+        if !cycle.contains(&preset) {
+            return true;
+        }
+        self.included_count(cycle) > 1
+    }
+
+    fn included_count(&self, indices: &[usize]) -> usize {
+        indices.iter().filter(|&&id| !self.is_excluded(id)).count()
+    }
+
+    fn reconcile_start_preset(&mut self) {
+        if !self.is_excluded(self.start_preset) {
+            return;
+        }
+        if let Some(&first) = LANDSCAPE_CYCLE
+            .iter()
+            .chain(GATE_CYCLE.iter())
+            .find(|&&id| !self.is_excluded(id))
+        {
+            self.start_preset = first;
+        }
+    }
+
+    pub(in super::super) fn build_config(&self) -> Result<VideoExportConfig, String> {
+        let output = self.output_file()?;
+        let audio = self.audio_file()?;
+        let (width, height) = self.resolution.dimensions();
+        let config = VideoExportConfig {
+            output,
+            audio,
+            width,
+            height,
+            fps: self.fps,
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    fn output_file(&self) -> Result<PathBuf, String> {
+        let Some(mut output) = parse_path_input(&self.output_path) else {
+            return Err("Choose an output MP4 path.".into());
+        };
+        if !output.is_absolute() {
+            return Err("Enter a full output MP4 file path.".into());
+        }
+        if output.is_dir() {
+            return Err("That path is a folder. Add a file name.".into());
+        }
+        if output.extension().is_none() {
+            output.set_extension("mp4");
+        }
+        Ok(output)
+    }
+
+    fn audio_file(&self) -> Result<Option<PathBuf>, String> {
+        if self.audio_source == VideoAudioSource::SongMix {
+            return Ok(None);
+        }
+        let Some(wav) = parse_path_input(&self.external_wav_path) else {
+            return Err("Choose a mastered WAV file or select Current song mix.".into());
+        };
+        if !wav.is_absolute() {
+            return Err("Enter a full mastered WAV file path.".into());
+        }
+        Ok(Some(wav))
+    }
+}
+
+pub(super) enum ExportDialogCommand {
+    None,
+    Close,
+    BrowseOutput,
+    BrowseAudio,
+    StartExport,
+    ReplaceOutput,
+    CancelExport,
+}
+
+pub(super) fn draw(
+    ctx: &egui::Context,
+    dialog_state: &mut VideoExportDialog,
+    opts: &VisualizerOptions,
+    progress: Option<&VideoExportProgress>,
+) -> ExportDialogCommand {
+    let mut open = dialog_state.open;
+    let mut cmd = ExportDialogCommand::None;
+    let viewport = ctx.viewport_rect().shrink(12.0);
+    form::ring::begin(ctx, WINDOW_TITLE);
+    dialog::window(WINDOW_TITLE)
+        .open(&mut open)
+        .default_width(DIALOG_WIDTH)
+        .default_height(340.0)
+        .max_height((viewport.height() - 40.0).max(260.0))
+        .constrain_to(viewport)
+        .fit(true)
+        .scroll_vertically()
+        .focus_controls(form::register)
+        .show(ctx, |ui| {
+            cmd = draw_body(ui, dialog_state, opts, progress);
+        });
+    form::ring::end(ctx);
+    dialog_state.open = open && !matches!(cmd, ExportDialogCommand::Close);
+    if !dialog_state.open {
+        dialog_state.replacement = None;
+    }
+    cmd
+}
+
+fn draw_body(
+    ui: &mut egui::Ui,
+    state: &mut VideoExportDialog,
+    opts: &VisualizerOptions,
+    progress: Option<&VideoExportProgress>,
+) -> ExportDialogCommand {
+    let mut cmd = ExportDialogCommand::None;
+    if let Some(progress) = progress {
+        draw_active_progress(ui, progress, &mut cmd);
+        return cmd;
+    }
+    draw_format_section(ui, state);
+    ui.add_space(10.0);
+    draw_audio_section(ui, state, &mut cmd);
+    ui.add_space(10.0);
+    draw_scenes_section(ui, state, opts);
+    ui.add_space(10.0);
+    draw_output_section(ui, state, &mut cmd);
+    ui.add_space(12.0);
+    draw_idle_footer(ui, state, &mut cmd);
+    cmd
+}
+
+fn draw_format_section(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(roles().legend, "Resolution:");
+        for res in VideoResolution::ALL {
+            let response = ui.selectable_label(state.resolution == res, res.label());
+            form::register(&response);
+            if response.clicked() {
+                state.resolution = res;
+            }
+        }
+    });
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(roles().legend, "Frame rate:");
+        for fps in [30_u32, 60] {
+            let response = ui.selectable_label(state.fps == fps, format!("{fps} FPS"));
+            form::register(&response);
+            if response.clicked() {
+                state.fps = fps;
+            }
+        }
+    });
+}
+
+fn draw_audio_section(
+    ui: &mut egui::Ui,
+    state: &mut VideoExportDialog,
+    cmd: &mut ExportDialogCommand,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(roles().legend, "Audio source:");
+        for (source, label) in [
+            (VideoAudioSource::SongMix, "Current song mix"),
+            (VideoAudioSource::ExternalWav, "External WAV file"),
+        ] {
+            let response = controls::radio(ui, state.audio_source == source, label);
+            form::register(&response);
+            if response.clicked() {
+                state.audio_source = source;
+            }
+        }
+    });
+    if state.audio_source == VideoAudioSource::ExternalWav {
+        ui.add_space(4.0);
+        let (edited, browse) = path_field(
+            ui,
+            &mut state.external_wav_path,
+            "Mastered WAV path",
+            "Browse WAV…",
+        );
+        if edited {
+            state.feedback = None;
+        }
+        if browse {
+            *cmd = ExportDialogCommand::BrowseAudio;
+        }
+    }
+}
+
+fn draw_scenes_section(ui: &mut egui::Ui, state: &mut VideoExportDialog, opts: &VisualizerOptions) {
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(roles().legend, "Starting scene:");
+        let current = state.start_preset % PRESET_COUNT;
+        let selected = PRESETS[current].name;
+        let choice = egui::ComboBox::from_id_salt("export-mp4-start-scene")
+            .selected_text(selected)
+            .width(190.0)
+            .height(340.0)
+            .show_ui(ui, |ui| {
+                super::super::theme::without_hardware(|| draw_start_preset_menu(ui, state));
+            });
+        form::choice_named(&choice.response, "Starting scene", selected);
+        ui.colored_label(roles().legend, party_summary(opts));
+    });
+    ui.add_space(6.0);
+    let landscapes_in = state.included_count(&LANDSCAPE_CYCLE);
+    let tunnels_in = state.included_count(&GATE_CYCLE);
+    let header = format!(
+        "Filter auto-advance scenes ({landscapes_in}/{} landscapes, {tunnels_in}/{} tunnels)",
+        LANDSCAPE_CYCLE.len(),
+        GATE_CYCLE.len()
+    );
+    let header = controls::disclosure(header).id_salt("export-mp4-scene-filter");
+    form::disclosure(ui, header, |ui| draw_scene_filter(ui, state));
+}
+
+fn draw_start_preset_menu(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
+    ui.spacing_mut().interact_size.y = 24.0;
+    let current = state.start_preset % PRESET_COUNT;
+    let (gate_travel, winter_realms, landscape_realms) = partition_preset_groups();
+    for (heading, indices) in [
+        ("Gate Travel & Abstract", gate_travel),
+        ("Winter Realms", winter_realms),
+        ("Landscape Realms", landscape_realms),
+    ] {
+        ui.add_space(4.0);
+        ui.colored_label(roles().legend, heading);
+        for idx in indices {
+            let label = if state.is_excluded(idx) {
+                format!("{} (excluded)", PRESETS[idx].name)
+            } else {
+                PRESETS[idx].name.to_owned()
+            };
+            if ui.selectable_label(current == idx, label).clicked() {
+                state.start_preset = idx;
+                state.set_excluded(idx, false);
+                ui.close();
+            }
+        }
+    }
+}
+
+fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(
+            roles().help,
+            "Unchecked scenes are skipped during auto-advance.",
+        );
+        if state.excluded_mask != 0 {
+            let include = ui.small_button("Include all");
+            form::register(&include);
+            if include.clicked() {
+                state.excluded_mask = 0;
+            }
+        }
+    });
+    ui.add_space(4.0);
+    let (winter, realms): (Vec<usize>, Vec<usize>) = LANDSCAPE_CYCLE
+        .iter()
+        .copied()
+        .partition(|&idx| is_winter_preset(idx));
+    draw_exclusion_group(ui, state, "Winter realms", &winter);
+    ui.add_space(4.0);
+    draw_exclusion_group(ui, state, "Landscape realms", &realms);
+    ui.add_space(4.0);
+    draw_exclusion_group(ui, state, "Gate tunnels", &GATE_CYCLE);
+}
+
+fn draw_exclusion_group(
+    ui: &mut egui::Ui,
+    state: &mut VideoExportDialog,
+    heading: &str,
+    indices: &[usize],
+) {
+    ui.colored_label(roles().legend, heading);
+    ui.horizontal_wrapped(|ui| {
+        for &idx in indices {
+            let mut included = !state.is_excluded(idx);
+            let response = ui
+                .add_enabled(
+                    state.can_exclude(idx),
+                    egui::Checkbox::new(&mut included, PRESETS[idx].name),
+                )
+                .on_disabled_hover_text("Keep at least one scene of this kind enabled.");
+            form::register(&response);
+            if response.changed() {
+                state.set_excluded(idx, !included);
+            }
+        }
+    });
+}
+
+fn draw_output_section(
+    ui: &mut egui::Ui,
+    state: &mut VideoExportDialog,
+    cmd: &mut ExportDialogCommand,
+) {
+    ui.colored_label(roles().legend, "Output MP4:");
+    let (edited, browse) = path_field(ui, &mut state.output_path, "Output MP4 path", "Browse MP4…");
+    if edited {
+        state.feedback = None;
+        state.replacement = None;
+    }
+    if browse {
+        *cmd = ExportDialogCommand::BrowseOutput;
+    }
+}
+
+fn path_field(ui: &mut egui::Ui, path: &mut String, name: &str, browse: &str) -> (bool, bool) {
+    ui.horizontal(|ui| {
+        let margin = egui::Margin::symmetric(4, 2);
+        let reserved = controls::button_width(ui, browse) + 2.0 * ui.spacing().item_spacing.x;
+        let width = ui.available_width() - reserved - margin.sum().x;
+        let edit = name_control(
+            ui.add(
+                egui::TextEdit::singleline(path)
+                    .hint_text(name)
+                    .margin(margin)
+                    .desired_width(width),
+            ),
+            name,
+        );
+        form::register(&edit);
+        let browse = form::button(ui, browse, controls::ButtonRole::Secondary);
+        (edit.changed(), browse.clicked())
+    })
+    .inner
+}
+
+fn draw_active_progress(
+    ui: &mut egui::Ui,
+    progress: &VideoExportProgress,
+    cmd: &mut ExportDialogCommand,
+) {
+    ui.label(progress.output.display().to_string());
+    controls::progress(
+        ui,
+        &progress.label(),
+        progress.fraction(),
+        ui.available_width(),
+    );
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(progress.can_cancel(), |ui: &mut egui::Ui| {
+                form::button(ui, "Cancel export", controls::ButtonRole::Danger)
+            })
+            .clicked()
+        {
+            *cmd = ExportDialogCommand::CancelExport;
+        }
+    });
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(100));
+}
+
+fn draw_idle_footer(
+    ui: &mut egui::Ui,
+    state: &mut VideoExportDialog,
+    cmd: &mut ExportDialogCommand,
+) {
+    if state.replacement.is_some() {
+        draw_replacement_footer(ui, state, cmd);
+        return;
+    }
+    if let Some((text, is_error)) = &state.feedback {
+        let color = if *is_error {
+            roles().coral
+        } else {
+            roles().legend
+        };
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.colored_label(color, text);
+        ui.add_space(6.0);
+    }
+    footer_row(ui, |ui| {
+        if form::button(ui, "Export MP4", controls::ButtonRole::Primary).clicked() {
+            *cmd = ExportDialogCommand::StartExport;
+        }
+        if form::button(ui, "Close", controls::ButtonRole::Secondary).clicked() {
+            *cmd = ExportDialogCommand::Close;
+        }
+    });
+}
+
+fn draw_replacement_footer(
+    ui: &mut egui::Ui,
+    state: &mut VideoExportDialog,
+    cmd: &mut ExportDialogCommand,
+) {
+    let Some(path) = &state.replacement else {
+        return;
+    };
+    form::warning(ui, format!("An MP4 already exists at {}.", path.display()));
+    footer_row(ui, |ui| {
+        if form::button(ui, "Keep existing file", controls::ButtonRole::Secondary).clicked() {
+            state.replacement = None;
+        }
+        if form::button(ui, "Replace existing MP4", controls::ButtonRole::Danger).clicked() {
+            *cmd = ExportDialogCommand::ReplaceOutput;
+        }
+    });
+}
+
+fn footer_row(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 30.0),
+        Layout::right_to_left(Align::Center),
+        draw,
+    );
+}
+
+fn party_summary(opts: &VisualizerOptions) -> String {
+    let advance = if !opts.party_auto_advance {
+        "Auto-advance: Off".to_string()
+    } else if opts.party_auto_advance_sections {
+        "Auto-advance: Sections".to_string()
+    } else {
+        format!("Auto-advance: {} bars", opts.party_auto_advance_bars)
+    };
+    let blur = if opts.shutter_blur {
+        " · Shutter blur"
+    } else {
+        ""
+    };
+    let grain = if opts.film_grain {
+        format!(
+            " · Film grain {}%",
+            (opts.grain_opacity * 100.0).round() as i32
+        )
+    } else {
+        String::new()
+    };
+    format!("{advance}{blur}{grain}")
+}
+
+fn parse_path_input(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim().trim_matches('"');
+    (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+}

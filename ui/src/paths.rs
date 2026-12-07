@@ -22,6 +22,12 @@ pub(super) enum FileRequest {
     LibraryFolder(Option<Product>),
     OptionsFolder,
     ResolveMissing(u32),
+    ExportVideo(VideoFile),
+}
+
+pub(super) enum VideoFile {
+    Output,
+    Audio,
 }
 
 pub(super) enum SongFile {
@@ -65,6 +71,7 @@ pub(super) struct PathSpec {
 
 type Filter = Option<(&'static str, &'static [&'static str])>;
 const WAV: Filter = Some(("WAV audio", &["wav"]));
+const MP4: Filter = Some(("MP4 video", &["mp4"]));
 
 type SpecFields = (String, PathKind, Filter, Option<String>, Option<PathBuf>);
 
@@ -81,10 +88,13 @@ impl From<SpecFields> for PathSpec {
 }
 
 impl PathSpec {
-    fn show_instructions(&self, ui: &mut egui::Ui) {
+    fn show_instructions(&self, ui: &mut egui::Ui, request: &FileRequest) {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
         ui.label(match self.kind {
             PathKind::OpenFile => "Enter the full path of the file to open.",
+            PathKind::SaveFile if matches!(request, FileRequest::ExportVideo(_)) => {
+                "Enter the full path of the output MP4."
+            }
             PathKind::SaveFile => {
                 "Enter the full path of the file to save. An existing file is replaced."
             }
@@ -217,13 +227,39 @@ impl MixJamApp {
                 Folder,
                 None,
                 None,
-                self.options
-                    .as_ref()
-                    .and_then(|draft| draft.values.fixed_song_folder.clone()),
+                self.draft_song_folder(),
             ),
             FileRequest::ResolveMissing(id) => {
                 (self.missing_path_title(*id), OpenFile, WAV, None, None)
             }
+            FileRequest::ExportVideo(file) => return self.video_path_spec(file),
+        };
+        fields.into()
+    }
+
+    fn draft_song_folder(&self) -> Option<PathBuf> {
+        self.options
+            .as_ref()
+            .and_then(|draft| draft.values.fixed_song_folder.clone())
+    }
+
+    fn video_path_spec(&self, file: &VideoFile) -> PathSpec {
+        let folder = self.video_export_folder();
+        let fields: SpecFields = match file {
+            VideoFile::Output => (
+                "Choose output MP4".into(),
+                PathKind::SaveFile,
+                MP4,
+                Some(self.video_export_filename()),
+                folder,
+            ),
+            VideoFile::Audio => (
+                "Choose mastered WAV".into(),
+                PathKind::OpenFile,
+                WAV,
+                None,
+                folder,
+            ),
         };
         fields.into()
     }
@@ -335,6 +371,9 @@ impl MixJamApp {
             }
             FileRequest::Pattern(file) => {
                 self.step_synth_say(file.cancel_message(), false);
+            }
+            FileRequest::ExportVideo(_) => {
+                self.message("Video path selection cancelled.");
             }
             _ => {}
         }
@@ -597,9 +636,24 @@ impl MixJamApp {
                 stretch,
                 ..
             } => self.save_tool_sound(&pcm, &path, group, source_bpm, stretch),
-            FileRequest::LibraryFolder(None) => self.add_library_folder(&path),
-            FileRequest::LibraryFolder(Some(product)) => self.add_library(product, &path),
+            FileRequest::LibraryFolder(product) => self.finish_library_path(product, &path),
             FileRequest::ResolveMissing(id) => self.resolve_missing_sample_with(id, &path),
+            FileRequest::ExportVideo(file) => self.finish_video_path(file, &path),
+        }
+    }
+
+    fn finish_library_path(&mut self, product: Option<Product>, path: &Path) {
+        match product {
+            Some(product) => self.add_library(product, path),
+            None => self.add_library_folder(path),
+        }
+    }
+
+    fn finish_video_path(&mut self, file: VideoFile, path: &Path) {
+        let dialog = &mut self.visualizer.export_dialog;
+        match file {
+            VideoFile::Output => dialog.set_output_path(path),
+            VideoFile::Audio => dialog.set_external_wav_path(path),
         }
     }
 
@@ -643,7 +697,7 @@ impl MixJamApp {
         let mut cancel = false;
         let modal = dialog::modal(ctx, "Choose path", &spec.title, |ui| {
             ui.set_width((ctx.viewport_rect().width() - 96.0).clamp(280.0, 620.0));
-            spec.show_instructions(ui);
+            spec.show_instructions(ui, &prompt.request);
             (confirm, cancel) = prompt.show_entry(ui);
         });
         if confirm {

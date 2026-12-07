@@ -78,8 +78,13 @@ impl MixJamApp {
         self.clear_selection();
         self.eq_track = None;
         self.clip_paint = ClipPaintCache::default();
+        self.reset_video_export_song_paths();
         if self.files.path_prompt.as_ref().is_some_and(|prompt| {
-            matches!(prompt.request, super::paths::FileRequest::ResolveMissing(_))
+            matches!(
+                prompt.request,
+                super::paths::FileRequest::ResolveMissing(_)
+                    | super::paths::FileRequest::ExportVideo(_)
+            )
         }) {
             self.files.path_prompt = None;
         }

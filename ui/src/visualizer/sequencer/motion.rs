@@ -25,11 +25,13 @@ impl PartySequencer {
 
     fn next_trip_preset(&self) -> usize {
         if self.direct_landscape_next {
-            return next_in_cycle(&LANDSCAPE_CYCLE, self.last_landscape);
+            return next_in_cycle(&LANDSCAPE_CYCLE, self.last_landscape, self.excluded_mask);
         }
         match kind_of(self.current) {
-            PresetKind::Landscape => next_in_cycle(&GATE_CYCLE, self.last_gate),
-            PresetKind::Gate => next_in_cycle(&LANDSCAPE_CYCLE, self.last_landscape),
+            PresetKind::Landscape => next_in_cycle(&GATE_CYCLE, self.last_gate, self.excluded_mask),
+            PresetKind::Gate => {
+                next_in_cycle(&LANDSCAPE_CYCLE, self.last_landscape, self.excluded_mask)
+            }
         }
     }
 
@@ -60,7 +62,7 @@ impl PartySequencer {
         if kind_of(self.current) == PresetKind::Landscape {
             return color(self.current);
         }
-        let next = next_in_cycle(&LANDSCAPE_CYCLE, self.last_landscape);
+        let next = next_in_cycle(&LANDSCAPE_CYCLE, self.last_landscape, self.excluded_mask);
         let from = color(self.last_landscape.unwrap_or(next));
         let to = color(next);
         let hold = self.active_hold_bars.max(1.0);
@@ -357,6 +359,7 @@ impl PartySequencer {
             auto_advance.bars.max(1)
         };
         self.auto_playing = playing_mix && auto_advance.enabled;
+        self.excluded_mask = auto_advance.excluded_mask;
         if jumped {
             self.swap_bar = None;
         }

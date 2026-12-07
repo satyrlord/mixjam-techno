@@ -41,6 +41,7 @@ const BACKDROP_SIZE: [f32; 2] = [3840.0, 2160.0];
 /// The longest radial smear of a push, as a share of the way to the gate.
 const MAX_ZOOM_BLUR: f32 = 0.12;
 
+#[derive(Clone, Copy)]
 pub(in super::super) struct PartyStageState<'a> {
     /// The band features of the sound that is heard when the frame shows.
     pub(in super::super) bands: &'a BandFeatures,
@@ -48,6 +49,7 @@ pub(in super::super) struct PartyStageState<'a> {
     pub(in super::super) generation: u64,
     pub(in super::super) playing_mix: bool,
     pub(in super::super) fullscreen: bool,
+    pub(in super::super) video_export_active: bool,
 }
 
 #[derive(Default)]
@@ -289,7 +291,14 @@ pub(super) fn draw_backdrop_stage(
     if !stage.fullscreen {
         theme::with_hardware(|| {
             show_toolbar_panel(ctx, "visualizer-backdrop-bar", |ui| {
-                draw_backdrop_toolbar(ui, stage.playing_mix, opts, opts_changed, action);
+                draw_backdrop_toolbar(
+                    ui,
+                    stage.playing_mix,
+                    stage.video_export_active,
+                    opts,
+                    opts_changed,
+                    action,
+                );
             });
         });
     }
@@ -298,6 +307,7 @@ pub(super) fn draw_backdrop_stage(
         enabled: opts.party_auto_advance,
         sections: opts.party_auto_advance_sections,
         bars: opts.party_auto_advance_bars,
+        excluded_mask: 0,
     };
     let mut preset = opts.party_preset;
     let picture = Picture::of(opts);
@@ -546,6 +556,7 @@ fn paint_gl_canvas(
 fn draw_backdrop_toolbar(
     ui: &mut egui::Ui,
     playing_mix: bool,
+    video_export_active: bool,
     opts: &mut VisualizerOptions,
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
@@ -568,6 +579,13 @@ fn draw_backdrop_toolbar(
         }
         if toolbar_button(ui, "Full (F11)", None).clicked() {
             action.toggle_fullscreen = true;
+        }
+        let export_lit = video_export_active.then_some(hardware::key::Lit::Amber);
+        if toolbar_button(ui, "Export MP4…", export_lit)
+            .on_hover_text("Export Party Visualizer video as MP4")
+            .clicked()
+        {
+            action.open_export_video = true;
         }
     });
 }
@@ -656,7 +674,7 @@ fn draw_preset_menu(
     });
 }
 
-fn partition_preset_groups() -> (Vec<usize>, Vec<usize>, Vec<usize>) {
+pub(super) fn partition_preset_groups() -> (Vec<usize>, Vec<usize>, Vec<usize>) {
     let mut gate_travel = Vec::new();
     let mut winter_realms = Vec::new();
     let mut landscape_realms = Vec::new();
@@ -672,10 +690,8 @@ fn partition_preset_groups() -> (Vec<usize>, Vec<usize>, Vec<usize>) {
     (gate_travel, winter_realms, landscape_realms)
 }
 
-fn is_winter_preset(idx: usize) -> bool {
-    PRESETS[idx]
-        .backdrop
-        .is_some_and(|backdrop| backdrop.color.starts_with("winter-"))
+pub(super) fn is_winter_preset(idx: usize) -> bool {
+    (6..=9).contains(&idx)
 }
 
 fn draw_auto_advance_controls(

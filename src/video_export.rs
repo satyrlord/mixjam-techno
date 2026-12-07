@@ -248,14 +248,14 @@ fn sample_timeline(
 
 /// Asynchronous preparation handle for audio analysis and encoder startup.
 pub struct VideoExportPrep {
-    receiver: Receiver<Result<VideoAudioPlan, String>>,
+    receiver: Option<Receiver<Result<VideoAudioPlan, String>>>,
     cancel: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl VideoExportPrep {
     pub fn try_take(&mut self) -> Option<Result<VideoAudioPlan, String>> {
-        match self.receiver.try_recv() {
+        match self.receiver.as_ref()?.try_recv() {
             Ok(result) => {
                 if let Some(handle) = self.thread.take() {
                     let _ = handle.join();
@@ -271,11 +271,36 @@ impl VideoExportPrep {
             }
         }
     }
+
+    /// Ask the worker to stop and release it if it is waiting to deliver a plan.
+    pub fn request_cancel(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+        self.receiver = None;
+    }
+
+    /// Return true once the cancelled worker has finished its cleanup.
+    pub fn poll_cancelled(&mut self) -> bool {
+        if self.receiver.is_some() || self.thread.as_ref().is_some_and(|job| !job.is_finished()) {
+            return false;
+        }
+        if let Some(job) = self.thread.take() {
+            let _ = job.join();
+        }
+        true
+    }
+
+    /// Cancel preparation and wait for cleanup during application shutdown.
+    pub fn cancel_and_wait(&mut self) {
+        self.request_cancel();
+        if let Some(job) = self.thread.take() {
+            let _ = job.join();
+        }
+    }
 }
 
 impl Drop for VideoExportPrep {
     fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Release);
+        self.request_cancel();
     }
 }
 
@@ -300,6 +325,7 @@ pub(crate) fn start_preparation(
     bpm: f64,
     sections: Vec<Section>,
     source: AudioSource,
+    replace_existing: bool,
 ) -> Result<VideoExportPrep, String> {
     config.validate()?;
     // Deliver the plan directly to its caller. If preparation is cancelled,
@@ -310,12 +336,19 @@ pub(crate) fn start_preparation(
     let thread = thread::Builder::new()
         .name("mixjam-video-prep".into())
         .spawn(move || {
-            let result = prepare_plan(config, bpm, sections, source, &worker_cancel);
+            let result = prepare_plan(
+                config,
+                bpm,
+                sections,
+                source,
+                replace_existing,
+                &worker_cancel,
+            );
             let _ = sender.send(result);
         })
         .map_err(|error| format!("Cannot start video export preparation: {error}"))?;
     Ok(VideoExportPrep {
-        receiver,
+        receiver: Some(receiver),
         cancel,
         thread: Some(thread),
     })
@@ -326,13 +359,14 @@ fn prepare_plan(
     bpm: f64,
     sections: Vec<Section>,
     source: AudioSource,
+    replace_existing: bool,
     cancel: &AtomicBool,
 ) -> Result<VideoAudioPlan, String> {
     if cancel.load(Ordering::Acquire) {
         return Err("Video export cancelled.".into());
     }
     let (opening_fade_bars, closing_fade_bars) = source_fade_bars(&source);
-    let (pcm, mux_audio, temp_wav) = load_or_render_audio(&config.output, source)?;
+    let (pcm, mux_audio, temp_wav) = load_or_render_audio(&config.output, source, cancel)?;
     if cancel.load(Ordering::Acquire) {
         encoder::remove_if_exists(temp_wav.as_deref());
         return Err("Video export cancelled.".into());
@@ -344,7 +378,13 @@ fn prepare_plan(
     )?;
     drop(pcm);
     let encoder = cleanup_temp_on_err(
-        VideoEncoder::start(&config, &mux_audio, temp_wav.clone(), cancel),
+        VideoEncoder::start(
+            &config,
+            &mux_audio,
+            temp_wav.clone(),
+            replace_existing,
+            cancel,
+        ),
         temp_wav.as_deref(),
     )?;
     Ok(VideoAudioPlan {
@@ -379,19 +419,21 @@ fn cleanup_temp_on_err<T>(result: Result<T, String>, temp_wav: Option<&Path>) ->
 fn load_or_render_audio(
     output: &Path,
     source: AudioSource,
+    cancel: &AtomicBool,
 ) -> Result<(Pcm, PathBuf, Option<PathBuf>), String> {
     match source {
         AudioSource::ExternalWav(path) => {
             let pcm = audio::read_wav(&path)?;
             Ok((pcm, path, None))
         }
-        AudioSource::ProjectMix(mix_source) => render_project_mix(output, *mix_source),
+        AudioSource::ProjectMix(mix_source) => render_project_mix(output, *mix_source, cancel),
     }
 }
 
 fn render_project_mix(
     output: &Path,
     source: ProjectMixSource,
+    cancel: &AtomicBool,
 ) -> Result<(Pcm, PathBuf, Option<PathBuf>), String> {
     let ProjectMixSource {
         rendered,
@@ -404,7 +446,13 @@ fn render_project_mix(
         Some(mix) => mix,
         None => Arc::new(audio::prepare_project(&project, &library)?),
     };
+    if cancel.load(Ordering::Acquire) {
+        return Err("Video export cancelled.".into());
+    }
     let pcm = mix.to_pcm(&master, &fx)?;
+    if cancel.load(Ordering::Acquire) {
+        return Err("Video export cancelled.".into());
+    }
     let temp = write_temp_audio(output, &pcm)?;
     Ok((pcm, temp.clone(), Some(temp)))
 }

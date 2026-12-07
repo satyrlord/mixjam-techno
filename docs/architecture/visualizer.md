@@ -65,12 +65,18 @@ audio device.
 
 ## Offline video export
 
-The agent's `export_video` request takes the project's tempo and section
-bookmarks. A worker prepares the project mix or reads the supplied WAV, then
-samples its band features at the requested frame rate. The root window runs
-the Party renderer with a separate sequencer and offscreen framebuffer. It
-passes the frames to `ffmpeg` for H.264 video and AAC audio. Export timing
-comes from the frame index, so it is independent of playback and repaint rate.
+The toolbar's **Export MP4** dialog and the agent's `export_video` request
+use the project's tempo and section bookmarks. A worker prepares the project
+mix or reads the supplied WAV, then samples its band features at the requested
+frame rate. The root window runs the Party renderer with a separate sequencer
+and offscreen framebuffer. The dialog can choose its own starting scene and
+filter the export cycle. Export timing comes from the frame index.
+
+The renderer passes frames to `ffmpeg` for H.264 video and AAC audio. The
+encoder publishes the completed MP4 from a sibling staging file. The dialog
+requires confirmation to replace an existing destination. Cancellation keeps
+the export active until the worker and any OpenGL resources and encoder have
+finished cleanup.
 
 ## Frame pacing
 

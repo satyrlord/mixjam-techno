@@ -83,6 +83,7 @@ impl MixJamApp {
     pub(super) fn dialogs(&mut self, ctx: &egui::Context) {
         self.save_changes_dialog(ctx);
         self.recent_files_dialog(ctx);
+        self.video_export_dialog(ctx);
         self.help_windows(ctx);
     }
 

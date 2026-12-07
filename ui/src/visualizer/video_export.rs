@@ -37,6 +37,54 @@ pub(in super::super) enum VideoExportEvent {
     Finished(Result<String, String>),
 }
 
+/// Active phase snapshot shown by the Export MP4 dialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum VideoExportStage {
+    Preparing,
+    Rendering { frame: usize, total: usize },
+    Finalizing,
+    Cancelling,
+}
+
+/// Live progress details for an active Visualizer MP4 export.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct VideoExportProgress {
+    pub(super) stage: VideoExportStage,
+    pub(super) output: PathBuf,
+}
+
+impl VideoExportProgress {
+    pub(super) fn fraction(&self) -> Option<f32> {
+        match self.stage {
+            VideoExportStage::Rendering { frame, total } => {
+                Some((frame as f32 / total.max(1) as f32).clamp(0.0, 1.0))
+            }
+            VideoExportStage::Preparing
+            | VideoExportStage::Finalizing
+            | VideoExportStage::Cancelling => None,
+        }
+    }
+
+    pub(super) fn can_cancel(&self) -> bool {
+        matches!(
+            self.stage,
+            VideoExportStage::Preparing | VideoExportStage::Rendering { .. }
+        )
+    }
+
+    pub(super) fn label(&self) -> String {
+        match self.stage {
+            VideoExportStage::Preparing => "Preparing audio and encoder…".into(),
+            VideoExportStage::Rendering { frame, total } => {
+                let pct = (frame * 100) / total.max(1);
+                format!("Rendering frames: {pct}% ({frame} / {total})")
+            }
+            VideoExportStage::Finalizing => "Finalizing MP4…".into(),
+            VideoExportStage::Cancelling => "Cancelling video export…".into(),
+        }
+    }
+}
+
 /// Active state of an offline Visualizer video export.
 #[derive(Default)]
 pub(super) struct VideoExportState {
@@ -52,6 +100,8 @@ enum Phase {
         prep: VideoExportPrep,
         options: VisualizerOptions,
         start_preset: usize,
+        output: PathBuf,
+        excluded_mask: u64,
     },
     Rendering {
         gpu: Arc<Mutex<VideoExportGpu>>,
@@ -63,6 +113,15 @@ enum Phase {
         thread: Option<JoinHandle<()>>,
         output: PathBuf,
         total_frames: usize,
+    },
+    CancellingPreparation {
+        prep: VideoExportPrep,
+        output: PathBuf,
+    },
+    CancellingRendering {
+        gpu: Arc<Mutex<VideoExportGpu>>,
+        thread: Option<JoinHandle<()>>,
+        output: PathBuf,
     },
 }
 
@@ -76,6 +135,8 @@ impl VideoExportState {
         prep: VideoExportPrep,
         options: VisualizerOptions,
         start_preset: usize,
+        output: PathBuf,
+        excluded_mask: u64,
     ) -> Result<(), String> {
         if self.is_active() {
             return Err("Wait for the current video export to finish.".into());
@@ -84,23 +145,103 @@ impl VideoExportState {
             prep,
             options,
             start_preset,
+            output,
+            excluded_mask,
         };
         self.last_progress = None;
         Ok(())
     }
 
-    pub(super) fn destroy_gl(&mut self, gl: &glow::Context) {
-        if let Phase::Rendering { gpu, .. } = &self.phase
-            && let Ok(mut guard) = gpu.lock()
-        {
-            guard.destroy_gl(gl);
+    pub(super) fn progress(&self) -> Option<VideoExportProgress> {
+        match &self.phase {
+            Phase::Idle => None,
+            Phase::Preparing { output, .. } => Some(VideoExportProgress {
+                stage: VideoExportStage::Preparing,
+                output: output.clone(),
+            }),
+            Phase::Rendering {
+                gpu,
+                output,
+                total_frames,
+            } => {
+                let frame = gpu.lock().map_or(0, |guard| guard.frame_index);
+                Some(VideoExportProgress {
+                    stage: VideoExportStage::Rendering {
+                        frame,
+                        total: *total_frames,
+                    },
+                    output: output.clone(),
+                })
+            }
+            Phase::Finishing { output, .. } => Some(VideoExportProgress {
+                stage: VideoExportStage::Finalizing,
+                output: output.clone(),
+            }),
+            Phase::CancellingPreparation { output, .. }
+            | Phase::CancellingRendering { output, .. } => Some(VideoExportProgress {
+                stage: VideoExportStage::Cancelling,
+                output: output.clone(),
+            }),
         }
-        self.join_finalizer();
+    }
+
+    /// Cancel an active preparation or frame-render pass without stalling the UI thread.
+    pub(super) fn cancel(&mut self, ctx: &egui::Context) -> bool {
+        self.phase = match std::mem::take(&mut self.phase) {
+            Phase::Preparing {
+                mut prep, output, ..
+            } => {
+                prep.request_cancel();
+                Phase::CancellingPreparation { prep, output }
+            }
+            Phase::Rendering { gpu, output, .. } => {
+                let encoder = {
+                    let mut guard = super::lock_ok(&gpu);
+                    guard.done = true;
+                    guard.take_encoder()
+                };
+                let thread = encoder.and_then(|encoder| {
+                    thread::Builder::new()
+                        .name("mixjam-video-cancel".into())
+                        .spawn(move || encoder.cancel())
+                        .ok()
+                });
+                Phase::CancellingRendering {
+                    gpu,
+                    thread,
+                    output,
+                }
+            }
+            phase => {
+                self.phase = phase;
+                return false;
+            }
+        };
+        self.last_progress = None;
+        ctx.request_repaint();
+        true
+    }
+
+    pub(super) fn destroy_gl(&mut self, gl: &glow::Context) {
+        if let Phase::Rendering { gpu, .. } | Phase::CancellingRendering { gpu, .. } = &self.phase {
+            super::lock_ok(gpu).destroy_gl(gl);
+        }
+        self.stop_workers();
         self.phase = Phase::Idle;
     }
 
-    fn join_finalizer(&mut self) {
-        if let Phase::Finishing { thread, .. } = &mut self.phase
+    fn stop_workers(&mut self) {
+        if let Phase::Preparing { prep, .. } | Phase::CancellingPreparation { prep, .. } =
+            &mut self.phase
+        {
+            prep.cancel_and_wait();
+        }
+        self.join_encoder_worker();
+    }
+
+    fn join_encoder_worker(&mut self) {
+        if let Phase::Finishing { thread, .. } | Phase::CancellingRendering { thread, .. } =
+            &mut self.phase
             && let Some(thread) = thread.take()
         {
             let _ = thread.join();
@@ -114,7 +255,32 @@ impl VideoExportState {
             Phase::Preparing { .. } => self.poll_preparing(ctx),
             Phase::Rendering { .. } => self.poll_rendering(ctx),
             Phase::Finishing { .. } => self.poll_finishing(ctx),
+            Phase::CancellingPreparation { .. } | Phase::CancellingRendering { .. } => {
+                self.poll_cancelling(ctx)
+            }
         }
+    }
+
+    fn poll_cancelling(&mut self, ctx: &egui::Context) -> VideoExportEvent {
+        let cleaned = match &mut self.phase {
+            Phase::CancellingPreparation { prep, .. } => prep.poll_cancelled(),
+            Phase::CancellingRendering { gpu, thread, .. } => {
+                let gl_destroyed = super::lock_ok(gpu).gl_destroyed;
+                if !gl_destroyed {
+                    let gpu = Arc::clone(gpu);
+                    schedule_background_gl(ctx, move |gl| super::lock_ok(&gpu).destroy_gl(gl));
+                }
+                gl_destroyed && thread.as_ref().is_none_or(JoinHandle::is_finished)
+            }
+            _ => false,
+        };
+        if !cleaned {
+            ctx.request_repaint_after(Duration::from_millis(50));
+            return VideoExportEvent::None;
+        }
+        self.join_encoder_worker();
+        self.phase = Phase::Idle;
+        VideoExportEvent::Finished(Ok("Video export cancelled.".into()))
     }
 
     fn poll_preparing(&mut self, ctx: &egui::Context) -> VideoExportEvent {
@@ -129,13 +295,14 @@ impl VideoExportState {
         let Phase::Preparing {
             options,
             start_preset,
+            excluded_mask,
             ..
         } = std::mem::take(&mut self.phase)
         else {
             return VideoExportEvent::None;
         };
         match result {
-            Ok(plan) => self.begin_rendering(ctx, plan, options, start_preset),
+            Ok(plan) => self.begin_rendering(ctx, plan, options, start_preset, excluded_mask),
             Err(error) => VideoExportEvent::Finished(Err(format!("Cannot export video: {error}"))),
         }
     }
@@ -146,10 +313,16 @@ impl VideoExportState {
         plan: VideoAudioPlan,
         options: VisualizerOptions,
         start_preset: usize,
+        excluded_mask: u64,
     ) -> VideoExportEvent {
         let output = plan.config.output.clone();
         let total_frames = plan.total_frames();
-        let gpu = Arc::new(Mutex::new(VideoExportGpu::new(plan, options, start_preset)));
+        let gpu = Arc::new(Mutex::new(VideoExportGpu::new(
+            plan,
+            options,
+            start_preset,
+            excluded_mask,
+        )));
         self.phase = Phase::Rendering {
             gpu,
             output,
@@ -294,7 +467,7 @@ impl VideoExportState {
 
 impl Drop for VideoExportState {
     fn drop(&mut self) {
-        self.join_finalizer();
+        self.stop_workers();
     }
 }
 
@@ -312,17 +485,24 @@ struct VideoExportGpu {
     encoder: Option<VideoEncoder>,
     options: VisualizerOptions,
     preset: usize,
+    excluded_mask: u64,
     size: [i32; 2],
     dt: f64,
     frame_index: usize,
     total_frames: usize,
     target: Option<ReadbackTarget>,
     done: bool,
+    gl_destroyed: bool,
     error: Option<String>,
 }
 
 impl VideoExportGpu {
-    fn new(plan: VideoAudioPlan, options: VisualizerOptions, start_preset: usize) -> Self {
+    fn new(
+        plan: VideoAudioPlan,
+        options: VisualizerOptions,
+        start_preset: usize,
+        excluded_mask: u64,
+    ) -> Self {
         let mut host = PartyGlHost::default();
         host.jump_preset(start_preset);
         let size = [plan.config.width as i32, plan.config.height as i32];
@@ -334,12 +514,14 @@ impl VideoExportGpu {
             encoder: None,
             options,
             preset: start_preset,
+            excluded_mask,
             size,
             dt,
             frame_index: 0,
             total_frames,
             target: None,
             done: false,
+            gl_destroyed: false,
             error: None,
         }
     }
@@ -355,6 +537,7 @@ impl VideoExportGpu {
             target.destroy(gl);
         }
         self.host.destroy(gl);
+        self.gl_destroyed = true;
     }
 
     fn render_batch(&mut self, gl: &glow::Context) {
@@ -419,11 +602,13 @@ impl VideoExportGpu {
             generation: 1,
             playing_mix: true,
             fullscreen: true,
+            video_export_active: true,
         };
         let auto = AutoAdvanceConfig {
             enabled: self.options.party_auto_advance,
             sections: self.options.party_auto_advance_sections,
             bars: self.options.party_auto_advance_bars,
+            excluded_mask: self.excluded_mask,
         };
         let picture = Picture::of(&self.options);
         let uniform =
@@ -659,5 +844,67 @@ mod tests {
         drop(state);
 
         assert!(receiver.try_recv().is_ok());
+    }
+
+    #[test]
+    fn export_progress_reports_fractions_labels_and_cancel_availability() {
+        let out = PathBuf::from("song.mp4");
+        let prep = VideoExportProgress {
+            stage: VideoExportStage::Preparing,
+            output: out.clone(),
+        };
+        assert_eq!(prep.fraction(), None);
+        assert!(prep.can_cancel());
+        assert!(prep.label().contains("Preparing"));
+
+        let mid = VideoExportProgress {
+            stage: VideoExportStage::Rendering {
+                frame: 50,
+                total: 200,
+            },
+            output: out.clone(),
+        };
+        assert_eq!(mid.fraction(), Some(0.25));
+        assert!(mid.can_cancel());
+        assert_eq!(mid.label(), "Rendering frames: 25% (50 / 200)");
+
+        let done = VideoExportProgress {
+            stage: VideoExportStage::Finalizing,
+            output: out,
+        };
+        assert_eq!(done.fraction(), None);
+        assert!(!done.can_cancel());
+        assert!(done.label().contains("Finalizing"));
+
+        let cancelling = VideoExportProgress {
+            stage: VideoExportStage::Cancelling,
+            output: PathBuf::from("song.mp4"),
+        };
+        assert_eq!(cancelling.fraction(), None);
+        assert!(!cancelling.can_cancel());
+        assert!(cancelling.label().contains("Cancelling"));
+    }
+
+    #[test]
+    fn cancelling_idle_or_finishing_export_leaves_state_consistent() {
+        let ctx = egui::Context::default();
+        let mut idle = VideoExportState::default();
+        assert!(!idle.cancel(&ctx));
+        assert!(idle.progress().is_none());
+
+        let mut finishing = VideoExportState {
+            phase: Phase::Finishing {
+                receiver: mpsc::channel().1,
+                thread: None,
+                output: PathBuf::from("clip.mp4"),
+                total_frames: 120,
+            },
+            last_progress: None,
+        };
+        assert!(!finishing.cancel(&ctx));
+        assert_eq!(
+            finishing.progress().map(|p| p.stage),
+            Some(VideoExportStage::Finalizing)
+        );
     }
 }

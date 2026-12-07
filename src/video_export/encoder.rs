@@ -33,6 +33,7 @@ pub struct VideoEncoder {
     pub(super) temp_wav: Option<PathBuf>,
     pub(super) output: PathBuf,
     pub(super) staging_output: PathBuf,
+    pub(super) replace_existing: bool,
     pub(super) finished: bool,
 }
 
@@ -41,6 +42,7 @@ impl VideoEncoder {
         config: &VideoExportConfig,
         audio_path: &Path,
         temp_wav: Option<PathBuf>,
+        replace_existing: bool,
         cancel: &AtomicBool,
     ) -> Result<Self, String> {
         let use_nvenc = probe_nvenc(config.width, config.height, cancel);
@@ -62,6 +64,7 @@ impl VideoEncoder {
             temp_wav,
             output: config.output.clone(),
             staging_output,
+            replace_existing,
             finished: false,
         };
         let stdin = encoder.attach_ffmpeg(config, audio_path, use_nvenc)?;
@@ -168,6 +171,7 @@ impl VideoEncoder {
             check_ffmpeg_exit(status, &stderr, write_err),
             &self.staging_output,
             &self.output,
+            self.replace_existing,
         );
         self.finished = true;
         result
@@ -311,16 +315,19 @@ pub(super) fn remove_if_exists(path: Option<&Path>) {
     }
 }
 
-pub(super) fn publish_video_output(staging: &Path, output: &Path) -> Result<(), String> {
-    std::fs::rename(staging, output).map_err(crate::atomic_file::error_text)
-}
-
 pub(super) fn complete_video_output(
     encode_result: Result<(), String>,
     staging: &Path,
     output: &Path,
+    replace_existing: bool,
 ) -> Result<(), String> {
-    let result = encode_result.and_then(|()| publish_video_output(staging, output));
+    let result = encode_result.and_then(|()| {
+        if replace_existing {
+            std::fs::rename(staging, output).map_err(crate::atomic_file::error_text)
+        } else {
+            crate::atomic_file::publish_new(staging, output)
+        }
+    });
     discard_video_output(staging);
     result
 }

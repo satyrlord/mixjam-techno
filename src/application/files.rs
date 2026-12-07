@@ -385,6 +385,15 @@ impl Session {
         &self,
         config: crate::video_export::VideoExportConfig,
     ) -> Result<crate::video_export::VideoExportPrep, String> {
+        self.prepare_video_export_with_replacement(config, true)
+    }
+
+    /// Control whether successful video export may replace an existing destination.
+    pub fn prepare_video_export_with_replacement(
+        &self,
+        config: crate::video_export::VideoExportConfig,
+        replace_existing: bool,
+    ) -> Result<crate::video_export::VideoExportPrep, String> {
         let project = self.project();
         let bpm = project.bpm;
         let sections = project.sections.clone();
@@ -400,7 +409,7 @@ impl Session {
                 },
             )),
         };
-        crate::video_export::start_preparation(config, bpm, sections, source)
+        crate::video_export::start_preparation(config, bpm, sections, source, replace_existing)
     }
 
     pub fn is_exporting(&self) -> bool {

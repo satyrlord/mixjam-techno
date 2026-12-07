@@ -175,7 +175,7 @@ struct Shell<'a> {
     inset_body: bool,
     /// Follow the height of the content until the user resizes the window.
     fit: bool,
-    scroll: bool,
+    scroll: [bool; 2],
     /// The window takes the size of its content on every frame. It has no
     /// resize handles and no scroll bars, and it can extend past the
     /// viewport: only its header must stay in reach.
@@ -465,7 +465,7 @@ pub(super) struct Window<'a> {
     size: Vec2,
     max_height: f32,
     viewport: Option<Rect>,
-    scroll: bool,
+    scroll: [bool; 2],
     fit: bool,
     fixed: bool,
     focus_controls: Option<fn(&Response)>,
@@ -482,7 +482,7 @@ pub(super) fn window(title: &str) -> Window<'_> {
         size: Vec2::new(460.0, 280.0),
         max_height: f32::INFINITY,
         viewport: None,
-        scroll: true,
+        scroll: [true; 2],
         fit: false,
         fixed: false,
         focus_controls: None,
@@ -525,7 +525,12 @@ impl<'a> Window<'a> {
     }
     /// Let a surface provide its own scrolling body and fixed action row.
     pub(super) fn scroll(mut self, enabled: bool) -> Self {
-        self.scroll = enabled;
+        self.scroll = [enabled; 2];
+        self
+    }
+
+    pub(super) fn scroll_vertically(mut self) -> Self {
+        self.scroll = [false, true];
         self
     }
     /// Follow the height of the content until the user resizes the window.
@@ -632,7 +637,7 @@ pub(super) fn modal<R>(
             palette: controls::Palette::Utility,
             inset_body: true,
             fit: true,
-            scroll: true,
+            scroll: [true; 2],
             fixed: false,
             focus_controls: None,
             anchor: None,

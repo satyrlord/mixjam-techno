@@ -15,6 +15,8 @@ pub(super) mod analyzer;
 mod backdrop_loader;
 #[path = "visualizer/drivers.rs"]
 mod drivers;
+#[path = "visualizer/export_dialog.rs"]
+pub(super) mod export_dialog;
 #[path = "visualizer/fps.rs"]
 mod fps;
 #[path = "visualizer/gate_shaders.rs"]
@@ -55,6 +57,7 @@ pub(super) struct VisualizerWindow {
     last_playing: bool,
     last_mode: VisualizerMode,
     video_export: video_export::VideoExportState,
+    pub(super) export_dialog: export_dialog::VideoExportDialog,
 }
 
 impl Default for VisualizerWindow {
@@ -69,6 +72,7 @@ impl Default for VisualizerWindow {
             last_playing: false,
             last_mode: VisualizerMode::Analyzer,
             video_export: video_export::VideoExportState::default(),
+            export_dialog: export_dialog::VideoExportDialog::default(),
         }
     }
 }
@@ -99,10 +103,12 @@ pub(super) struct VisualizerShared {
     pub(super) window_rect: Option<[f32; 4]>,
     pub(super) pending_fullscreen: Option<bool>,
     pub(super) pending_screenshot: bool,
+    pub(super) video_export_active: bool,
     pub(super) request_close: bool,
     pub(super) request_play_pause: bool,
     pub(super) request_reset: bool,
     pub(super) request_toggle_freeze: bool,
+    pub(super) request_open_export_video: bool,
     pub(super) options_dirty: bool,
     pub(super) captured_screenshot: Option<Arc<egui::ColorImage>>,
     /// When the window's next frame is due, which keeps its frame rate.
@@ -129,10 +135,12 @@ impl Default for VisualizerShared {
             window_rect: None,
             pending_fullscreen: None,
             pending_screenshot: false,
+            video_export_active: false,
             request_close: false,
             request_play_pause: false,
             request_reset: false,
             request_toggle_freeze: false,
+            request_open_export_video: false,
             options_dirty: false,
             captured_screenshot: None,
             next_frame_due: None,
@@ -291,6 +299,17 @@ impl MixJamApp {
         config: mixjam_techno::application::VideoExportConfig,
         preset: Option<usize>,
     ) -> Result<(), String> {
+        self.start_video_export_job(ctx, config, preset, 0, true)
+    }
+
+    fn start_video_export_job(
+        &mut self,
+        ctx: &egui::Context,
+        config: mixjam_techno::application::VideoExportConfig,
+        preset: Option<usize>,
+        excluded_mask: u64,
+        replace_existing: bool,
+    ) -> Result<(), String> {
         if self.visualizer.video_export.is_active() {
             return Err("Wait for the current video export to finish.".into());
         }
@@ -305,10 +324,13 @@ impl MixJamApp {
             }
             None => options.party_preset,
         };
-        let prep = self.session.prepare_video_export(config)?;
+        let output = config.output.clone();
+        let prep = self
+            .session
+            .prepare_video_export_with_replacement(config, replace_existing)?;
         self.visualizer
             .video_export
-            .start(prep, options, start_preset)?;
+            .start(prep, options, start_preset, output, excluded_mask)?;
         self.message("Preparing video export…");
         ctx.request_repaint();
         Ok(())
@@ -318,13 +340,135 @@ impl MixJamApp {
         match self.visualizer.video_export.poll(ctx) {
             video_export::VideoExportEvent::None => {}
             video_export::VideoExportEvent::Status(text) => self.message(text),
-            video_export::VideoExportEvent::Finished(Ok(text)) => self.message(text),
-            video_export::VideoExportEvent::Finished(Err(error)) => self.error(error),
+            video_export::VideoExportEvent::Finished(Ok(text)) => {
+                self.visualizer
+                    .export_dialog
+                    .set_feedback(text.clone(), false);
+                self.message(text);
+            }
+            video_export::VideoExportEvent::Finished(Err(error)) => {
+                self.visualizer
+                    .export_dialog
+                    .set_feedback(error.clone(), true);
+                self.error(error);
+            }
         }
     }
 
+    pub(super) fn open_video_export_dialog(&mut self, ctx: &egui::Context) {
+        let suggested = self.suggested_video_output_path();
+        let opts = self.session.options().visualizer.clone();
+        self.visualizer
+            .export_dialog
+            .open_with_defaults(&opts, suggested);
+        dialog::expand(ctx, export_dialog::WINDOW_TITLE);
+        ctx.move_to_top(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new(export_dialog::WINDOW_TITLE),
+        ));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
+
+    pub(super) fn video_export_dialog(&mut self, ctx: &egui::Context) {
+        if !self.visualizer.export_dialog.open {
+            return;
+        }
+        let opts = self.session.options().visualizer.clone();
+        let progress = self.visualizer.video_export.progress();
+        let cmd = export_dialog::draw(
+            ctx,
+            &mut self.visualizer.export_dialog,
+            &opts,
+            progress.as_ref(),
+        );
+        match cmd {
+            export_dialog::ExportDialogCommand::None
+            | export_dialog::ExportDialogCommand::Close => {}
+            export_dialog::ExportDialogCommand::BrowseOutput => {
+                self.ask_path(FileRequest::ExportVideo(paths::VideoFile::Output));
+            }
+            export_dialog::ExportDialogCommand::BrowseAudio => {
+                self.ask_path(FileRequest::ExportVideo(paths::VideoFile::Audio));
+            }
+            export_dialog::ExportDialogCommand::StartExport => {
+                self.run_video_export_from_dialog(ctx, false);
+            }
+            export_dialog::ExportDialogCommand::ReplaceOutput => {
+                self.run_video_export_from_dialog(ctx, true);
+            }
+            export_dialog::ExportDialogCommand::CancelExport => {
+                if self.visualizer.video_export.cancel(ctx) {
+                    self.message("Cancelling video export…");
+                }
+            }
+        }
+    }
+
+    fn run_video_export_from_dialog(&mut self, ctx: &egui::Context, confirm: bool) {
+        if let Err(error) = self.submit_video_export(ctx, confirm) {
+            self.visualizer
+                .export_dialog
+                .set_feedback(error.clone(), true);
+            self.error(error);
+        }
+    }
+
+    fn submit_video_export(&mut self, ctx: &egui::Context, confirm: bool) -> Result<(), String> {
+        let config = match self.visualizer.export_dialog.build_config() {
+            Ok(config) => config,
+            Err(error) => {
+                self.visualizer.export_dialog.replacement = None;
+                return Err(error);
+            }
+        };
+        let draft = &mut self.visualizer.export_dialog;
+        let approved = draft.replacement.take();
+        let replace_existing = confirm && approved.as_ref() == Some(&config.output);
+        if !replace_existing && config.output.symlink_metadata().is_ok() {
+            draft.replacement = Some(config.output);
+            ctx.request_repaint();
+            return Ok(());
+        }
+        let preset = Some(draft.start_preset);
+        let excluded_mask = draft.excluded_mask;
+        self.start_video_export_job(ctx, config, preset, excluded_mask, replace_existing)?;
+        self.visualizer.export_dialog.feedback = None;
+        Ok(())
+    }
+
+    fn suggested_video_output_path(&self) -> Option<PathBuf> {
+        Some(
+            self.video_export_folder()?
+                .join(self.video_export_filename()),
+        )
+    }
+
+    pub(super) fn reset_video_export_song_paths(&mut self) {
+        let suggested = self.suggested_video_output_path();
+        self.visualizer.export_dialog.reset_song_paths(suggested);
+    }
+
+    pub(super) fn video_export_folder(&self) -> Option<PathBuf> {
+        self.session
+            .file()
+            .and_then(Path::parent)
+            .filter(|folder| folder.is_absolute() && folder.is_dir())
+            .map(Path::to_path_buf)
+            .or_else(|| self.session.song_folder())
+    }
+
+    pub(super) fn video_export_filename(&self) -> String {
+        let title = self.session.project().title.trim();
+        if title.is_empty() {
+            return "Visualizer.mp4".into();
+        }
+        let title = title.replace(|c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c), "_");
+        format!("Visualizer - {title}.mp4")
+    }
+
     pub(super) fn draw_visualizer(&mut self, ctx: &egui::Context) {
-        self.apply_visualizer_requests();
+        self.apply_visualizer_requests(ctx);
         self.cleanup_inactive_party_gl(ctx);
         if !self.visualizer.open {
             return;
@@ -374,7 +518,7 @@ impl MixJamApp {
         });
     }
 
-    fn apply_visualizer_requests(&mut self) {
+    fn apply_visualizer_requests(&mut self, ctx: &egui::Context) {
         self.commit_visualizer_edits();
         let Some(pending) = self.take_visualizer_requests() else {
             return;
@@ -389,6 +533,9 @@ impl MixJamApp {
         if pending.play_pause {
             self.toggle_play_pause_command();
         }
+        if pending.open_export_video {
+            self.open_video_export_dialog(ctx);
+        }
         if pending.close {
             self.close_visualizer_window();
         }
@@ -401,6 +548,7 @@ impl MixJamApp {
             play_pause: std::mem::take(&mut shared.request_play_pause),
             reset: std::mem::take(&mut shared.request_reset),
             toggle_freeze: std::mem::take(&mut shared.request_toggle_freeze),
+            open_export_video: std::mem::take(&mut shared.request_open_export_video),
         })
     }
 
@@ -414,6 +562,7 @@ impl MixJamApp {
         let reduced_rate = self.session.options().meter_display_rate == MeterDisplayRate::Reduced;
         let playing_mix = self.session.playing_mix();
         let frozen = self.session.visualizer_frozen();
+        let video_export_active = self.visualizer.video_export.is_active();
         let session_opts = self.session.options().visualizer.clone();
         let sample_map =
             (session_opts.mode == VisualizerMode::Sample).then(|| self.session.sample_track_map());
@@ -424,6 +573,7 @@ impl MixJamApp {
             shared.reduced_rate = reduced_rate;
             shared.playing_mix = playing_mix;
             shared.frozen = frozen;
+            shared.video_export_active = video_export_active;
             shared.snapshot = snapshot;
             shared.live_snapshot = live_snapshot;
             shared.live_clock = Some(live_clock);
@@ -500,6 +650,7 @@ fn run_visualizer_viewport(
     let sample_map = Arc::clone(&guard.sample_map);
     let options_snapshot = guard.options.clone();
     let frozen = guard.frozen;
+    let video_export_active = guard.video_export_active;
     let fps = guard.fps.frame(Instant::now());
     drop(guard);
 
@@ -507,16 +658,19 @@ fn run_visualizer_viewport(
     let mut opts_changed = false;
     let stage = ModeStage {
         snapshot: &snapshot,
-        bands: &bands,
-        beat: &beat_clock,
+        party_stage: party::PartyStageState {
+            bands: &bands,
+            beat: &beat_clock,
+            generation,
+            playing_mix,
+            fullscreen: frame_in.fs_now,
+            video_export_active,
+        },
         track_peaks: &track_peaks,
         sample_map: &sample_map,
         sample_overlay,
         party,
-        generation,
-        playing_mix,
         frozen,
-        fullscreen: frame_in.fs_now,
     };
     draw_mode(
         vp_ctx,
@@ -543,16 +697,12 @@ fn run_visualizer_viewport(
 
 struct ModeStage<'a> {
     snapshot: &'a VisualizerSnapshot,
-    bands: &'a BandFeatures,
-    beat: &'a BeatClock,
+    party_stage: party::PartyStageState<'a>,
     track_peaks: &'a [f32; TRACK_COUNT],
     sample_map: &'a SampleTrackMap,
     sample_overlay: &'a Arc<Mutex<sample::SampleOverlayState>>,
     party: &'a Arc<Mutex<party::PartyGlHost>>,
-    generation: u64,
-    playing_mix: bool,
     frozen: bool,
-    fullscreen: bool,
 }
 
 fn draw_mode(
@@ -564,25 +714,21 @@ fn draw_mode(
     action: &mut VisualizerAction,
 ) {
     match mode {
-        VisualizerMode::Analyzer => analyzer::draw(
-            vp_ctx,
-            stage.snapshot,
-            edited_opts,
-            stage.frozen,
-            stage.fullscreen,
-            opts_changed,
-            action,
-        ),
+        VisualizerMode::Analyzer => {
+            let analyzer_stage = analyzer::AnalyzerStageState {
+                snapshot: stage.snapshot,
+                frozen: stage.frozen,
+                fullscreen: stage.party_stage.fullscreen,
+                export_active: stage.party_stage.video_export_active,
+            };
+            analyzer::draw(vp_ctx, &analyzer_stage, edited_opts, opts_changed, action);
+        }
         VisualizerMode::Sample => {
             let sample_stage = sample::SampleStageState {
-                bands: stage.bands,
-                beat: stage.beat,
+                party: stage.party_stage,
                 track_peaks: stage.track_peaks,
                 sample_map: stage.sample_map,
                 overlay: stage.sample_overlay,
-                generation: stage.generation,
-                playing_mix: stage.playing_mix,
-                fullscreen: stage.fullscreen,
             };
             sample::draw(
                 vp_ctx,
@@ -594,16 +740,9 @@ fn draw_mode(
             );
         }
         VisualizerMode::Party => {
-            let party_stage = party::PartyStageState {
-                bands: stage.bands,
-                beat: stage.beat,
-                generation: stage.generation,
-                playing_mix: stage.playing_mix,
-                fullscreen: stage.fullscreen,
-            };
             party::draw(
                 vp_ctx,
-                &party_stage,
+                &stage.party_stage,
                 stage.party,
                 edited_opts,
                 opts_changed,
@@ -672,6 +811,7 @@ pub(super) struct VisualizerAction {
     pub(super) reset: bool,
     pub(super) toggle_freeze: bool,
     pub(super) toggle_fullscreen: bool,
+    pub(super) open_export_video: bool,
     pub(super) screenshot: Option<Arc<egui::ColorImage>>,
 }
 
@@ -712,6 +852,7 @@ struct PendingVisualizerRequests {
     play_pause: bool,
     reset: bool,
     toggle_freeze: bool,
+    open_export_video: bool,
 }
 
 fn commit_viewport_actions(
@@ -782,7 +923,12 @@ pub(super) fn next_frame_due(previous: Option<Instant>, now: Instant, gap: Durat
 }
 
 fn has_root_actions(action: &VisualizerAction) -> bool {
-    action.moved || action.close || action.play_pause || action.reset || action.toggle_freeze
+    action.moved
+        || action.close
+        || action.play_pause
+        || action.reset
+        || action.toggle_freeze
+        || action.open_export_video
 }
 
 fn apply_actions_to_shared(
@@ -801,6 +947,7 @@ fn apply_actions_to_shared(
     guard.request_play_pause |= action.play_pause;
     guard.request_reset |= action.reset;
     guard.request_toggle_freeze |= action.toggle_freeze;
+    guard.request_open_export_video |= action.open_export_video;
     if let Some(img) = action.screenshot {
         guard.captured_screenshot = Some(img);
         wake_root = true;

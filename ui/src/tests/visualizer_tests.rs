@@ -214,38 +214,35 @@ fn run_visualizer_mode_frame(
     let mut action = visualizer::VisualizerAction::default();
     ctx.run(input, |ctx| {
         theme::adopt(ctx, theme);
+        let party = visualizer::party::PartyStageState {
+            bands: &snap.band_features,
+            beat: &beat,
+            generation: 1,
+            playing_mix: false,
+            fullscreen: false,
+            video_export_active: false,
+        };
         match opts.mode {
-            VisualizerMode::Analyzer => visualizer::analyzer::draw(
-                ctx,
-                &snap,
-                opts,
-                false,
-                false,
-                &mut changed,
-                &mut action,
-            ),
+            VisualizerMode::Analyzer => {
+                let stage = visualizer::analyzer::AnalyzerStageState {
+                    snapshot: &snap,
+                    frozen: false,
+                    fullscreen: false,
+                    export_active: false,
+                };
+                visualizer::analyzer::draw(ctx, &stage, opts, &mut changed, &mut action);
+            }
             VisualizerMode::Sample => {
                 let stage = visualizer::sample::SampleStageState {
-                    bands: &snap.band_features,
-                    beat: &beat,
+                    party,
                     track_peaks: &peaks,
                     sample_map: &sample_map,
                     overlay: &overlay,
-                    generation: 1,
-                    playing_mix: false,
-                    fullscreen: false,
                 };
                 visualizer::sample::draw(ctx, &stage, &host, opts, &mut changed, &mut action);
             }
             VisualizerMode::Party => {
-                let stage = visualizer::party::PartyStageState {
-                    bands: &snap.band_features,
-                    beat: &beat,
-                    generation: 1,
-                    playing_mix: false,
-                    fullscreen: false,
-                };
-                visualizer::party::draw(ctx, &stage, &host, opts, &mut changed, &mut action);
+                visualizer::party::draw(ctx, &party, &host, opts, &mut changed, &mut action);
             }
         }
     })
@@ -459,6 +456,7 @@ fn visualizer_analyzer_controls_do_not_overlap() {
                     "Freeze (F)",
                     "Reset on Play",
                     "Full (F11)",
+                    "Export MP4…",
                 ],
             );
         }
@@ -493,6 +491,7 @@ fn visualizer_backdrop_controls_do_not_overlap() {
                         "Auto-advance",
                         "Play (Space)",
                         "Full (F11)",
+                        "Export MP4…",
                     ],
                 );
             }
@@ -548,4 +547,232 @@ fn visualizer_frames_keep_their_rate_and_cadence() {
         visualizer::next_frame_due(Some(idle), start, gap),
         start + gap
     );
+}
+
+#[test]
+fn export_mp4_dialog_opens_from_visualizer_request_and_browses_paths() {
+    let (ctx, mut app, port) = agent_fixture();
+    let temp = reserve_settings_folder();
+    let wav_path = temp.join("master.wav");
+    std::fs::write(&wav_path, b"RIFF").unwrap();
+    let out_path = temp.join("clip.mp4");
+    separate_windows(&ctx);
+    app.toggle_visualizer_window(&ctx);
+    shared(&app).request_open_export_video = true;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(app.visualizer.export_dialog.open);
+    let _ = agent(&ctx, &mut app, &port, &["state"]);
+
+    let reply = agent(
+        &ctx,
+        &mut app,
+        &port,
+        &["click", "window=Export MP4", "target=Browse MP4…"],
+    );
+    assert_eq!(reply["modal"], "Choose path", "{reply}");
+    let reply = agent(
+        &ctx,
+        &mut app,
+        &port,
+        &[
+            "set",
+            "target=Path",
+            &format!("value={}", out_path.display()),
+        ],
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let reply = agent(&ctx, &mut app, &port, &["click", "target=Confirm path"]);
+    assert_eq!(reply["modal"], serde_json::Value::Null, "{reply}");
+    assert_eq!(
+        app.visualizer.export_dialog.output_path,
+        out_path.display().to_string()
+    );
+
+    std::fs::write(&out_path, b"existing output").unwrap();
+    let reply = agent(
+        &ctx,
+        &mut app,
+        &port,
+        &["click", "window=Export MP4", "target=Export MP4"],
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert!(!app.is_video_exporting());
+    let reply = agent(
+        &ctx,
+        &mut app,
+        &port,
+        &["click", "window=Export MP4", "target=Keep existing file"],
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(std::fs::read(&out_path).unwrap(), b"existing output");
+
+    let reply = agent(
+        &ctx,
+        &mut app,
+        &port,
+        &["click", "window=Export MP4", "target=External WAV file"],
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let reply = agent(
+        &ctx,
+        &mut app,
+        &port,
+        &["click", "window=Export MP4", "target=Browse WAV…"],
+    );
+    assert_eq!(reply["modal"], "Choose path", "{reply}");
+    let _ = agent(
+        &ctx,
+        &mut app,
+        &port,
+        &[
+            "set",
+            "target=Path",
+            &format!("value={}", wav_path.display()),
+        ],
+    );
+    let reply = agent(&ctx, &mut app, &port, &["click", "target=Confirm path"]);
+    assert_eq!(reply["modal"], serde_json::Value::Null, "{reply}");
+    assert_eq!(
+        app.visualizer.export_dialog.external_wav_path,
+        wav_path.display().to_string()
+    );
+}
+
+#[test]
+fn export_mp4_dialog_excludes_scenes_safely_and_validates_inputs() {
+    let mut dlg = visualizer::export_dialog::VideoExportDialog::default();
+    dlg.open_with_defaults(&VisualizerOptions::default(), None);
+    dlg.start_preset = 8; // New Town
+    dlg.set_excluded(8, true);
+    assert!(dlg.is_excluded(8));
+    assert_ne!(
+        dlg.start_preset, 8,
+        "starting scene moves off excluded scene"
+    );
+
+    // Attempting to exclude every landscape leaves the final remaining one enabled.
+    let cycle = [
+        6, 14, 24, 16, 9, 20, 25, 15, 7, 17, 23, 26, 22, 21, 18, 27, 8, 28, 19, 29, 30,
+    ];
+    for id in cycle {
+        dlg.set_excluded(id, true);
+    }
+    assert_eq!(cycle.iter().filter(|&&id| !dlg.is_excluded(id)).count(), 1);
+
+    dlg.output_path.clear();
+    assert!(dlg.build_config().unwrap_err().contains("output MP4"));
+    dlg.output_path = "relative.mp4".into();
+    assert!(dlg.build_config().unwrap_err().contains("full output"));
+    let temp = reserve_settings_folder();
+    let output_folder = temp.join("existing-folder");
+    std::fs::create_dir(&output_folder).unwrap();
+    dlg.output_path = output_folder.display().to_string();
+    assert!(dlg.build_config().unwrap_err().contains("is a folder"));
+    dlg.output_path = temp.join("ok").display().to_string();
+    let cfg = dlg.build_config().unwrap();
+    assert_eq!(cfg.output.extension().and_then(|s| s.to_str()), Some("mp4"));
+    assert_eq!((cfg.width, cfg.height, cfg.fps), (2560, 1440, 60));
+
+    dlg.audio_source = visualizer::export_dialog::VideoAudioSource::ExternalWav;
+    dlg.external_wav_path = temp.join("missing.wav").display().to_string();
+    assert!(dlg.build_config().unwrap_err().contains("does not exist"));
+}
+
+#[test]
+fn export_mp4_dialog_path_controls_fit_at_minimum_window_size() {
+    each_theme(|theme| {
+        let (ctx, mut app, _root) = isolated_fixture();
+        app.session.set_theme_fixture(theme);
+        app.open_video_export_dialog(&ctx);
+        app.visualizer.export_dialog.audio_source =
+            visualizer::export_dialog::VideoAudioSource::ExternalWav;
+        let draw = |app: &mut MixJamApp| {
+            frame_at_size(
+                &ctx,
+                app,
+                vec![],
+                egui::Modifiers::NONE,
+                Vec2::new(960.0, 720.0),
+            )
+        };
+        for _ in 0..12 {
+            draw(&mut app);
+        }
+        let output = draw(&mut app);
+        let window = dialog::window_rect(&ctx, "Export MP4").unwrap();
+        assert!(window.height() < 600.0, "{theme:?}: {window:?}");
+        for label in [
+            "Mastered WAV path",
+            "Browse WAV…",
+            "Output MP4 path",
+            "Browse MP4…",
+            "Close",
+        ] {
+            let bounds = screen(&output).node(label).rect();
+            assert!(
+                window.contains_rect(bounds),
+                "{theme:?}: {label} at {bounds:?} outside {window:?}"
+            );
+        }
+        assert!(
+            !has_control(&output, "Export MP4 horizontal scroll bar"),
+            "{theme:?}"
+        );
+        assert!(
+            !has_control(&output, "Export MP4 vertical scroll bar"),
+            "{theme:?}: collapsed filter in {window:?} should fit without scrolling"
+        );
+    });
+}
+
+#[test]
+fn export_mp4_suggests_a_safe_filename_and_resets_paths_on_song_open() {
+    let (ctx, mut app, root) = isolated_fixture();
+    let first = root.join("first.mixjam");
+    let second = root.join("second.mixjam");
+    for (file, title) in [(&first, r"..\Other\Song:A"), (&second, "Song B")] {
+        let project = Project {
+            title: title.into(),
+            ..Project::default()
+        };
+        let mut session = Session::headless(Arc::new(Library::empty()), project)
+            .unwrap()
+            .with_settings_root(root.to_path_buf());
+        session.save(file).unwrap();
+    }
+
+    open_export_test_song(&ctx, &mut app, &first);
+    app.open_video_export_dialog(&ctx);
+    let dlg = &mut app.visualizer.export_dialog;
+    assert_eq!(
+        PathBuf::from(&dlg.output_path),
+        root.join("Visualizer - .._Other_Song_A.mp4")
+    );
+    dlg.set_output_path(&root.join("custom.mp4"));
+    dlg.set_external_wav_path(&root.join("first.wav"));
+
+    open_export_test_song(&ctx, &mut app, &second);
+    let dlg = &app.visualizer.export_dialog;
+    assert_eq!(
+        PathBuf::from(&dlg.output_path),
+        root.join("Visualizer - Song B.mp4")
+    );
+    assert!(dlg.external_wav_path.is_empty());
+    assert_eq!(
+        dlg.audio_source,
+        visualizer::export_dialog::VideoAudioSource::SongMix
+    );
+}
+
+fn open_export_test_song(ctx: &egui::Context, app: &mut MixJamApp, path: &Path) {
+    app.open_path(path);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.session.file() != Some(path) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Could not open {path:?}"
+        );
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }

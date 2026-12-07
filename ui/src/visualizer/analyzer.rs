@@ -33,18 +33,23 @@ const NOTE_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
+pub(in super::super) struct AnalyzerStageState<'a> {
+    pub(in super::super) snapshot: &'a VisualizerSnapshot,
+    pub(in super::super) frozen: bool,
+    pub(in super::super) fullscreen: bool,
+    pub(in super::super) export_active: bool,
+}
+
 pub(in super::super) fn draw(
     ctx: &egui::Context,
-    snapshot: &VisualizerSnapshot,
+    stage: &AnalyzerStageState<'_>,
     opts: &mut VisualizerOptions,
-    frozen: bool,
-    fullscreen: bool,
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
 ) {
     theme::with_hardware(|| {
         show_toolbar_panel(ctx, "visualizer-toolbar", |ui| {
-            draw_toolbar(ui, opts, frozen, fullscreen, opts_changed, action);
+            draw_toolbar(ui, stage, opts, opts_changed, action);
         });
     });
 
@@ -75,23 +80,22 @@ pub(in super::super) fn draw(
                 )
             };
             ui.scope_builder(egui::UiBuilder::new().max_rect(plot_rect), |ui| {
-                draw_spectrum_plot(ui, snapshot, opts, action);
+                draw_spectrum_plot(ui, stage.snapshot, opts, action);
             });
             ui.scope_builder(egui::UiBuilder::new().max_rect(hints_rect), |ui| {
-                draw_hints_panel(ui, snapshot, opts);
+                draw_hints_panel(ui, stage.snapshot, opts);
             });
         });
 }
 
 fn draw_toolbar_actions(
     ui: &mut egui::Ui,
+    stage: &AnalyzerStageState<'_>,
     opts: &mut VisualizerOptions,
-    frozen: bool,
-    fullscreen: bool,
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
 ) {
-    let fs_label = if fullscreen {
+    let fs_label = if stage.fullscreen {
         "Exit full (F11)"
     } else {
         "Full (F11)"
@@ -99,14 +103,21 @@ fn draw_toolbar_actions(
     if toolbar_button(ui, "Reset (R)", None).clicked() {
         action.reset = true;
     }
-    let freeze_lit = frozen.then_some(hardware::key::Lit::Amber);
-    if select_freeze_key(ui, frozen, freeze_lit) {
+    let freeze_lit = stage.frozen.then_some(hardware::key::Lit::Amber);
+    if select_freeze_key(ui, stage.frozen, freeze_lit) {
         action.toggle_freeze = true;
     }
     *opts_changed |= toolbar_toggle(ui, "Reset on Play", &mut opts.reset_on_play).changed();
-    let fs_lit = fullscreen.then_some(hardware::key::Lit::Lime);
+    let fs_lit = stage.fullscreen.then_some(hardware::key::Lit::Lime);
     if toolbar_button(ui, fs_label, fs_lit).clicked() {
         action.toggle_fullscreen = true;
+    }
+    let export_lit = stage.export_active.then_some(hardware::key::Lit::Amber);
+    if toolbar_button(ui, "Export MP4…", export_lit)
+        .on_hover_text("Export Party Visualizer video as MP4")
+        .clicked()
+    {
+        action.open_export_video = true;
     }
 }
 
@@ -120,9 +131,8 @@ fn select_freeze_key(ui: &mut egui::Ui, frozen: bool, lit: Option<hardware::key:
 
 fn draw_toolbar(
     ui: &mut egui::Ui,
+    stage: &AnalyzerStageState<'_>,
     opts: &mut VisualizerOptions,
-    frozen: bool,
-    fullscreen: bool,
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
 ) {
@@ -135,7 +145,7 @@ fn draw_toolbar(
         toolbar_divider(ui);
         draw_channel_buttons(ui, &mut opts.channel_mode, opts_changed);
         toolbar_divider(ui);
-        draw_toolbar_actions(ui, opts, frozen, fullscreen, opts_changed, action);
+        draw_toolbar_actions(ui, stage, opts, opts_changed, action);
     });
 }
 
