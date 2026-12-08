@@ -16,11 +16,12 @@ pub(super) enum PresetKind {
     Landscape,
 }
 
-/// Runtime PNG color backdrop and RGBA semantic mask paired with a preset.
+/// Runtime PNG color backdrop, RGBA semantic mask, and optional R8 depth map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BackdropFiles {
     pub(super) color: &'static str,
     pub(super) mask: &'static str,
+    pub(super) depth: Option<&'static str>,
 }
 
 /// The painted opening that a landscape's camera goes through, measured on

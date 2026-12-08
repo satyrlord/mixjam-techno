@@ -427,10 +427,12 @@ impl PartyGlResources {
             frame.upcoming,
         ];
         self.ensure_preset_ready(gl, frame.active_preset, &shown, blocking);
-        if let Some(outgoing) = frame.outgoing_preset {
-            self.ensure_preset_ready(gl, outgoing, &shown, blocking);
-        } else if let Some(upcoming) = frame.upcoming {
-            self.load_ahead(gl, upcoming, &shown);
+        if let Some(preset) = secondary_preset_to_load(&self.scene.presets, frame) {
+            if frame.outgoing_preset == Some(preset) && frame.outgoing_snapshot_id.is_none() {
+                self.ensure_preset_ready(gl, preset, &shown, blocking);
+            } else {
+                self.load_ahead(gl, preset, &shown);
+            }
         }
     }
 
@@ -545,6 +547,9 @@ impl PartyGlResources {
             unsafe {
                 self.scene_objects.delete_texture(gl, tex.color);
                 self.scene_objects.delete_texture(gl, tex.mask);
+                if let Some(depth) = tex.depth {
+                    self.scene_objects.delete_texture(gl, depth);
+                }
             }
         }
     }
@@ -575,11 +580,31 @@ impl PartyGlResources {
             return;
         };
         let size = self.targets.size;
-        let (backdrop_tex, scene_mask_tex, backdrop_size) = match &slot.backdrop {
-            Some(b) => (b.color, b.mask, b.size),
-            None => (self.scene.black_tex, self.scene.black_tex, [1.0, 1.0]),
-        };
-        let view = ViewUniforms::of(preset_idx, size, backdrop_size, side, frame.tunnel_tint);
+        let (backdrop_tex, scene_mask_tex, depth_tex, has_depth, backdrop_size) =
+            match &slot.backdrop {
+                Some(b) => (
+                    b.color,
+                    b.mask,
+                    b.depth.unwrap_or(self.scene.neutral_depth_tex),
+                    b.depth.is_some(),
+                    b.size,
+                ),
+                None => (
+                    self.scene.black_tex,
+                    self.scene.black_tex,
+                    self.scene.neutral_depth_tex,
+                    false,
+                    [1.0, 1.0],
+                ),
+            };
+        let view = ViewUniforms::of(
+            preset_idx,
+            size,
+            backdrop_size,
+            side,
+            frame.tunnel_tint,
+            has_depth,
+        );
         unsafe {
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.scene.spectrum_tex));
@@ -589,6 +614,8 @@ impl PartyGlResources {
             gl.bind_texture(glow::TEXTURE_2D, Some(backdrop_tex));
             gl.active_texture(glow::TEXTURE4);
             gl.bind_texture(glow::TEXTURE_2D, Some(scene_mask_tex));
+            gl.active_texture(glow::TEXTURE5);
+            gl.bind_texture(glow::TEXTURE_2D, Some(depth_tex));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(prev_tex));
 
@@ -739,6 +766,24 @@ impl PartyGlResources {
     }
 }
 
+/// One decoder serves the active scene first. A second request in the same
+/// frame would replace its pending result before the next frame can take it.
+pub(super) fn secondary_preset_to_load(
+    slots: &[PresetSlot],
+    frame: &PartyUniformFrame,
+) -> Option<usize> {
+    if slots[frame.active_preset % PRESET_COUNT]
+        .wanted_backdrop()
+        .is_some()
+    {
+        return None;
+    }
+    if frame.outgoing_snapshot_id.is_none() && frame.outgoing_preset.is_some() {
+        return frame.outgoing_preset;
+    }
+    frame.upcoming
+}
+
 /// The moments of a shutter's sub-frames, in seconds from the frame's own:
 /// spread evenly over the time that the shutter is open, around the frame.
 pub(super) fn shutter_offsets(shutter: f32) -> impl Iterator<Item = f32> {
@@ -831,21 +876,25 @@ impl GlObjects {
         }
     }
 
+    unsafe fn clear_gl_errors(gl: &glow::Context) {
+        // GL reports storage and mipmap failures through its error flag.
+        // Discard earlier errors before checking a new upload.
+        for _ in 0..16 {
+            if unsafe { gl.get_error() } == glow::NO_ERROR {
+                break;
+            }
+        }
+    }
+
     pub(super) unsafe fn backdrop_textures(
         &mut self,
         gl: &glow::Context,
         decoded: &DecodedBackdrop,
     ) -> Result<BackdropTextures, String> {
-        let DecodedBackdrop { color, mask } = decoded;
+        let DecodedBackdrop { color, mask, depth } = decoded;
         let size_of = |texels: &Texels| [texels.width as i32, texels.height as i32];
         unsafe {
-            // GL reports storage and mipmap failures through its error flag.
-            // Discard earlier errors before checking this upload.
-            for _ in 0..16 {
-                if gl.get_error() == glow::NO_ERROR {
-                    break;
-                }
-            }
+            Self::clear_gl_errors(gl);
             let color_tex = self.texture_with_data(
                 gl,
                 size_of(color),
@@ -854,6 +903,10 @@ impl GlObjects {
             )?;
             gl.generate_mipmap(glow::TEXTURE_2D);
             let mask = self.texture_with_data(gl, size_of(mask), glow::LINEAR, Some(&mask.rgba))?;
+            let depth = depth
+                .as_ref()
+                .map(|d| self.r8_texture(gl, [d.width as i32, d.height as i32], &d.r8))
+                .transpose()?;
             let error = gl.get_error();
             if error != glow::NO_ERROR {
                 return Err(format!("OpenGL texture upload failed ({error:#06x})."));
@@ -861,17 +914,16 @@ impl GlObjects {
             Ok(BackdropTextures {
                 color: color_tex,
                 mask,
+                depth,
                 size: [color.width as f32, color.height as f32],
             })
         }
     }
 
-    pub(super) unsafe fn texture_with_data(
+    unsafe fn init_texture_2d(
         &mut self,
         gl: &glow::Context,
-        size: [i32; 2],
         min_filter: u32,
-        rgba: Option<&[u8]>,
     ) -> Result<glow::Texture, String> {
         unsafe {
             let tex = gl.create_texture()?;
@@ -885,6 +937,45 @@ impl GlObjects {
             ] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
             }
+            Ok(tex)
+        }
+    }
+
+    pub(super) unsafe fn r8_texture(
+        &mut self,
+        gl: &glow::Context,
+        size: [i32; 2],
+        r8: &[u8],
+    ) -> Result<glow::Texture, String> {
+        unsafe {
+            let tex = self.init_texture_2d(gl, glow::LINEAR)?;
+            let prev_align = gl.get_parameter_i32(glow::UNPACK_ALIGNMENT);
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::R8 as i32,
+                size[0],
+                size[1],
+                0,
+                glow::RED,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(r8)),
+            );
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, prev_align);
+            Ok(tex)
+        }
+    }
+
+    pub(super) unsafe fn texture_with_data(
+        &mut self,
+        gl: &glow::Context,
+        size: [i32; 2],
+        min_filter: u32,
+        rgba: Option<&[u8]>,
+    ) -> Result<glow::Texture, String> {
+        unsafe {
+            let tex = self.init_texture_2d(gl, min_filter)?;
             gl.tex_image_2d(
                 glow::TEXTURE_2D,
                 0,

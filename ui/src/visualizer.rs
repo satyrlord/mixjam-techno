@@ -293,13 +293,14 @@ impl MixJamApp {
         self.visualizer.video_export.is_active()
     }
 
-    pub(super) fn start_video_export(
+    pub(super) fn start_video_export_with_exclusions(
         &mut self,
         ctx: &egui::Context,
         config: mixjam_techno::application::VideoExportConfig,
         preset: Option<usize>,
+        excluded_mask: u64,
     ) -> Result<(), String> {
-        self.start_video_export_job(ctx, config, preset, 0, true)
+        self.start_video_export_job(ctx, config, preset, excluded_mask, true)
     }
 
     fn start_video_export_job(
@@ -316,14 +317,8 @@ impl MixJamApp {
         self.commit_visualizer_edits();
         let mut options = self.session.options().visualizer.clone();
         options.fps_counter = false;
-        let start_preset = match preset {
-            Some(p) if p < shaders::PRESET_COUNT => p,
-            Some(p) => {
-                let last = shaders::PRESET_COUNT - 1;
-                return Err(format!("Unknown preset \"{p}\". Use 0 through {last}."));
-            }
-            None => options.party_preset,
-        };
+        let start_preset =
+            resolve_export_start_preset(preset, options.party_preset, excluded_mask)?;
         let output = config.output.clone();
         let prep = self
             .session
@@ -587,6 +582,44 @@ impl MixJamApp {
             }
         }
     }
+}
+
+fn resolve_export_start_preset(
+    requested: Option<usize>,
+    default: usize,
+    excluded_mask: u64,
+) -> Result<usize, String> {
+    for (cycle, label) in [
+        (shaders::LANDSCAPE_CYCLE.as_slice(), "landscape"),
+        (shaders::GATE_CYCLE.as_slice(), "gate-travel"),
+    ] {
+        if cycle
+            .iter()
+            .all(|&id| sequencer::is_excluded(excluded_mask, id))
+        {
+            return Err(format!("Keep at least one {label} scene in the export."));
+        }
+    }
+    let Some(preset) = requested else {
+        return Ok(if sequencer::is_excluded(excluded_mask, default) {
+            export_dialog::first_included_scene(excluded_mask)
+                .expect("an export with a valid filter has an included scene")
+        } else {
+            default
+        });
+    };
+    if preset >= shaders::PRESET_COUNT {
+        let last = shaders::PRESET_COUNT - 1;
+        return Err(format!(
+            "Unknown preset \"{preset}\". Use 0 through {last}."
+        ));
+    }
+    if sequencer::is_excluded(excluded_mask, preset) {
+        return Err(format!(
+            "Starting preset {preset} is excluded. Select an included preset."
+        ));
+    }
+    Ok(preset)
 }
 
 pub(super) fn schedule_background_gl(
@@ -1105,6 +1138,13 @@ pub(super) fn draw_mode_tabs(ui: &mut egui::Ui, mode: &mut VisualizerMode, chang
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_uses_an_included_scene_when_the_saved_start_is_excluded() {
+        assert_eq!(resolve_export_start_preset(None, 8, 0), Ok(8));
+        assert_eq!(resolve_export_start_preset(None, 8, 1 << 8), Ok(6));
+        assert_eq!(resolve_export_start_preset(Some(14), 8, 1 << 8), Ok(14));
+    }
 
     #[test]
     fn lock_ok_recovers_from_poisoned_mutex() {

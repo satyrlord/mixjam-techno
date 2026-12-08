@@ -1008,3 +1008,110 @@ fn excluded_mask_skips_excluded_tunnel_and_falls_back_when_all_excluded() {
         LANDSCAPE_CYCLE[1]
     );
 }
+
+#[test]
+fn ambient_camera_drift_stays_within_overscan_and_centers_during_portal_push() {
+    let view = [2560.0, 1440.0];
+    let backdrop = [3840.0, 2160.0];
+    let gate = gate_of(6).unwrap();
+    let span = cover(view, backdrop);
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut prev_center: Option<[f32; 2]> = None;
+    let period = 2.0 * std::f32::consts::TAU;
+    for step in 0..=240 {
+        let phase = (step as f32 / 240.0) * period;
+        let shot = Shot {
+            push: 0.0,
+            push_rate: 0.0,
+            drift_bars: 6.0,
+            ambient: 1.0,
+            drift_phase: phase,
+            bass_breath: 0.65,
+        };
+        let cam = camera(Some(gate), view, backdrop, shot);
+        assert!(cam.zoom > 1.08 && cam.zoom < 1.14, "zoom={}", cam.zoom);
+        assert!(cam.parallax[2] > 0.99);
+        for (axis, &extent) in span.iter().enumerate() {
+            let half = extent / cam.zoom * 0.5;
+            let shift = cam.parallax[axis].abs();
+            assert!(
+                cam.center[axis] - half - shift >= -1e-4
+                    && cam.center[axis] + half + shift <= 1.0001,
+                "axis {axis} overflow: center={} half={half} shift={shift}",
+                cam.center[axis]
+            );
+        }
+        if let Some(prev) = prev_center {
+            let jump = ((cam.center[0] - prev[0]).hypot(cam.center[1] - prev[1])).abs();
+            assert!(jump < 0.002, "phase step {step} jumped by {jump}");
+        }
+        prev_center = Some(cam.center);
+        min_x = min_x.min(cam.center[0]);
+        max_x = max_x.max(cam.center[0]);
+    }
+    assert!(
+        max_x - min_x > 0.02,
+        "camera sway too small: {min_x}..{max_x}"
+    );
+
+    // Pushing into the portal attenuates lateral parallax back to zero.
+    let pushed = camera(
+        Some(gate),
+        view,
+        backdrop,
+        Shot {
+            push: 0.75,
+            push_rate: 0.5,
+            drift_bars: 8.0,
+            ambient: 1.0,
+            drift_phase: 1.2,
+            bass_breath: 0.8,
+        },
+    );
+    assert_eq!(pushed.parallax[0], 0.0);
+    assert_eq!(pushed.parallax[1], 0.0);
+    assert_eq!(pushed.parallax[2], 0.0);
+}
+
+#[test]
+fn tunnel_exit_hands_off_smoothly_into_ambient_lateral_motion() {
+    let mut rig = Rig::new(10, 16);
+    rig.seq.last_dt = 1.0 / 60.0;
+    rig.seq.last_speed = 1.0;
+    let size = [2560.0, 1440.0];
+    let mut parallax_before_rest = 0.0_f32;
+    let mut zoom_before = 0.0_f32;
+    let mut zoom_at_rest = 0.0_f32;
+    let mut zoom_after = 0.0_f32;
+
+    rig.play(0.0, 12.0, |bar, seq| {
+        if kind_of(seq.current) != PresetKind::Landscape {
+            return;
+        }
+        let cam = camera(gate_of(seq.current), size, size, seq.shot);
+        if (bar - 9.75).abs() < 0.01 {
+            parallax_before_rest = cam.parallax[2];
+            zoom_before = cam.zoom;
+        }
+        if (bar - 10.0).abs() < 0.01 {
+            zoom_at_rest = cam.zoom;
+        }
+        if (bar - 10.25).abs() < 0.01 {
+            zoom_after = cam.zoom;
+        }
+    });
+
+    assert!(
+        parallax_before_rest > 0.5,
+        "sway should already blend in before push reaches zero: {parallax_before_rest}"
+    );
+    assert!(
+        zoom_before > zoom_at_rest,
+        "{zoom_before} -> {zoom_at_rest}"
+    );
+    assert!(
+        (zoom_after - zoom_at_rest).abs() < 0.01,
+        "arrival handoff should glide without a snap: {zoom_at_rest} -> {zoom_after}"
+    );
+}

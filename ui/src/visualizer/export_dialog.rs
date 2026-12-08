@@ -3,6 +3,7 @@
 use super::super::theme::roles;
 use super::super::{controls, dialog, form, name_control};
 use super::party::{is_winter_preset, partition_preset_groups};
+use super::sequencer::is_excluded;
 use super::shaders::{GATE_CYCLE, LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS, PresetKind};
 use super::video_export::VideoExportProgress;
 use eframe::egui::{self, Align, Layout};
@@ -109,7 +110,7 @@ impl VideoExportDialog {
     }
 
     pub(in super::super) fn is_excluded(&self, preset: usize) -> bool {
-        preset < u64::BITS as usize && (self.excluded_mask & (1_u64 << preset)) != 0
+        is_excluded(self.excluded_mask, preset)
     }
 
     pub(in super::super) fn set_excluded(&mut self, preset: usize, excluded: bool) {
@@ -149,11 +150,7 @@ impl VideoExportDialog {
         if !self.is_excluded(self.start_preset) {
             return;
         }
-        if let Some(&first) = LANDSCAPE_CYCLE
-            .iter()
-            .chain(GATE_CYCLE.iter())
-            .find(|&&id| !self.is_excluded(id))
-        {
+        if let Some(first) = first_included_scene(self.excluded_mask) {
             self.start_preset = first;
         }
     }
@@ -201,6 +198,13 @@ impl VideoExportDialog {
         }
         Ok(Some(wav))
     }
+}
+
+pub(super) fn first_included_scene(excluded_mask: u64) -> Option<usize> {
+    LANDSCAPE_CYCLE
+        .into_iter()
+        .chain(GATE_CYCLE)
+        .find(|&id| !is_excluded(excluded_mask, id))
 }
 
 pub(super) enum ExportDialogCommand {

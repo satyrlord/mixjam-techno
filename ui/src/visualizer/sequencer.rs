@@ -112,6 +112,12 @@ pub(super) struct Shot {
     pub(super) push_rate: f32,
     /// Bars of forward drift since the camera arrived.
     pub(super) drift_bars: f32,
+    /// Ambient 2.5D breathing weight: 0 when stopped, 1 during live playback.
+    pub(super) ambient: f32,
+    /// Continuous Lissajous camera drift phase in `[0, 4*PI)`.
+    pub(super) drift_phase: f32,
+    /// Slowly smoothed low-frequency audio breath (`0..1`).
+    pub(super) bass_breath: f32,
 }
 
 /// The light of one preset's gate.
@@ -223,6 +229,8 @@ pub(super) struct PartySequencer {
     direct_landscape_next: bool,
     smoothed_speed: f64,
     smoothed_level: f32,
+    smoothed_bass: f32,
+    ambient_phase: f32,
     opening_settled: bool,
     was_playing: bool,
     pub(super) fade_visibility: f32,
@@ -268,6 +276,8 @@ impl Default for PartySequencer {
             direct_landscape_next: false,
             smoothed_speed: IDLE_SPEED,
             smoothed_level: 0.0,
+            smoothed_bass: 0.0,
+            ambient_phase: 0.0,
             opening_settled: false,
             was_playing: false,
             fade_visibility: 1.0,
@@ -384,7 +394,7 @@ fn closing_fade_target(beat: &BeatClock, bar: f32, level: f32) -> Option<f32> {
     Some((tail_ramp * quiet_fade).clamp(0.0, 1.0))
 }
 
-fn is_excluded(excluded_mask: u64, preset: usize) -> bool {
+pub(super) fn is_excluded(excluded_mask: u64, preset: usize) -> bool {
     preset < u64::BITS as usize && (excluded_mask & (1_u64 << preset)) != 0
 }
 
@@ -472,7 +482,7 @@ fn pushed(shot: Shot, push: f32, dt: f32) -> Shot {
     Shot {
         push,
         push_rate: ((push - shot.push).abs() / dt.max(0.001)).clamp(0.0, 2.0),
-        drift_bars: shot.drift_bars,
+        ..shot
     }
 }
 
@@ -487,6 +497,8 @@ pub(super) struct Camera {
     pub(super) zoom: f32,
     /// How much the zoom's logarithm grows per second.
     pub(super) zoom_rate: f32,
+    /// Signed 2.5D depth parallax (`xy`), ambient sway weight (`z`), and bass breath (`w`).
+    pub(super) parallax: [f32; 4],
 }
 
 /// A gate as it shows on the screen.
@@ -510,10 +522,46 @@ fn cover(view: [f32; 2], backdrop: [f32; 2]) -> [f32; 2] {
     }
 }
 
-/// The camera for a shot: the whole painting at rest, a drift forward after
-/// an arrival, and the push whose zoom grows evenly in its logarithm until
-/// the opening fills the frame. The view's centre moves to the gate, and it
-/// keeps the gate on the screen when the window is narrow.
+fn soft_limit(value: f32, limit: f32) -> f32 {
+    if limit <= 1e-6 {
+        0.0
+    } else {
+        limit * (value / limit).tanh()
+    }
+}
+
+/// Compute smooth figure-8 camera pan (`[dx, dy]`) and shader `u_parallax`
+/// (`[depth_x, depth_y, sway_weight, bass_breath]`) bounded inside overscan slack.
+fn ambient_parallax(shot: Shot, span: [f32; 2], zoom: f32) -> ([f32; 2], [f32; 4]) {
+    let push = shot.push.max(0.0);
+    let bass = shot.bass_breath.clamp(0.0, 1.0);
+    let sway_weight = shot.ambient.clamp(0.0, 1.0) * (1.0 - smoothstep(0.0, 0.55, push));
+    if sway_weight <= 1e-5 {
+        return ([0.0, 0.0], [0.0, 0.0, 0.0, bass]);
+    }
+    let p = shot.drift_phase;
+    let amp = sway_weight * (1.0 + 0.28 * bass);
+    let raw_x = (0.0155 * p.sin() + 0.0040 * (p * 0.5 + 1.1).cos()) * amp;
+    let raw_y = (0.0072 * (p + 0.6).cos() + 0.0036 * (p * 2.0 + 0.3).sin()) * amp;
+
+    let slack = [
+        ((1.0 - span[0] / zoom) * 0.5).max(0.0),
+        ((1.0 - span[1] / zoom) * 0.5).max(0.0),
+    ];
+    let pan = [
+        soft_limit(raw_x, (slack[0] * 0.44).min(0.018)),
+        soft_limit(raw_y, (slack[1] * 0.44).min(0.009)),
+    ];
+    let depth = [
+        soft_limit(raw_x * 0.95, (slack[0] * 0.36).min(0.014)),
+        soft_limit(raw_y * 0.95, (slack[1] * 0.36).min(0.0065)),
+    ];
+    (pan, [depth[0], depth[1], sway_weight, bass])
+}
+
+/// The camera for a shot: the whole painting at rest, a smooth C1 arrival drift
+/// into continuous breathing sway, and the push whose zoom grows evenly in its
+/// logarithm until the opening fills the frame.
 pub(super) fn camera(
     gate: Option<RealmGate>,
     view: [f32; 2],
@@ -525,11 +573,19 @@ pub(super) fn camera(
             center: [0.5, 0.5],
             zoom: 1.0,
             zoom_rate: 0.0,
+            parallax: [0.0; 4],
         };
     };
     let span = cover(view, backdrop);
     let fill = (GATE_FILL * span[1] / (2.0 * gate.half[1])).clamp(FILL_ZOOM.0, FILL_ZOOM.1);
-    let drift = 1.0 + ARRIVAL_DRIFT * (1.0 - (-shot.drift_bars / ARRIVAL_DRIFT_BARS).exp());
+    let arrival_t = shot.drift_bars.max(0.0) / ARRIVAL_DRIFT_BARS;
+    let arrival_drift = ARRIVAL_DRIFT * (1.0 - (1.0 + arrival_t) * (-arrival_t).exp());
+    let z_blend = smoothstep(0.0, 2.5, shot.drift_bars);
+    let breath_wave = 0.5 - 0.5 * (shot.drift_phase * 0.5).cos();
+    let ambient = shot.ambient.clamp(0.0, 1.0);
+    let bass = shot.bass_breath.clamp(0.0, 1.0);
+    let breath_zoom = 0.016 * ambient + (0.014 * breath_wave + 0.014 * bass) * ambient * z_blend;
+    let drift = 1.0 + arrival_drift + breath_zoom;
     let reach = (fill.ln() - drift.ln()).max(0.0);
     let push = shot.push.max(0.0);
     let log_zoom = drift.ln() + reach * push * push;
@@ -539,6 +595,7 @@ pub(super) fn camera(
     } else {
         0.0
     };
+    let (sway, parallax) = ambient_parallax(shot, span, zoom);
     let pan = smoothstep(1.0, 2.3, zoom);
     let center = std::array::from_fn(|i| {
         let visible = span[i] / zoom;
@@ -548,12 +605,14 @@ pub(super) fn camera(
         let rest = 0.5_f32
             .clamp(gate.uv[i] - reach, gate.uv[i] + reach)
             .clamp(low, high);
-        (rest + (gate.uv[i] - rest) * pan).clamp(low, high)
+        let base = rest + (gate.uv[i] - rest) * pan;
+        (base + sway[i]).clamp(low, high)
     });
     Camera {
         center,
         zoom,
         zoom_rate,
+        parallax,
     }
 }
 

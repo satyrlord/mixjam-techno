@@ -83,10 +83,12 @@ A visual picked by hand starts on the next beat and takes eight beats. While
 playback is stopped, it takes 6 seconds. A pick during a switch starts a
 1-second morph from the picture on screen.
 
-On a landscape, `backdrop_uv` shows the camera. The camera drifts forward a
-little after it arrives. During a push, the mask areas behind the gate come
-closer more slowly than the gate. The gate-travel shaders take a color grade
-that goes from the tint of the last realm to the tint of the next one.
+On a landscape, `backdrop_uv` maps the view through the camera. After arrival,
+the camera drifts forward and sways during playback. A depth map shifts
+foreground and background features relative to the gate. During a push, the
+background comes closer more slowly than the gate. Depth also controls which
+particles pass behind scene features. Gate travel takes a color grade that
+goes from the tint of the last realm to the tint of the next one.
 
 `ui/src/visualizer/backdrop_loader.rs` decodes the backdrop PNGs of the next
 landscape on its own thread, so the downbeat of the swap does not wait.
@@ -113,11 +115,12 @@ route, and the exit of the application first write the edits that remain.
   `ui/src/visualizer/realm_shaders.rs`): renders 31 `#version 330 core` presets
   through `egui_glow::CallbackFn`, with the passes above, a `64x1` spectrum
   texture, the bundled `1024x1024` tribal mask texture (`u_mask`), and runtime
-  PNG backdrops and RGBA semantic masks from `assets/visualizer/` (`u_backdrop`,
-  `u_scene_mask`). Presets compile lazily on first use, the next one before its
-  swap. An LRU cache keeps at most four backdrop texture pairs on the GPU, and
-  never drops one that is on screen or next. If a preset cannot compile or
-  load, the stage shows the error and the other presets remain available.
+  PNGs from `assets/visualizer/`: backdrop color (`u_backdrop`), RGBA semantic
+  mask (`u_scene_mask`), and single-channel depth (`u_depth_map`). Presets
+  compile lazily on first use, the next one before its swap. An LRU cache
+  keeps the textures for at most four backdrops on the GPU. It keeps both
+  backdrops of a transition and the next backdrop. If a preset cannot compile
+  or load, the stage shows the error and the other presets remain available.
 - **Drivers** (`ui/src/visualizer/drivers.rs`): the band values that the
   shaders get, and the energy that sets the speed of the shader clock.
 - **FPS counter** (`ui/src/visualizer/fps.rs`): counts the frames of the last

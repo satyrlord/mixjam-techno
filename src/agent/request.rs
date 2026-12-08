@@ -298,6 +298,8 @@ pub enum Request {
         height: Option<u32>,
         fps: Option<u32>,
         preset: Option<usize>,
+        #[serde(default)]
+        exclude: Vec<usize>,
     },
     /// Live master spectrum analyzer snapshot and advice hints.
     Analyzer,

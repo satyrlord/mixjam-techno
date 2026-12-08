@@ -72,6 +72,7 @@ uniform sampler2D u_spectrum;
 uniform sampler2D u_mask;
 uniform sampler2D u_backdrop;
 uniform sampler2D u_scene_mask;
+uniform sampler2D u_depth_map;
 // The camera on the backdrop: its centre in backdrop UV and its zoom.
 uniform vec3 u_cam;
 // The gate in backdrop UV, and the scene-mask channels behind it.
@@ -79,6 +80,10 @@ uniform vec2 u_cam_gate;
 uniform vec4 u_far_mask;
 // The color grade of a tunnel: rgb the tint, a its strength.
 uniform vec4 u_tint;
+// Signed 2.5D depth parallax (xy), ambient sway weight (z), bass breath (w).
+uniform vec4 u_parallax;
+// 1.0 when a monocular depth map is bound on u_depth_map, else 0.0.
+uniform float u_has_depth;
 
 const float PI = 3.14159265;
 const float TAU = 6.28318531;
@@ -104,12 +109,58 @@ float behind_gate(vec2 buv) {
     return clamp(dot(textureLod(u_scene_mask, buv, 0.0), u_far_mask), 0.0, 1.0);
 }
 
+float scene_depth_raw(vec2 buv) {
+    return textureLod(u_depth_map, clamp(buv, 0.0, 1.0), 0.0).r;
+}
+
+float scene_depth(vec2 buv) {
+    return (u_has_depth > 0.5) ? scene_depth_raw(buv) : 0.5;
+}
+
+// 8-step Parallax Occlusion Mapping anchored on the stone portal (depth = 0.5).
+// Foreground (depth > 0.5) sweeps cleanly over midground/background; sky lags behind.
+vec2 parallax_uv_pom(vec2 base_buv, vec2 p_off, float radial_k, float push_far) {
+    vec2 span_vec = p_off - (base_buv - u_cam_gate) * radial_k;
+    float prev_r = 1.0;
+    float prev_diff = scene_depth_raw(base_buv + span_vec) - 1.0;
+    float hit_r = -1.0;
+    if (prev_diff >= 0.0) {
+        hit_r = 1.0;
+    } else {
+        for (int i = 1; i <= 8; i++) {
+            float r = 1.0 - float(i) * 0.25;
+            float ray_d = 0.5 + 0.5 * r;
+            float d = scene_depth_raw(base_buv + span_vec * r);
+            float diff = d - ray_d;
+            if (diff >= 0.0) {
+                float denom = max(diff - prev_diff, 1e-4);
+                float frac = clamp(-prev_diff / denom, 0.0, 1.0);
+                hit_r = mix(prev_r, r, frac);
+                break;
+            }
+            prev_r = r;
+            prev_diff = diff;
+        }
+    }
+    vec2 out_uv = base_buv + span_vec * hit_r;
+    if (push_far > 0.0) {
+        float far_w = clamp(-hit_r, 0.0, 1.0);
+        out_uv = u_cam_gate + (out_uv - u_cam_gate) * (1.0 + push_far * far_w);
+    }
+    return clamp(out_uv, vec2(0.001), vec2(0.999));
+}
+
 // Aspect-preserving cover UV mapping for static scene backdrops and masks,
-// as the camera sees them. What lies behind the gate comes closer more
-// slowly than the gate does.
+// as the camera sees them. With a depth map bound, 2.5D POM shifts foreground
+// and distant layers around the portal focal plane (depth = 0.5).
 vec2 backdrop_uv(vec2 uv) {
     float zoom = max(u_cam.z, 1.0);
     vec2 buv = clamp(u_cam.xy + (uv - 0.5) * backdrop_cover() / zoom, 0.0, 1.0);
+    if (u_has_depth > 0.5) {
+        float radial_k = log(zoom) * 0.032 * u_parallax.z;
+        float push_far = log(zoom) * 0.036 * (1.0 - u_parallax.z);
+        return parallax_uv_pom(buv, u_parallax.xy, radial_k, push_far);
+    }
     float depth = log(zoom) * 0.04;
     if (depth > 0.0) {
         vec2 o = vec2(0.006);
@@ -271,29 +322,228 @@ vec3 soft_hdr(vec3 c) {
     return pow(clamp(rolled, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 
-// Delicate 4-layer parallax winter snowfall shared by the winter scenes.
-float winter_snowfall(vec2 p, float t, float e, float k, float speed, float sway_scale, vec2 salt) {
-    float snow = 0.0;
-    for (int i = 0; i < 4; i++) {
+// Visibility gates for 3-tier Z-depth particles: vec3(far_occ, mid_occ, near_fade).
+vec3 depth_tier_gates(float scene_d) {
+    float far_occ = (u_has_depth > 0.5) ? fade_out(0.28, 0.46, scene_d) : 1.0;
+    float mid_occ = (u_has_depth > 0.5) ? fade_out(0.64, 0.82, scene_d) : 1.0;
+    float near_fade = fade_out(1.6, 3.6, max(u_cam.z, 1.0));
+    return vec3(far_occ, mid_occ, near_fade);
+}
+
+// Aspect-correct 3D plane coordinates at depth `rel` (-1 = sky, 0 = portal, +1 = near fg),
+// algebraically locked to `backdrop_uv` throughout resting sway and smooth across pushes.
+vec2 depth_plane_pos(vec2 p, float rel) {
+    float zoom = max(u_cam.z, 1.0);
+    float z_eff = mix(zoom, 1.0 + log(zoom) * 0.65, smoothstep(1.3, 3.0, zoom));
+    vec2 cov = max(backdrop_cover(), vec2(1e-4));
+    vec2 cam_off = (u_cam.xy - 0.5) * (z_eff / zoom) + u_parallax.xy * rel;
+    return p / z_eff + cam_off * vec2(aspect(), 1.0) / cov;
+}
+
+// 3-tier Z-depth rising embers/sparks returning vec3(far_occluded, mid_portal, near_bokeh).
+vec3 depth_rising_embers(
+    vec2 p,
+    float scene_d,
+    float t,
+    float e,
+    float bass_b,
+    float speed,
+    vec2 salt
+) {
+    vec3 gates = depth_tier_gates(scene_d);
+    float env = 0.48 + 0.52 * e + 0.28 * u_slow.z;
+
+    vec2 p_far = depth_plane_pos(p, -0.56);
+    float sw_f = sin(t * 0.42 + p_far.y * 3.2) * (0.28 + 0.25 * u_slow.z);
+    vec2 gpf = p_far * 40.0 - vec2(sw_f, t * (speed * 0.62));
+    vec2 rnd_f = hash22(floor(gpf) + salt);
+    vec2 pf = (rnd_f - 0.5) * 0.66 + 0.08 * vec2(cos(t * 1.4 + rnd_f.y * TAU), sin(t * 1.1 + rnd_f.x * TAU));
+    float far_acc = fade_out(0.0, 0.042, length(fract(gpf) - 0.5 - pf))
+        * step(0.84 - 0.10 * e, rnd_f.x) * env * 0.45 * gates.x;
+
+    vec2 p_mid = depth_plane_pos(p, 0.06);
+    float sw_m = sin(t * 0.52 + p_mid.y * 3.8 + 1.9) * (0.36 + 0.30 * u_slow.z);
+    vec2 gpm = p_mid * 22.0 - vec2(sw_m, t * speed);
+    vec2 rnd_m = hash22(floor(gpm) + salt * 1.7);
+    vec2 pm = (rnd_m - 0.5) * 0.66 + 0.10 * vec2(cos(t * 1.7 + rnd_m.y * TAU), sin(t * 1.4 + rnd_m.x * TAU));
+    float dm = length(fract(gpm) - 0.5 - pm);
+    float mid_acc = (fade_out(0.0, 0.052, dm) + exp(-dm * 26.0) * 0.28)
+        * step(0.85 - 0.10 * e, rnd_m.x) * env * 0.85 * gates.y;
+
+    vec2 p_near = depth_plane_pos(p, 1.38);
+    float sw_n = sin(t * 0.46 + p_near.y * 2.6 + 3.7) * 0.42;
+    vec2 gpn = p_near * 8.0 - vec2(sw_n, t * (speed * 1.35));
+    vec2 rnd_n = hash22(floor(gpn) + salt * 2.9);
+    vec2 pn = (rnd_n - 0.5) * 0.52 + 0.08 * vec2(cos(t * 1.1 + rnd_n.y * TAU), sin(t * 0.9 + rnd_n.x * TAU));
+    float nrad = (0.095 + 0.060 * rnd_n.y) * (1.0 + 0.18 * bass_b);
+    float dn = length(fract(gpn) - 0.5 - pn) / max(nrad, 0.01);
+    float near_acc = exp(-dn * dn * 1.15) * (0.70 + 0.30 * smoothstep(0.38, 0.92, dn) * fade_out(0.92, 1.45, dn))
+        * step(0.905 - 0.04 * e, rnd_n.x) * env * 0.50 * gates.z;
+
+    return vec3(clamp(far_acc, 0.0, 0.9), clamp(mid_acc, 0.0, 1.2), clamp(near_acc, 0.0, 0.85));
+}
+
+// 3-tier Z-depth snowfall returning vec3(far_occluded, mid_portal, near_bokeh).
+vec3 depth_snow_layers(
+    vec2 p,
+    float scene_d,
+    float t,
+    float e,
+    float bass_b,
+    float speed,
+    float sway_s,
+    vec2 salt
+) {
+    vec3 gates = depth_tier_gates(scene_d);
+
+    // Tier 0 (Far): 2 fine, dim, slow sub-layers drifting behind the portal and trees.
+    float far_acc = 0.0;
+    vec2 p_far = depth_plane_pos(p, -0.58);
+    for (int i = 0; i < 2; i++) {
         float fi = float(i);
-        float depth = mix(0.25, 1.0, fi / 3.0);
-        float scale = mix(52.0, 16.0, fi / 3.0);
-        float fall = t * (speed + 0.16 * depth);
-        float sway = sin(t * 0.34 + fi * 1.9 + p.y * 2.5) * (sway_scale + 0.18 * u_slow.y);
-        vec2 gp = p * scale + vec2(-sway * depth - t * 0.05 * depth, fall);
+        float scale = mix(56.0, 42.0, fi);
+        float sway = sin(t * 0.24 + fi * 2.1 + p_far.y * 2.0) * (sway_s * 0.55);
+        vec2 gp = p_far * scale + vec2(-sway - t * 0.03, t * (speed * (0.52 + 0.14 * fi)));
         vec2 id = floor(gp);
         vec2 f = fract(gp) - 0.5;
-        vec2 rnd = hash22(id + fi * salt);
+        vec2 rnd = hash22(id + (fi + 1.0) * salt);
         vec2 pos = (rnd - 0.5) * 0.72
-            + 0.08 * vec2(sin(t * 0.90 + rnd.y * TAU), cos(t * 0.76 + rnd.x * TAU));
-        float density = (i == 3) ? (0.87 - 0.09 * e) : (0.73 - 0.16 * e);
-        float occupied = step(density, rnd.x);
-        float rad = mix(0.035, 0.066, depth) * (0.70 + 0.50 * rnd.y);
+            + 0.06 * vec2(sin(t * 0.65 + rnd.y * TAU), cos(t * 0.55 + rnd.x * TAU));
+        float occupied = step(0.76 - 0.10 * e, rnd.x);
+        float rad = mix(0.028, 0.036, fi) * (0.75 + 0.45 * rnd.y);
         float d = length(f - pos) / max(rad, 0.005);
-        float flake = exp(-d * d * mix(2.2, 1.4, depth)) * occupied;
-        snow += flake * mix(0.36, 0.82, depth) * (0.65 + 0.42 * e + 0.16 * k);
+        far_acc += exp(-d * d * 2.6) * occupied * (0.30 + 0.22 * e);
     }
-    return clamp(snow, 0.0, 1.35);
+
+    // Tier 1 (Mid): 2 crisp sub-layers drifting at the stone portal plane.
+    float mid_acc = 0.0;
+    vec2 p_mid = depth_plane_pos(p, 0.06);
+    for (int i = 0; i < 2; i++) {
+        float fi = float(i);
+        float scale = mix(29.0, 21.0, fi);
+        float sway = sin(t * 0.30 + fi * 1.7 + p_mid.y * 2.4) * (sway_s * 0.90 + 0.10 * u_slow.y);
+        vec2 gp = p_mid * scale + vec2(-sway - t * 0.06, t * (speed * (0.95 + 0.18 * fi)));
+        vec2 id = floor(gp);
+        vec2 f = fract(gp) - 0.5;
+        vec2 rnd = hash22(id + (fi + 4.0) * salt);
+        vec2 pos = (rnd - 0.5) * 0.70
+            + 0.08 * vec2(sin(t * 0.80 + rnd.y * TAU), cos(t * 0.68 + rnd.x * TAU));
+        float occupied = step(0.78 - 0.12 * e, rnd.x);
+        float rad = mix(0.040, 0.052, fi) * (0.72 + 0.48 * rnd.y);
+        float d = length(f - pos) / max(rad, 0.005);
+        mid_acc += exp(-d * d * 2.0) * occupied * (0.58 + 0.38 * e);
+    }
+
+    // Tier 2 (Near Bokeh): sparse, larger, faster, softly defocused discs close to camera.
+    float near_acc = 0.0;
+    vec2 p_near = depth_plane_pos(p, 1.38);
+    float n_sway = sin(t * 0.28 + p_near.y * 1.8) * (sway_s * 1.25);
+    vec2 ngp = p_near * 8.5 + vec2(-n_sway - t * 0.11, t * (speed * 1.48));
+    vec2 nid = floor(ngp);
+    vec2 nf = fract(ngp) - 0.5;
+    vec2 nrnd = hash22(nid + 9.3 * salt);
+    vec2 npos = (nrnd - 0.5) * 0.52
+        + 0.07 * vec2(sin(t * 0.52 + nrnd.y * TAU), cos(t * 0.44 + nrnd.x * TAU));
+    float n_occ = step(0.885 - 0.045 * e, nrnd.x);
+    float dof = 1.0 + 0.18 * bass_b;
+    float nrad = (0.095 + 0.065 * nrnd.y) * dof;
+    float nd = length(nf - npos) / max(nrad, 0.01);
+    float bokeh = exp(-nd * nd * 1.15)
+        * (0.72 + 0.28 * smoothstep(0.35, 0.92, nd) * fade_out(0.92, 1.45, nd));
+    near_acc = bokeh * n_occ * (0.42 + 0.28 * e) * gates.z;
+
+    return vec3(
+        clamp(far_acc * gates.x, 0.0, 0.9),
+        clamp(mid_acc * gates.y, 0.0, 1.2),
+        clamp(near_acc, 0.0, 0.85)
+    );
+}
+
+// Far (occluded behind portal) + Mid (portal plane) glowing ambient motes / fireflies.
+vec3 depth_motes_far_mid(
+    vec2 p,
+    float scene_d,
+    float t,
+    float e,
+    vec3 col_a,
+    vec3 col_b,
+    float seed
+) {
+    vec3 gates = depth_tier_gates(scene_d);
+    float far_occ = gates.x;
+    float mid_occ = gates.y;
+    float shimmer_env = 0.55 + 0.55 * e + 0.35 * u_slow.z + 0.25 * u_slow.w;
+    vec3 acc = vec3(0.0);
+
+    // Tier 0 (Far): 10 smaller, dimmer, slower distant motes behind the portal.
+    vec2 p_far = depth_plane_pos(p, -0.58);
+    for (int i = 0; i < 10; i++) {
+        float fi = float(i);
+        float s1 = hash11(fi * 19.1 + seed);
+        float s2 = hash11(fi * 41.7 + seed * 1.7);
+        vec2 pos = vec2(
+            (s1 - 0.5) * 1.56 + 0.08 * sin(t * (0.20 + 0.14 * s2) + fi * 1.9),
+            (s2 - 0.5) * 0.72 + 0.06 * cos(t * (0.24 + 0.12 * s1) + fi * 2.5)
+        );
+        float blink = 0.42 + 0.58 * sin(t * (0.85 + 1.15 * s1) + fi * 3.3);
+        float d = length(p_far - pos);
+        float dot_f = exp(-d * d / (0.0048 * 0.0048)) * 0.75 + exp(-d * 145.0) * 0.25;
+        acc += mix(col_a, col_b, s2) * dot_f * blink * shimmer_env * 0.40 * far_occ;
+    }
+
+    // Tier 1 (Mid): 12 crisp motes gliding around the stone portal's depth plane.
+    vec2 p_mid = depth_plane_pos(p, 0.06);
+    for (int i = 0; i < 12; i++) {
+        float fi = float(i);
+        float s1 = hash11(fi * 17.3 + seed + 31.0);
+        float s2 = hash11(fi * 43.1 + seed * 2.3 + 11.0);
+        vec2 pos = vec2(
+            (s1 - 0.5) * 1.62 + 0.13 * sin(t * (0.30 + 0.20 * s2) + fi * 1.7),
+            (s2 - 0.5) * 0.74 + 0.09 * cos(t * (0.34 + 0.18 * s1) + fi * 2.3)
+        );
+        float blink = 0.48 + 0.52 * sin(t * (1.25 + 1.45 * s1) + fi * 3.1);
+        float d = length(p_mid - pos);
+        float core = exp(-d * d / (0.0056 * 0.0056));
+        float halo = exp(-d * 98.0) * 0.36;
+        acc += mix(col_a, col_b, s2) * (core + halo) * blink * shimmer_env * 0.85 * mid_occ;
+    }
+    return acc;
+}
+
+// Tier 2 (Near Bokeh): sparse, larger, faster, softly blurred foreground bokeh motes.
+vec3 depth_motes_near_bokeh(
+    vec2 p,
+    float t,
+    float e,
+    float bass_b,
+    vec3 col_a,
+    vec3 col_b,
+    float seed
+) {
+    float near_fade = fade_out(1.6, 3.6, max(u_cam.z, 1.0));
+    if (near_fade < 0.005) {
+        return vec3(0.0);
+    }
+    vec2 p_near = depth_plane_pos(p, 1.42);
+    float dof = 1.0 + 0.20 * bass_b;
+    float env = (0.42 + 0.42 * e + 0.28 * u_slow.z + 0.22 * u_slow.w) * near_fade;
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < 7; i++) {
+        float fi = float(i);
+        float s1 = hash11(fi * 23.7 + seed);
+        float s2 = hash11(fi * 53.3 + seed * 1.9);
+        float vx = (hash11(fi * 7.9 + seed) - 0.5) * 0.028;
+        float px = fract(s1 + t * (0.014 + vx) + 0.06 * sin(t * 0.24 + fi * 2.1)) * 2.10 - 1.05;
+        float py = (s2 - 0.5) * 0.84 + 0.11 * cos(t * (0.28 + 0.16 * s1) + fi * 1.8);
+        float blink = 0.45 + 0.55 * sin(t * (0.72 + 0.90 * s2) + fi * 2.7);
+        float rad = (0.022 + 0.018 * s1) * dof;
+        float d = length(p_near - vec2(px, py)) / max(rad, 0.005);
+        float disc = exp(-d * d * 1.15)
+            * (0.68 + 0.32 * smoothstep(0.40, 0.92, d) * fade_out(0.92, 1.45, d));
+        float edge_x = fade_out(0.84, 1.02, abs(px));
+        acc += mix(col_a, col_b, s2) * disc * blink * edge_x * env * 0.48;
+    }
+    return acc;
 }
 
 float vignette(vec2 uv) {

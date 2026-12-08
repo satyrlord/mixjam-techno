@@ -163,6 +163,43 @@ fn agent_visualizer_takes_each_preset_and_names_the_range() {
 }
 
 #[test]
+fn agent_video_export_rejects_conflicting_scene_filters_before_preparation() {
+    let (ctx, mut app, port) = agent_fixture();
+    let settings = reserve_settings_folder();
+    app.session = app.session.with_settings_root(settings.to_path_buf());
+    let output = settings.join("export.mp4");
+    let path = format!("path={}", output.display());
+    for (exclude, message) in [
+        ("[0,3,10,11,12,13]", "Keep at least one gate-travel scene"),
+        (
+            "[6,7,8,9,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30]",
+            "Keep at least one landscape scene",
+        ),
+        ("[8]", "Starting preset 8 is excluded"),
+        ("[31]", "Use 0 through 30"),
+    ] {
+        let reply = agent(
+            &ctx,
+            &mut app,
+            &port,
+            &[
+                "export_video",
+                &path,
+                "width=0",
+                "preset=8",
+                &format!("exclude={exclude}"),
+            ],
+        );
+        assert_eq!(reply["ok"], false, "{reply}");
+        assert!(
+            reply["error"].as_str().unwrap().contains(message),
+            "{reply}"
+        );
+        assert!(!app.is_video_exporting());
+    }
+}
+
+#[test]
 fn a_minimized_visualizer_gives_no_screenshot() {
     let (ctx, mut app) = fixture();
     separate_windows(&ctx);

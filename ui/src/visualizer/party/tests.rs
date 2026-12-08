@@ -169,6 +169,7 @@ fn backdrop_cache_makes_room_before_upload_and_keeps_protected_slots() {
         slot.backdrop = Some(BackdropTextures {
             color: tex,
             mask: tex,
+            depth: None,
             size: BACKDROP_SIZE,
         });
         slot.last_used = idx as u64;
@@ -183,6 +184,32 @@ fn backdrop_cache_makes_room_before_upload_and_keeps_protected_slots() {
         PartyGlResources::oldest_evictable_backdrop(&slots, &keep),
         None
     );
+}
+
+#[test]
+fn an_unloaded_active_backdrop_keeps_its_decoder_during_a_transition() {
+    let host = Arc::new(Mutex::new(PartyGlHost::default()));
+    let mut frame = frame(&host, true);
+    let frame = Arc::get_mut(&mut frame).unwrap();
+    frame.active_preset = 6;
+    frame.outgoing_preset = Some(7);
+    frame.upcoming = Some(8);
+    let mut slots = PresetSlot::unloaded_all();
+    assert_eq!(secondary_preset_to_load(&slots, frame), None);
+    frame.outgoing_preset = None;
+    assert_eq!(secondary_preset_to_load(&slots, frame), None);
+
+    let tex = glow::NativeTexture(NonZeroU32::new(1).unwrap());
+    slots[6].backdrop = Some(BackdropTextures {
+        color: tex,
+        mask: tex,
+        depth: None,
+        size: BACKDROP_SIZE,
+    });
+    frame.outgoing_preset = Some(7);
+    assert_eq!(secondary_preset_to_load(&slots, frame), Some(7));
+    frame.outgoing_snapshot_id = Some(1);
+    assert_eq!(secondary_preset_to_load(&slots, frame), Some(8));
 }
 
 #[test]

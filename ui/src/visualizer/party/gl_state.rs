@@ -19,7 +19,7 @@ pub(super) struct GlStateBackup {
     pub(super) blend_color: [f32; 4],
     pub(super) clear_color: [f32; 4],
     pub(super) active_texture: u32,
-    pub(super) texture_2d_bindings: [Option<glow::Texture>; 5],
+    pub(super) texture_2d_bindings: [Option<glow::Texture>; 6],
 }
 
 impl GlStateBackup {
@@ -44,7 +44,7 @@ impl GlStateBackup {
             let blend_dst_rgb = gl.get_parameter_i32(glow::BLEND_DST_RGB) as u32;
             let blend_src_alpha = gl.get_parameter_i32(glow::BLEND_SRC_ALPHA) as u32;
             let blend_dst_alpha = gl.get_parameter_i32(glow::BLEND_DST_ALPHA) as u32;
-            let mut texture_2d_bindings = [None; 5];
+            let mut texture_2d_bindings = [None; 6];
             for (unit, binding) in texture_2d_bindings.iter_mut().enumerate() {
                 gl.active_texture(glow::TEXTURE0 + unit as u32);
                 let texture_id = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
@@ -171,10 +171,11 @@ impl FboTarget {
     }
 }
 
-/// Uploaded color and semantic-mask textures for a backdrop scene preset.
+/// Uploaded color, semantic-mask, and optional depth textures for a backdrop scene preset.
 pub(super) struct BackdropTextures {
     pub(super) color: glow::Texture,
     pub(super) mask: glow::Texture,
+    pub(super) depth: Option<glow::Texture>,
     pub(super) size: [f32; 2],
 }
 
@@ -277,6 +278,8 @@ pub(super) struct SceneProgram {
     pub(super) cam_gate: Option<glow::UniformLocation>,
     pub(super) far_mask: Option<glow::UniformLocation>,
     pub(super) tint: Option<glow::UniformLocation>,
+    pub(super) parallax: Option<glow::UniformLocation>,
+    pub(super) has_depth: Option<glow::UniformLocation>,
 }
 
 /// How one preset's backdrop is seen, and its color grade.
@@ -286,6 +289,8 @@ pub(super) struct ViewUniforms {
     pub(super) cam_gate: [f32; 2],
     pub(super) far_mask: [f32; 4],
     pub(super) tint: [f32; 4],
+    pub(super) parallax: [f32; 4],
+    pub(super) has_depth: f32,
 }
 
 impl ViewUniforms {
@@ -295,6 +300,7 @@ impl ViewUniforms {
         backdrop_size: [f32; 2],
         side: Side,
         tunnel_tint: [f32; 3],
+        has_depth: bool,
     ) -> Self {
         let gate = gate_of(preset);
         let view = [view[0] as f32, view[1] as f32];
@@ -306,6 +312,8 @@ impl ViewUniforms {
             cam_gate: gate.map_or([0.5, 0.5], |gate| gate.uv),
             far_mask: gate.map_or([0.0; 4], |gate| gate.far),
             tint: [r, g, b, if graded { 1.0 } else { 0.0 }],
+            parallax: cam.parallax,
+            has_depth: if has_depth { 1.0 } else { 0.0 },
         }
     }
 }
@@ -322,6 +330,7 @@ impl SceneProgram {
                     ("u_mask", 2),
                     ("u_backdrop", 3),
                     ("u_scene_mask", 4),
+                    ("u_depth_map", 5),
                 ],
             );
             let at = |name| gl.get_uniform_location(program, name);
@@ -343,6 +352,8 @@ impl SceneProgram {
                 cam_gate: at("u_cam_gate"),
                 far_mask: at("u_far_mask"),
                 tint: at("u_tint"),
+                parallax: at("u_parallax"),
+                has_depth: at("u_has_depth"),
             }
         }
     }
@@ -387,6 +398,8 @@ impl SceneProgram {
             gl.uniform_2_f32(self.cam_gate.as_ref(), view.cam_gate[0], view.cam_gate[1]);
             v4(&self.far_mask, view.far_mask);
             v4(&self.tint, view.tint);
+            v4(&self.parallax, view.parallax);
+            gl.uniform_1_f32(self.has_depth.as_ref(), view.has_depth);
         }
     }
 }
@@ -571,6 +584,7 @@ pub(super) struct Scene {
     pub(super) spectrum_tex: glow::Texture,
     pub(super) mask_tex: glow::Texture,
     pub(super) black_tex: glow::Texture,
+    pub(super) neutral_depth_tex: glow::Texture,
     pub(super) loader: BackdropLoader,
 }
 
@@ -589,6 +603,7 @@ impl Scene {
             let mask_tex = objects.mask_texture(gl)?;
             let black_tex =
                 objects.texture_with_data(gl, [1, 1], glow::LINEAR, Some(&[0, 0, 0, 255]))?;
+            let neutral_depth_tex = objects.r8_texture(gl, [1, 1], &[128])?;
             Ok(Self {
                 vao,
                 compose,
@@ -597,6 +612,7 @@ impl Scene {
                 spectrum_tex,
                 mask_tex,
                 black_tex,
+                neutral_depth_tex,
                 loader: BackdropLoader::default(),
             })
         }

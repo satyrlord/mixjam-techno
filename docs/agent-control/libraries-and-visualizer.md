@@ -38,11 +38,16 @@ and gives the reason.
   [fullscreen=true|false] [preset=0..30]`: opens, closes, or configures the
   separate **Visualizer** window and selects preset `0` through `30`.
 - `export_video path=FILE.mp4 [audio=FILE.wav] [width=2560] [height=1440]
-  [fps=N] [preset=0..30]` renders a Party Visualizer MP4. Give full paths.
+  [fps=N] [preset=0..30] [exclude=[...]]` renders a Party Visualizer MP4.
+  Give full paths.
   The export uses the current project mix unless you supply a WAV. It uses
   the Visualizer picture settings and frame rate unless you override the rate
-  (1 to 120 FPS). Put `ffmpeg` on PATH. Use `wait idle=true` and check the
-  returned status for the export result.
+  (1 to 120 FPS). Use `exclude=[8,14]` to skip presets 8 and 14. Keep at least
+  one landscape and one gate-travel scene from the auto-advance cycles. An
+  explicit starting preset must be included. If the saved starting preset
+  is excluded, the export starts with the first included landscape.
+  Put `ffmpeg` on PATH. Use `wait idle=true` and check the returned status
+  for the export result.
 - `analyzer`: returns a JSON snapshot (`run`, `frames_analyzed`, `sample_rate`,
   `frozen`, 1/6-octave `bands`, `max_hold_db`, `fitted_slope_db_per_oct`, and
   spectral `hints`).

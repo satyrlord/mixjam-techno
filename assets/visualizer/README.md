@@ -1,11 +1,12 @@
 # Visualizer scene backdrops
 
-Runtime 4K PNG artwork (`3840×2160`) and matching RGBA semantic masks for the
-21 landscape Visualizer presets (`Aurora`, `Old Town`, `New Town`,
-`Zen Village`, and the 17 landscape realms). All dynamic elements (aurora
-curtains, snow, stars, lights, fireworks, 3D drones, clouds, water and
-waterfall ripples, lava glow, lightning, and embers) are generated
-algorithmically in GLSL.
+Runtime 4K PNG artwork (`3840×2160`), matching RGBA semantic masks, and 1080p
+monocular `R8` depth maps (`*-depth.png`, portal plane anchored at `128`) for
+the 21 landscape Visualizer presets (`Aurora`, `Old Town`, `New Town`,
+`Zen Village`, and the 17 landscape realms). All dynamic elements (2.5D depth
+parallax, aurora curtains, 3-tier Z-depth snow and motes, stars, lights,
+fireworks, 3D drones, depth-layered clouds and mist, water and waterfall UV
+flow, lava flow, lightning, and embers) are generated algorithmically in GLSL.
 
 `src/application/visualizer.rs` reads these files at run time from
 `assets/visualizer` through `runtime_data::find("visualizer")`, so they are not
@@ -17,10 +18,10 @@ image.
 
 | Scene | Color backdrop | Semantic RGBA mask (`R`, `G`, `B`, `A`) |
 | --- | --- | --- |
-| Aurora | `aurora.png` | Open sky, frozen glacial lake, valley depth, canopy rim |
-| Old Town | `old-town.png` | Sky/mountain mist, town buildings, warm lights, foreground |
-| New Town | `new-town.png` | Night sky, skyscrapers, tower ID gradient, harbor water |
-| Zen Village | `zen-village.png` | Pond water, warm highlight emitters, light spill, upper canopy |
+| Aurora | `aurora.png` | Open sky, nocturnal lake, valley depth, canopy rim |
+| Old Town | `old-town.png` | Alpine mountain mist, lakeside water, warm village windows, snowy village foreground |
+| New Town | `new-town.png` | Night sky, skyscrapers, lit windows, harbor water |
+| Zen Village | `zen-village.png` | Reflection pond, stone lantern & brook highlights, warm foliage, upper maple canopy |
 
 ## Landscape realms
 

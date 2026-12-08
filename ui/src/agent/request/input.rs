@@ -47,12 +47,14 @@ impl MixJamApp {
                 height,
                 fps,
                 preset,
+                exclude,
             } => self.agent_export_video(
                 ctx,
                 path.clone(),
                 audio.clone(),
                 (*width, *height, *fps),
                 *preset,
+                exclude,
             ),
             Request::Wait {
                 ms,
@@ -218,6 +220,7 @@ impl MixJamApp {
         audio: Option<PathBuf>,
         format: (Option<u32>, Option<u32>, Option<u32>),
         preset: Option<usize>,
+        exclude: &[usize],
     ) -> Result<Start, String> {
         if !path.is_absolute() {
             return Err("Give the full path of the output video file.".into());
@@ -225,6 +228,7 @@ impl MixJamApp {
         if audio.as_deref().is_some_and(|p| !p.is_absolute()) {
             return Err("Give the full path of the audio WAV file.".into());
         }
+        let excluded_mask = exclude_preset_mask(exclude)?;
         let default_fps = self.session.options().visualizer.frame_rate.fps();
         let config = mixjam_techno::application::VideoExportConfig {
             output: path,
@@ -233,7 +237,7 @@ impl MixJamApp {
             height: format.1.unwrap_or(1440),
             fps: format.2.unwrap_or(default_fps),
         };
-        self.start_video_export(ctx, config, preset)?;
+        self.start_video_export_with_exclusions(ctx, config, preset, excluded_mask)?;
         Ok(Start::run(settled(Vec::new())))
     }
 
@@ -503,6 +507,20 @@ fn agent_wait(ms: Option<u64>, idle: bool, timeout_ms: Option<u64>) -> Result<St
         at: wait_deadline(Instant::now(), wait)?,
         idle,
     }]))
+}
+
+fn exclude_preset_mask(exclude: &[usize]) -> Result<u64, String> {
+    let mut mask = 0_u64;
+    for &preset in exclude {
+        if preset >= VISUALIZER_PRESETS {
+            let last = VISUALIZER_PRESETS - 1;
+            return Err(format!(
+                "Unknown preset \"{preset}\". Use 0 through {last}."
+            ));
+        }
+        mask |= 1_u64 << preset;
+    }
+    Ok(mask)
 }
 
 fn parse_visualizer_mode(

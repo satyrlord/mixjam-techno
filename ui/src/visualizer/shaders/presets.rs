@@ -57,6 +57,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "aurora.png",
             mask: "aurora-mask.png",
+            depth: Some("aurora-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.3602, 0.2863],
@@ -75,6 +76,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "old-town.png",
             mask: "old-town-mask.png",
+            depth: Some("old-town-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.2406, 0.2102],
@@ -93,6 +95,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "new-town.png",
             mask: "new-town-mask.png",
+            depth: Some("new-town-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.5005, 0.4639],
@@ -111,6 +114,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "zen-village.png",
             mask: "zen-village-mask.png",
+            depth: Some("zen-village-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.3568, 0.4875],
@@ -161,6 +165,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-citadel.png",
             mask: "realm-citadel-mask.png",
+            depth: Some("realm-citadel-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.6242, 0.3051],
@@ -179,6 +184,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-emerald-falls.png",
             mask: "realm-emerald-falls-mask.png",
+            depth: Some("realm-emerald-falls-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.5378, 0.3667],
@@ -197,6 +203,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-glacier-peak.png",
             mask: "realm-glacier-peak-mask.png",
+            depth: Some("realm-glacier-peak-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.6815, 0.4625],
@@ -215,6 +222,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-aurora-canyon.png",
             mask: "realm-aurora-canyon-mask.png",
+            depth: Some("realm-aurora-canyon-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.3469, 0.3704],
@@ -233,6 +241,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-starlit-cove.png",
             mask: "realm-starlit-cove-mask.png",
+            depth: Some("realm-starlit-cove-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.4242, 0.3537],
@@ -251,6 +260,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-misty-bayou.png",
             mask: "realm-misty-bayou-mask.png",
+            depth: Some("realm-misty-bayou-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.4516, 0.4796],
@@ -269,6 +279,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-red-mesa.png",
             mask: "realm-red-mesa-mask.png",
+            depth: Some("realm-red-mesa-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.5203, 0.3245],
@@ -287,6 +298,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-iron-gorge.png",
             mask: "realm-iron-gorge-mask.png",
+            depth: Some("realm-iron-gorge-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.6117, 0.3245],
@@ -305,6 +317,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-arctic-fjord.png",
             mask: "realm-arctic-fjord-mask.png",
+            depth: Some("realm-arctic-fjord-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.7237, 0.3282],
@@ -323,6 +336,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-crystal-cavern.png",
             mask: "realm-crystal-cavern-mask.png",
+            depth: Some("realm-crystal-cavern-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.4742, 0.4306],
@@ -341,6 +355,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-volcanic-caldera.png",
             mask: "realm-volcanic-caldera-mask.png",
+            depth: Some("realm-volcanic-caldera-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.6193, 0.2387],
@@ -359,6 +374,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-moonlit-abbey.png",
             mask: "realm-moonlit-abbey-mask.png",
+            depth: Some("realm-moonlit-abbey-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.6391, 0.2787],
@@ -377,6 +393,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-harbor-keep.png",
             mask: "realm-harbor-keep-mask.png",
+            depth: Some("realm-harbor-keep-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.2857, 0.3889],
@@ -395,6 +412,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-sunlit-glade.png",
             mask: "realm-sunlit-glade-mask.png",
+            depth: Some("realm-sunlit-glade-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.501, 0.6028],
@@ -413,6 +431,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-azure-cliffs.png",
             mask: "realm-azure-cliffs-mask.png",
+            depth: Some("realm-azure-cliffs-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.7396, 0.4347],
@@ -431,6 +450,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-storm-crag.png",
             mask: "realm-storm-crag-mask.png",
+            depth: Some("realm-storm-crag-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.3797, 0.4023],
@@ -449,6 +469,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
         backdrop: Some(BackdropFiles {
             color: "realm-shadow-ruins.png",
             mask: "realm-shadow-ruins-mask.png",
+            depth: Some("realm-shadow-ruins-depth.png"),
         }),
         gate: Some(RealmGate {
             uv: [0.6204, 0.335],

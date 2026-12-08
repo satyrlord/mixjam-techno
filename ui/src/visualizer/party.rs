@@ -455,6 +455,7 @@ impl PartyGlHost {
         };
         let drivers = Drivers::of(bands);
         let time_sec = timing.advance(&mut self.sequencer, drivers, stage.beat, stage.playing_mix);
+        self.sequencer.update_bass_breath(bands.slow[0]);
         self.sequencer.update_beat(
             preset,
             auto_advance,

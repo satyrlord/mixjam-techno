@@ -275,3 +275,32 @@ fn all_landscapes_have_bounded_realm_gates_and_compose_has_portal_uniforms() {
         }
     }
 }
+
+#[test]
+fn all_twenty_one_landscapes_have_depth_maps_and_3tier_particles() {
+    for sym in [
+        "u_depth_map",
+        "u_parallax",
+        "u_has_depth",
+        "parallax_uv_pom",
+    ] {
+        assert!(SCENE_HEADER.contains(sym), "missing {sym} in SCENE_HEADER");
+    }
+    for preset in &PRESETS {
+        if preset.kind == PresetKind::Landscape {
+            let files = preset.backdrop.expect("landscape backdrop");
+            assert!(files.depth.is_some(), "{} missing depth map", preset.name);
+        }
+    }
+    assert!(PRESETS[6].body.contains("depth_snow_layers"));
+    assert!(PRESETS[7].body.contains("depth_snow_layers"));
+    assert!(!PRESETS[7].body.contains("snowflake_topper"));
+    assert!(!PRESETS[7].body.contains("tree_lights"));
+    assert!(!PRESETS[9].body.contains("eval_ice_blocks"));
+    assert!(!PRESETS[9].body.contains("winter_snowfall"));
+    assert!(PRESETS[9].body.contains("depth_motes_far_mid"));
+    assert!(PRESETS[15].body.contains("realm_comp_25d"));
+    assert!(PRESETS[17].body.contains("realm_comp_25d"));
+    assert!(PRESETS[24].body.contains("realm_lava_flow"));
+    assert!(PRESETS[26].body.contains("realm_calm_water_pass"));
+}

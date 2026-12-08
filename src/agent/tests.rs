@@ -627,7 +627,12 @@ fn visualizer_analyzer_and_screenshot_target_requests_parse_and_encode() {
     );
     assert!(HELP.contains("visualizer [action=open|close]"));
     assert!(HELP.contains("export_video path=FILE.mp4"));
+    assert!(HELP.contains("[exclude=[...]]"));
     assert!(HELP.contains("screenshot path=FILE.png [target=main|visualizer]"));
+    assert!(matches!(
+        parse(&["export_video", "path=D:/out/comedown.mp4"]).unwrap(),
+        Request::ExportVideo { exclude, .. } if exclude.is_empty()
+    ));
     assert_eq!(
         parse(&[
             "export_video",
@@ -637,6 +642,7 @@ fn visualizer_analyzer_and_screenshot_target_requests_parse_and_encode() {
             "height=1440",
             "fps=60",
             "preset=23",
+            "exclude=[8,14]",
         ])
         .unwrap(),
         Request::ExportVideo {
@@ -646,6 +652,7 @@ fn visualizer_analyzer_and_screenshot_target_requests_parse_and_encode() {
             height: Some(1440),
             fps: Some(60),
             preset: Some(23),
+            exclude: vec![8, 14],
         }
     );
     let reply = serde_json::to_value(Body::Analyzer {

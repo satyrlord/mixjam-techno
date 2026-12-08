@@ -113,6 +113,9 @@ impl PartySequencer {
                 push: 2.0,
                 push_rate: 0.0,
                 drift_bars: 0.0,
+                ambient: f32::from(self.last_bar.is_some()),
+                drift_phase: self.ambient_phase,
+                bass_breath: self.smoothed_bass,
             };
             self.light = GateLight {
                 lit: 1.0,
@@ -188,6 +191,19 @@ impl PartySequencer {
             beat,
             playing_mix,
         })
+    }
+
+    /// Smooth the low-frequency envelope for subtle 2.5D breathing and bokeh.
+    pub(in super::super) fn update_bass_breath(&mut self, bass: f32) {
+        let dt = self.last_dt as f32;
+        let target = bass.clamp(0.0, 1.0);
+        let tau = if target > self.smoothed_bass {
+            0.85
+        } else {
+            1.45
+        };
+        let alpha = 1.0 - (-dt / tau).exp();
+        self.smoothed_bass += (target - self.smoothed_bass) * alpha;
     }
 
     fn elapsed_since(&mut self, now: Instant) -> f64 {
@@ -596,6 +612,9 @@ impl PartySequencer {
                 push: initial_push,
                 push_rate: 0.0,
                 drift_bars: 0.0,
+                ambient: 1.0,
+                drift_phase: self.ambient_phase,
+                bass_breath: self.smoothed_bass,
             };
             self.light = arrival_light(span, middle, frame.at);
         }
@@ -650,6 +669,28 @@ impl PartySequencer {
         }
         if let Some(outgoing) = self.outgoing {
             self.update_outgoing_camera(outgoing, at);
+        }
+        self.update_ambient_motion(at);
+    }
+
+    /// Advance the continuous figure-8 camera phase and blend ambient drift in or out.
+    fn update_ambient_motion(&mut self, at: Moment) {
+        let dt = self.last_dt as f32;
+        let phase_rate = (0.16 + 0.14 * self.last_speed as f32).clamp(0.14, 0.45);
+        if at.playing {
+            let period = 2.0 * std::f32::consts::TAU;
+            self.ambient_phase = (self.ambient_phase + dt * phase_rate).rem_euclid(period);
+            let alpha = 1.0 - (-dt / 0.90).exp();
+            self.shot.ambient += (1.0 - self.shot.ambient) * alpha;
+        } else {
+            self.shot.ambient = relaxed(self.shot.ambient, dt * 0.75);
+            self.outgoing_shot.ambient = relaxed(self.outgoing_shot.ambient, dt * 0.75);
+        }
+        self.shot.drift_phase = self.ambient_phase;
+        self.shot.bass_breath = self.smoothed_bass;
+        if self.outgoing.is_some() {
+            self.outgoing_shot.drift_phase = self.ambient_phase;
+            self.outgoing_shot.bass_breath = self.smoothed_bass;
         }
     }
 

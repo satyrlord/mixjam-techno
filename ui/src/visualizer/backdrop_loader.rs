@@ -1,4 +1,4 @@
-//! Decodes a preset's backdrop PNGs. The next landscape's pair is decoded on
+//! Decodes a preset's backdrop PNGs. The next landscape is decoded on
 //! its own thread ahead of the swap, so the swap's downbeat does not wait.
 
 use super::shaders::BackdropFiles;
@@ -11,21 +11,32 @@ pub(super) struct Texels {
     pub(super) rgba: Vec<u8>,
 }
 
+/// Single-channel `R8` depth texels (`0` = far, `255` = near), bottom row first.
+pub(super) struct DepthTexels {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) r8: Vec<u8>,
+}
+
 pub(super) struct DecodedBackdrop {
     pub(super) color: Texels,
     pub(super) mask: Texels,
+    pub(super) depth: Option<DepthTexels>,
 }
 
 type Decoded = Result<DecodedBackdrop, String>;
 
 /// Decode a runtime Visualizer scene PNG flipped vertically so `uv.y = 0` is
 /// the bottom edge and `uv.y = 1` is the top edge in OpenGL texture space.
-fn load_texels(name: &str) -> Result<Texels, String> {
+fn load_flipped_image(name: &str) -> Result<image::DynamicImage, String> {
     let bytes = mixjam_techno::application::read_visualizer_asset(name)?;
-    let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
-        .map_err(|error| format!("Cannot decode visualizer asset {name}: {error}"))?
-        .flipv()
-        .into_rgba8();
+    image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+        .map_err(|error| format!("Cannot decode visualizer asset {name}: {error}"))
+        .map(|image| image.flipv())
+}
+
+fn load_texels(name: &str) -> Result<Texels, String> {
+    let image = load_flipped_image(name)?.into_rgba8();
     Ok(Texels {
         width: image.width(),
         height: image.height(),
@@ -33,17 +44,38 @@ fn load_texels(name: &str) -> Result<Texels, String> {
     })
 }
 
+fn load_depth_texels(name: &str) -> Result<DepthTexels, String> {
+    let image = load_flipped_image(name)?.to_luma8();
+    Ok(DepthTexels {
+        width: image.width(),
+        height: image.height(),
+        r8: image.into_raw(),
+    })
+}
+
 fn decode(files: BackdropFiles) -> Decoded {
     let color = load_texels(files.color)?;
     let mask = load_texels(files.mask)?;
-    matching_sizes(&color, &mask)
-        .then_some(DecodedBackdrop { color, mask })
-        .ok_or_else(|| {
-            format!(
-                "Backdrop {} and mask {} must have the same size.",
-                files.color, files.mask
-            )
-        })
+    if !matching_sizes(&color, &mask) {
+        return Err(format!(
+            "Backdrop {} and mask {} must have the same size.",
+            files.color, files.mask
+        ));
+    }
+    let depth = match files.depth {
+        Some(name) => {
+            let depth = load_depth_texels(name)?;
+            if depth.width < 512 || depth.height < 288 {
+                return Err(format!(
+                    "Depth map {name} is too small ({}x{}).",
+                    depth.width, depth.height
+                ));
+            }
+            Some(depth)
+        }
+        None => None,
+    };
+    Ok(DecodedBackdrop { color, mask, depth })
 }
 
 fn matching_sizes(color: &Texels, mask: &Texels) -> bool {
@@ -113,7 +145,7 @@ mod tests {
             let Some(files) = preset.backdrop else {
                 continue;
             };
-            let DecodedBackdrop { color, mask } = decode(files).unwrap();
+            let DecodedBackdrop { color, mask, depth } = decode(files).unwrap();
             assert_eq!(
                 (color.width, color.height),
                 (mask.width, mask.height),
@@ -133,21 +165,30 @@ mod tests {
                 "{} mask is empty",
                 preset.name
             );
+            let depth = depth.expect("every landscape preset has a depth map");
+            assert_eq!(depth.r8.len(), (depth.width * depth.height) as usize);
+            let min = *depth.r8.iter().min().unwrap();
+            let max = *depth.r8.iter().max().unwrap();
+            assert!(
+                min < 40 && max > 200,
+                "{} depth range too narrow: [{min}, {max}]",
+                preset.name
+            );
         }
     }
 
     #[test]
-    fn old_town_mask_keeps_tree_and_market_light_channels() {
+    fn old_town_mask_keeps_lake_and_village_light_channels() {
         let files = PRESETS[7].backdrop.unwrap();
         let mask = decode(files).unwrap().mask;
         let pixels = mask.rgba.as_chunks::<4>().0;
         assert!(
             pixels.iter().any(|pixel| pixel[1] > 0),
-            "tree mask is empty"
+            "lakeside water mask is empty"
         );
         assert!(
             pixels.iter().any(|pixel| pixel[2] > 0),
-            "market mask is empty"
+            "village light mask is empty"
         );
     }
 
