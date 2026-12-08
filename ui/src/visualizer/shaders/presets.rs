@@ -65,7 +65,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.16, 0.96, 0.68],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.8, 0.0],
         }),
     },
     PartyPreset {
@@ -84,7 +83,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [1.0, 0.76, 0.34],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 0.0],
         }),
     },
     PartyPreset {
@@ -103,7 +101,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 1.0],
             color: [0.18, 0.9, 1.0],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 0.0],
         }),
     },
     PartyPreset {
@@ -122,7 +119,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [1.0, 0.64, 0.72],
             hue_drift: 0.0,
-            far: [0.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -173,7 +169,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [1.0, 0.82, 0.36],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -192,7 +187,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.5, 0.96, 0.4],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -211,7 +205,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.36, 0.52, 1.0],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -230,7 +223,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.25, 0.78, 1.0],
             hue_drift: 1.2,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -249,7 +241,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.1, 0.85, 0.72],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -268,7 +259,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.55, 0.78, 0.22],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -287,7 +277,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [1.0, 0.68, 0.28],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -306,7 +295,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [1.0, 0.62, 0.18],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -325,7 +313,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.86, 0.94, 1.0],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -344,7 +331,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [1.0, 0.26, 0.62],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -363,7 +349,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [1.0, 0.38, 0.16],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -382,7 +367,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.7, 0.95, 0.24],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -401,7 +385,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [1.0, 0.7, 0.62],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -420,7 +403,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.4, 0.95, 0.8],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -439,7 +421,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.62, 0.42, 1.0],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -458,7 +439,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.95, 0.16, 0.2],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
     PartyPreset {
@@ -477,7 +457,6 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             round: [1.0, 0.0],
             color: [0.08, 0.78, 0.4],
             hue_drift: 0.0,
-            far: [1.0, 0.0, 0.0, 1.0],
         }),
     },
 ];

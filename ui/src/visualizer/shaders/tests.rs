@@ -277,30 +277,70 @@ fn all_landscapes_have_bounded_realm_gates_and_compose_has_portal_uniforms() {
 }
 
 #[test]
-fn all_twenty_one_landscapes_have_depth_maps_and_3tier_particles() {
+fn all_twenty_one_landscapes_have_surface_maps_and_2d_living_effects() {
     for sym in [
         "u_depth_map",
         "u_parallax",
+        "u_gate_light",
         "u_has_depth",
-        "parallax_uv_pom",
+        "surface_map",
+        "surface_normal",
+        "relight_2d",
+        "volumetric_god_rays",
+        "depth_sliced_mist",
+        "portal_water_reflection",
+        "window_hearth_glow",
     ] {
-        assert!(SCENE_HEADER.contains(sym), "missing {sym} in SCENE_HEADER");
+        assert!(
+            SCENE_HEADER.contains(sym) || SCENE_HELPERS.contains(sym),
+            "missing {sym} in SCENE_HEADER/SCENE_HELPERS"
+        );
     }
+    for forbidden in [
+        "u_far_layer",
+        "u_near_layer",
+        "u_has_layers",
+        "parallax_uv_stage",
+        "stage_depth_raw",
+        "parallax_uv_pom",
+        "u_far_mask",
+    ] {
+        assert!(
+            !SCENE_HEADER.contains(forbidden) && !SCENE_HELPERS.contains(forbidden),
+            "unexpected leftover symbol {forbidden}"
+        );
+    }
+    // Without a surface map the god rays stay unoccluded, as the particle tiers do.
+    let rays = SCENE_HELPERS
+        .split("float volumetric_god_rays(")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("volumetric_god_rays body");
+    assert!(rays.contains("u_has_depth > 0.5"), "{rays}");
+    assert!(!rays.contains("textureLod(u_depth_map"), "{rays}");
     for preset in &PRESETS {
         if preset.kind == PresetKind::Landscape {
             let files = preset.backdrop.expect("landscape backdrop");
-            assert!(files.depth.is_some(), "{} missing depth map", preset.name);
+            assert!(files.depth.is_some(), "{} missing surface map", preset.name);
         }
     }
     assert!(PRESETS[6].body.contains("depth_snow_layers"));
+    assert!(PRESETS[6].body.contains("portal_water_reflection"));
     assert!(PRESETS[7].body.contains("depth_snow_layers"));
+    assert!(PRESETS[7].body.contains("volumetric_god_rays"));
+    assert!(PRESETS[7].body.contains("relight_2d"));
     assert!(!PRESETS[7].body.contains("snowflake_topper"));
     assert!(!PRESETS[7].body.contains("tree_lights"));
+    assert!(PRESETS[8].body.contains("skyline_searchlights"));
     assert!(!PRESETS[9].body.contains("eval_ice_blocks"));
     assert!(!PRESETS[9].body.contains("winter_snowfall"));
     assert!(PRESETS[9].body.contains("depth_motes_far_mid"));
-    assert!(PRESETS[15].body.contains("realm_comp_25d"));
-    assert!(PRESETS[17].body.contains("realm_comp_25d"));
+    assert!(PRESETS[15].body.contains("realm_comp_2d"));
+    assert!(PRESETS[17].body.contains("realm_comp_2d"));
     assert!(PRESETS[24].body.contains("realm_lava_flow"));
     assert!(PRESETS[26].body.contains("realm_calm_water_pass"));
+    assert!(realm_shaders::REALM_HELPERS.contains("relight_2d"));
+    assert!(realm_shaders::REALM_HELPERS.contains("volumetric_god_rays"));
+    assert!(realm_shaders::REALM_HELPERS.contains("depth_sliced_mist"));
+    assert!(realm_shaders::REALM_HELPERS.contains("portal_water_reflection"));
 }

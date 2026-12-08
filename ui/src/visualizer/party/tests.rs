@@ -372,3 +372,37 @@ fn a_prismatic_gate_turns_its_hue_and_the_others_keep_theirs() {
         );
     }
 }
+
+#[test]
+fn view_uniforms_report_depth_and_gate_light_state() {
+    let resting = ViewUniforms::of(
+        7,
+        [1920, 1080],
+        BACKDROP_SIZE,
+        Side::default(),
+        [0.0; 3],
+        0.0,
+        true,
+    );
+    assert_eq!(resting.has_depth, 1.0);
+    assert_eq!(resting.gate_light[3], 0.0);
+
+    let mut active_side = Side::default();
+    active_side.shot.ambient = 1.0;
+    active_side.light.lit = 1.0;
+    let lit = ViewUniforms::of(
+        7,
+        [1920, 1080],
+        BACKDROP_SIZE,
+        active_side,
+        [0.0; 3],
+        0.0,
+        false,
+    );
+    assert_eq!(lit.has_depth, 0.0);
+    assert!(
+        (lit.gate_light[3] - 1.0).abs() < 1e-4,
+        "{:?}",
+        lit.gate_light
+    );
+}

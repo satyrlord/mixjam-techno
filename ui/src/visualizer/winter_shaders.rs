@@ -124,11 +124,13 @@ vec3 comp() {
     vec2 uv = v_uv;
     vec2 p = scene_pos();
     vec2 buv = backdrop_uv(uv);
-    float scene_d = scene_depth(buv);
+    vec4 surf = surface_map(buv);
+    float scene_d = surf.r;
+    vec3 nrm = surface_normal(surf);
     float t = u_time;
     float e = energy();
 
-    vec3 bg_srgb = texture(u_backdrop, buv).rgb;
+    vec3 bg_srgb = textureLod(u_backdrop, buv, 0.0).rgb;
     vec4 mask = texture(u_scene_mask, buv);
     float sky_m = mask.r;
     float stream_m = mask.g;
@@ -139,15 +141,21 @@ vec3 comp() {
     vec3 sky_bloom = bloom(uv);
     vec3 sky_col = vec3(0.002, 0.005, 0.011) + sky_img * 0.96 + sky_bloom * 0.55;
 
-    // Live overhead Aurora Borealis irradiance shining down on this column of the still forest.
+    // Live overhead Aurora Borealis irradiance + normal-mapped snow/spruce relief.
     vec3 aur_local = soft(vec2(uv.x, 0.58), 5.0) * 0.75
         + soft(vec2(uv.x, 0.74), 6.0) * 0.65
         + soft(vec2(uv.x, 0.88), 6.0) * 0.45
         + soft(vec2(0.5, 0.68), 7.0) * 0.45;
-    // Strip the static forest photograph to neutral physical snow/pine albedo so the
-    // landscape is illuminated EXCLUSIVELY by the live moving Aurora Borealis overhead!
     float albedo = luma(pow(max(bg_srgb, 0.0), vec3(2.2)));
-    vec3 aurora_light = vec3(0.010, 0.018, 0.026) + aur_local * 1.95;
+    vec3 aur_dir_v = normalize(vec3(0.18 * sin(t * 0.25), 0.72, 0.67));
+    float dir_shade = clamp(dot(nrm, aur_dir_v) * 0.58 + 0.42, 0.35, 1.12) * mix(0.65, 1.0, surf.a);
+    vec3 aurora_light = vec3(0.010, 0.018, 0.026) + aur_local * (1.95 * dir_shade);
+    if (u_gate_light.a > 0.002) {
+        vec3 gate_v = vec3((u_cam_gate - buv) * vec2(backdrop_aspect(), 1.0), 0.24);
+        float g_dist = length(gate_v);
+        float g_diff = clamp(dot(nrm, gate_v / max(g_dist, 1e-4)) * 0.65 + 0.35, 0.0, 1.0);
+        aurora_light += u_gate_light.rgb * (u_gate_light.a * g_diff * exp(-g_dist * 4.2) * 0.85 * surf.a);
+    }
     vec3 forest_col = aurora_light * (albedo * 1.55);
 
     // Distant Arctic peaks & valley haze pick up soft translucent aurora scatter.
@@ -155,13 +163,20 @@ vec3 comp() {
     // Delicate aurora atmospheric light-wrap rimming the snow-laden upper spruce tips.
     forest_col += sky_bloom * rim_m * (0.14 + 0.24 * albedo);
 
-    // 2-layer parallaxed polar mist drifting softly across the distant valley behind the treeline.
-    vec2 mp_far = depth_plane_pos(p, -0.45);
-    vec2 mp_mid = depth_plane_pos(p, -0.18);
-    float m_far = smoothstep(0.38, 0.82, aurora_fbm(vec2(mp_far.x * 2.4 - t * 0.020, mp_far.y * 4.6 + 1.3)));
-    float m_mid = smoothstep(0.42, 0.84, aurora_fbm(vec2(mp_mid.x * 3.4 + t * 0.028, mp_mid.y * 5.8 + 4.7)));
-    float mist_amt = (m_far * 0.11 + m_mid * 0.07) * dist_m * (0.50 + 0.50 * e);
-    forest_col += (aur_local * 0.80 + vec3(0.02, 0.05, 0.08)) * mist_amt;
+    // 3-slice depth-occluded polar mist drifting behind trees and along snowy banks.
+    forest_col += depth_sliced_mist(
+        p,
+        buv,
+        scene_d,
+        dist_m,
+        t,
+        e,
+        aur_local * 0.85 + vec3(0.02, 0.05, 0.08),
+        aur_local * 0.75 + vec3(0.03, 0.06, 0.10),
+        0.18,
+        0.10,
+        0.14
+    );
 
     // Static microscopic diamond-dust ice crystals glinting on snowbanks under the aurora.
     vec2 sc = floor(buv * u_backdrop_size * 0.25);
@@ -174,13 +189,13 @@ vec3 comp() {
     if (stream_m > 0.002) {
         float lake_p = mix(1.0, 2.8, clamp(buv.y / 0.26, 0.0, 1.0));
         vec2 wp = vec2((buv.x - 0.5) * backdrop_aspect(), buv.y * 1.45) * lake_p;
-        float w1 = sin(wp.x * 9.5 + wp.y * 18.0 - t * 0.62) * 0.45;
-        float w2 = sin(wp.x * 15.0 - wp.y * 13.0 + t * 0.48) * 0.30;
-        float w3 = (vnoise(wp * 4.2 + vec2(t * 0.14, -t * 0.10)) - 0.5) * 0.50;
+        float w1 = sin(wp.x * 9.5 + wp.y * 18.0 - t * 1.48) * 0.45;
+        float w2 = sin(wp.x * 15.0 - wp.y * 13.0 + t * 1.15) * 0.30;
+        float w3 = (vnoise(wp * 4.2 + vec2(t * 0.40, -t * 0.28)) - 0.5) * 0.50;
         vec2 rip = vec2(
-            cos(wp.x * 9.5 + wp.y * 18.0 - t * 0.62) * 0.5 + (w2 + w3) * 0.5,
-            sin(wp.y * 24.0 - t * 0.82 + w1 * 1.4) * 0.6 + w3 * 0.4
-        ) * (0.0026 + 0.0024 * e) * stream_m;
+            cos(wp.x * 9.5 + wp.y * 18.0 - t * 1.48) * 0.5 + (w2 + w3) * 0.5,
+            sin(wp.y * 24.0 - t * 1.75 + w1 * 1.4) * 0.6 + w3 * 0.4
+        ) * (0.0044 + 0.0040 * e) * stream_m;
         vec2 lake_uv = clamp(buv + rip * vec2(1.4, 0.85), vec2(0.002), vec2(0.998));
         float safe_m = smoothstep(0.10, 0.55, textureLod(u_scene_mask, lake_uv, 0.0).g);
         vec2 safe_lake_uv = mix(buv, lake_uv, safe_m);
@@ -194,16 +209,18 @@ vec3 comp() {
         vec3 ref_aur = img(ref_uv) * 0.58 + bloom(ref_uv) * 0.56;
         float fresnel = mix(0.60, 0.95, clamp(buv.y / 0.27, 0.0, 1.0));
         float glint = pow(clamp(rip.y * 260.0 + 0.15, 0.0, 1.0), 3.2) * (0.08 + 0.14 * u_slow.w);
+        vec3 portal_ref = portal_water_reflection(buv, stream_m, vec2(w1 + w2, w3 + w1) * 0.4, t, e);
         vec3 ice_col = lake_base * 0.56
             + ref_aur * fresnel * (0.54 + 0.64 * (1.0 - lake_albedo))
-            + (aur_local + vec3(0.04, 0.10, 0.12)) * glint;
+            + (aur_local + vec3(0.04, 0.10, 0.12)) * glint
+            + portal_ref * 0.75;
         forest_col = mix(forest_col, ice_col, stream_m);
     }
 
     vec3 col = mix(forest_col, sky_col, sky_m);
 
     // 3-tier Z-depth snowfall: Far occluded behind treeline, Mid at portal, Near soft bokeh.
-    vec3 snow_tiers = depth_snow_layers(p, scene_d, t, e, u_parallax.w, 0.20, 0.22, vec2(37.0, 71.0));
+    vec3 snow_tiers = depth_snow_layers(p, scene_d, t, e, u_parallax.w, 0.26, 0.22, vec2(37.0, 71.0));
     vec3 aur_dir = normalize(aur_local + vec3(0.06, 0.14, 0.14));
     vec3 far_tint = mix(vec3(0.32, 0.48, 0.62), aur_dir, 0.55);
     vec3 mid_tint = mix(vec3(0.42, 0.62, 0.70), aur_dir, 0.78);
@@ -233,10 +250,10 @@ float old_town_fbm(vec2 p) {
 float old_town_lake_h(vec2 buv, float img_a, float t, float e) {
     float persp = mix(1.0, 2.6, clamp(buv.y * 2.4, 0.0, 1.0));
     vec2 wp = vec2((buv.x - 0.35) * img_a, buv.y * 1.55) * persp;
-    float w1 = sin(wp.x * 10.0 + wp.y * 16.0 - t * 0.64) * 0.44;
-    float w2 = sin(wp.x * 16.0 - wp.y * 12.0 + t * 0.48) * 0.28;
-    float w3 = (vnoise(wp * 4.2 + vec2(t * 0.14, -t * 0.10)) - 0.5) * 0.46;
-    return (w1 + w2 + w3) * (0.46 + 0.42 * e);
+    float w1 = sin(wp.x * 10.0 + wp.y * 16.0 - t * 1.48) * 0.44;
+    float w2 = sin(wp.x * 16.0 - wp.y * 12.0 + t * 1.15) * 0.28;
+    float w3 = (vnoise(wp * 4.2 + vec2(t * 0.42, -t * 0.30)) - 0.5) * 0.46;
+    return (w1 + w2 + w3) * (0.50 + 0.46 * e);
 }
 
 vec3 scene() {
@@ -246,12 +263,12 @@ vec3 scene() {
     float scene_d = scene_depth(buv);
     float t = u_time;
     float e = energy();
+    float k = kick();
 
-    // Gentle warm glow breathing across illuminated alpine house windows and facades (mask.b).
-    float breath = 0.58 + 0.42 * sin(t * 1.35 + buv.x * 18.0 + buv.y * 12.0);
-    float light_env = 0.34 + 0.46 * e + 0.32 * u_slow.z + 0.24 * u_slow.w;
-    vec3 warm_win = mix(vec3(1.0, 0.68, 0.26), vec3(1.0, 0.88, 0.58), breath * 0.6)
-        * mask.b * breath * light_env * 0.95;
+    // Independent per-window hearth flicker across alpine village windows (mask.b).
+    float glow_w = window_hearth_glow(buv, mask.b, vec2(58.0, 34.0), t, e, k);
+    vec3 warm_win = mix(vec3(1.0, 0.68, 0.26), vec3(1.0, 0.88, 0.58), 0.45 + 0.35 * sin(t * 1.2 + buv.x * 16.0))
+        * glow_w * 0.95;
 
     // Subtle alpine snow-dust motes drifting across the village and mountain valley.
     vec3 motes = depth_motes_far_mid(
@@ -273,11 +290,13 @@ vec3 comp() {
     vec2 p = scene_pos();
     vec2 buv = backdrop_uv(uv);
     float img_a = backdrop_aspect();
-    float scene_d = scene_depth(buv);
-    vec3 bg_srgb = texture(u_backdrop, buv).rgb;
+    vec4 surf = surface_map(buv);
+    float scene_d = surf.r;
+    vec3 bg_srgb = textureLod(u_backdrop, buv, 0.0).rgb;
     vec4 mask = texture(u_scene_mask, buv);
     float t = u_time;
     float e = energy();
+    float k = kick();
 
     // Calm rippling alpine lake water on the left shoreline and harbor front (mask.g).
     float water = mask.g;
@@ -288,33 +307,48 @@ vec3 comp() {
         float hx = old_town_lake_h(buv + vec2(eps, 0.0), img_a, t, e);
         float hy = old_town_lake_h(buv + vec2(0.0, eps), img_a, t, e);
         vec2 wn = vec2(h0 - hx, h0 - hy);
-        float amp = (0.0044 + 0.0040 * e) * water;
+        float amp = (0.0066 + 0.0058 * e) * water;
         vec2 w_uv = clamp(buv + wn * amp, vec2(0.002), vec2(0.998));
         float dst_w = textureLod(u_scene_mask, w_uv, 0.0).g;
         vec3 water_srgb = textureLod(u_backdrop, mix(buv, w_uv, smoothstep(0.12, 0.58, dst_w)), 0.0).rgb;
         bg_srgb = mix(bg_srgb, water_srgb, water);
         float crest = pow(clamp(wn.y * 1.85 + h0 * 0.14, 0.0, 1.0), 3.0);
-        lake_glint = vec3(0.76, 0.86, 0.96) * crest * water * (0.14 + 0.24 * e + 0.16 * u_slow.w);
+        lake_glint = vec3(0.76, 0.86, 0.96) * crest * water * (0.14 + 0.24 * e + 0.16 * u_slow.w)
+            + portal_water_reflection(buv, water, wn, t, e);
     }
 
     vec3 bg_lin = pow(max(bg_srgb, 0.0), vec3(2.2));
+    float upper_sky = fade_out(0.03, 0.10, scene_d);
+    bg_lin = relight_2d(buv, bg_lin, surf, upper_sky, t, e, k, vec3(0.78, 0.88, 1.0), 0.12, 0.18);
     vec3 glow = bloom(uv);
 
-    // 2-layer parallaxed alpine winter mist drifting lazily across the steep snowy mountainside (mask.r).
-    vec2 mp_far = depth_plane_pos(p, -0.52);
-    vec2 mp_mid = depth_plane_pos(p, -0.14);
-    float m_far = smoothstep(0.36, 0.82, old_town_fbm(vec2(mp_far.x * 2.4 - t * 0.022, mp_far.y * 3.8 + 1.1)));
-    float m_mid = smoothstep(0.40, 0.84, old_town_fbm(vec2(mp_mid.x * 3.6 + t * 0.030, mp_mid.y * 5.0 + 4.3)));
-    vec3 mist_col = vec3(0.76, 0.84, 0.94) * (m_far * 0.16 + m_mid * 0.10) * mask.r * (0.45 + 0.45 * e);
+    // 3-slice depth-occluded alpine winter mist gliding behind spire/houses and over the harbor.
+    vec3 mist_col = depth_sliced_mist(
+        p,
+        buv,
+        scene_d,
+        mask.r,
+        t,
+        e,
+        vec3(0.76, 0.84, 0.94),
+        vec3(0.84, 0.88, 0.95),
+        0.20,
+        0.12,
+        0.16
+    );
 
-    // Warm cozy indoor glow subtly lifting sunlit yellow/amber village walls (mask.b).
-    float warm_lift = (0.12 + 0.28 * e + 0.22 * u_slow.z) * mask.b;
-    vec3 village_warm = vec3(1.0, 0.72, 0.32) * warm_lift;
+    // Depth-occluded crepuscular shafts breaking past the Alpine spire & rooftops.
+    float rays = volumetric_god_rays(buv, vec2(0.76, 0.94), t, e, 0.58);
+    vec3 ray_col = vec3(0.90, 0.95, 1.0) * (rays * 0.34);
 
-    vec3 add_lin = img(uv) * 0.65 + glow * 0.44 + lake_glint + mist_col + village_warm;
+    // Smooth hearth lift across village facades (mask.b).
+    float warm_w = window_hearth_glow(buv, mask.b, vec2(58.0, 34.0), t, e, k);
+    vec3 village_warm = vec3(1.0, 0.72, 0.32) * (warm_w * 0.72);
+
+    vec3 add_lin = img(uv) * 0.65 + glow * 0.44 + lake_glint + mist_col + ray_col + village_warm;
 
     // 3-tier Z-depth Alpine snowfall: Far occluded behind spire/houses, Mid around archway, Near bokeh.
-    vec3 snow_tiers = depth_snow_layers(p, scene_d, t, e, u_parallax.w, 0.18, 0.20, vec2(43.0, 67.0));
+    vec3 snow_tiers = depth_snow_layers(p, scene_d, t, e, u_parallax.w, 0.28, 0.24, vec2(43.0, 67.0));
     vec3 cool_flake = vec3(0.84, 0.90, 0.98);
     vec3 warm_flake = mix(cool_flake, vec3(1.0, 0.90, 0.70), clamp(mask.a * 0.45 + luma(glow) * 0.7, 0.0, 0.65));
     add_lin += cool_flake * snow_tiers.x * 0.34
@@ -551,17 +585,45 @@ float harbor_wave_height(vec2 buv, float img_a, float t, float e, float k) {
     return flow + ring;
 }
 
+// Sweeping 2D skyline searchlights anchored behind silhouettes in the night sky.
+vec3 skyline_searchlights(vec2 sp, float img_a, float sky_m, float t, float e, float k) {
+    if (sky_m < 0.01) {
+        return vec3(0.0);
+    }
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        vec2 org = vec2((0.20 + 0.30 * fi) * img_a, 0.43);
+        vec2 dv = sp - org;
+        if (dv.y <= 0.0) {
+            continue;
+        }
+        float tilt = 0.34 * sin(t * (0.85 + 0.28 * fi) + fi * 2.1) + (fi - 1.0) * 0.18;
+        vec2 dir = normalize(vec2(tilt, 1.0));
+        float along = max(dot(dv, dir), 0.0);
+        float perp = abs(dv.x * dir.y - dv.y * dir.x);
+        float width = 0.012 + along * 0.085;
+        float cone = exp(-(perp * perp) / (2.0 * width * width)) * exp(-along * 1.85);
+        vec3 col = (i == 1) ? vec3(0.32, 0.92, 1.0) : vec3(1.0, 0.76, 0.42);
+        acc += col * cone * (0.22 + 0.36 * e + 0.22 * k);
+    }
+    return acc * sky_m;
+}
+
 vec3 scene() {
     vec2 buv = backdrop_uv(v_uv);
     float sky = texture(u_scene_mask, buv).r;
     float img_a = backdrop_aspect();
     vec2 sp = vec2(buv.x * img_a, buv.y);
+    float t = u_time;
+    float e = energy();
+    float k = kick();
 
     // Gravity-drooping incandescent trails strictly for the fireworks buffer in sky.
     vec3 trail = prev_at(scene_pos() + vec2(0.0, 0.0012 * u_frame_scale), 0.87) * sky;
-    vec3 fw = vec3(0.0);
+    vec3 fw = skyline_searchlights(sp, img_a, sky, t, e, k) * 0.48;
     for (int i = 0; i < 8; i++) {
-        fw += firework_slot(sp, img_a, u_time, float(i), energy(), kick());
+        fw += firework_slot(sp, img_a, t, float(i), e, k);
     }
     return trail + fw * sky;
 }
@@ -569,7 +631,8 @@ vec3 scene() {
 vec3 comp() {
     vec2 buv = backdrop_uv(v_uv);
     float img_a = backdrop_aspect();
-    vec3 bg_srgb = texture(u_backdrop, buv).rgb;
+    vec3 bg_srgb = textureLod(u_backdrop, buv, 0.0).rgb;
+    vec4 surf = surface_map(buv);
     vec4 mask = texture(u_scene_mask, buv);
     float t = u_time;
     float e = energy();
@@ -578,17 +641,32 @@ vec3 comp() {
     // Crisp 3D-projected luminous drone swarm hovering in the night sky (mask.r).
     vec3 drones = drone_swarm(vec2(buv.x * img_a, buv.y), img_a, mask.r, t, e, k);
 
-    // Subtle organic sparkle strictly on illuminated building windows & crowns (mask.b).
-    float win_pulse = 0.65 + 0.35 * sin(t * 2.8 + buv.x * 32.0 + buv.y * 18.0);
-    vec3 win_twinkle = bg_srgb * mask.b * win_pulse * (0.10 + 0.28 * e + 0.16 * k);
+    // Dynamic 2D normal-mapped bounce from overhead fireworks, drones, and cyan Realm Gate.
+    vec3 sky_bounce = soft(vec2(v_uv.x, 0.72), 6.0) * 1.15 + vec3(0.05, 0.11, 0.22);
+    vec3 city_lin = relight_2d(
+        buv,
+        pow(max(bg_srgb, 0.0), vec3(2.2)),
+        surf,
+        mask.r,
+        t,
+        e,
+        k,
+        sky_bounce,
+        0.36,
+        0.0
+    );
+
+    // Smooth skyscraper window & crown shimmer (mask.b).
+    float win_tw = window_hearth_glow(buv, mask.b, vec2(74.0, 42.0), t, e, k);
+    vec3 win_twinkle = bg_srgb * win_tw * 0.68;
 
     // Clean 4K skyline + vivid fireworks + 3D drone swarm + tight sky bloom.
-    vec3 col = pow(max(bg_srgb, 0.0), vec3(2.2))
+    vec3 col = city_lin
         + win_twinkle
         + (img(v_uv) + drones) * mask.r
         + bloom(v_uv) * (0.48 * mask.r);
 
-    // Real-time animated harbor water ripples + mirrored fireworks & drone reflections (mask.a).
+    // Real-time animated harbor water ripples + mirrored fireworks, drone & portal reflections (mask.a).
     float water = mask.a;
     if (water > 0.002) {
         float eps = 0.0055;
@@ -606,7 +684,7 @@ vec3 comp() {
         vec3 water_srgb = textureLod(u_backdrop, safe_uv, 0.0).rgb;
         vec3 water_lin = pow(max(water_srgb, 0.0), vec3(2.2));
 
-        // Mirror-reflect the live fireworks and 3D drone swarm across the rippling river.
+        // Mirror-reflect the live fireworks, searchlights, and 3D drone swarm across the river.
         const float HORIZON_Y = 0.406;
         float depth = max(HORIZON_Y - buv.y, 0.0);
         vec2 ref_buv = vec2(
@@ -624,7 +702,8 @@ vec3 comp() {
 
         float shimmer = 0.66 + 0.34 * sin(buv.y * 210.0 - t * 3.1 + wave_n.x * 26.0);
         float dist_fade = exp(-depth * 2.4);
-        water_lin += (fw_ref + drone_ref) * shimmer * dist_fade * 0.78;
+        water_lin += (fw_ref + drone_ref) * shimmer * dist_fade * 0.78
+            + portal_water_reflection(buv, water, wave_n, t, e) * 0.85;
 
         // Silky wave-crest highlights picking up the harbor neon glow.
         float crest = pow(clamp(wave_n.y * 3.4 + 0.12, 0.0, 1.0), 3.2);
@@ -668,15 +747,15 @@ float zen_fbm(vec2 p) {
 float zen_pond_height(vec2 buv, float img_a, float t, float e) {
     float persp = mix(1.0, 2.6, clamp(buv.y * 2.5, 0.0, 1.0));
     vec2 wp = vec2((buv.x - 0.5) * img_a, buv.y * 1.45) * persp;
-    float w1 = sin(wp.x * 9.5 + wp.y * 6.5 - t * 0.62) * 0.42;
-    float w2 = sin(wp.x * 15.0 - wp.y * 11.0 + t * 0.46) * 0.26;
-    float w3 = (vnoise(wp * 4.0 + vec2(t * 0.14, -t * 0.10)) - 0.5) * 0.46;
-    float wave = (w1 + w2 + w3) * (0.44 + 0.40 * e);
+    float w1 = sin(wp.x * 9.5 + wp.y * 6.5 - t * 1.35) * 0.42;
+    float w2 = sin(wp.x * 15.0 - wp.y * 11.0 + t * 1.05) * 0.26;
+    float w3 = (vnoise(wp * 4.0 + vec2(t * 0.36, -t * 0.26)) - 0.5) * 0.46;
+    float wave = (w1 + w2 + w3) * (0.48 + 0.44 * e);
 
     for (int i = 0; i < 3; i++) {
         float fi = float(i);
-        float clk = fract(t * 0.11 + fi * 0.333);
-        float cyc = floor(t * 0.11 + fi * 0.333);
+        float clk = fract(t * 0.26 + fi * 0.333);
+        float cyc = floor(t * 0.26 + fi * 0.333);
         float cx = 0.32 + 0.36 * hash11(cyc * 13.7 + fi * 5.3);
         float cy = 0.06 + 0.20 * hash11(cyc * 29.1 + fi * 11.7);
         vec2 rd = vec2((buv.x - cx) * img_a, (buv.y - cy) * 2.4);
@@ -689,12 +768,8 @@ float zen_pond_height(vec2 buv, float img_a, float t, float e) {
     return wave;
 }
 
-float zen_sunbeams(vec2 uv, float t, float e) {
-    vec2 d = uv - vec2(0.46, 1.18);
-    float ang = polar_angle(d) - 0.10;
-    float rays = pow(0.5 + 0.5 * sin(ang * 14.0 + t * 0.36), 3.0)
-        * (0.5 + 0.5 * sin(ang * 22.0 - t * 0.28));
-    return rays * fade_out(0.22, 1.12, length(d)) * (0.28 + 0.52 * e + 0.22 * u_slow.z);
+float zen_sunbeams(vec2 buv, float t, float e) {
+    return volumetric_god_rays(buv, vec2(0.46, 0.96), t, e, 0.62);
 }
 
 vec3 scene() {
@@ -705,9 +780,8 @@ vec3 scene() {
     float t = u_time;
     float e = energy();
 
-    // 1. Dappled golden sunbeams filtering through the upper Japanese maple canopy (zmask.a).
-    vec2 uv_beam = to_uv(depth_plane_pos(p, -0.45));
-    float shafts = zen_sunbeams(uv_beam, t, e) * (zmask.a * 0.85 + zmask.b * 0.25);
+    // 1. Depth-occluded golden sunbeams filtering through the Japanese maple canopy.
+    float shafts = zen_sunbeams(buv, t, e) * (zmask.a * 0.85 + zmask.b * 0.25);
 
     // 2. Warm candle breath inside the stone toro lantern & sparkling brook highlight (zmask.g).
     float lantern_flicker = 0.72 + 0.28 * sin(t * 2.1 + buv.x * 16.0) * cos(t * 1.4 - buv.y * 12.0);
@@ -724,21 +798,22 @@ vec3 scene() {
         53.7
     ) * (0.68 - 0.32 * zmask.a);
 
-    vec3 fresh = vec3(1.0, 0.94, 0.68) * shafts * 0.36 + lantern + motes;
+    vec3 fresh = vec3(1.0, 0.94, 0.68) * shafts * 0.52 + lantern + motes;
     return mix(fresh, max(fresh, prev_at(p + vec2(0.0004, -0.0003) * u_frame_scale, 0.78)), keep(0.42));
 }
 
 vec3 comp() {
-    vec2 uv = v_uv;
     vec2 p = scene_pos();
-    vec2 buv = backdrop_uv(uv);
+    vec2 buv = backdrop_uv(v_uv);
     float img_a = backdrop_aspect();
+    vec4 surf = surface_map(buv);
     vec4 zmask = texture(u_scene_mask, buv);
     float pond = zmask.r;
     float t = u_time;
     float e = energy();
+    float k = kick();
 
-    vec3 bg_srgb = texture(u_backdrop, buv).rgb;
+    vec3 bg_srgb = textureLod(u_backdrop, buv, 0.0).rgb;
     vec3 pond_glint = vec3(0.0);
 
     // Serene garden reflection pond ripples preserving the stone lantern and mossy boulders.
@@ -748,24 +823,44 @@ vec3 comp() {
         float hx = zen_pond_height(buv + vec2(eps, 0.0), img_a, t, e);
         float hy = zen_pond_height(buv + vec2(0.0, eps), img_a, t, e);
         vec2 wn = vec2(h0 - hx, h0 - hy);
-        float amp = (0.0046 + 0.0044 * e) * pond;
+        float amp = (0.0064 + 0.0058 * e) * pond;
         vec2 w_uv = clamp(buv + wn * amp, vec2(0.002), vec2(0.998));
         float dst_p = textureLod(u_scene_mask, w_uv, 0.0).r;
         vec3 water_srgb = textureLod(u_backdrop, mix(buv, w_uv, smoothstep(0.14, 0.60, dst_p)), 0.0).rgb;
         bg_srgb = mix(bg_srgb, water_srgb, pond);
         float crest = pow(clamp(wn.y * 1.9 + h0 * 0.14, 0.0, 1.0), 3.2);
-        pond_glint = vec3(0.88, 0.94, 0.76) * crest * pond * (0.14 + 0.26 * e + 0.20 * u_slow.w);
+        pond_glint = vec3(0.88, 0.94, 0.76) * crest * pond * (0.14 + 0.26 * e + 0.20 * u_slow.w)
+            + portal_water_reflection(buv, pond, wn, t, e);
     }
 
-    vec3 bg_lin = pow(max(bg_srgb, 0.0), vec3(2.2));
+    vec3 bg_lin = relight_2d(
+        buv,
+        pow(max(bg_srgb, 0.0), vec3(2.2)),
+        surf,
+        0.0,
+        t,
+        e,
+        k,
+        vec3(1.0, 0.94, 0.72),
+        0.18,
+        0.22
+    );
 
-    // 2-layer parallaxed mossy garden morning mist drifting gently over the pond and portal.
-    vec2 mp_far = depth_plane_pos(p, -0.28);
-    vec2 mp_near = depth_plane_pos(p, 0.22);
-    float mist_band = smoothstep(0.04, 0.26, buv.y) * fade_out(0.46, 0.78, buv.y);
-    float mf = smoothstep(0.38, 0.82, zen_fbm(vec2(mp_far.x * 2.8 - t * 0.020, mp_far.y * 4.8 + 1.9)));
-    float mn = smoothstep(0.42, 0.84, zen_fbm(vec2(mp_near.x * 3.8 + t * 0.028, mp_near.y * 5.6 + 5.1)));
-    vec3 mist = vec3(0.80, 0.90, 0.76) * (mf * 0.10 + mn * 0.07) * mist_band * (0.40 + 0.45 * e);
+    // 3-slice depth-occluded garden mist drifting lazily over the pond and stone lantern.
+    float mist_band = smoothstep(0.04, 0.24, buv.y) * fade_out(0.46, 0.78, buv.y);
+    vec3 mist = depth_sliced_mist(
+        p,
+        buv,
+        surf.r,
+        mist_band,
+        t,
+        e,
+        vec3(0.80, 0.90, 0.76),
+        vec3(0.86, 0.94, 0.82),
+        0.14,
+        0.12,
+        0.16
+    );
 
     // Subtle sunlit warmth lifting the autumn maple leaves (zmask.b).
     vec3 foliage_glow = vec3(0.95, 0.86, 0.46) * zmask.b * (0.04 + 0.12 * u_slow.z + 0.08 * e);
@@ -781,10 +876,10 @@ vec3 comp() {
         71.3
     ) * 0.44;
 
-    vec3 add_lin = img(uv) * 0.85 + bloom(uv) * 0.42 + pond_glint + mist + foliage_glow + bokeh;
+    vec3 add_lin = img(v_uv) * 0.85 + bloom(v_uv) * 0.42 + pond_glint + mist + foliage_glow + bokeh;
     vec3 add_rolled = add_lin / (vec3(1.0) + max(add_lin, vec3(0.0)) * 0.62);
     vec3 merged = bg_lin + add_rolled;
     merged = merged / (vec3(1.0) + max(merged - 0.92, vec3(0.0)) * 0.42);
-    return pow(clamp(merged, 0.0, 1.0), vec3(1.0 / 2.2)) * mix(1.0, vignette(uv), 0.18);
+    return pow(clamp(merged, 0.0, 1.0), vec3(1.0 / 2.2)) * mix(1.0, vignette(v_uv), 0.18);
 }
 "#;

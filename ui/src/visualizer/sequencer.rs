@@ -497,7 +497,7 @@ pub(super) struct Camera {
     pub(super) zoom: f32,
     /// How much the zoom's logarithm grows per second.
     pub(super) zoom_rate: f32,
-    /// Signed 2.5D depth parallax (`xy`), ambient sway weight (`z`), and bass breath (`w`).
+    /// Signed particle-plane parallax (`xy`), ambient sway weight (`z`), and bass breath (`w`).
     pub(super) parallax: [f32; 4],
 }
 
@@ -541,20 +541,20 @@ fn ambient_parallax(shot: Shot, span: [f32; 2], zoom: f32) -> ([f32; 2], [f32; 4
     }
     let p = shot.drift_phase;
     let amp = sway_weight * (1.0 + 0.28 * bass);
-    let raw_x = (0.0155 * p.sin() + 0.0040 * (p * 0.5 + 1.1).cos()) * amp;
-    let raw_y = (0.0072 * (p + 0.6).cos() + 0.0036 * (p * 2.0 + 0.3).sin()) * amp;
+    let raw_x = (0.0195 * p.sin() + 0.0048 * (p * 0.5 + 1.1).cos()) * amp;
+    let raw_y = (0.0088 * (p + 0.6).cos() + 0.0042 * (p * 2.0 + 0.3).sin()) * amp;
 
     let slack = [
         ((1.0 - span[0] / zoom) * 0.5).max(0.0),
         ((1.0 - span[1] / zoom) * 0.5).max(0.0),
     ];
     let pan = [
-        soft_limit(raw_x, (slack[0] * 0.44).min(0.018)),
-        soft_limit(raw_y, (slack[1] * 0.44).min(0.009)),
+        soft_limit(raw_x, (slack[0] * 0.46).min(0.020)),
+        soft_limit(raw_y, (slack[1] * 0.46).min(0.010)),
     ];
     let depth = [
-        soft_limit(raw_x * 0.95, (slack[0] * 0.36).min(0.014)),
-        soft_limit(raw_y * 0.95, (slack[1] * 0.36).min(0.0065)),
+        soft_limit(raw_x * 0.95, (slack[0] * 0.36).min(0.015)),
+        soft_limit(raw_y * 0.95, (slack[1] * 0.36).min(0.0075)),
     ];
     (pan, [depth[0], depth[1], sway_weight, bass])
 }

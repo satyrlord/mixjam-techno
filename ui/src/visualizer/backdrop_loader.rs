@@ -4,24 +4,18 @@
 use super::shaders::BackdropFiles;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-/// RGBA texels with the bottom row first, as OpenGL reads them.
+/// RGBA8 texels (`color`, `mask`, or 1-tap `surface` map: `R` = occlusion depth,
+/// `G`/`B` = tangent-space normal X/Y, `A` = cavity AO) with the bottom row first.
 pub(super) struct Texels {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) rgba: Vec<u8>,
 }
 
-/// Single-channel `R8` depth texels (`0` = far, `255` = near), bottom row first.
-pub(super) struct DepthTexels {
-    pub(super) width: u32,
-    pub(super) height: u32,
-    pub(super) r8: Vec<u8>,
-}
-
 pub(super) struct DecodedBackdrop {
     pub(super) color: Texels,
     pub(super) mask: Texels,
-    pub(super) depth: Option<DepthTexels>,
+    pub(super) depth: Option<Texels>,
 }
 
 type Decoded = Result<DecodedBackdrop, String>;
@@ -44,13 +38,18 @@ fn load_texels(name: &str) -> Result<Texels, String> {
     })
 }
 
-fn load_depth_texels(name: &str) -> Result<DepthTexels, String> {
-    let image = load_flipped_image(name)?.to_luma8();
-    Ok(DepthTexels {
-        width: image.width(),
-        height: image.height(),
-        r8: image.into_raw(),
-    })
+fn decode_depth(name: Option<&str>) -> Result<Option<Texels>, String> {
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    let surface = load_texels(name)?;
+    if surface.width < 512 || surface.height < 288 {
+        return Err(format!(
+            "Surface map {name} is too small ({}x{}).",
+            surface.width, surface.height
+        ));
+    }
+    Ok(Some(surface))
 }
 
 fn decode(files: BackdropFiles) -> Decoded {
@@ -62,19 +61,7 @@ fn decode(files: BackdropFiles) -> Decoded {
             files.color, files.mask
         ));
     }
-    let depth = match files.depth {
-        Some(name) => {
-            let depth = load_depth_texels(name)?;
-            if depth.width < 512 || depth.height < 288 {
-                return Err(format!(
-                    "Depth map {name} is too small ({}x{}).",
-                    depth.width, depth.height
-                ));
-            }
-            Some(depth)
-        }
-        None => None,
-    };
+    let depth = decode_depth(files.depth)?;
     Ok(DecodedBackdrop { color, mask, depth })
 }
 
@@ -165,13 +152,49 @@ mod tests {
                 "{} mask is empty",
                 preset.name
             );
-            let depth = depth.expect("every landscape preset has a depth map");
-            assert_eq!(depth.r8.len(), (depth.width * depth.height) as usize);
-            let min = *depth.r8.iter().min().unwrap();
-            let max = *depth.r8.iter().max().unwrap();
+            let depth = depth.expect("every landscape preset has a surface map");
+            assert_eq!(depth.rgba.len(), (depth.width * depth.height * 4) as usize);
+            let pixels = depth.rgba.as_chunks::<4>().0;
+            let n = pixels.len() as u64;
+            let (mut min_r, mut max_r) = (u8::MAX, 0_u8);
+            let (mut min_g, mut max_g) = (u8::MAX, 0_u8);
+            let (mut min_b, mut max_b) = (u8::MAX, 0_u8);
+            let (mut min_a, mut max_a) = (u8::MAX, 0_u8);
+            let (mut sum_g, mut sum_b) = (0_u64, 0_u64);
+            for p in pixels {
+                min_r = min_r.min(p[0]);
+                max_r = max_r.max(p[0]);
+                min_g = min_g.min(p[1]);
+                max_g = max_g.max(p[1]);
+                min_b = min_b.min(p[2]);
+                max_b = max_b.max(p[2]);
+                min_a = min_a.min(p[3]);
+                max_a = max_a.max(p[3]);
+                sum_g += u64::from(p[1]);
+                sum_b += u64::from(p[2]);
+            }
             assert!(
-                min < 40 && max > 200,
-                "{} depth range too narrow: [{min}, {max}]",
+                min_r < 40 && max_r > 200,
+                "{} occlusion depth range too narrow: [{min_r}, {max_r}]",
+                preset.name
+            );
+            let mean_g = sum_g / n;
+            let mean_b = sum_b / n;
+            assert!(
+                (112..=144).contains(&mean_g) && (112..=144).contains(&mean_b),
+                "{} surface normal mean off-neutral: ({mean_g}, {mean_b})",
+                preset.name
+            );
+            assert!(
+                max_g - min_g > 30 && max_b - min_b > 30,
+                "{} normal span degenerate: dx={}, dy={}",
+                preset.name,
+                max_g - min_g,
+                max_b - min_b
+            );
+            assert!(
+                min_a >= 50 && max_a >= 220,
+                "{} AO channel out of range: [{min_a}, {max_a}]",
                 preset.name
             );
         }

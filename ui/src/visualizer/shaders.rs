@@ -16,7 +16,8 @@ pub(super) enum PresetKind {
     Landscape,
 }
 
-/// Runtime PNG color backdrop, RGBA semantic mask, and optional R8 depth map.
+/// Runtime PNG color backdrop, RGBA semantic mask, and optional RGBA8 surface map
+/// (`R` = occlusion depth, `G`/`B` = tangent-space normal X/Y, `A` = cavity AO).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BackdropFiles {
     pub(super) color: &'static str,
@@ -39,9 +40,6 @@ pub(super) struct RealmGate {
     pub(super) color: [f32; 3],
     /// Radians per second that the tint turns around the grey axis.
     pub(super) hue_drift: f32,
-    /// The scene-mask channels that lie behind the gate, which the camera
-    /// brings closer more slowly.
-    pub(super) far: [f32; 4],
 }
 
 pub(super) struct PartyPreset {

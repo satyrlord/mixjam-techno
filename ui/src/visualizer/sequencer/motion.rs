@@ -676,7 +676,7 @@ impl PartySequencer {
     /// Advance the continuous figure-8 camera phase and blend ambient drift in or out.
     fn update_ambient_motion(&mut self, at: Moment) {
         let dt = self.last_dt as f32;
-        let phase_rate = (0.16 + 0.14 * self.last_speed as f32).clamp(0.14, 0.45);
+        let phase_rate = (0.34 + 0.26 * self.last_speed as f32).clamp(0.28, 0.85);
         if at.playing {
             let period = 2.0 * std::f32::consts::TAU;
             self.ambient_phase = (self.ambient_phase + dt * phase_rate).rem_euclid(period);

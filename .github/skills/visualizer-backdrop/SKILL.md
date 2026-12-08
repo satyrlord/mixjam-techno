@@ -2,16 +2,17 @@
 name: visualizer-backdrop
 description: >
   Build or replace a Visualizer landscape backdrop with a legal 4K photo, a
-  crop-and-composite Realm Gate archway, an RGBA semantic mask, and calibrated
-  shader metadata.
+  crop-and-composite Realm Gate archway, an RGBA semantic mask, an RGBA
+  surface map, and calibrated shader metadata.
 ---
 
 # Visualizer landscape backdrops
 
-This skill produces one legal 4K landscape backdrop pair in
-`assets/visualizer/`: one lossless `3840x2160` color PNG (`<stem>.png`) and
-one matching RGBA semantic mask (`<stem>-mask.png`). It also calibrates
-`RealmGate` and updates preset records.
+This skill produces one legal 4K landscape backdrop set in
+`assets/visualizer/`: one lossless `3840x2160` color PNG (`<stem>.png`), one
+matching RGBA semantic mask (`<stem>-mask.png`), and one `1920x1080` RGBA8
+surface map (`<stem>-depth.png`). It also calibrates `RealmGate` and updates
+preset records.
 
 Read [REFERENCE.md](REFERENCE.md) for source queries, inpaint prompt rules,
 the composite script, coordinate formulas, and VRAM notes. Read
@@ -30,7 +31,8 @@ patch, edit only the patch, and composite only the archway onto the untouched
 | Replace a current landscape preset | Replace | Run all steps. Delete replaced artwork and legacy IP names. |
 | Add a new landscape preset | Add | Run all steps. Update `VISUALIZER_PRESETS` and `LANDSCAPE_CYCLE`. |
 | Add a gate to a local photo from the owner | Local photo | Skip web search in step 1. |
-| Replace several presets in one pass | Batch | Run steps 1 to 5 for each scene. Run steps 6 to 8 once. |
+| Replace several presets in one pass | Batch | Run steps 1 to 6 for each scene. Run steps 7 to 9 once. |
+| Rebuild surface maps only | Surface map | Run step 6, then steps 7 to 9. |
 
 ## Step 1: Prepare the 4K base landscape
 
@@ -112,11 +114,12 @@ patch, edit only the patch, and composite only the archway onto the untouched
    Completion criterion: All `RealmGate` coordinates come from pixel
    measurements.
 2. Update the `PartyPreset` entry (`name`, `backdrop`, `gate`) in
-   `ui/src/visualizer/shaders/presets.rs`. For the `Replace` branch, delete the
-   old backdrop files and replace legacy IP names. For the `Add` branch, update
+   `ui/src/visualizer/shaders/presets.rs`. Set `depth: Some("<stem>-depth.png")`
+   in `BackdropFiles`. For the `Replace` branch, delete the old backdrop files
+   and replace legacy IP names. For the `Add` branch, update
    `VISUALIZER_PRESETS` and `LANDSCAPE_CYCLE` in `ui/src/visualizer/shaders.rs`.
-   Completion criterion: Code references `<stem>.png`, `<stem>-mask.png`, and
-   the measured `RealmGate`.
+   Completion criterion: Code references `<stem>.png`, `<stem>-mask.png`,
+   `<stem>-depth.png`, and the measured `RealmGate`.
 3. Record the file name, license, author, and source URL in `CREDITS.md` and
    `assets/visualizer/README.md`. Update changed preset names in
    `docs/design/components-visualizer.md`, `docs/user-guide/visualizer.md`,
@@ -124,16 +127,46 @@ patch, edit only the patch, and composite only the archway onto the untouched
    Completion criterion: Every edited file agrees on the preset name, file
    paths, and license record.
 
-## Step 6: Check raster rules and PNG quality
+## Step 6: Generate the surface map
+
+Generate the surface map after the gate is calibrated, because the tool reads
+the gate from `presets.rs`. Read the Surface map section of
+[REFERENCE.md](REFERENCE.md) for the setup, channel recipe, and sky-pin list.
+
+1. Confirm that a local depth-estimation model is set in `--model` or in
+   `VISUALIZER_DEPTH_MODEL` in `.env.local`, and that the Python environment
+   has the packages that the tool names.
+   Completion criterion: The tool loads the model offline.
+2. Decide whether mask `R` is open sky that the tool may pin to the far plane.
+   If not, add the stem to `NO_SKY_PIN` in
+   `tools/assets/generate-surface-maps.py`.
+   Completion criterion: The sky-pin choice for `<stem>` is recorded in the
+   tool.
+3. Generate the map and its contact sheet from the project root:
+
+   ~~~powershell
+   python tools/assets/generate-surface-maps.py --scenes <stem> --sheets
+   ~~~
+
+   Completion criterion: `assets/visualizer/<stem>-depth.png` is a
+   `1920x1080` RGBA PNG, and the tool prints the portal depth and channel
+   ranges.
+4. Inspect the contact sheet in `tmp/visualizer-backdrop/surface-sheets/`.
+   Completion criterion: Depth is dark on sky and bright on the foreground,
+   silhouettes are crisp with no photo texture in depth, the gate area is
+   mid gray, normals are flat on sky, and AO darkens only creases.
+
+## Step 7: Check raster rules and PNG quality
 
 1. Run `python tools/assets/check-raster-assets.py`.
    Completion criterion: The check prints `PASS` with zero SVG findings.
 2. Verify that `assets/visualizer/<stem>.png` and
-   `assets/visualizer/<stem>-mask.png` decode as lossless `3840x2160` PNGs.
-   Optimize lossless PNG compression without a pixel change.
-   Completion criterion: Both PNGs stay lossless at exact `3840x2160`.
+   `assets/visualizer/<stem>-mask.png` decode as lossless `3840x2160` PNGs,
+   and that `assets/visualizer/<stem>-depth.png` decodes as a `1920x1080`
+   RGBA PNG. Optimize lossless PNG compression without a pixel change.
+   Completion criterion: All three PNGs stay lossless at their exact sizes.
 
-## Step 7: Verify code, tests, and zoom motion
+## Step 8: Verify code, tests, and zoom motion
 
 1. Run the Visualizer tests from the project root.
 
@@ -155,10 +188,10 @@ patch, edit only the patch, and composite only the archway onto the untouched
    Completion criterion: Still, glow, entry, and exit frames align cleanly
    with the painted archway.
 
-## Step 8: Remove temporary files
+## Step 9: Remove temporary files
 
-1. Delete `tmp/visualizer-backdrop/<stem>/` and any verification previews from
-   this run.
+1. Delete `tmp/visualizer-backdrop/<stem>/`, the contact sheets, and any
+   verification previews from this run.
    Completion criterion: No temporary scratch files from this run remain in
    `tmp/`.
 2. Run `git status --short`.
@@ -171,6 +204,8 @@ The work is complete when these conditions are true:
 
 - `assets/visualizer/<stem>.png` and `assets/visualizer/<stem>-mask.png` exist
   as lossless `3840x2160` PNGs with verified license provenance.
+- `assets/visualizer/<stem>-depth.png` exists as a `1920x1080` RGBA surface
+  map from `tools/assets/generate-surface-maps.py`.
 - More than 90% of `assets/visualizer/<stem>.png` pixels stay bit-identical to
   the untouched 4K base.
 - `RealmGate` aligns visually with the painted archway during still, glow,

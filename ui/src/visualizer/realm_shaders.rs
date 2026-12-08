@@ -4,13 +4,14 @@
 //! `Volcanic Caldera`, `Moonlit Abbey`, `Harbor Keep`, `Sunlit Glade`,
 //! `Azure Cliffs`, `Storm Crag`, `Shadow Ruins`).
 //!
-//! Static landscape artwork (`u_backdrop`), semantic masks (`u_scene_mask`:
+//! Static 4K landscape artwork (`u_backdrop`), semantic masks (`u_scene_mask`:
 //! `R` = sky/vault, `G` = water/waterfalls/lava, `B` = highlights/portal rim,
-//! `A` = atmospheric mist/depth), and monocular depth maps (`u_depth_map`)
-//! stay sharp in `comp()` with 2.5D POM parallax and soft foreground bokeh,
-//! while `scene()` draws trailing dynamic phenomena into `RGBA16F`.
+//! `A` = atmospheric mist/depth), and 1080p RGBA8 surface maps (`u_depth_map`:
+//! `R` = depth, `GB` = normal XY, `A` = AO) stay pixel-rigid in `comp()`
+//! while driving normal-mapped 2D lighting, depth-occluded god rays, rolling
+//! mist slices, and Z-occluded particles alongside `scene()` feedback trails.
 
-/// Shared 2.5D landscape, liquid flow, weather, and daylight-HDR helpers
+/// Shared 2D relit landscape, liquid flow, weather, and daylight-HDR helpers
 /// concatenated before each realm shader body.
 pub(super) const REALM_HELPERS: &str = r#"
 struct RealmCtx {
@@ -19,6 +20,7 @@ struct RealmCtx {
     vec2 p;
     vec2 bp;
     vec4 m;
+    vec4 surf;
     float d;
     float t;
     float e;
@@ -42,13 +44,15 @@ vec2 realm_bpos(vec2 b_uv) {
 
 RealmCtx realm_ctx() {
     vec2 b_uv = backdrop_uv(v_uv);
+    vec4 surf = surface_map(b_uv);
     return RealmCtx(
         v_uv,
         b_uv,
         scene_pos(),
         realm_bpos(b_uv),
         textureLod(u_scene_mask, b_uv, 0.0),
-        scene_depth(b_uv),
+        surf,
+        surf.r,
         u_time,
         energy(),
         kick()
@@ -59,36 +63,58 @@ vec3 realm_trail(vec3 fresh, vec3 trail, float mix_keep) {
     return mix(fresh, max(fresh, trail), keep(mix_keep));
 }
 
-// Daylight-preserving HDR compositing: keeps daytime photographs true-to-color
-// while allowing bright emissives, lightning, and lava to shine without clipping.
-vec3 backdrop_hdr(vec3 base_srgb, vec3 add_linear) {
-    vec3 lin = pow(max(base_srgb, vec3(0.0)), vec3(2.2));
+// Daylight-preserving HDR compositing from linear albedo: keeps photographs
+// crisp while rolling bright emissives, lightning, and lava off smoothly.
+vec3 backdrop_hdr_lin(vec3 lin, vec3 add_linear) {
     vec3 add_rolled = add_linear / (vec3(1.0) + max(add_linear, vec3(0.0)) * 0.62);
     vec3 merged = lin + add_rolled;
     merged = merged / (vec3(1.0) + max(merged - 0.92, vec3(0.0)) * 0.42);
     return pow(clamp(merged, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 
-vec3 realm_compose(vec2 uv, vec3 base_srgb, vec3 fx_linear, float bloom_gain, float vig_amt) {
-    vec3 trail_em = img(uv) + bloom(uv) * bloom_gain;
-    return backdrop_hdr(base_srgb, fx_linear + trail_em) * mix(1.0, vignette(uv), vig_amt);
+vec3 realm_compose(
+    RealmCtx c,
+    vec3 base_srgb,
+    vec3 fx_linear,
+    vec3 sky_bounce,
+    float sky_amp,
+    float cloud_shadow,
+    float bloom_gain,
+    float vig_amt
+) {
+    vec3 base_lin = relight_2d(
+        c.b_uv,
+        pow(max(base_srgb, vec3(0.0)), vec3(2.2)),
+        c.surf,
+        c.m.r,
+        c.t,
+        c.e,
+        c.k,
+        sky_bounce,
+        sky_amp,
+        cloud_shadow
+    );
+    vec3 trail_em = img(c.uv) + bloom(c.uv) * bloom_gain;
+    return backdrop_hdr_lin(base_lin, fx_linear + trail_em) * mix(1.0, vignette(c.uv), vig_amt);
 }
 
-float realm_sunbeams(vec2 uv, float t, float e, float origin_x, float angle_tilt) {
-    vec2 d = uv - vec2(origin_x, 1.18);
-    float ang = polar_angle(d) + angle_tilt;
-    float rays = pow(0.5 + 0.5 * sin(ang * 14.0 + t * 0.42), 3.0)
-        * (0.5 + 0.5 * sin(ang * 23.0 - t * 0.30));
-    return rays * fade_out(0.25, 1.15, length(d)) * (0.26 + 0.58 * e + 0.22 * u_slow.z);
+float realm_sunbeams(vec2 b_uv, float t, float e, float origin_x, float angle_tilt) {
+    return volumetric_god_rays(
+        b_uv,
+        vec2(clamp(origin_x + angle_tilt * 0.18, 0.05, 0.95), 0.94),
+        t,
+        e,
+        0.64
+    );
 }
 
 float realm_calm_height(vec2 b_uv, float t, float e) {
     float persp = mix(1.0, 2.5, clamp(b_uv.y * 1.45, 0.0, 1.0));
     vec2 wp = vec2((b_uv.x - 0.5) * backdrop_aspect(), b_uv.y * 1.35) * persp;
-    float w1 = sin(wp.x * 10.5 + wp.y * 6.5 - t * 0.68) * 0.44;
-    float w2 = sin(wp.x * 16.5 - wp.y * 11.5 + t * 0.52) * 0.28;
-    float w3 = (vnoise(wp * 4.0 + vec2(t * 0.16, -t * 0.11)) - 0.5) * 0.48;
-    return (w1 + w2 + w3) * (0.48 + 0.44 * e);
+    float w1 = sin(wp.x * 10.5 + wp.y * 6.5 - t * 1.55) * 0.44;
+    float w2 = sin(wp.x * 16.5 - wp.y * 11.5 + t * 1.22) * 0.28;
+    float w3 = (vnoise(wp * 4.0 + vec2(t * 0.44, -t * 0.32)) - 0.5) * 0.48;
+    return (w1 + w2 + w3) * (0.52 + 0.48 * e);
 }
 
 // Serene low-frequency water ripples preserving crisp reflections with zero kick jitter.
@@ -110,7 +136,7 @@ vec3 realm_calm_water_pass(
     float hy = realm_calm_height(b_uv + vec2(0.0, eps), t, e);
     vec2 wn = vec2(h0 - hx, h0 - hy);
 
-    float amp = (0.0048 + 0.0046 * e) * water_mask;
+    float amp = (0.0068 + 0.0064 * e) * water_mask;
     vec2 w_uv = clamp(b_uv + wn * amp, vec2(0.002), vec2(0.998));
     float dst_mask = textureLod(u_scene_mask, w_uv, 0.0).g;
     vec2 safe_uv = mix(b_uv, w_uv, smoothstep(0.12, 0.58, dst_mask));
@@ -120,7 +146,8 @@ vec3 realm_calm_water_pass(
     float crest = pow(clamp(wn.y * 1.85 + h0 * 0.12, 0.0, 1.0), 3.0);
     float sparkle = pow(clamp(wn.y * 2.3 + wn.x * 1.1, 0.0, 1.0), 4.5);
     float drive = shimmer * (0.36 + 0.54 * e + 0.28 * u_slow.z + 0.26 * u_slow.w);
-    return glint_col * (crest * 0.24 + sparkle * 0.42) * drive * water_mask;
+    return glint_col * (crest * 0.24 + sparkle * 0.42) * drive * water_mask
+        + portal_water_reflection(b_uv, water_mask, wn, t, e);
 }
 
 // Shared dual-phase downward UV advection on liquid channels (`m.g`),
@@ -164,9 +191,9 @@ vec3 realm_waterfall_flow(
     if (liq_mask < 0.01) {
         return vec3(0.0);
     }
-    realm_advect_liquid(b_uv, liq_mask, t, 0.26, 0.044, 28.0, 1.8, 0.88, base_srgb);
+    realm_advect_liquid(b_uv, liq_mask, t, 0.34, 0.044, 28.0, 2.2, 0.88, base_srgb);
     float streaks = realm_fbm(vec2(b_uv.x * 52.0, b_uv.y * 24.0 + t * speed));
-    float spray = realm_fbm(vec2(b_uv.x * 11.0 - t * 0.14, b_uv.y * 12.0 - t * 0.42))
+    float spray = realm_fbm(vec2(b_uv.x * 11.0 - t * 0.36, b_uv.y * 12.0 - t * 0.88))
         * fade_out(0.06, 0.36, b_uv.y);
     float drive = 0.36 + 0.58 * e + 0.24 * u_slow.z + 0.22 * u_slow.w;
     return foam_col * (pow(clamp(streaks, 0.0, 1.0), 1.9) * 0.62 + smoothstep(0.32, 0.78, spray) * 0.32)
@@ -178,17 +205,18 @@ vec3 realm_lava_flow(vec2 b_uv, float lava_mask, float t, float e, inout vec3 ba
     if (lava_mask < 0.01) {
         return vec3(0.0);
     }
-    realm_advect_liquid(b_uv, lava_mask, t, 0.085, 0.022, 18.0, 0.6, 0.85, base_srgb);
-    float flow = realm_fbm(vec2(b_uv.x * 22.0 + sin(b_uv.y * 12.0) * 0.7, b_uv.y * 18.0 + t * 0.42));
+    realm_advect_liquid(b_uv, lava_mask, t, 0.14, 0.022, 18.0, 0.9, 0.85, base_srgb);
+    float flow = realm_fbm(vec2(b_uv.x * 22.0 + sin(b_uv.y * 12.0) * 0.7, b_uv.y * 18.0 + t * 0.85));
     float vein = pow(clamp(flow, 0.0, 1.0), 1.45);
     return mix(vec3(1.0, 0.24, 0.03), vec3(1.0, 0.84, 0.22), vein)
         * (0.34 + 0.62 * e + 0.36 * u_slow.x + 0.24 * u_slow.z + 0.45 * vein) * lava_mask;
 }
 
-// Two depth-separated drifting cloud and valley mist sheets moving across distinct Z planes.
+// Drifting sky clouds paired with 3-slice depth-occluded rolling mist.
 vec3 realm_depth_clouds_mist(
     vec2 p,
     vec2 b_uv,
+    float scene_d,
     float sky_m,
     float atmo_m,
     float t,
@@ -199,17 +227,25 @@ vec3 realm_depth_clouds_mist(
     float mist_gain
 ) {
     vec2 p_sky = depth_plane_pos(p, -0.82);
-    float c1 = realm_fbm(vec2(p_sky.x * 2.6 - t * 0.026, p_sky.y * 2.2 + t * 0.007));
-    float c2 = realm_fbm(vec2(p_sky.x * 5.2 + t * 0.012, p_sky.y * 4.4 - c1 * 1.2));
-    float clouds = smoothstep(0.34, 0.80, c1 * 0.60 + c2 * 0.44) * sky_m * cloud_gain
-        * (0.34 + 0.48 * e + 0.18 * u_slow.z);
+    float c1 = realm_fbm(vec2(p_sky.x * 2.6 - t * 0.19, p_sky.y * 2.2 + t * 0.05));
+    float c2 = realm_fbm(vec2(p_sky.x * 5.2 + t * 0.11, p_sky.y * 4.4 - c1 * 1.35));
+    float clouds = smoothstep(0.32, 0.78, c1 * 0.60 + c2 * 0.44) * sky_m * cloud_gain
+        * (0.42 + 0.58 * e + 0.22 * u_slow.z);
 
-    vec2 p_far_m = depth_plane_pos(p, -0.30);
-    vec2 p_near_m = depth_plane_pos(p, 0.22);
-    float mf = smoothstep(0.36, 0.82, realm_fbm(vec2(p_far_m.x * 3.2 - t * 0.022, p_far_m.y * 5.4 + 1.7)));
-    float mn = smoothstep(0.40, 0.84, realm_fbm(vec2(p_near_m.x * 4.4 + t * 0.032, p_near_m.y * 6.2 + b_uv.x * 1.5)));
-    float mist = (mf * 0.62 + mn * 0.42) * atmo_m * mist_gain * (0.34 + 0.46 * e);
-    return cloud_col * clouds + mist_col * mist;
+    vec3 mist = depth_sliced_mist(
+        p,
+        b_uv,
+        scene_d,
+        atmo_m,
+        t,
+        e,
+        mist_col,
+        mist_col,
+        mist_gain * 0.62,
+        mist_gain * 0.42,
+        mist_gain * 0.52
+    );
+    return cloud_col * clouds + mist;
 }
 
 vec3 realm_lightning(vec2 p, float sky, float t, float k, vec3 bolt_col, float seed) {
@@ -258,8 +294,8 @@ float realm_rim_shimmer(RealmCtx c, float rate, float freq) {
     return wave * c.m.b * (0.30 + 0.46 * c.e + 0.30 * u_slow.z + 0.24 * u_slow.w);
 }
 
-// Unified 2.5D compositor for landscape realms (`liq_mode`: 0=calm_water, 1=waterfall_flow, 2=none, 3=lava_flow).
-vec3 realm_comp_25d(
+// Unified 2D living-painting compositor for landscape realms (`liq_mode`: 0=calm_water, 1=waterfall_flow, 2=none, 3=lava_flow).
+vec3 realm_comp_2d(
     RealmCtx c,
     vec3 cloud_col,
     float cloud_gain,
@@ -275,7 +311,9 @@ vec3 realm_comp_25d(
     float bokeh_gain,
     float bokeh_seed,
     float bloom_gain,
-    float vig
+    float vig,
+    float sky_amp,
+    float cloud_shadow
 ) {
     vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
     vec3 liq = vec3(0.0);
@@ -286,36 +324,39 @@ vec3 realm_comp_25d(
     } else if (liq_mode > 2.5) {
         liq = realm_lava_flow(c.b_uv, c.m.g, c.t, c.e, base);
     }
-    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.m.r, c.m.a, c.t, c.e, cloud_col, mist_col, cloud_gain, mist_gain);
+    vec3 atmo = realm_depth_clouds_mist(
+        c.p, c.b_uv, c.d, c.m.r, c.m.a, c.t, c.e, cloud_col, mist_col, cloud_gain, mist_gain
+    );
     vec3 emit_fx = emit_col * (c.m.b * emit_gain * (0.28 + 0.44 * c.e + 0.28 * u_slow.z));
     vec3 bokeh = (bokeh_gain > 0.0)
         ? depth_motes_near_bokeh(c.p, c.t, c.e, u_parallax.w, bokeh_a, bokeh_b, bokeh_seed) * bokeh_gain
         : vec3(0.0);
-    return realm_compose(c.uv, base, liq + atmo + emit_fx + bokeh, bloom_gain, vig);
+    vec3 sky_bounce = cloud_col * 0.45 + soft(vec2(c.uv.x, 0.78), 6.0) * 0.90;
+    return realm_compose(c, base, liq + atmo + emit_fx + bokeh, sky_bounce, sky_amp, cloud_shadow, bloom_gain, vig);
 }
 "#;
 
-/// Citadel: hilltop medieval fortress, depth clouds, sky-locked sunbeams, birds, and 3-tier golden dust.
+/// Citadel: hilltop medieval fortress, depth clouds, depth-occluded sunbeams, birds, and 3-tier golden dust.
 pub(super) const CITADEL_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
     vec2 p_sky = depth_plane_pos(c.p, -0.74);
-    float rays = realm_sunbeams(to_uv(p_sky), c.t, c.e, 0.68, 0.28) * c.m.r;
+    float rays = realm_sunbeams(c.b_uv, c.t, c.e, 0.68, 0.28);
     float birds = realm_birds(p_sky, c.m.r, c.t, 1.0, vec2(0.32, 0.30), 0.036);
     float gleam = realm_rim_shimmer(c, 1.8, 14.0);
     vec3 dust = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(1.0, 0.90, 0.62), vec3(0.95, 0.78, 0.44), 17.1)
         * (0.36 + 0.34 * c.m.a);
-    vec3 fresh = vec3(1.00, 0.88, 0.56) * (rays * 0.40 + gleam * 0.52) + dust
+    vec3 fresh = vec3(1.00, 0.88, 0.56) * (rays * 0.56 + gleam * 0.52) + dust
         + vec3(0.18, 0.20, 0.24) * birds * 0.48;
     return realm_trail(fresh, prev_at(c.p - vec2(0.0005, -0.0003) * u_frame_scale, 0.78), 0.40);
 }
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
+    return realm_comp_2d(
         c, vec3(0.95, 0.98, 1.0), 0.22, vec3(0.84, 0.89, 0.94), 0.18,
         vec3(0.0), 2.0, 0.0, vec3(1.0, 0.82, 0.36), 0.48,
-        vec3(1.0, 0.90, 0.64), vec3(0.96, 0.82, 0.52), 0.28, 31.3, 0.40, 0.14
+        vec3(1.0, 0.90, 0.64), vec3(0.96, 0.82, 0.52), 0.28, 31.3, 0.40, 0.14, 0.18, 0.26
     );
 }
 "#;
@@ -327,11 +368,10 @@ vec3 scene() {
     vec3 fairies = depth_motes_far_mid(
         c.p, c.d, c.t, c.e, vec3(0.78, 1.0, 0.42), vec3(1.0, 0.80, 0.34), 7.3
     ) * (1.0 - c.m.r * 0.65);
-    float beams = realm_sunbeams(to_uv(depth_plane_pos(c.p, -0.40)), c.t, c.e, 0.64, 0.18)
-        * (c.m.r * 0.70 + c.m.a * 0.35);
+    float beams = realm_sunbeams(c.b_uv, c.t, c.e, 0.64, 0.18) * (0.55 + 0.45 * c.m.a);
     float lantern = realm_rim_shimmer(c, 2.2, 18.0);
     return realm_trail(
-        fairies * 0.76 + vec3(1.0, 0.92, 0.62) * (beams * 0.34 + lantern * 0.42),
+        fairies * 0.76 + vec3(1.0, 0.92, 0.62) * (beams * 0.52 + lantern * 0.42),
         prev_at(c.p + vec2(0.0004, -0.0004) * u_frame_scale, 0.80),
         0.42
     );
@@ -339,10 +379,10 @@ vec3 scene() {
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
+    return realm_comp_2d(
         c, vec3(0.92, 0.98, 1.0), 0.18, vec3(0.78, 0.90, 0.94), 0.30,
         vec3(0.84, 0.96, 1.0), 1.0, 2.2, vec3(0.0), 0.0,
-        vec3(0.86, 1.0, 0.50), vec3(1.0, 0.84, 0.40), 0.52, 19.7, 0.42, 0.14
+        vec3(0.86, 1.0, 0.50), vec3(1.0, 0.84, 0.40), 0.52, 19.7, 0.42, 0.14, 0.16, 0.22
     );
 }
 "#;
@@ -360,11 +400,11 @@ vec3 comp() {
     RealmCtx c = realm_ctx();
     vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
     vec3 lake = realm_calm_water_pass(c.b_uv, c.m.g, c.t, c.e, vec3(0.78, 0.94, 1.0), 0.42, base);
-    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.m.r, c.m.a, c.t, c.e, vec3(0.88, 0.95, 1.0), vec3(0.80, 0.88, 0.96), 0.22, 0.16);
+    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.d, c.m.r, c.m.a, c.t, c.e, vec3(0.88, 0.95, 1.0), vec3(0.80, 0.88, 0.96), 0.22, 0.16);
     vec3 snow_t = depth_snow_layers(c.p, c.d, c.t, c.e * 0.75, u_parallax.w, 0.24, 0.18, vec2(23.7, 81.1));
     vec3 snow = vec3(0.84, 0.93, 1.0) * (snow_t.x * 0.28 + snow_t.y * 0.44 + snow_t.z * 0.42);
     vec3 emit_fx = vec3(0.56, 0.86, 1.0) * (c.m.b * 0.42 * (0.30 + 0.45 * c.e + 0.25 * u_slow.w));
-    return realm_compose(c.uv, base, lake + atmo + snow + emit_fx, 0.40, 0.14);
+    return realm_compose(c, base, lake + atmo + snow + emit_fx, vec3(0.86, 0.94, 1.0), 0.14, 0.22, 0.40, 0.14);
 }
 "#;
 
@@ -383,10 +423,10 @@ vec3 scene() {
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
-        c, vec3(0.0), 0.0, vec3(0.80, 0.92, 0.98), 0.20,
+    return realm_comp_2d(
+        c, vec3(0.24, 0.68, 0.96), 0.0, vec3(0.80, 0.92, 0.98), 0.20,
         vec3(0.84, 0.96, 1.0), 1.0, 2.1, vec3(0.48, 0.88, 1.0), 0.52,
-        vec3(0.46, 0.94, 1.0), vec3(1.0, 0.72, 0.38), 0.42, 43.9, 0.44, 0.14
+        vec3(0.46, 0.94, 1.0), vec3(1.0, 0.72, 0.38), 0.42, 43.9, 0.44, 0.14, 0.20, 0.0
     );
 }
 "#;
@@ -405,61 +445,60 @@ vec3 scene() {
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
+    return realm_comp_2d(
         c, vec3(0.82, 0.68, 0.96), 0.20, vec3(0.68, 0.56, 0.86), 0.18,
         vec3(0.86, 0.80, 1.0), 0.0, 0.44, vec3(0.35, 0.90, 0.84), 0.44,
-        vec3(0.76, 0.86, 1.0), vec3(0.92, 0.70, 1.0), 0.30, 59.3, 0.42, 0.16
+        vec3(0.76, 0.86, 1.0), vec3(0.92, 0.70, 1.0), 0.30, 59.3, 0.42, 0.16, 0.18, 0.0
     );
 }
 "#;
 
-/// Misty Bayou: cypress wetland lagoon, canopy shafts, calm ripples, 2-layer mist, and 3-tier fireflies.
+/// Misty Bayou: cypress wetland lagoon, depth-occluded canopy shafts, calm ripples, 3-slice mist, and 3-tier fireflies.
 pub(super) const MISTY_BAYOU_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
-    float shafts = realm_sunbeams(to_uv(depth_plane_pos(c.p, -0.42)), c.t, c.e, 0.66, -0.18)
-        * (c.m.r * 0.75 + c.m.a * 0.35);
+    float shafts = realm_sunbeams(c.b_uv, c.t, c.e, 0.66, -0.18) * (0.55 + 0.45 * c.m.a);
     vec3 fireflies = depth_motes_far_mid(
         c.p, c.d, c.t, c.e, vec3(0.58, 1.0, 0.42), vec3(1.0, 0.82, 0.34), 29.1
     ) * (1.0 - c.m.r * 0.75);
     float glint = realm_rim_shimmer(c, 2.4, 20.0);
-    vec3 fresh = fireflies * 0.78 + vec3(0.78, 0.95, 0.72) * shafts * 0.36 + vec3(0.70, 0.95, 0.42) * glint * 0.38;
+    vec3 fresh = fireflies * 0.78 + vec3(0.78, 0.95, 0.72) * shafts * 0.52 + vec3(0.70, 0.95, 0.42) * glint * 0.38;
     return realm_trail(fresh, prev_at(c.p - vec2(0.0004, -0.0003) * u_frame_scale, 0.80), 0.42);
 }
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
+    return realm_comp_2d(
         c, vec3(0.88, 0.94, 0.86), 0.14, vec3(0.46, 0.60, 0.48), 0.34,
         vec3(0.68, 0.94, 0.78), 0.0, 0.38, vec3(0.0), 0.0,
-        vec3(0.68, 1.0, 0.48), vec3(1.0, 0.84, 0.38), 0.48, 67.1, 0.44, 0.18
+        vec3(0.68, 1.0, 0.48), vec3(1.0, 0.84, 0.38), 0.48, 67.1, 0.44, 0.18, 0.14, 0.14
     );
 }
 "#;
 
-/// Red Mesa: sunset red-rock canyon buttes, warm beams, depth sunset clouds, and 3-tier desert dust.
+/// Red Mesa: sunset red-rock canyon buttes, warm occluded beams, sunset clouds, and 3-tier desert dust.
 pub(super) const RED_MESA_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
-    float beams = realm_sunbeams(to_uv(depth_plane_pos(c.p, -0.75)), c.t, c.e, 0.52, 0.16) * c.m.r;
+    float beams = realm_sunbeams(c.b_uv, c.t, c.e, 0.52, 0.16);
     vec3 dust = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(1.0, 0.66, 0.28), vec3(1.0, 0.86, 0.48), 53.7)
         * (0.36 + 0.54 * c.m.a);
     float rim = realm_rim_shimmer(c, 2.0, 16.0);
-    vec3 fresh = vec3(1.0, 0.78, 0.42) * beams * 0.34 + dust + vec3(1.0, 0.50, 0.18) * rim * 0.46;
+    vec3 fresh = vec3(1.0, 0.78, 0.42) * beams * 0.52 + dust + vec3(1.0, 0.50, 0.18) * rim * 0.46;
     return realm_trail(fresh, prev_at(c.p - vec2(0.0009, 0.0003) * u_frame_scale, 0.76), 0.38);
 }
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
+    return realm_comp_2d(
         c, vec3(1.0, 0.86, 0.62), 0.20, vec3(0.82, 0.52, 0.30), 0.24,
         vec3(0.0), 2.0, 0.0, vec3(1.0, 0.68, 0.28), 0.40,
-        vec3(1.0, 0.74, 0.34), vec3(1.0, 0.54, 0.22), 0.36, 73.7, 0.42, 0.14
+        vec3(1.0, 0.74, 0.34), vec3(1.0, 0.54, 0.22), 0.36, 73.7, 0.42, 0.14, 0.20, 0.22
     );
 }
 "#;
 
-/// Iron Gorge: misty coastal arch bridge and cliffs, calm ocean surf, 2-layer fog, and 3-tier sea-spray motes.
+/// Iron Gorge: misty coastal arch bridge and cliffs, calm ocean surf, 3-slice fog, and 3-tier sea-spray motes.
 pub(super) const IRON_GORGE_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
@@ -472,10 +511,10 @@ vec3 scene() {
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
+    return realm_comp_2d(
         c, vec3(0.92, 0.95, 0.98), 0.22, vec3(0.80, 0.86, 0.92), 0.28,
         vec3(0.86, 0.94, 1.0), 0.0, 0.40, vec3(1.0, 0.62, 0.20), 0.36,
-        vec3(0.94, 0.92, 0.86), vec3(1.0, 0.76, 0.46), 0.26, 79.3, 0.42, 0.14
+        vec3(0.94, 0.92, 0.86), vec3(1.0, 0.76, 0.46), 0.26, 79.3, 0.42, 0.14, 0.14, 0.22
     );
 }
 "#;
@@ -499,10 +538,10 @@ vec3 comp() {
     RealmCtx c = realm_ctx();
     vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
     vec3 fjord = realm_calm_water_pass(c.b_uv, c.m.g, c.t, c.e, vec3(0.72, 0.88, 1.0), 0.40, base);
-    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.m.r, c.m.a, c.t, c.e, vec3(0.86, 0.92, 0.98), vec3(0.78, 0.86, 0.94), 0.16, 0.16);
+    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.d, c.m.r, c.m.a, c.t, c.e, vec3(0.86, 0.92, 0.98), vec3(0.78, 0.86, 0.94), 0.16, 0.16);
     vec3 snow_t = depth_snow_layers(c.p, c.d, c.t, c.e * 0.75, u_parallax.w, 0.24, 0.18, vec2(91.3, 47.7));
     vec3 snow = vec3(0.82, 0.90, 0.98) * (snow_t.x * 0.30 + snow_t.y * 0.48 + snow_t.z * 0.44);
-    return realm_compose(c.uv, base, fjord + atmo + snow, 0.44, 0.16);
+    return realm_compose(c, base, fjord + atmo + snow, vec3(0.32, 0.72, 0.96), 0.14, 0.0, 0.44, 0.16);
 }
 "#;
 
@@ -518,15 +557,15 @@ vec3 scene() {
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
+    return realm_comp_2d(
         c, vec3(0.52, 0.34, 0.58), 0.14, vec3(0.48, 0.30, 0.52), 0.24,
         vec3(0.0), 2.0, 0.0, vec3(0.0), 0.0,
-        vec3(1.0, 0.64, 0.34), vec3(0.98, 0.38, 0.64), 0.46, 89.1, 0.44, 0.18
+        vec3(1.0, 0.64, 0.34), vec3(0.98, 0.38, 0.64), 0.46, 89.1, 0.44, 0.18, 0.20, 0.0
     );
 }
 "#;
 
-/// Volcanic Caldera: flowing molten lava river, sky-locked storm lightning, and 3-tier rising embers.
+/// Volcanic Caldera: flowing molten lava river, sky-locked storm lightning, magma bounce, and 3-tier rising embers.
 pub(super) const VOLCANIC_CALDERA_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
@@ -541,15 +580,17 @@ vec3 comp() {
     RealmCtx c = realm_ctx();
     vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
     vec3 lava = realm_lava_flow(c.b_uv, c.m.g, c.t, c.e, base);
-    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.m.r, c.m.a, c.t, c.e, vec3(0.92, 0.34, 0.14), vec3(0.74, 0.32, 0.14), 0.22, 0.18);
+    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.d, c.m.r, c.m.a, c.t, c.e, vec3(0.92, 0.34, 0.14), vec3(0.74, 0.32, 0.14), 0.22, 0.18);
     vec3 emb = depth_rising_embers(c.p, c.d, c.t, c.e, u_parallax.w, 0.56, vec2(41.9, 67.3));
     vec3 near_bokeh = vec3(1.0, 0.52, 0.18) * emb.z * 0.72;
-    vec3 emit_fx = vec3(1.0, 0.44, 0.14) * (c.m.b * 0.38 * (0.30 + 0.45 * c.e + 0.25 * u_slow.x));
-    return realm_compose(c.uv, base, lava + atmo + near_bokeh + emit_fx, 0.48, 0.18);
+    vec3 magma_up = vec3(1.0, 0.34, 0.08) * (max(-surface_normal(c.surf).y, 0.0) * c.m.a * (0.20 + 0.34 * c.e));
+    vec3 emit_fx = vec3(1.0, 0.44, 0.14) * (c.m.b * 0.38 * (0.30 + 0.45 * c.e + 0.25 * u_slow.x)) + magma_up;
+    vec3 sky_flash = vec3(0.46, 0.20, 0.12) + soft(vec2(c.uv.x, 0.80), 6.0) * 0.85;
+    return realm_compose(c, base, lava + atmo + near_bokeh + emit_fx, sky_flash, 0.24, 0.0, 0.48, 0.18);
 }
 "#;
 
-/// Moonlit Abbey: moody gothic castle ruins, depth storm clouds, lightning, ravens, and 3-tier wisps.
+/// Moonlit Abbey: moody gothic castle ruins, depth storm clouds, lightning bounce, ravens, and 3-tier wisps.
 pub(super) const MOONLIT_ABBEY_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
@@ -564,24 +605,24 @@ vec3 scene() {
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
+    return realm_comp_2d(
         c, vec3(0.46, 0.56, 0.70), 0.24, vec3(0.38, 0.46, 0.54), 0.32,
         vec3(0.0), 2.0, 0.0, vec3(0.0), 0.0,
-        vec3(0.62, 0.94, 0.90), vec3(0.80, 0.96, 0.46), 0.36, 97.3, 0.44, 0.20
+        vec3(0.62, 0.94, 0.90), vec3(0.80, 0.96, 0.46), 0.36, 97.3, 0.44, 0.20, 0.24, 0.0
     );
 }
 "#;
 
-/// Harbor Keep: Highland stone fortress on a calm loch, depth-layered mist, serene ripples, and 3-tier motes.
+/// Harbor Keep: Highland stone fortress on a calm loch, 3-slice mist, serene ripples, and 3-tier motes.
 pub(super) const HARBOR_KEEP_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
     vec2 p_sky = depth_plane_pos(c.p, -0.70);
-    float beams = realm_sunbeams(to_uv(p_sky), c.t, c.e, 0.76, 0.32) * c.m.r;
+    float beams = realm_sunbeams(c.b_uv, c.t, c.e, 0.76, 0.32);
     float birds = realm_birds(p_sky, c.m.r, c.t, 1.0, vec2(0.28, 0.29), 0.032);
     float glint = realm_rim_shimmer(c, 1.9, 12.0);
     vec3 motes = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(0.96, 0.93, 0.82), vec3(0.76, 0.88, 0.96), 41.3) * 0.44;
-    vec3 fresh = vec3(1.0, 0.92, 0.74) * beams * 0.36
+    vec3 fresh = vec3(1.0, 0.92, 0.74) * beams * 0.52
         + vec3(0.64, 0.86, 1.0) * glint * 0.48
         + motes
         + vec3(0.16, 0.18, 0.22) * birds * 0.48;
@@ -597,32 +638,31 @@ vec3 comp() {
         0.0,
         1.0
     );
-    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.m.r, loch_mist, c.t, c.e, vec3(0.95, 0.97, 1.0), vec3(0.78, 0.85, 0.92), 0.22, 0.22);
+    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.d, c.m.r, loch_mist, c.t, c.e, vec3(0.95, 0.97, 1.0), vec3(0.78, 0.85, 0.92), 0.22, 0.24);
     vec3 bokeh = depth_motes_near_bokeh(c.p, c.t, c.e, u_parallax.w, vec3(0.98, 0.94, 0.84), vec3(0.80, 0.90, 0.98), 53.1) * 0.26;
-    return realm_compose(c.uv, base, loch + atmo + bokeh, 0.40, 0.14);
+    return realm_compose(c, base, loch + atmo + bokeh, vec3(0.95, 0.96, 1.0), 0.16, 0.24, 0.40, 0.14);
 }
 "#;
 
-/// Sunlit Glade: emerald woodland clearing, dappled sunbeams, 2-layer forest mist, and 3-tier fairy motes.
+/// Sunlit Glade: emerald woodland clearing, depth-occluded sunbeams, 3-slice forest mist, and 3-tier fairy motes.
 pub(super) const SUNLIT_GLADE_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
     vec3 fairies = depth_motes_far_mid(
         c.p, c.d, c.t, c.e, vec3(0.44, 1.0, 0.76), vec3(1.0, 0.86, 0.44), 61.3
     ) * (1.0 - c.m.r * 0.70);
-    float sun = realm_sunbeams(to_uv(depth_plane_pos(c.p, -0.45)), c.t, c.e, 0.34, -0.26)
-        * (c.m.r + c.m.a * 0.48);
+    float sun = realm_sunbeams(c.b_uv, c.t, c.e, 0.34, -0.26) * (0.65 + 0.35 * c.m.a);
     float glint = realm_rim_shimmer(c, 2.0, 18.0);
-    vec3 fresh = fairies * 0.82 + vec3(0.95, 0.98, 0.78) * sun * 0.38 + vec3(0.48, 0.96, 0.74) * glint * 0.46;
+    vec3 fresh = fairies * 0.82 + vec3(0.95, 0.98, 0.78) * sun * 0.54 + vec3(0.48, 0.96, 0.74) * glint * 0.46;
     return realm_trail(fresh, prev_at(c.p + vec2(0.0003, -0.0005) * u_frame_scale, 0.80), 0.44);
 }
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
+    return realm_comp_2d(
         c, vec3(0.94, 0.98, 1.0), 0.14, vec3(0.56, 0.76, 0.62), 0.26,
         vec3(0.0), 2.0, 0.0, vec3(0.0), 0.0,
-        vec3(0.54, 1.0, 0.78), vec3(1.0, 0.88, 0.48), 0.48, 103.7, 0.44, 0.14
+        vec3(0.54, 1.0, 0.78), vec3(1.0, 0.88, 0.48), 0.48, 103.7, 0.44, 0.14, 0.16, 0.22
     );
 }
 "#;
@@ -631,18 +671,18 @@ vec3 comp() {
 pub(super) const AZURE_CLIFFS_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
-    float rays = realm_sunbeams(to_uv(depth_plane_pos(c.p, -0.78)), c.t, c.e, 0.56, 0.22) * c.m.r;
+    float rays = realm_sunbeams(c.b_uv, c.t, c.e, 0.56, 0.22);
     vec3 stardust = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(0.52, 0.94, 1.0), vec3(1.0, 0.86, 0.46), 77.7) * 0.46;
     float glint = realm_rim_shimmer(c, 1.9, 16.0);
-    return realm_trail(stardust + vec3(0.92, 0.96, 1.0) * (rays * 0.34 + glint * 0.42), prev_at(c.p + vec2(0.0003, 0.0002) * u_frame_scale, 0.78), 0.40);
+    return realm_trail(stardust + vec3(0.92, 0.96, 1.0) * (rays * 0.50 + glint * 0.42), prev_at(c.p + vec2(0.0003, 0.0002) * u_frame_scale, 0.78), 0.40);
 }
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
+    return realm_comp_2d(
         c, vec3(0.94, 0.97, 1.0), 0.20, vec3(0.84, 0.94, 0.98), 0.10,
         vec3(0.68, 0.96, 1.0), 0.0, 0.42, vec3(0.95, 0.90, 0.72), 0.36,
-        vec3(0.62, 0.96, 1.0), vec3(1.0, 0.90, 0.56), 0.30, 109.1, 0.40, 0.14
+        vec3(0.62, 0.96, 1.0), vec3(1.0, 0.90, 0.56), 0.30, 109.1, 0.40, 0.14, 0.14, 0.22
     );
 }
 "#;
@@ -664,14 +704,15 @@ vec3 scene() {
 vec3 comp() {
     RealmCtx c = realm_ctx();
     vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
-    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.m.r, c.m.a, c.t, c.e, vec3(0.64, 0.68, 0.74), vec3(0.46, 0.52, 0.58), 0.24, 0.28);
+    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.d, c.m.r, c.m.a, c.t, c.e, vec3(0.64, 0.68, 0.74), vec3(0.46, 0.52, 0.58), 0.24, 0.28);
     vec3 emb = depth_rising_embers(c.p, c.d, c.t, c.e, u_parallax.w, 0.38, vec2(31.7, 73.1));
     vec3 near_bokeh = vec3(0.96, 0.68, 0.40) * emb.z * 0.46;
-    return realm_compose(c.uv, base, atmo + near_bokeh, 0.44, 0.18);
+    vec3 flash = vec3(0.34, 0.40, 0.50) + soft(vec2(c.uv.x, 0.78), 6.0) * 1.1;
+    return realm_compose(c, base, atmo + near_bokeh, flash, 0.24, 0.16, 0.44, 0.18);
 }
 "#;
 
-/// Shadow Ruins: fog-shrouded highland stone ruins, emerald lightning, 2-layer fog, and 3-tier wisps.
+/// Shadow Ruins: fog-shrouded highland stone ruins, emerald lightning, 3-slice fog, and 3-tier wisps.
 pub(super) const SHADOW_RUINS_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
@@ -684,10 +725,10 @@ vec3 scene() {
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_25d(
+    return realm_comp_2d(
         c, vec3(0.38, 0.56, 0.48), 0.22, vec3(0.36, 0.50, 0.42), 0.34,
         vec3(0.0), 2.0, 0.0, vec3(0.0), 0.0,
-        vec3(0.32, 0.98, 0.62), vec3(0.78, 0.96, 0.66), 0.42, 113.9, 0.46, 0.20
+        vec3(0.32, 0.98, 0.62), vec3(0.78, 0.96, 0.66), 0.42, 113.9, 0.46, 0.20, 0.24, 0.0
     );
 }
 "#;

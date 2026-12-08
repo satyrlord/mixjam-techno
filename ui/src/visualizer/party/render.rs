@@ -603,6 +603,7 @@ impl PartyGlResources {
             backdrop_size,
             side,
             frame.tunnel_tint,
+            frame.time,
             has_depth,
         );
         unsafe {
@@ -895,17 +896,11 @@ impl GlObjects {
         let size_of = |texels: &Texels| [texels.width as i32, texels.height as i32];
         unsafe {
             Self::clear_gl_errors(gl);
-            let color_tex = self.texture_with_data(
-                gl,
-                size_of(color),
-                glow::LINEAR_MIPMAP_LINEAR,
-                Some(&color.rgba),
-            )?;
-            gl.generate_mipmap(glow::TEXTURE_2D);
+            let color_tex = self.upload_mipmapped_rgba(gl, color)?;
             let mask = self.texture_with_data(gl, size_of(mask), glow::LINEAR, Some(&mask.rgba))?;
             let depth = depth
                 .as_ref()
-                .map(|d| self.r8_texture(gl, [d.width as i32, d.height as i32], &d.r8))
+                .map(|d| self.texture_with_data(gl, size_of(d), glow::LINEAR, Some(&d.rgba)))
                 .transpose()?;
             let error = gl.get_error();
             if error != glow::NO_ERROR {
@@ -917,6 +912,23 @@ impl GlObjects {
                 depth,
                 size: [color.width as f32, color.height as f32],
             })
+        }
+    }
+
+    unsafe fn upload_mipmapped_rgba(
+        &mut self,
+        gl: &glow::Context,
+        texels: &Texels,
+    ) -> Result<glow::Texture, String> {
+        unsafe {
+            let tex = self.texture_with_data(
+                gl,
+                [texels.width as i32, texels.height as i32],
+                glow::LINEAR_MIPMAP_LINEAR,
+                Some(&texels.rgba),
+            )?;
+            gl.generate_mipmap(glow::TEXTURE_2D);
+            Ok(tex)
         }
     }
 
@@ -937,32 +949,6 @@ impl GlObjects {
             ] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
             }
-            Ok(tex)
-        }
-    }
-
-    pub(super) unsafe fn r8_texture(
-        &mut self,
-        gl: &glow::Context,
-        size: [i32; 2],
-        r8: &[u8],
-    ) -> Result<glow::Texture, String> {
-        unsafe {
-            let tex = self.init_texture_2d(gl, glow::LINEAR)?;
-            let prev_align = gl.get_parameter_i32(glow::UNPACK_ALIGNMENT);
-            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            gl.tex_image_2d(
-                glow::TEXTURE_2D,
-                0,
-                glow::R8 as i32,
-                size[0],
-                size[1],
-                0,
-                glow::RED,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(r8)),
-            );
-            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, prev_align);
             Ok(tex)
         }
     }

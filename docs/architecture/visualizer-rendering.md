@@ -84,11 +84,13 @@ playback is stopped, it takes 6 seconds. A pick during a switch starts a
 1-second morph from the picture on screen.
 
 On a landscape, `backdrop_uv` maps the view through the camera. After arrival,
-the camera drifts forward and sways during playback. A depth map shifts
-foreground and background features relative to the gate. During a push, the
-background comes closer more slowly than the gate. Depth also controls which
-particles pass behind scene features. Gate travel takes a color grade that
-goes from the tint of the last realm to the tint of the next one.
+the camera drifts forward and sways during playback. The backdrop moves as one
+rigid picture, so its lines never bend. A surface map adds depth, normals, and
+ambient occlusion. Its depth decides which particles, mist layers, and light
+rays pass behind scene features. Its normals let the gate glow, the sky, and
+cloud shadows light the picture. Only the particle planes shift with the
+camera sway. Gate travel takes a color grade that goes from the tint of the
+last realm to the tint of the next one.
 
 `ui/src/visualizer/backdrop_loader.rs` decodes the backdrop PNGs of the next
 landscape on its own thread, so the downbeat of the swap does not wait.
@@ -116,7 +118,8 @@ route, and the exit of the application first write the edits that remain.
   through `egui_glow::CallbackFn`, with the passes above, a `64x1` spectrum
   texture, the bundled `1024x1024` tribal mask texture (`u_mask`), and runtime
   PNGs from `assets/visualizer/`: backdrop color (`u_backdrop`), RGBA semantic
-  mask (`u_scene_mask`), and single-channel depth (`u_depth_map`). Presets
+  mask (`u_scene_mask`), and RGBA surface map (`u_depth_map`: `R` depth,
+  `G`/`B` normal, `A` ambient occlusion). Presets
   compile lazily on first use, the next one before its swap. An LRU cache
   keeps the textures for at most four backdrops on the GPU. It keeps both
   backdrops of a transition and the next backdrop. If a preset cannot compile

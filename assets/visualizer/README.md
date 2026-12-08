@@ -1,12 +1,19 @@
 # Visualizer scene backdrops
 
 Runtime 4K PNG artwork (`3840×2160`), matching RGBA semantic masks, and 1080p
-monocular `R8` depth maps (`*-depth.png`, portal plane anchored at `128`) for
-the 21 landscape Visualizer presets (`Aurora`, `Old Town`, `New Town`,
-`Zen Village`, and the 17 landscape realms). All dynamic elements (2.5D depth
-parallax, aurora curtains, 3-tier Z-depth snow and motes, stars, lights,
-fireworks, 3D drones, depth-layered clouds and mist, water and waterfall UV
-flow, lava flow, lightning, and embers) are generated algorithmically in GLSL.
+`RGBA8` surface maps (`*-depth.png`: `R` = self-guided occlusion depth,
+`G`/`B` = tangent-space surface normal XY, `A` = cavity ambient occlusion)
+for the 21 landscape Visualizer presets (`Aurora`, `Old Town`, `New Town`,
+`Zen Village`, and the 17 landscape realms). Backdrops stay strictly rigid so
+architecture and hairlines never smudge; dynamic elements (2D normal-mapped
+portal and sky relighting, drifting cloud shadows, single-pass depth-occluded
+god rays, 3-slice rolling atmospheric mist, aurora curtains, 3-tier Z-depth
+particles, noise-driven window glow, skyline searchlights, water/waterfall
+flow, lava glow, lightning, and embers) are synthesized in GLSL.
+
+`tools/assets/generate-surface-maps.py` builds the surface maps from each
+color backdrop, its mask, and its calibrated gate; the `visualizer-backdrop`
+skill documents the procedure.
 
 `src/application/visualizer.rs` reads these files at run time from
 `assets/visualizer` through `runtime_data::find("visualizer")`, so they are not

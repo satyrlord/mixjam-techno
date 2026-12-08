@@ -75,14 +75,16 @@ uniform sampler2D u_scene_mask;
 uniform sampler2D u_depth_map;
 // The camera on the backdrop: its centre in backdrop UV and its zoom.
 uniform vec3 u_cam;
-// The gate in backdrop UV, and the scene-mask channels behind it.
+// The gate in backdrop UV.
 uniform vec2 u_cam_gate;
-uniform vec4 u_far_mask;
 // The color grade of a tunnel: rgb the tint, a its strength.
 uniform vec4 u_tint;
-// Signed 2.5D depth parallax (xy), ambient sway weight (z), bass breath (w).
+// Signed particle-plane parallax (xy, read by depth_plane_pos), ambient sway
+// weight (z), and bass breath (w). The backdrop itself stays rigid.
 uniform vec4 u_parallax;
-// 1.0 when a monocular depth map is bound on u_depth_map, else 0.0.
+// Live Realm Gate glow color (rgb) and normalized bounce intensity (a).
+uniform vec4 u_gate_light;
+// 1.0 when an RGBA8 surface map is bound on u_depth_map, else 0.0.
 uniform float u_has_depth;
 
 const float PI = 3.14159265;
@@ -105,70 +107,31 @@ vec2 backdrop_cover() {
         : vec2(view_a / max(img_a, 1e-4), 1.0);
 }
 
-float behind_gate(vec2 buv) {
-    return clamp(dot(textureLod(u_scene_mask, buv, 0.0), u_far_mask), 0.0, 1.0);
-}
-
-float scene_depth_raw(vec2 buv) {
-    return textureLod(u_depth_map, clamp(buv, 0.0, 1.0), 0.0).r;
+// 1-tap RGBA8 surface map (R = occlusion depth, GB = normal.xy, A = cavity AO).
+vec4 surface_map(vec2 buv) {
+    return (u_has_depth > 0.5)
+        ? textureLod(u_depth_map, clamp(buv, 0.0, 1.0), 0.0)
+        : vec4(0.5, 0.5, 0.5, 1.0);
 }
 
 float scene_depth(vec2 buv) {
-    return (u_has_depth > 0.5) ? scene_depth_raw(buv) : 0.5;
+    return surface_map(buv).r;
 }
 
-// 8-step Parallax Occlusion Mapping anchored on the stone portal (depth = 0.5).
-// Foreground (depth > 0.5) sweeps cleanly over midground/background; sky lags behind.
-vec2 parallax_uv_pom(vec2 base_buv, vec2 p_off, float radial_k, float push_far) {
-    vec2 span_vec = p_off - (base_buv - u_cam_gate) * radial_k;
-    float prev_r = 1.0;
-    float prev_diff = scene_depth_raw(base_buv + span_vec) - 1.0;
-    float hit_r = -1.0;
-    if (prev_diff >= 0.0) {
-        hit_r = 1.0;
-    } else {
-        for (int i = 1; i <= 8; i++) {
-            float r = 1.0 - float(i) * 0.25;
-            float ray_d = 0.5 + 0.5 * r;
-            float d = scene_depth_raw(base_buv + span_vec * r);
-            float diff = d - ray_d;
-            if (diff >= 0.0) {
-                float denom = max(diff - prev_diff, 1e-4);
-                float frac = clamp(-prev_diff / denom, 0.0, 1.0);
-                hit_r = mix(prev_r, r, frac);
-                break;
-            }
-            prev_r = r;
-            prev_diff = diff;
-        }
-    }
-    vec2 out_uv = base_buv + span_vec * hit_r;
-    if (push_far > 0.0) {
-        float far_w = clamp(-hit_r, 0.0, 1.0);
-        out_uv = u_cam_gate + (out_uv - u_cam_gate) * (1.0 + push_far * far_w);
-    }
-    return clamp(out_uv, vec2(0.001), vec2(0.999));
+vec3 surface_normal(vec4 surf) {
+    vec2 nxy = surf.gb * 2.0 - 1.0;
+    return normalize(vec3(nxy, sqrt(max(0.06, 1.0 - dot(nxy, nxy)))));
 }
 
-// Aspect-preserving cover UV mapping for static scene backdrops and masks,
-// as the camera sees them. With a depth map bound, 2.5D POM shifts foreground
-// and distant layers around the portal focal plane (depth = 0.5).
+// Rigid aspect-preserving cover UV mapping for 4K backdrops and masks:
+// keeps every architectural corner and hairline strictly undistorted.
 vec2 backdrop_uv(vec2 uv) {
     float zoom = max(u_cam.z, 1.0);
-    vec2 buv = clamp(u_cam.xy + (uv - 0.5) * backdrop_cover() / zoom, 0.0, 1.0);
-    if (u_has_depth > 0.5) {
-        float radial_k = log(zoom) * 0.032 * u_parallax.z;
-        float push_far = log(zoom) * 0.036 * (1.0 - u_parallax.z);
-        return parallax_uv_pom(buv, u_parallax.xy, radial_k, push_far);
-    }
-    float depth = log(zoom) * 0.04;
-    if (depth > 0.0) {
-        vec2 o = vec2(0.006);
-        float far = 0.25 * (behind_gate(buv + o) + behind_gate(buv - o)
-            + behind_gate(buv + vec2(o.x, -o.y)) + behind_gate(buv + vec2(-o.x, o.y)));
-        buv = clamp(u_cam_gate + (buv - u_cam_gate) * (1.0 + depth * far), 0.0, 1.0);
-    }
-    return buv;
+    return clamp(
+        u_cam.xy + (uv - 0.5) * backdrop_cover() / zoom,
+        vec2(0.001),
+        vec2(0.999)
+    );
 }
 
 // The pixel in scene units: the height is 1 and the center is 0.
@@ -340,6 +303,171 @@ vec2 depth_plane_pos(vec2 p, float rel) {
     return p / z_eff + cam_off * vec2(aspect(), 1.0) / cov;
 }
 
+float atmo_fbm(vec2 p) {
+    float sum = 0.0;
+    float amp = 0.5;
+    for (int i = 0; i < 3; i++) {
+        sum += amp * vnoise(p);
+        p = rot(0.53) * p * 2.04 + vec2(11.3, 6.7);
+        amp *= 0.5;
+    }
+    return sum;
+}
+
+// Dynamic 2D normal-mapped portal & sky relighting + soft drifting cloud shadows.
+vec3 relight_2d(
+    vec2 buv,
+    vec3 bg_lin,
+    vec4 surf,
+    float sky_m,
+    float t,
+    float e,
+    float k,
+    vec3 sky_col,
+    float sky_amp,
+    float cloud_shadow
+) {
+    float land = 1.0 - clamp(sky_m * 0.92, 0.0, 1.0);
+    vec3 nrm = surface_normal(surf);
+    float ao = surf.a;
+    float d = surf.r;
+    float img_a = backdrop_aspect();
+
+    vec3 col = bg_lin;
+    if (cloud_shadow > 0.001) {
+        vec2 cp = vec2(buv.x * img_a, buv.y) * 2.2 + vec2(-t * 0.22, t * 0.075);
+        float c1 = vnoise(cp);
+        float c2 = vnoise(cp * 2.1 + vec2(4.3 - t * 0.09, -2.7 + t * 0.06));
+        float c_sh = smoothstep(0.28, 0.74, c1 * 0.62 + c2 * 0.38);
+        col *= mix(1.0, 1.0 - cloud_shadow * 0.62, c_sh * land);
+        vec3 sun_dir = normalize(vec3(0.55 * sin(t * 0.52 + 0.6), 0.54, 0.64));
+        float sun_diff = max(dot(nrm, sun_dir), 0.0);
+        col += bg_lin * sky_col * ((1.0 - c_sh) * sun_diff * (sky_amp * 2.15) * ao * land);
+    } else if (sky_amp > 0.001) {
+        vec3 sky_dir = normalize(vec3(0.48 * sin(t * 0.56), 0.58, 0.66));
+        float sky_diff = clamp(dot(nrm, sky_dir) * 0.65 + 0.35, 0.0, 1.0);
+        col += (bg_lin * 0.84 + vec3(0.02)) * sky_col * (sky_diff * (sky_amp * 1.35) * ao * land);
+    }
+
+    if (u_gate_light.a > 0.002) {
+        vec3 frag_pos = vec3(buv * vec2(img_a, 1.0), d * 0.65);
+        vec3 gate_pos = vec3(u_cam_gate * vec2(img_a, 1.0), 0.50 * 0.65 + 0.14);
+        vec3 lv = gate_pos - frag_pos;
+        float dist = length(lv);
+        vec3 ldir = lv / max(dist, 1e-4);
+        float att = (1.0 / (1.0 + dist * dist * 6.5)) * fade_out(0.68, 1.15, dist);
+        float diff = clamp(dot(nrm, ldir) * 0.72 + 0.28, 0.0, 1.0);
+        vec3 hdir = normalize(ldir + vec3(0.0, 0.0, 1.0));
+        float spec = pow(max(dot(nrm, hdir), 0.0), 18.0) * 0.24;
+        float flicker = 0.62 + 0.38 * sin(t * 3.6 + d * 8.0) * cos(t * 2.2 - buv.x * 5.0);
+        float pulse = (0.36 + 0.64 * e + 0.44 * u_slow.z + 0.72 * k) * flicker * u_gate_light.a;
+        col += u_gate_light.rgb * ((bg_lin * 0.90 + vec3(0.08)) * diff + vec3(spec * 1.45))
+            * (att * ao * land * pulse * 0.92);
+    }
+    return max(col, vec3(0.0));
+}
+
+// Single-pass radial-blur crepuscular rays occluded by the surface-map depth,
+// with a sweeping light source and cloud breaks. Without a surface map the
+// rays stay unoccluded, like the particle tiers in `depth_tier_gates`.
+float volumetric_god_rays(vec2 buv, vec2 light_uv, float t, float e, float density) {
+    vec2 sweep_uv = vec2(
+        clamp(light_uv.x + 0.14 * sin(t * 0.32), 0.06, 0.94),
+        clamp(light_uv.y + 0.025 * cos(t * 0.24), 0.78, 0.98)
+    );
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec2 ray_step = (buv - sweep_uv) * (density / 10.0);
+    vec2 ray_uv = buv - ray_step * jitter;
+    float acc = 0.0;
+    float weight_sum = 0.0;
+    float decay = 1.0;
+    for (int i = 0; i < 10; i++) {
+        float open_sky = (u_has_depth > 0.5) ? fade_out(0.24, 0.44, scene_depth(ray_uv)) : 1.0;
+        acc += open_sky * decay;
+        weight_sum += decay;
+        decay *= 0.84;
+        ray_uv -= ray_step;
+    }
+    float shafts = acc / max(weight_sum, 1e-4);
+    vec2 dv = (buv - sweep_uv) * vec2(backdrop_aspect(), 1.0);
+    float ang = polar_angle(dv);
+    float n_ang1 = vnoise(vec2(ang * 3.0 + t * 0.56, 1.7 + t * 0.16));
+    float n_ang2 = vnoise(vec2(ang * 6.8 - t * 0.44, 5.3 - t * 0.14));
+    float streaks = smoothstep(0.32, 0.84, n_ang1 * 0.60 + n_ang2 * 0.40);
+    float stream = 0.78 + 0.22 * sin(length(dv) * 14.0 - t * 1.45 + ang * 4.0);
+    float dist_fade = smoothstep(0.05, 0.22, length(dv)) * fade_out(0.24, 1.38, length(dv));
+    float fg_fade = fade_out(0.74, 0.94, scene_depth(buv));
+    float drive = 0.42 + 0.58 * e + 0.36 * u_slow.z + 0.24 * kick();
+    return shafts * streaks * stream * dist_fade * fg_fade * drive;
+}
+
+// 3-slice depth-occluded rolling mist: far valley behind spires/towers, mid gap,
+// and low ground/shoreline fog gently catching the Realm Gate glow.
+vec3 depth_sliced_mist(
+    vec2 p,
+    vec2 buv,
+    float scene_d,
+    float atmo_m,
+    float t,
+    float e,
+    vec3 far_col,
+    vec3 near_col,
+    float far_gain,
+    float mid_gain,
+    float ground_gain
+) {
+    vec2 p_far = depth_plane_pos(p, -0.52);
+    vec2 p_mid = depth_plane_pos(p, -0.14);
+    vec2 p_gnd = depth_plane_pos(p, 0.26);
+
+    float terrain = smoothstep(0.04, 0.16, scene_d);
+    float w_far = terrain * fade_out(0.26, 0.50, scene_d);
+    float w_mid = smoothstep(0.18, 0.40, scene_d) * fade_out(0.56, 0.80, scene_d);
+    float w_gnd = smoothstep(0.42, 0.72, scene_d) * fade_out(0.02, 0.46, buv.y);
+
+    float n_far = smoothstep(0.32, 0.76, atmo_fbm(vec2(p_far.x * 2.3 - t * 0.16, p_far.y * 4.0 + 1.1 + 0.12 * sin(t * 0.35 + p_far.x * 2.0))));
+    float n_mid = smoothstep(0.32, 0.76, atmo_fbm(vec2(p_mid.x * 3.2 + t * 0.23, p_mid.y * 5.0 + 4.3 + 0.14 * cos(t * 0.42 - p_mid.x * 2.5))));
+    float n_gnd = smoothstep(0.30, 0.74, atmo_fbm(vec2(p_gnd.x * 2.9 - t * 0.31, p_gnd.y * 5.4 + 8.7 - t * 0.06)));
+
+    float drive = clamp(atmo_m * 0.85 + 0.15 * terrain, 0.0, 1.0) * (0.52 + 0.56 * e);
+    float g_dist = length((buv - u_cam_gate) * vec2(backdrop_aspect(), 1.0));
+    float gate_scatter = fade_out(0.05, 0.54, g_dist) * u_gate_light.a * 0.78;
+    vec3 gnd_col = mix(near_col, max(near_col, u_gate_light.rgb), gate_scatter);
+
+    return (far_col * (n_far * w_far * far_gain + n_mid * w_mid * mid_gain)
+        + gnd_col * (n_gnd * w_gnd * ground_gain)) * drive;
+}
+
+// Shimmering wave-broken reflection column and subtle caustic shimmer on water below the portal.
+vec3 portal_water_reflection(vec2 buv, float water_m, vec2 wave_n, float t, float e) {
+    if (water_m < 0.01 || u_gate_light.a < 0.01 || buv.y > u_cam_gate.y + 0.05) {
+        return vec3(0.0);
+    }
+    float dy = max(u_cam_gate.y + 0.02 - buv.y, 0.0);
+    float spread = 0.048 + dy * 0.26;
+    float dx = (buv.x - u_cam_gate.x) * backdrop_aspect() + wave_n.x * 0.34;
+    float col_env = exp(-(dx * dx) / (2.0 * spread * spread)) * exp(-dy * 4.0);
+    float scan = 0.50 + 0.50 * sin(buv.y * 190.0 - t * 4.8 + wave_n.x * 30.0);
+    vec2 c_uv = vec2(buv.x * backdrop_aspect() * 14.0, buv.y * 18.0) + wave_n * 3.6;
+    float caustic = pow(abs(sin(c_uv.x + t * 1.9) * cos(c_uv.y - t * 1.5)), 4.0);
+    float amp = (col_env * scan * 0.78 + caustic * col_env * 0.36)
+        * water_m * u_gate_light.a * (0.48 + 0.60 * e);
+    return u_gate_light.rgb * amp;
+}
+
+// Smooth continuous hearth/window flicker (zero grid seams even at 12x portal zoom).
+float window_hearth_glow(vec2 buv, float mask_w, vec2 grid, float t, float e, float k) {
+    if (mask_w < 0.01) {
+        return 0.0;
+    }
+    vec2 gp = buv * (grid * 0.48);
+    float w1 = vnoise(gp + vec2(t * 1.35, -t * 0.92));
+    float w2 = vnoise(gp * 1.85 + vec2(-t * 2.15, t * 1.65) + vec2(11.3, 7.1));
+    float wave = 0.18 + 0.82 * smoothstep(0.24, 0.80, w1 * 0.55 + w2 * 0.45);
+    float beat_wink = mix(0.88, 1.12 + 0.65 * k, smoothstep(0.42, 0.82, w2));
+    return mask_w * wave * beat_wink * (0.42 + 0.58 * e + 0.36 * u_slow.z + 0.28 * u_slow.w);
+}
+
 // 3-tier Z-depth rising embers/sparks returning vec3(far_occluded, mid_portal, near_bokeh).
 vec3 depth_rising_embers(
     vec2 p,
@@ -402,13 +530,13 @@ vec3 depth_snow_layers(
     for (int i = 0; i < 2; i++) {
         float fi = float(i);
         float scale = mix(56.0, 42.0, fi);
-        float sway = sin(t * 0.24 + fi * 2.1 + p_far.y * 2.0) * (sway_s * 0.55);
-        vec2 gp = p_far * scale + vec2(-sway - t * 0.03, t * (speed * (0.52 + 0.14 * fi)));
+        float sway = sin(t * 0.55 + fi * 2.1 + p_far.y * 2.0) * (sway_s * 0.65);
+        vec2 gp = p_far * scale + vec2(-sway - t * 0.08, t * (speed * (0.72 + 0.18 * fi)));
         vec2 id = floor(gp);
         vec2 f = fract(gp) - 0.5;
         vec2 rnd = hash22(id + (fi + 1.0) * salt);
         vec2 pos = (rnd - 0.5) * 0.72
-            + 0.06 * vec2(sin(t * 0.65 + rnd.y * TAU), cos(t * 0.55 + rnd.x * TAU));
+            + 0.06 * vec2(sin(t * 1.1 + rnd.y * TAU), cos(t * 0.9 + rnd.x * TAU));
         float occupied = step(0.76 - 0.10 * e, rnd.x);
         float rad = mix(0.028, 0.036, fi) * (0.75 + 0.45 * rnd.y);
         float d = length(f - pos) / max(rad, 0.005);
@@ -421,13 +549,13 @@ vec3 depth_snow_layers(
     for (int i = 0; i < 2; i++) {
         float fi = float(i);
         float scale = mix(29.0, 21.0, fi);
-        float sway = sin(t * 0.30 + fi * 1.7 + p_mid.y * 2.4) * (sway_s * 0.90 + 0.10 * u_slow.y);
-        vec2 gp = p_mid * scale + vec2(-sway - t * 0.06, t * (speed * (0.95 + 0.18 * fi)));
+        float sway = sin(t * 0.68 + fi * 1.7 + p_mid.y * 2.4) * (sway_s * 1.05 + 0.14 * u_slow.y);
+        vec2 gp = p_mid * scale + vec2(-sway - t * 0.16, t * (speed * (1.28 + 0.24 * fi)));
         vec2 id = floor(gp);
         vec2 f = fract(gp) - 0.5;
         vec2 rnd = hash22(id + (fi + 4.0) * salt);
         vec2 pos = (rnd - 0.5) * 0.70
-            + 0.08 * vec2(sin(t * 0.80 + rnd.y * TAU), cos(t * 0.68 + rnd.x * TAU));
+            + 0.08 * vec2(sin(t * 1.35 + rnd.y * TAU), cos(t * 1.15 + rnd.x * TAU));
         float occupied = step(0.78 - 0.12 * e, rnd.x);
         float rad = mix(0.040, 0.052, fi) * (0.72 + 0.48 * rnd.y);
         float d = length(f - pos) / max(rad, 0.005);
@@ -437,13 +565,13 @@ vec3 depth_snow_layers(
     // Tier 2 (Near Bokeh): sparse, larger, faster, softly defocused discs close to camera.
     float near_acc = 0.0;
     vec2 p_near = depth_plane_pos(p, 1.38);
-    float n_sway = sin(t * 0.28 + p_near.y * 1.8) * (sway_s * 1.25);
-    vec2 ngp = p_near * 8.5 + vec2(-n_sway - t * 0.11, t * (speed * 1.48));
+    float n_sway = sin(t * 0.62 + p_near.y * 1.8) * (sway_s * 1.45);
+    vec2 ngp = p_near * 8.5 + vec2(-n_sway - t * 0.28, t * (speed * 1.95));
     vec2 nid = floor(ngp);
     vec2 nf = fract(ngp) - 0.5;
     vec2 nrnd = hash22(nid + 9.3 * salt);
     vec2 npos = (nrnd - 0.5) * 0.52
-        + 0.07 * vec2(sin(t * 0.52 + nrnd.y * TAU), cos(t * 0.44 + nrnd.x * TAU));
+        + 0.07 * vec2(sin(t * 0.95 + nrnd.y * TAU), cos(t * 0.80 + nrnd.x * TAU));
     float n_occ = step(0.885 - 0.045 * e, nrnd.x);
     float dof = 1.0 + 0.18 * bass_b;
     float nrad = (0.095 + 0.065 * nrnd.y) * dof;
@@ -482,10 +610,10 @@ vec3 depth_motes_far_mid(
         float s1 = hash11(fi * 19.1 + seed);
         float s2 = hash11(fi * 41.7 + seed * 1.7);
         vec2 pos = vec2(
-            (s1 - 0.5) * 1.56 + 0.08 * sin(t * (0.20 + 0.14 * s2) + fi * 1.9),
-            (s2 - 0.5) * 0.72 + 0.06 * cos(t * (0.24 + 0.12 * s1) + fi * 2.5)
+            (s1 - 0.5) * 1.56 + 0.10 * sin(t * (0.38 + 0.24 * s2) + fi * 1.9),
+            (s2 - 0.5) * 0.72 + 0.07 * cos(t * (0.44 + 0.22 * s1) + fi * 2.5)
         );
-        float blink = 0.42 + 0.58 * sin(t * (0.85 + 1.15 * s1) + fi * 3.3);
+        float blink = 0.42 + 0.58 * sin(t * (1.45 + 1.85 * s1) + fi * 3.3);
         float d = length(p_far - pos);
         float dot_f = exp(-d * d / (0.0048 * 0.0048)) * 0.75 + exp(-d * 145.0) * 0.25;
         acc += mix(col_a, col_b, s2) * dot_f * blink * shimmer_env * 0.40 * far_occ;
@@ -498,10 +626,10 @@ vec3 depth_motes_far_mid(
         float s1 = hash11(fi * 17.3 + seed + 31.0);
         float s2 = hash11(fi * 43.1 + seed * 2.3 + 11.0);
         vec2 pos = vec2(
-            (s1 - 0.5) * 1.62 + 0.13 * sin(t * (0.30 + 0.20 * s2) + fi * 1.7),
-            (s2 - 0.5) * 0.74 + 0.09 * cos(t * (0.34 + 0.18 * s1) + fi * 2.3)
+            (s1 - 0.5) * 1.62 + 0.15 * sin(t * (0.56 + 0.34 * s2) + fi * 1.7),
+            (s2 - 0.5) * 0.74 + 0.11 * cos(t * (0.62 + 0.32 * s1) + fi * 2.3)
         );
-        float blink = 0.48 + 0.52 * sin(t * (1.25 + 1.45 * s1) + fi * 3.1);
+        float blink = 0.48 + 0.52 * sin(t * (2.10 + 2.20 * s1) + fi * 3.1);
         float d = length(p_mid - pos);
         float core = exp(-d * d / (0.0056 * 0.0056));
         float halo = exp(-d * 98.0) * 0.36;
@@ -533,9 +661,9 @@ vec3 depth_motes_near_bokeh(
         float s1 = hash11(fi * 23.7 + seed);
         float s2 = hash11(fi * 53.3 + seed * 1.9);
         float vx = (hash11(fi * 7.9 + seed) - 0.5) * 0.028;
-        float px = fract(s1 + t * (0.014 + vx) + 0.06 * sin(t * 0.24 + fi * 2.1)) * 2.10 - 1.05;
-        float py = (s2 - 0.5) * 0.84 + 0.11 * cos(t * (0.28 + 0.16 * s1) + fi * 1.8);
-        float blink = 0.45 + 0.55 * sin(t * (0.72 + 0.90 * s2) + fi * 2.7);
+        float px = fract(s1 + t * (0.045 + vx * 2.2) + 0.07 * sin(t * 0.55 + fi * 2.1)) * 2.10 - 1.05;
+        float py = (s2 - 0.5) * 0.84 + 0.12 * cos(t * (0.52 + 0.28 * s1) + fi * 1.8);
+        float blink = 0.45 + 0.55 * sin(t * (1.30 + 1.50 * s2) + fi * 2.7);
         float rad = (0.022 + 0.018 * s1) * dof;
         float d = length(p_near - vec2(px, py)) / max(rad, 0.005);
         float disc = exp(-d * d * 1.15)

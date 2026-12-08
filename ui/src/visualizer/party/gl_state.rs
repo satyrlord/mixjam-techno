@@ -171,7 +171,8 @@ impl FboTarget {
     }
 }
 
-/// Uploaded color, semantic-mask, and optional depth textures for a backdrop scene preset.
+/// Uploaded color, semantic-mask, and optional RGBA8 surface-map textures
+/// for a backdrop scene preset.
 pub(super) struct BackdropTextures {
     pub(super) color: glow::Texture,
     pub(super) mask: glow::Texture,
@@ -276,9 +277,9 @@ pub(super) struct SceneProgram {
     pub(super) frame_scale: Option<glow::UniformLocation>,
     pub(super) cam: Option<glow::UniformLocation>,
     pub(super) cam_gate: Option<glow::UniformLocation>,
-    pub(super) far_mask: Option<glow::UniformLocation>,
     pub(super) tint: Option<glow::UniformLocation>,
     pub(super) parallax: Option<glow::UniformLocation>,
+    pub(super) gate_light: Option<glow::UniformLocation>,
     pub(super) has_depth: Option<glow::UniformLocation>,
 }
 
@@ -287,10 +288,28 @@ pub(super) struct SceneProgram {
 pub(super) struct ViewUniforms {
     pub(super) cam: [f32; 3],
     pub(super) cam_gate: [f32; 2],
-    pub(super) far_mask: [f32; 4],
     pub(super) tint: [f32; 4],
     pub(super) parallax: [f32; 4],
+    pub(super) gate_light: [f32; 4],
     pub(super) has_depth: f32,
+}
+
+fn gate_light_uniform(preset: usize, has_gate: bool, side: Side, time: f32) -> [f32; 4] {
+    if !has_gate {
+        return [0.0; 4];
+    }
+    let [gr, gg, gb] = gate_color(preset, time);
+    let burst = if side.light.burst_age >= 0.0 {
+        (-side.light.burst_age * 1.6).exp() * 0.55
+    } else {
+        0.0
+    };
+    let power = (0.42 * side.shot.ambient.clamp(0.0, 1.0)
+        + 0.58 * side.light.lit.clamp(0.0, 1.0)
+        + 0.36 * side.light.shimmer.clamp(0.0, 1.0)
+        + burst)
+        .clamp(0.0, 1.35);
+    [gr, gg, gb, power]
 }
 
 impl ViewUniforms {
@@ -300,6 +319,7 @@ impl ViewUniforms {
         backdrop_size: [f32; 2],
         side: Side,
         tunnel_tint: [f32; 3],
+        time: f32,
         has_depth: bool,
     ) -> Self {
         let gate = gate_of(preset);
@@ -310,9 +330,9 @@ impl ViewUniforms {
         Self {
             cam: [cam.center[0], cam.center[1], cam.zoom],
             cam_gate: gate.map_or([0.5, 0.5], |gate| gate.uv),
-            far_mask: gate.map_or([0.0; 4], |gate| gate.far),
             tint: [r, g, b, if graded { 1.0 } else { 0.0 }],
             parallax: cam.parallax,
+            gate_light: gate_light_uniform(preset, gate.is_some(), side, time),
             has_depth: if has_depth { 1.0 } else { 0.0 },
         }
     }
@@ -350,9 +370,9 @@ impl SceneProgram {
                 frame_scale: at("u_frame_scale"),
                 cam: at("u_cam"),
                 cam_gate: at("u_cam_gate"),
-                far_mask: at("u_far_mask"),
                 tint: at("u_tint"),
                 parallax: at("u_parallax"),
+                gate_light: at("u_gate_light"),
                 has_depth: at("u_has_depth"),
             }
         }
@@ -396,9 +416,9 @@ impl SceneProgram {
             gl.uniform_1_f32(self.frame_scale.as_ref(), frame.frame_scale);
             gl.uniform_3_f32(self.cam.as_ref(), view.cam[0], view.cam[1], view.cam[2]);
             gl.uniform_2_f32(self.cam_gate.as_ref(), view.cam_gate[0], view.cam_gate[1]);
-            v4(&self.far_mask, view.far_mask);
             v4(&self.tint, view.tint);
             v4(&self.parallax, view.parallax);
+            v4(&self.gate_light, view.gate_light);
             gl.uniform_1_f32(self.has_depth.as_ref(), view.has_depth);
         }
     }
@@ -603,7 +623,8 @@ impl Scene {
             let mask_tex = objects.mask_texture(gl)?;
             let black_tex =
                 objects.texture_with_data(gl, [1, 1], glow::LINEAR, Some(&[0, 0, 0, 255]))?;
-            let neutral_depth_tex = objects.r8_texture(gl, [1, 1], &[128])?;
+            let neutral_depth_tex =
+                objects.texture_with_data(gl, [1, 1], glow::LINEAR, Some(&[128, 128, 128, 255]))?;
             Ok(Self {
                 vao,
                 compose,

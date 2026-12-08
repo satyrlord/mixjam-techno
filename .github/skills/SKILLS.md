@@ -18,6 +18,7 @@ first sentence of that description. If you change a description, change its row.
 | [deslop](deslop/SKILL.md) | Remove evidence-backed slop from code, prose, data, configuration, and tests. |
 | [explore-test](explore-test/SKILL.md) | Test a feature of the built MixJam Techno application by use, and report its bugs and usability issues. |
 | [full-code-review](full-code-review/SKILL.md) | Review a MixJam Techno change set against current code and product contracts. |
+| [generate-scene-openai](generate-scene-openai/SKILL.md) | Generate or edit opaque 1440p or 4K MixJam Techno Visualizer landscape backdrops and multi-angle scene prototypes through the OpenAI Flare image API. |
 | [grill-me](grill-me/SKILL.md) | Challenge a MixJam Techno plan or design before implementation. |
 | [improve-codebase-architecture](improve-codebase-architecture/SKILL.md) | Improve MixJam Techno architecture and ownership boundaries, or refactor its code without a change in behavior. |
 | [operate-app](operate-app/SKILL.md) | Operate the running MixJam Techno window through its agent control channel. |
