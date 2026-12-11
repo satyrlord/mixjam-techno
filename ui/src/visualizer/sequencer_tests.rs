@@ -42,6 +42,7 @@ impl Rig {
                 sections: false,
                 bars: cadence,
                 excluded_mask: 0,
+                semantic: false,
             },
             playing: true,
         }
@@ -60,6 +61,7 @@ impl Rig {
             &mut self.changed,
             &beat,
             self.playing,
+            None,
         );
     }
 
@@ -498,22 +500,23 @@ fn a_switch_by_hand_while_stopped_takes_six_seconds() {
         sections: false,
         bars: 16,
         excluded_mask: 0,
+        semantic: false,
     };
     let beat = BeatClock::default();
 
-    seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+    seq.update_beat(&mut preset, auto, &mut false, &beat, false, None);
     assert_eq!(seq.current, 14);
     assert_eq!(seq.outgoing, Some(0));
     assert_eq!(seq.blend, 0.0);
 
-    seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+    seq.update_beat(&mut preset, auto, &mut false, &beat, false, None);
     assert!((seq.blend - 0.25).abs() < 1e-4);
 
-    seq.update_beat(&mut preset, auto, &mut false, &beat, false);
-    seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+    seq.update_beat(&mut preset, auto, &mut false, &beat, false, None);
+    seq.update_beat(&mut preset, auto, &mut false, &beat, false, None);
     assert!((seq.blend - 0.75).abs() < 1e-4);
 
-    seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+    seq.update_beat(&mut preset, auto, &mut false, &beat, false, None);
     assert_eq!(seq.outgoing, None);
     assert!((seq.blend - 1.0).abs() < 1e-4);
 }
@@ -531,10 +534,11 @@ fn a_timed_morph_uses_elapsed_time_when_a_frame_is_stalled() {
         sections: false,
         bars: 16,
         excluded_mask: 0,
+        semantic: false,
     };
     let beat = BeatClock::default();
 
-    seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+    seq.update_beat(&mut preset, auto, &mut false, &beat, false, None);
     let time = seq.advance_time(now + std::time::Duration::from_secs(8), 0.0);
     assert_eq!(seq.last_dt, 0.1, "shader time remains frame-clamped");
     assert!(
@@ -542,7 +546,7 @@ fn a_timed_morph_uses_elapsed_time_when_a_frame_is_stalled() {
         "shader integrator uses clamped dt"
     );
 
-    seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+    seq.update_beat(&mut preset, auto, &mut false, &beat, false, None);
     assert_eq!(seq.outgoing, None, "timed morph follows real elapsed time");
     assert_eq!(seq.blend, 1.0);
 }
@@ -559,8 +563,16 @@ fn a_new_timed_morph_does_not_consume_a_stall_before_the_pick() {
         sections: false,
         bars: 16,
         excluded_mask: 0,
+        semantic: false,
     };
-    seq.update_beat(&mut preset, auto, &mut false, &BeatClock::default(), false);
+    seq.update_beat(
+        &mut preset,
+        auto,
+        &mut false,
+        &BeatClock::default(),
+        false,
+        None,
+    );
     assert_eq!(seq.outgoing, Some(0));
     assert_eq!(seq.blend, 0.0);
 }
@@ -576,27 +588,28 @@ fn an_interrupted_morph_catches_up_from_a_snapshot_in_one_second() {
         sections: false,
         bars: 16,
         excluded_mask: 0,
+        semantic: false,
     };
     let beat = BeatClock::default();
     let mut preset = 1;
 
-    seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+    seq.update_beat(&mut preset, auto, &mut false, &beat, false, None);
     assert_eq!(seq.outgoing, Some(0));
     assert_eq!(seq.blend, 0.0);
     assert_eq!(seq.outgoing_snapshot_id, None);
 
     preset = 2;
-    seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+    seq.update_beat(&mut preset, auto, &mut false, &beat, false, None);
     assert_eq!(seq.current, 2);
     assert_eq!(seq.outgoing, Some(1));
     assert_eq!(seq.outgoing_snapshot_id, Some(1));
     assert_eq!(seq.blend, 0.0);
-    seq.update_beat(&mut preset, auto, &mut false, &beat, false);
+    seq.update_beat(&mut preset, auto, &mut false, &beat, false, None);
     assert!((seq.blend - 0.30).abs() < 1e-4);
 
     // While the song plays, an interrupting switch does not wait for a beat.
     preset = 3;
-    seq.update_beat(&mut preset, auto, &mut false, &beat, true);
+    seq.update_beat(&mut preset, auto, &mut false, &beat, true, None);
     assert_eq!(seq.outgoing, Some(2));
     assert_eq!(seq.outgoing_snapshot_id, Some(2));
     assert_eq!(seq.passage(), Passage::Morph);
@@ -670,6 +683,7 @@ fn sections_mode_arrives_on_each_section_downbeat_and_holds_last_section() {
         sections: true,
         bars: 16,
         excluded_mask: 0,
+        semantic: false,
     };
     let mut arrivals = Vec::new();
     let mut departures = Vec::new();
@@ -679,7 +693,7 @@ fn sections_mode_arrives_on_each_section_downbeat_and_holds_last_section() {
         let beat =
             BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 140.0, &sections)
                 .with_song_bounds(Some(80.0), 0.0, 0.0);
-        seq.update_beat(&mut preset, auto, &mut false, &beat, true);
+        seq.update_beat(&mut preset, auto, &mut false, &beat, true, None);
         if preset != prev_preset {
             match kind_of(preset) {
                 PresetKind::Gate => departures.push(bar),
@@ -742,13 +756,14 @@ fn sections_mode_morphs_cleanly_across_very_short_sections() {
         sections: true,
         bars: 16,
         excluded_mask: 0,
+        semantic: false,
     };
     let mut saw_morph = false;
     for step in 0..=(8 * 32) {
         let bar = step as f32 / 32.0;
         let beat =
             BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 140.0, &sections);
-        seq.update_beat(&mut preset, auto, &mut false, &beat, true);
+        seq.update_beat(&mut preset, auto, &mut false, &beat, true, None);
         if seq.outgoing == Some(6) {
             saw_morph = true;
             assert_eq!(seq.passage(), Passage::Morph);
@@ -784,6 +799,7 @@ fn a_single_realm_stays_on_screen_across_a_short_section() {
             &mut rig.changed,
             &beat,
             rig.playing,
+            None,
         );
         assert_eq!(rig.seq.outgoing, None, "self-transition at bar {bar}");
     }
@@ -990,6 +1006,7 @@ fn seeking_back_to_the_opening_rearms_the_fade_once() {
         sections: false,
         bars: 16,
         excluded_mask: 0,
+        semantic: false,
     };
     let mut seq = PartySequencer::default();
     let mut preset = 0;
@@ -998,7 +1015,7 @@ fn seeking_back_to_the_opening_rearms_the_fade_once() {
         let beat =
             BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 120.0, &sections);
         seq.advance_offline_motion(1.0 / 30.0, 0.0, 1.0, 0.0, &beat, true);
-        seq.update_beat(&mut preset, auto, &mut changed, &beat, true);
+        seq.update_beat(&mut preset, auto, &mut changed, &beat, true, None);
         seq.fade_visibility
     };
     let before_seek = step_at(4.0);

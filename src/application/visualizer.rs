@@ -8,10 +8,60 @@ use crate::analysis::{
 use crate::audio::flight::Flight;
 use crate::engine::{Section, TRACK_COUNT};
 use crate::library::Library;
+use serde::Deserialize;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const VISUALIZER_ASSET_FOLDER: &str = "visualizer";
+const SCENE_TAGS_ASSET: &str = "scene-tags.json";
+
+/// Energy tier of a landscape backdrop in `assets/visualizer/scene-tags.json`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SceneEnergyTier {
+    Calm,
+    Mid,
+    Peak,
+}
+
+/// Visual brightness tier of a landscape backdrop in `assets/visualizer/scene-tags.json`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SceneBrightnessTier {
+    Dark,
+    Bright,
+}
+
+/// Semantic tag profile of one landscape backdrop stem.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SceneTagProfile {
+    pub tags: Vec<String>,
+    pub energy: SceneEnergyTier,
+    pub brightness: SceneBrightnessTier,
+}
+
+/// Parsed runtime `assets/visualizer/scene-tags.json` catalog.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SceneTagFile {
+    pub schema: u32,
+    pub tags: HashMap<String, Vec<String>>,
+    pub scenes: HashMap<String, SceneTagProfile>,
+}
+
+/// Read and validate `assets/visualizer/scene-tags.json` at run time.
+pub fn read_visualizer_scene_tags() -> Result<SceneTagFile, String> {
+    let bytes = read_visualizer_asset(SCENE_TAGS_ASSET)?;
+    let parsed: SceneTagFile = serde_json::from_slice(&bytes)
+        .map_err(|err| format!("Invalid {SCENE_TAGS_ASSET}: {err}"))?;
+    if parsed.schema != 1 {
+        return Err(format!(
+            "Unsupported {SCENE_TAGS_ASSET} schema {}",
+            parsed.schema
+        ));
+    }
+    Ok(parsed)
+}
 
 /// Read a runtime Visualizer scene asset from `assets/visualizer/<name>`.
 pub fn read_visualizer_asset(name: &str) -> Result<Vec<u8>, String> {
@@ -178,21 +228,36 @@ impl LiveTrackPeaks {
     }
 }
 
-/// Metadata for one placed clip used to label active tracks in Sample mode.
+/// Metadata for one placed clip used by Sample labels and Semantic matching.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SampleClipTag {
     pub sample_id: u32,
     pub start_tick: u32,
     pub end_tick: u32,
     pub name: String,
+    pub group: String,
+    pub pack: String,
     pub category: [char; 2],
 }
 
-/// Pre-resolved per-track clip layout and Mute/Solo audibility for Sample mode.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Pre-resolved per-track clip layout, Mute/Solo audibility, and song sections.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SampleTrackMap {
+    pub title: String,
     pub tracks: Vec<Vec<SampleClipTag>>,
     pub audible: Vec<bool>,
+    pub sections: Arc<[Section]>,
+}
+
+impl Default for SampleTrackMap {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            tracks: Vec::new(),
+            audible: Vec::new(),
+            sections: Arc::from([]),
+        }
+    }
 }
 
 impl SampleTrackMap {
@@ -219,6 +284,28 @@ pub fn clean_sample_display_name(name: &str) -> String {
     } else {
         trimmed.to_owned()
     }
+}
+
+/// Extract informative parent/grandparent pack folder names from a WAV path.
+fn sample_pack_hint(path: Option<&std::path::Path>) -> String {
+    let Some(parent) = path.and_then(std::path::Path::parent) else {
+        return String::new();
+    };
+    let mut parts = Vec::with_capacity(2);
+    for dir in [Some(parent), parent.parent()].into_iter().flatten() {
+        let Some(name) = dir.file_name().and_then(std::ffi::OsStr::to_str) else {
+            continue;
+        };
+        let lower = name.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "imported-audio" | "samples" | "_samples" | "wav" | "mixjam techno" | "local"
+        ) {
+            continue;
+        }
+        parts.push(name);
+    }
+    parts.join(" ")
 }
 
 /// The two-letter Visualizer badge of a sound, from the categories data
@@ -386,12 +473,16 @@ impl Session {
             && cached.revision == self.revision
             && Arc::ptr_eq(&cached.library, &self.library)
             && cached.map.audible == audible
+            && cached.map.title == project.title
+            && *cached.map.sections == *project.sections
         {
             return Arc::clone(&cached.map);
         }
         let map = Arc::new(SampleTrackMap {
+            title: project.title.clone(),
             tracks: self.sample_clip_tags(),
             audible,
+            sections: Arc::from(project.sections.as_slice()),
         });
         self.visualizer.track_map = Some(CachedTrackMap {
             revision: self.revision,
@@ -407,7 +498,8 @@ impl Session {
         let mut grouped: Vec<Vec<(u32, u64, SampleClipTag)>> = vec![Vec::new(); TRACK_COUNT];
         for clip in &project.clips {
             if let Some(track_list) = grouped.get_mut(clip.track) {
-                let (name, category) = self.sample_tag_info(clip.track, clip.sample_id);
+                let (name, group, pack, category) =
+                    self.sample_tag_info(clip.track, clip.sample_id);
                 track_list.push((
                     clip.start_tick,
                     clip.id,
@@ -416,6 +508,8 @@ impl Session {
                         start_tick: clip.start_tick,
                         end_tick: clip.start_tick.saturating_add(clip.length_ticks),
                         name,
+                        group,
+                        pack,
                         category,
                     },
                 ));
@@ -430,10 +524,16 @@ impl Session {
             .collect()
     }
 
-    fn sample_tag_info(&self, track_idx: usize, sample_id: u32) -> (String, [char; 2]) {
+    fn sample_tag_info(
+        &self,
+        track_idx: usize,
+        sample_id: u32,
+    ) -> (String, String, String, [char; 2]) {
         if let Some(sample) = self.library.sample_by_id(sample_id) {
             return (
                 clean_sample_display_name(&sample.name),
+                sample.group_name.clone(),
+                sample_pack_hint(sample.wav_path.as_deref()),
                 sample_category_code(&sample.group_name, &sample.name),
             );
         }
@@ -441,10 +541,17 @@ impl Session {
             let group = missing.group_name().unwrap_or("");
             return (
                 clean_sample_display_name(&missing.name),
+                group.to_owned(),
+                String::new(),
                 sample_category_code(group, &missing.name),
             );
         }
-        (format!("Track {}", track_idx + 1), ['T', 'R'])
+        (
+            format!("Track {}", track_idx + 1),
+            String::new(),
+            String::new(),
+            ['T', 'R'],
+        )
     }
 
     pub(super) fn sync_visualizer_transport(&mut self) {
@@ -524,5 +631,42 @@ mod tests {
                 .unwrap()
                 .starts_with(b"\x89PNG")
         );
+    }
+
+    #[test]
+    fn runtime_scene_tags_asset_parses_with_schema_one() {
+        let catalog = read_visualizer_scene_tags().unwrap();
+        assert_eq!(catalog.schema, 1);
+        assert!(!catalog.tags.is_empty());
+        assert_eq!(catalog.scenes.len(), 24);
+    }
+
+    #[test]
+    fn sample_track_map_refreshes_after_non_audio_metadata_edits() {
+        let root = crate::test_folder::TestFolder::new("mixjam-visualizer-map");
+        let mut session = Session::headless(
+            Arc::new(Library::empty()),
+            crate::engine::Project::default(),
+        )
+        .unwrap()
+        .with_settings_root(root.join("settings"));
+        let original = session.sample_track_map();
+        let revision = session.revision;
+        let sections = vec![Section {
+            start_tick: 0,
+            name: "Neon Highway".into(),
+        }];
+        session
+            .edit(crate::application::EditCommand::SetSections(
+                sections.clone(),
+            ))
+            .unwrap();
+        assert_eq!(session.revision, revision);
+        assert_eq!(&*session.sample_track_map().sections, sections);
+        session.save(&root.join("Forest Dawn.mixjam")).unwrap();
+        let renamed = session.sample_track_map();
+        assert_ne!(original.title, renamed.title);
+        assert_eq!(renamed.title, "Forest Dawn");
+        assert!(Arc::ptr_eq(&renamed, &session.sample_track_map()));
     }
 }

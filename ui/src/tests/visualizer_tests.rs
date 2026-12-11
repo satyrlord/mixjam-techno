@@ -118,6 +118,23 @@ fn each_window_starts_without_the_last_windows_requests() {
 }
 
 #[test]
+fn analyzer_has_the_metadata_needed_for_an_immediate_party_switch() {
+    let (ctx, mut app, _root) = isolated_fixture();
+    let sections = vec![mixjam_techno::application::Section {
+        start_tick: 0,
+        name: "Volcanic Storm".into(),
+    }];
+    app.session
+        .edit(mixjam_techno::application::EditCommand::SetSections(
+            sections.clone(),
+        ))
+        .unwrap();
+    app.open_visualizer_window(&ctx, Some(VisualizerMode::Analyzer), None, None)
+        .unwrap();
+    assert_eq!(&*shared(&app).sample_map.sections, sections);
+}
+
+#[test]
 fn a_settled_place_goes_into_the_options_without_a_close() {
     let (ctx, mut app) = fixture();
     separate_windows(&ctx);
@@ -240,7 +257,7 @@ fn run_visualizer_mode_frame(
     let snap = mixjam_techno::application::analysis::VisualizerSnapshot::default();
     let beat = mixjam_techno::application::analysis::BeatClock::default();
     let peaks = [0.0; mixjam_techno::application::TRACK_COUNT];
-    let sample_map = mixjam_techno::application::SampleTrackMap::default();
+    let sample_map = Arc::new(mixjam_techno::application::SampleTrackMap::default());
     let overlay = Arc::new(std::sync::Mutex::new(
         visualizer::sample::SampleOverlayState::default(),
     ));
@@ -254,6 +271,9 @@ fn run_visualizer_mode_frame(
         let party = visualizer::party::PartyStageState {
             bands: &snap.band_features,
             beat: &beat,
+            sample_map: Some(&sample_map),
+            sections: sample_map.sections.as_ref(),
+            audio_bars: None,
             generation: 1,
             playing_mix: false,
             fullscreen: false,

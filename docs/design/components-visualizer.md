@@ -60,7 +60,8 @@ Party mode renders audio-reactive GPU visuals through 34 original presets:
 All 24 landscape presets keep their 4K backgrounds sharp while they animate
 skies, water, stars, auroras, portals, lightning, weather, and embers with
 the music. Each realm has a measured **Realm Gate**. The **Voyage** control
-in the Auto-advance toolbar selects all realms or one landscape group.
+in the Auto-advance toolbar selects all realms, **Semantic** matching, or one
+landscape group.
 
 - At rest, the painting fills the stage. The camera keeps the gate in view
   when the window crops the landscape.
@@ -85,8 +86,11 @@ double-click) hides the toolbar. `Esc` exits fullscreen or closes the window.
 The toolbar in each mode opens **Export MP4** in the main window. The
 dialog uses the shared tool shell and keeps Tab inside while it is on top.
 Scene filters affect the export cycle. The dialog uses the current Voyage as
-the default filter when Auto-advance is on. Its own scene edits stay in the
-dialog. A Voyage button is selected when the checked landscapes match it.
+the default filter when Auto-advance is on, and turns on **Semantic matching**
+when the live Voyage is `Semantic`. Its own scene edits stay in the dialog.
+**Semantic matching** stays independent of the realm filter buttons so exports
+can match sections inside any checked subset of landscapes. A Voyage button is
+selected when the checked landscapes match it.
 The dialog shows the active output path and progress during the export.
 Choosing an existing destination requires explicit confirmation before
 rendering starts.

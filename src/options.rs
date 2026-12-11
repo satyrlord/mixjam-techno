@@ -161,6 +161,7 @@ pub const PARTY_AUTO_ADVANCE_CHOICES: [(Option<u32>, &str); 4] = [
 pub enum PartyVoyage {
     #[default]
     All,
+    Semantic,
     WildEarth,
     AncientRealms,
     Arctic,
@@ -168,8 +169,9 @@ pub enum PartyVoyage {
 }
 
 impl PartyVoyage {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::All,
+        Self::Semantic,
         Self::WildEarth,
         Self::AncientRealms,
         Self::Arctic,
@@ -179,6 +181,7 @@ impl PartyVoyage {
     pub const fn label(self) -> &'static str {
         match self {
             Self::All => "All realms",
+            Self::Semantic => "Semantic",
             Self::WildEarth => "Wild Earth",
             Self::AncientRealms => "Ancient Realms",
             Self::Arctic => "Arctic",
@@ -188,8 +191,9 @@ impl PartyVoyage {
 }
 
 /// Thematic voyage choices shared by the Visualizer toolbar, Export MP4, and Options page.
-pub const PARTY_VOYAGE_CHOICES: [(PartyVoyage, &str); 5] = [
+pub const PARTY_VOYAGE_CHOICES: [(PartyVoyage, &str); 6] = [
     (PartyVoyage::All, PartyVoyage::All.label()),
+    (PartyVoyage::Semantic, PartyVoyage::Semantic.label()),
     (PartyVoyage::WildEarth, PartyVoyage::WildEarth.label()),
     (
         PartyVoyage::AncientRealms,
@@ -903,6 +907,14 @@ mod tests {
         save(&root, &custom).unwrap();
         let reloaded = load(&root);
         assert_eq!(reloaded.values, custom);
+
+        let mut semantic_opts = custom.clone();
+        semantic_opts.visualizer.party_voyage = PartyVoyage::Semantic;
+        save(&root, &semantic_opts).unwrap();
+        assert_eq!(
+            load(&root).values.visualizer.party_voyage,
+            PartyVoyage::Semantic
+        );
 
         let mut legacy_val = serde_json::to_value(&custom).unwrap();
         legacy_val["visualizer"]

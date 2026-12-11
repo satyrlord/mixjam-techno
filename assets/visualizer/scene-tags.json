@@ -1,0 +1,317 @@
+{
+  "schema": 1,
+  "tags": {
+    "nature": [
+      "nature", "natural", "forest", "wood", "woods", "woodland", "jungle",
+      "rainforest", "tree", "trees", "leaf", "leaves", "foliage", "canopy",
+      "glade", "clearing", "clearings", "meadow", "field", "fields", "valley",
+      "wild", "wilderness", "earth", "organic", "green", "emerald", "moss",
+      "fern", "bloom", "blossom", "flower", "garden", "park", "bamboo",
+      "bird", "birds", "birdsong", "chirp", "chirping", "owl", "crow", "raven",
+      "blackbird", "deciduous", "spring", "ambforst", "brazil", "latin",
+      "eagle", "hawk", "seagull", "gull", "gulls", "cricket", "crickets",
+      "cicada", "cicadas", "frog", "frogs", "insect", "insects", "wildlife",
+      "breeze", "wind", "gust", "rustle", "rustling", "wald", "natur", "vogel",
+      "voegel", "garten", "wiese", "baum"
+    ],
+    "water": [
+      "water", "rain", "rainfall", "raindrop", "raindrops", "drizzle", "shower",
+      "downpour", "puddle", "waterfall", "falls", "cascade", "river", "stream",
+      "brook", "creek", "pond", "lake", "loch", "lagoon", "fjord", "bay",
+      "harbor", "harbour", "cove", "splash", "ripple", "ripples", "flow",
+      "flowing", "liquid", "aqua", "aquatic", "wet", "damp", "droplet",
+      "droplets", "bubble", "bubbles", "underwater", "submerged", "fountain",
+      "waterworld", "ferry", "wasser", "regen", "fluss", "see", "tropfen"
+    ],
+    "ocean": [
+      "ocean", "sea", "seas", "wave", "waves", "surf", "tide", "tidal",
+      "coast", "coastal", "shore", "shoreline", "beach", "island", "cliff",
+      "cliffs", "azure", "turquoise", "marine", "nautical", "maritime", "coral",
+      "sail", "sailaway", "ship", "ferry", "harbor", "harbour", "lighthouse",
+      "riviera", "waterworld", "meer", "welle", "wellen", "kueste", "strand"
+    ],
+    "desert": [
+      "desert", "mesa", "canyon", "dune", "dunes", "sand", "sandy", "dust",
+      "dusty", "arid", "dry", "canyon", "outback", "savanna", "sahara",
+      "nomad", "caravan", "oasis", "mirage", "redrock", "badlands", "western",
+      "tribal", "tribes", "djembe", "didgeridoo", "oud", "sitar", "ethnic",
+      "oriental", "mughal", "wueste", "sandsturm"
+    ],
+    "fire": [
+      "fire", "flame", "flames", "burn", "burning", "blaze", "blazing",
+      "ember", "embers", "ash", "ashes", "lava", "magma", "volcano", "volcanic",
+      "caldera", "eruption", "inferno", "hell", "furnace", "forge", "heat",
+      "hot", "scorch", "scorching", "ignite", "ignition", "spark", "sparks",
+      "campfire", "bonfire", "torch", "crimson", "scarlet", "molten", "solar",
+      "sun", "sunlit", "sunlight", "sunshine", "sunset", "sunrise", "dawn",
+      "golden", "golden hour", "amber", "warm", "warmth", "hearth", "feuer",
+      "flamme", "glut", "vulkan", "sonne"
+    ],
+    "storm": [
+      "storm", "stormy", "thunder", "thunderstorm", "lightning", "bolt",
+      "tempest", "hurricane", "cyclone", "typhoon", "tornado", "gale",
+      "squall", "wrath", "fury", "rage", "clash", "crash", "impact", "strike",
+      "crack", "boom", "rumble", "roar", "chaos", "chaotic", "turbulent",
+      "madness", "apocalypse", "doom", "ominous", "menacing", "threat", "tension",
+      "sturm", "donner", "blitz", "gewitter"
+    ],
+    "ice": [
+      "ice", "icy", "snow", "snowy", "snowfall", "blizzard", "frost", "frosty",
+      "frozen", "freeze", "freezing", "winter", "wintry", "cold", "chill",
+      "chilly", "arctic", "polar", "glacier", "glacial", "iceberg", "tundra",
+      "alpine", "crystal", "crystalline", "glass", "glassy", "glimmer",
+      "shimmer", "icicle", "hail", "sleet", "nordic", "iceland", "fjord",
+      "bell", "bells", "chime", "chimes", "celesta", "glockenspiel", "kalimba",
+      "eis", "schnee", "winter", "kalt", "frost", "kristall"
+    ],
+    "ancient": [
+      "ancient", "antique", "old", "historic", "historical", "medieval",
+      "castle", "citadel", "fortress", "keep", "tower", "abbey", "monastery",
+      "cathedral", "church", "chapel", "temple", "shrine", "pagoda", "sanctuary",
+      "ruin", "ruins", "stone", "granite", "marble", "arch", "relic", "myth",
+      "mythic", "legend", "kingdom", "realm", "empire", "dynasty", "royal",
+      "knight", "gothic", "baroque", "classical", "orchestra", "orchestral",
+      "symphony", "string", "strings", "violin", "violins", "viola", "cello",
+      "cellos", "celli", "cellosolo", "harp", "flute", "floete", "oboe", "oboes",
+      "clarinet", "bassoon", "lute", "koto", "shakuhachi", "gong", "marimba",
+      "choir", "choral", "chant", "gregorian", "hymn", "organ", "pipe organ",
+      "harpsichord", "zen", "eastern", "japanese", "celtic", "highland",
+      "scottish", "inca", "andean", "mughal", "tribes", "rome", "tales",
+      "fable", "burg", "schloss", "tempel", "kirche", "chor", "geige", "harfe"
+    ],
+    "urban": [
+      "urban", "city", "cities", "town", "downtown", "metropolis", "megacity",
+      "street", "streets", "avenue", "alley", "road", "highway", "freeway",
+      "expressway", "overpass", "bridge", "skyline", "skyscraper", "skyscrapers",
+      "building", "buildings", "rooftop", "traffic", "car", "cars", "car passing",
+      "vehicle", "engine", "motor", "rev", "siren", "sirens", "police",
+      "ambulance", "horn", "honk", "train", "ambtran", "subway", "metro",
+      "station", "rail", "railway", "tram", "bus", "taxi", "airport", "plane",
+      "jet", "crowd", "people", "footsteps", "concrete", "asphalt", "district",
+      "upstairs", "rome", "tokyo", "shanghai", "dubai", "singapore",
+      "hong kong", "seoul", "stadt", "strasse", "auto", "verkehr", "zug",
+      "bahnhof"
+    ],
+    "neon": [
+      "neon", "cyber", "cyberpunk", "future", "futuristic", "scifi", "sci-fi",
+      "synth", "synthwave", "retrowave", "outrun", "vaporwave", "80s", "electro",
+      "electronic", "techno", "tekno", "trance", "trnce", "rave", "raving",
+      "club", "disco", "laser", "lasers", "hoover", "riviera", "velour",
+      "beam", "beams", "holo", "hologram", "holographic", "digital", "binary",
+      "matrix", "grid", "circuit", "chip", "chiptune", "arcade", "game",
+      "robot", "robotic", "android", "cyborg", "mech", "bionic", "ai",
+      "glitch", "glitchy", "bitcrush", "stutter", "acid", "303", "tb303",
+      "arpeggio", "arp", "lead", "saw", "supersaw", "prism", "chrome",
+      "titanium", "electric", "voltage", "volt", "pulse", "strobe", "hyper",
+      "warp", "portal", "stargate", "teleporter", "zukunft"
+    ],
+    "industrial": [
+      "industrial", "factory", "machine", "machinery", "mechanical", "metal",
+      "metallic", "iron", "steel", "clang", "clank", "anvil", "hammer",
+      "gear", "gears", "piston", "steam", "hydraulic", "drill", "sawmill",
+      "welding", "grind", "grinding", "scrape", "junkyard", "scrap", "rust",
+      "rusty", "warehouse", "bunker", "underground", "subterranean", "tunnel",
+      "gritty", "grit", "raw", "harsh", "distorted", "distortion", "overdrive",
+      "crunch", "noise", "static", "radio", "interference", "radar", "sonar",
+      "powerchord", "heavy guitar", "hardt", "hardcore", "metalindustrial",
+      "alarm", "buzzer", "klaxon", "maschine", "metall", "fabrik"
+    ],
+    "night": [
+      "night", "nights", "nighttime", "nightfall", "nightlife", "midnight",
+      "nocturnal", "nocturne",
+      "dark", "darkness", "shadow", "shadows", "shadowy", "moon", "moonlight",
+      "moonlit", "lunar", "eclipse", "star", "stars", "starry", "starlight",
+      "starlit", "twilight", "dusk", "evening", "sunset", "afterglow",
+      "afterhours", "late night", "black", "obsidian", "velvet", "velour",
+      "pitch", "creep", "creepy", "wicked", "sinister", "vampire", "witch",
+      "bat", "darkwave", "nacht", "mond", "sterne", "dunkel", "schatten"
+    ],
+    "cosmos": [
+      "cosmos", "cosmic", "space", "spatial", "star", "stars", "galaxy",
+      "galactic", "nebula", "aurora", "borealis", "astral", "celestial",
+      "heaven", "heavenly", "sky", "skies", "universe", "universal", "planet",
+      "planetary", "orbit", "orbital", "gravity", "zero-g",
+      "ether", "ethereal", "alien", "extraterrestrial",
+      "ufo", "spaceship", "starship", "voyage", "odyssey", "horizon", "void",
+      "infinite", "infinity", "dimension", "dimensional", "quantum",
+      "weltraum", "kosmos", "himmel"
+    ],
+    "mist": [
+      "mist", "misty", "fog", "foggy", "haze", "hazy", "cloud", "clouds",
+      "cloudy", "overcast", "smoke", "smoky", "vapor", "vapour", "steam",
+      "veil", "veiled", "shroud", "shrouded", "blur", "blurry", "ghost",
+      "ghostly", "phantom", "spectral", "spirit", "wisp", "wisps", "haunt",
+      "haunted", "haunting", "eerie", "spooky", "mystery", "mysterious",
+      "mystic", "mystical", "magic", "magical", "enigmatic", "secret", "hidden",
+      "hollow", "echo", "echoes", "reverb", "dub", "dubby", "drone", "drones",
+      "swirl", "drift", "drifting", "float", "floating", "sphere", "atmosphere",
+      "atmospheric", "soundscape", "nebel", "wolke", "wolken", "rauch", "geist"
+    ],
+    "calm": [
+      "calm", "calming", "peace", "peaceful", "serene", "serenity", "tranquil",
+      "still", "stillness", "quiet", "silence", "silent", "soft", "softly",
+      "gentle", "tender", "delicate", "fragile", "warm", "cozy", "comfort",
+      "lullaby", "sleep", "dream", "dreamy", "dreaming", "meditation", "meditative",
+      "zen", "relax", "relaxing", "chill", "chillout", "downtempo", "downbeat",
+      "lounge", "ambient", "ambnt", "ambience", "pad", "pads", "swellpad",
+      "swell", "evolving", "gliding", "subsiding", "resonance", "texture",
+      "textures", "polychord", "piano", "grandpiano", "rhodes", "epiano",
+      "acoustic", "slow", "home", "intro", "outro", "break", "breakdown",
+      "interlude", "bridge", "fade", "breathe", "breath", "breathing",
+      "ruhe", "ruhig", "sanft", "traum", "stille"
+    ],
+    "melancholy": [
+      "melancholy", "melancholia", "melancholic", "sad", "sadness", "sorrow",
+      "grief", "lonely", "loneliness", "solitude", "alone", "lost", "longing",
+      "nostalgia", "nostalgic", "memory", "memories", "bittersweet", "wistful",
+      "mourn", "mournful", "elegy", "requiem", "lament", "tears", "crying",
+      "heartbreak", "blue", "blues", "minor", "somber", "sombre", "bleak",
+      "desolate", "abandoned", "empty", "fading", "comedown", "aftermath",
+      "solacing", "insightful", "cello", "cellos", "celli", "cellosolo",
+      "viola", "oboe", "oboes", "traurig", "sehnsucht", "einsam"
+    ],
+    "epic": [
+      "epic", "heroic", "hero", "anthem", "anthemic", "triumph", "triumphant",
+      "victory", "glory", "glorious", "majestic", "grand", "monumental",
+      "cinematic", "trailer", "score", "soundtrack", "soar", "soaring",
+      "uplift", "uplifting", "euphoria", "euphoric", "bliss", "radiant",
+      "bright", "brilliant", "shine", "shining", "rise", "rising", "riser",
+      "build", "buildup", "lift", "climax", "peak", "summit", "mountain",
+      "mountains", "brass", "horn", "horns", "trumpet", "fanfare", "timpani",
+      "war", "battle", "march", "quest", "journey", "adventure", "berg", "gipfel"
+    ],
+    "drive": [
+      "drive", "driving", "drop", "main", "chorus", "hook", "rush", "rushing",
+      "fast", "speed", "speeding", "race", "racing", "turbo", "nitro", "chase",
+      "pursuit", "escape", "run", "running", "sprint", "accelerate", "velocity",
+      "momentum", "energy", "energetic", "intense", "intensity", "power",
+      "powerful", "heavy", "hard", "hardcore", "aggressive", "fierce", "brutal",
+      "punch", "punchy", "slam", "slamming", "pound", "pounding", "thump",
+      "stomp", "stomping", "groove", "groovy", "pump", "pumping", "banger",
+      "peak", "frenzy", "madness", "raving", "voltage", "kinetic", "kraft",
+      "druck", "schnell"
+    ]
+  },
+  "scenes": {
+    "aurora": {
+      "tags": ["ice", "night", "cosmos", "calm"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "old-town": {
+      "tags": ["ice", "urban", "calm", "melancholy", "ancient"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "new-town": {
+      "tags": ["urban", "neon", "night", "water"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "zen-village": {
+      "tags": ["nature", "ancient", "water", "calm"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-citadel": {
+      "tags": ["ancient", "epic", "nature"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-emerald-falls": {
+      "tags": ["nature", "water", "calm", "mist"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-glacier-peak": {
+      "tags": ["ice", "water", "calm", "epic"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-aurora-canyon": {
+      "tags": ["nature", "water", "cosmos", "epic"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-starlit-cove": {
+      "tags": ["ocean", "water", "night", "cosmos", "calm"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "realm-cloud-citadel": {
+      "tags": ["ancient", "mist", "nature", "epic"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-red-mesa": {
+      "tags": ["desert", "fire", "epic", "melancholy"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-glacier-vault": {
+      "tags": ["ice", "cosmos", "mist", "calm"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "realm-arctic-fjord": {
+      "tags": ["ice", "ocean", "water", "night", "melancholy"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-neon-grove": {
+      "tags": ["neon", "cosmos", "night", "nature", "drive"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "realm-volcanic-caldera": {
+      "tags": ["fire", "storm", "drive", "industrial"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "realm-moonlit-abbey": {
+      "tags": ["ancient", "night", "mist", "melancholy"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "realm-harbor-keep": {
+      "tags": ["ancient", "water", "mist", "melancholy"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-prism-bridge": {
+      "tags": ["neon", "ice", "night", "cosmos", "drive"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "realm-azure-cliffs": {
+      "tags": ["ocean", "water", "nature", "epic"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-storm-crag": {
+      "tags": ["storm", "mist", "drive", "epic", "night"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "realm-shadow-ruins": {
+      "tags": ["ancient", "mist", "storm", "melancholy", "night"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "realm-hyperway": {
+      "tags": ["urban", "neon", "night", "drive"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "realm-cyber-canyon": {
+      "tags": ["urban", "neon", "industrial", "night", "drive"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "realm-spire-horizon": {
+      "tags": ["urban", "neon", "water", "night", "cosmos"],
+      "energy": "mid",
+      "brightness": "dark"
+    }
+  }
+}

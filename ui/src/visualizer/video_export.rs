@@ -6,12 +6,13 @@
 
 use super::party::{FboTarget, PartyGlHost, PartyStageState, Picture, create_rgba_target};
 use super::schedule_background_gl;
+use super::semantic::{WindowMood, bar_moods_from_frames};
 use super::sequencer::AutoAdvanceConfig;
 use eframe::egui;
 use eframe::egui_glow::glow;
 use eframe::glow::HasContext as _;
 use mixjam_techno::application::{
-    VideoAudioPlan, VideoEncoder, VideoExportPrep, options::VisualizerOptions,
+    SampleTrackMap, VideoAudioPlan, VideoEncoder, VideoExportPrep, options::VisualizerOptions,
 };
 use std::{
     num::NonZeroU32,
@@ -85,6 +86,16 @@ impl VideoExportProgress {
     }
 }
 
+/// Render settings passed from the UI or agent into the offline GPU pass.
+pub(super) struct VideoExportRequest {
+    pub(super) options: VisualizerOptions,
+    pub(super) start_preset: usize,
+    pub(super) excluded_mask: u64,
+    pub(super) semantic: bool,
+    pub(super) auto_pick_start: bool,
+    pub(super) sample_map: Option<Arc<SampleTrackMap>>,
+}
+
 /// Active state of an offline Visualizer video export.
 #[derive(Default)]
 pub(super) struct VideoExportState {
@@ -98,10 +109,8 @@ enum Phase {
     Idle,
     Preparing {
         prep: VideoExportPrep,
-        options: VisualizerOptions,
-        start_preset: usize,
+        request: VideoExportRequest,
         output: PathBuf,
-        excluded_mask: u64,
     },
     Rendering {
         gpu: Arc<Mutex<VideoExportGpu>>,
@@ -133,20 +142,16 @@ impl VideoExportState {
     pub(super) fn start(
         &mut self,
         prep: VideoExportPrep,
-        options: VisualizerOptions,
-        start_preset: usize,
+        request: VideoExportRequest,
         output: PathBuf,
-        excluded_mask: u64,
     ) -> Result<(), String> {
         if self.is_active() {
             return Err("Wait for the current video export to finish.".into());
         }
         self.phase = Phase::Preparing {
             prep,
-            options,
-            start_preset,
+            request,
             output,
-            excluded_mask,
         };
         self.last_progress = None;
         Ok(())
@@ -292,17 +297,11 @@ impl VideoExportState {
             ctx.request_repaint_after(Duration::from_millis(50));
             return VideoExportEvent::None;
         };
-        let Phase::Preparing {
-            options,
-            start_preset,
-            excluded_mask,
-            ..
-        } = std::mem::take(&mut self.phase)
-        else {
+        let Phase::Preparing { request, .. } = std::mem::take(&mut self.phase) else {
             return VideoExportEvent::None;
         };
         match result {
-            Ok(plan) => self.begin_rendering(ctx, plan, options, start_preset, excluded_mask),
+            Ok(plan) => self.begin_rendering(ctx, plan, request),
             Err(error) => VideoExportEvent::Finished(Err(format!("Cannot export video: {error}"))),
         }
     }
@@ -311,18 +310,11 @@ impl VideoExportState {
         &mut self,
         ctx: &egui::Context,
         plan: VideoAudioPlan,
-        options: VisualizerOptions,
-        start_preset: usize,
-        excluded_mask: u64,
+        request: VideoExportRequest,
     ) -> VideoExportEvent {
         let output = plan.config.output.clone();
         let total_frames = plan.total_frames();
-        let gpu = Arc::new(Mutex::new(VideoExportGpu::new(
-            plan,
-            options,
-            start_preset,
-            excluded_mask,
-        )));
+        let gpu = Arc::new(Mutex::new(VideoExportGpu::new(plan, request)));
         self.phase = Phase::Rendering {
             gpu,
             output,
@@ -486,6 +478,9 @@ struct VideoExportGpu {
     options: VisualizerOptions,
     preset: usize,
     excluded_mask: u64,
+    semantic: bool,
+    sample_map: Option<Arc<SampleTrackMap>>,
+    audio_bars: Option<Vec<WindowMood>>,
     size: [i32; 2],
     dt: f64,
     frame_index: usize,
@@ -497,14 +492,18 @@ struct VideoExportGpu {
 }
 
 impl VideoExportGpu {
-    fn new(
-        plan: VideoAudioPlan,
-        options: VisualizerOptions,
-        start_preset: usize,
-        excluded_mask: u64,
-    ) -> Self {
+    fn new(plan: VideoAudioPlan, request: VideoExportRequest) -> Self {
         let mut host = PartyGlHost::default();
-        host.jump_preset(start_preset);
+        host.jump_preset(request.start_preset);
+        if request.semantic {
+            host.reload_tags();
+            if !request.auto_pick_start {
+                host.keep_start_preset();
+            }
+        }
+        let audio_bars = request
+            .semantic
+            .then(|| bar_moods_from_frames(&plan.frames, plan.config.fps, plan.bpm));
         let size = [plan.config.width as i32, plan.config.height as i32];
         let dt = 1.0 / f64::from(plan.config.fps.max(1));
         let total_frames = plan.total_frames();
@@ -512,9 +511,12 @@ impl VideoExportGpu {
             host,
             plan: Some(plan),
             encoder: None,
-            options,
-            preset: start_preset,
-            excluded_mask,
+            options: request.options,
+            preset: request.start_preset,
+            excluded_mask: request.excluded_mask,
+            semantic: request.semantic,
+            sample_map: request.sample_map,
+            audio_bars,
             size,
             dt,
             frame_index: 0,
@@ -599,6 +601,9 @@ impl VideoExportGpu {
         let stage = PartyStageState {
             bands,
             beat: &beat,
+            sample_map: self.sample_map.as_ref(),
+            sections: &plan.sections,
+            audio_bars: self.audio_bars.as_deref(),
             generation: 1,
             playing_mix: true,
             fullscreen: true,
@@ -609,6 +614,7 @@ impl VideoExportGpu {
             sections: self.options.party_auto_advance_sections,
             bars: self.options.party_auto_advance_bars,
             excluded_mask: self.excluded_mask,
+            semantic: self.semantic,
         };
         let picture = Picture::of(&self.options);
         let uniform =

@@ -3,6 +3,7 @@
 use super::super::{form, hardware, roles, theme};
 use super::backdrop_loader::{BackdropLoader, DecodedBackdrop, Texels};
 use super::drivers::Drivers;
+use super::semantic::{SceneTagCatalog, SemanticContext, WindowMood};
 use super::sequencer::{
     AutoAdvanceConfig, GateLight, PartySequencer, Passage, Shot, camera, gate_of, screen_gate,
     smoothstep,
@@ -21,8 +22,9 @@ use eframe::egui_glow::{self, glow};
 use eframe::glow::HasContext as _;
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
 use mixjam_techno::application::options::{
-    PARTY_AUTO_ADVANCE_CHOICES, PARTY_VOYAGE_CHOICES, VisualizerOptions,
+    PARTY_AUTO_ADVANCE_CHOICES, PARTY_VOYAGE_CHOICES, PartyVoyage, VisualizerOptions,
 };
+use mixjam_techno::application::{SampleTrackMap, Section};
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -49,6 +51,9 @@ pub(in super::super) struct PartyStageState<'a> {
     /// The band features of the sound that is heard when the frame shows.
     pub(in super::super) bands: &'a BandFeatures,
     pub(in super::super) beat: &'a BeatClock,
+    pub(in super::super) sample_map: Option<&'a Arc<SampleTrackMap>>,
+    pub(in super::super) sections: &'a [Section],
+    pub(in super::super) audio_bars: Option<&'a [WindowMood]>,
     pub(in super::super) generation: u64,
     pub(in super::super) playing_mix: bool,
     pub(in super::super) fullscreen: bool,
@@ -58,6 +63,7 @@ pub(in super::super) struct PartyStageState<'a> {
 #[derive(Default)]
 pub(in super::super) struct PartyGlHost {
     sequencer: PartySequencer,
+    tag_catalog: Option<Arc<SceneTagCatalog>>,
     gl_res: Option<PartyGlResources>,
     /// Why the window with this generation has no backdrop. The next window
     /// tries again.
@@ -88,6 +94,19 @@ impl PartyGlHost {
 
     pub(super) fn jump_preset(&mut self, preset: usize) {
         self.sequencer.jump_to(preset);
+    }
+
+    pub(super) fn reload_tags(&mut self) {
+        self.tag_catalog = Some(SceneTagCatalog::load_runtime());
+        self.reset_semantic_trip();
+    }
+
+    pub(super) fn reset_semantic_trip(&mut self) {
+        self.sequencer.reset_semantic_trip();
+    }
+
+    pub(super) fn keep_start_preset(&mut self) {
+        self.sequencer.keep_start_preset();
     }
 
     fn backdrop_size(&self, preset: usize) -> [f32; 2] {
@@ -334,6 +353,7 @@ pub(super) fn draw_backdrop_stage(
         sections: opts.party_auto_advance_sections,
         bars: opts.party_auto_advance_bars,
         excluded_mask: voyage_excluded_mask(opts.party_voyage),
+        semantic: opts.party_voyage == PartyVoyage::Semantic,
     };
     let mut preset = opts.party_preset;
     let picture = Picture::of(opts);
@@ -489,12 +509,22 @@ impl PartyGlHost {
             drivers.smoothness(),
             stage.playing_mix,
         );
+        let semantic = (auto_advance.enabled && auto_advance.semantic).then(|| SemanticContext {
+            catalog: self
+                .tag_catalog
+                .get_or_insert_with(SceneTagCatalog::load_runtime),
+            sample_map: stage.sample_map,
+            sections: stage.sections,
+            audio_bars: stage.audio_bars,
+            live_mood: WindowMood::from_bands(bands),
+        });
         self.sequencer.update_beat(
             preset,
             auto_advance,
             opts_changed,
             stage.beat,
             stage.playing_mix,
+            semantic,
         );
         let dt = self.sequencer.last_dt as f32;
         let beats_per_second = if stage.playing_mix {

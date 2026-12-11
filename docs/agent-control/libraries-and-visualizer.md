@@ -44,8 +44,10 @@ and gives the reason.
   the Visualizer picture settings and frame rate unless you override the rate
   (1 to 120 FPS). Use `exclude=[8,14]` to skip presets 8 and 14. Keep at least
   one landscape and one gate-travel scene from the auto-advance cycles. An
-  explicit starting preset must be included. If the saved starting preset
-  is excluded, the export starts with the first included landscape.
+  explicit starting preset must be included. If you omit `preset` and the
+  Visualizer uses **Semantic** with **Auto-advance** on, the export matches
+  the opening window among the included landscapes. For other Voyages it
+  uses the saved preset, or the first included landscape if excluded.
   Put `ffmpeg` on PATH. Use `wait idle=true` and check the returned status
   for the export result.
 - `analyzer`: returns a JSON snapshot (`run`, `frames_analyzed`, `sample_rate`,

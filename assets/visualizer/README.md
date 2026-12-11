@@ -21,6 +21,21 @@ compiled into the executable. See [CREDITS.md](../../CREDITS.md) for the
 photographer, license, native source size, and Commons source record of each
 image.
 
+## Semantic scene tags (`scene-tags.json`)
+
+`assets/visualizer/scene-tags.json` (`schema: 1`) drives the **Semantic**
+Voyage and Export MP4 semantic matching. The application reads it at run time
+when the Visualizer opens or an MP4 export starts, so you can add trigger words
+or edit scene profiles without recompiling:
+
+- `tags`: maps each semantic tag name (`nature`, `water`, `ocean`, `desert`,
+  `fire`, `storm`, `ice`, `ancient`, `urban`, `neon`, `industrial`, `night`,
+  `cosmos`, `mist`, `calm`, `melancholy`, `epic`, `drive`) to whole-word and
+  multi-word trigger phrases matched against section bookmarks, unmuted sample
+  names, library groups, pack folder names, and song titles.
+- `scenes`: maps each of the 24 landscape file stems to its `tags`, `energy`
+  (`calm`, `mid`, or `peak`), and `brightness` (`dark` or `bright`).
+
 ## Winter scenes
 
 | Scene | Color backdrop | Semantic RGBA mask (`R`, `G`, `B`, `A`) |

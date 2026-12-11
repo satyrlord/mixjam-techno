@@ -82,7 +82,7 @@ pub(super) fn voyage_landscapes(
 ) -> &'static [usize] {
     use mixjam_techno::application::options::PartyVoyage;
     match voyage {
-        PartyVoyage::All => &LANDSCAPE_CYCLE,
+        PartyVoyage::All | PartyVoyage::Semantic => &LANDSCAPE_CYCLE,
         PartyVoyage::WildEarth => &WILD_EARTH_CYCLE,
         PartyVoyage::AncientRealms => &ANCIENT_REALMS_CYCLE,
         PartyVoyage::Arctic => &ARCTIC_CYCLE,
@@ -94,7 +94,7 @@ pub(super) fn voyage_excluded_mask(
     voyage: mixjam_techno::application::options::PartyVoyage,
 ) -> u64 {
     use mixjam_techno::application::options::PartyVoyage;
-    if voyage == PartyVoyage::All {
+    if matches!(voyage, PartyVoyage::All | PartyVoyage::Semantic) {
         return 0;
     }
     let included = voyage_landscapes(voyage);

@@ -22,9 +22,12 @@ To change the mode, use the top bar or press `1`, `2`, or `3`:
   (`Wild Earth`, `Ancient Realms`, `Arctic`, and `Neon Future`).
 
 Each landscape realm has a **Realm Gate**. With **Auto-advance** on, choose a
-**Voyage** (`All realms`, `Wild Earth`, `Ancient Realms`, `Arctic`, or
-`Neon Future`) to focus the journey's theme. **Sections** timing opens the next
-realm on the next section's downbeat. Sections shorter than six bars blend
+**Voyage** (`All realms`, `Semantic`, `Wild Earth`, `Ancient Realms`, `Arctic`,
+or `Neon Future`) to focus the journey's theme. **Semantic** ranks the 24
+landscapes for each upcoming window from section bookmarks, unmuted sample
+names, library and pack names, the song title, and the window's mood,
+starting directly on a matching scene at bar 0. **Sections** timing opens the
+next realm on the next section's downbeat. Sections shorter than six bars blend
 directly into the next realm. Songs without sections use a 16-bar cadence.
 With a fixed timing of `8`, `16`, or `32` bars, gate travel lasts half as long
 as a realm.
@@ -54,9 +57,13 @@ PATH before you export.
 1. Select the resolution and frame rate.
 2. Select **Current song mix** or choose an **External WAV file**. An
    external WAV uses the current song's tempo and section bookmarks.
-3. Select the starting scene. With **Auto-advance** on, the filter starts
-   with the current **Voyage**. You can choose a Voyage in the dialog or
-   clear individual scenes. Keep one landscape and one gate tunnel available.
+3. Select the starting scene. With **Auto-advance** and **Semantic matching**
+   on, **Auto (Semantic)** matches the opening. When Auto-advance is on, the
+   filter starts with the current **Voyage**. You can toggle **Semantic
+   matching** independently, choose a realm filter, or clear individual
+   scenes so semantic matching ranks only the enabled landscapes. Keep one
+   landscape and one gate tunnel available. For an external WAV, the matcher
+   uses the current song's bookmarks and analyzes the WAV for mood.
 4. Choose the output path and select **Export MP4**. To replace a file,
    select **Replace existing MP4** when asked.
 

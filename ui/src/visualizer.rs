@@ -3,7 +3,7 @@
 use super::*;
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock, VisualizerSnapshot};
 use mixjam_techno::application::options::{
-    MeterDisplayRate, Theme, VisualizerFrameRate, VisualizerMode, VisualizerOptions,
+    MeterDisplayRate, PartyVoyage, Theme, VisualizerFrameRate, VisualizerMode, VisualizerOptions,
 };
 use mixjam_techno::application::{LiveBeatClock, LiveTrackPeaks, SampleTrackMap, TRACK_COUNT};
 use std::sync::Mutex;
@@ -31,6 +31,8 @@ mod placement;
 mod realm_shaders;
 #[path = "visualizer/sample.rs"]
 pub(super) mod sample;
+#[path = "visualizer/semantic.rs"]
+pub(super) mod semantic;
 #[path = "visualizer/sequencer.rs"]
 mod sequencer;
 #[path = "visualizer/shaders.rs"]
@@ -173,8 +175,14 @@ impl MixJamApp {
         }
         self.commit_visualizer_edits();
         self.apply_visualizer_open_overrides(mode, preset);
-        if opening && let Ok(mut host) = self.visualizer.party.lock() {
-            host.jump_preset(self.session.options().visualizer.party_preset);
+        if let Ok(mut host) = self.visualizer.party.lock() {
+            if opening {
+                host.reload_tags();
+                host.jump_preset(self.session.options().visualizer.party_preset);
+            }
+            if preset.is_some() {
+                host.keep_start_preset();
+            }
         }
         self.sync_visualizer_shared();
         if let Ok(mut shared) = self.visualizer.shared.lock()
@@ -242,7 +250,7 @@ impl MixJamApp {
     }
 
     /// Put what the person changed in the window in the options.
-    fn commit_visualizer_edits(&mut self) {
+    pub(super) fn commit_visualizer_edits(&mut self) {
         let edited = self.visualizer.shared.lock().ok().and_then(|mut shared| {
             std::mem::take(&mut shared.options_dirty).then(|| shared.options.clone())
         });
@@ -300,7 +308,9 @@ impl MixJamApp {
         preset: Option<usize>,
         excluded_mask: u64,
     ) -> Result<(), String> {
-        self.start_video_export_job(ctx, config, preset, excluded_mask, true)
+        let opts = &self.session.options().visualizer;
+        let semantic = opts.party_auto_advance && opts.party_voyage == PartyVoyage::Semantic;
+        self.start_video_export_job(ctx, config, preset, excluded_mask, semantic, true)
     }
 
     fn start_video_export_job(
@@ -309,23 +319,33 @@ impl MixJamApp {
         config: mixjam_techno::application::VideoExportConfig,
         preset: Option<usize>,
         excluded_mask: u64,
+        semantic: bool,
         replace_existing: bool,
     ) -> Result<(), String> {
         if self.visualizer.video_export.is_active() {
             return Err("Wait for the current video export to finish.".into());
         }
-        self.commit_visualizer_edits();
         let mut options = self.session.options().visualizer.clone();
         options.fps_counter = false;
         let start_preset =
             resolve_export_start_preset(preset, options.party_preset, excluded_mask)?;
+        let auto_pick_start = preset.is_none();
+        let semantic = semantic && options.party_auto_advance;
+        let sample_map =
+            (semantic && config.audio.is_none()).then(|| self.session.sample_track_map());
         let output = config.output.clone();
         let prep = self
             .session
             .prepare_video_export_with_replacement(config, replace_existing)?;
-        self.visualizer
-            .video_export
-            .start(prep, options, start_preset, output, excluded_mask)?;
+        let request = video_export::VideoExportRequest {
+            options,
+            start_preset,
+            excluded_mask,
+            semantic,
+            auto_pick_start,
+            sample_map,
+        };
+        self.visualizer.video_export.start(prep, request, output)?;
         self.message("Preparing video export…");
         ctx.request_repaint();
         Ok(())
@@ -410,6 +430,7 @@ impl MixJamApp {
     }
 
     fn submit_video_export(&mut self, ctx: &egui::Context, confirm: bool) -> Result<(), String> {
+        self.commit_visualizer_edits();
         let config = match self.visualizer.export_dialog.build_config() {
             Ok(config) => config,
             Err(error) => {
@@ -425,9 +446,18 @@ impl MixJamApp {
             ctx.request_repaint();
             return Ok(());
         }
-        let preset = Some(draft.start_preset);
+        let semantic = draft.semantic;
+        let auto_start = draft.uses_semantic_start(&self.session.options().visualizer);
+        let preset = (!auto_start).then_some(draft.start_preset);
         let excluded_mask = draft.excluded_mask;
-        self.start_video_export_job(ctx, config, preset, excluded_mask, replace_existing)?;
+        self.start_video_export_job(
+            ctx,
+            config,
+            preset,
+            excluded_mask,
+            semantic,
+            replace_existing,
+        )?;
         self.visualizer.export_dialog.feedback = None;
         Ok(())
     }
@@ -442,6 +472,9 @@ impl MixJamApp {
     pub(super) fn reset_video_export_song_paths(&mut self) {
         let suggested = self.suggested_video_output_path();
         self.visualizer.export_dialog.reset_song_paths(suggested);
+        if let Ok(mut host) = self.visualizer.party.lock() {
+            host.reset_semantic_trip();
+        }
     }
 
     pub(super) fn video_export_folder(&self) -> Option<PathBuf> {
@@ -559,8 +592,9 @@ impl MixJamApp {
         let frozen = self.session.visualizer_frozen();
         let video_export_active = self.visualizer.video_export.is_active();
         let session_opts = self.session.options().visualizer.clone();
-        let sample_map =
-            (session_opts.mode == VisualizerMode::Sample).then(|| self.session.sample_track_map());
+        // The detached window can enter Sample or Semantic Party before the
+        // main window supplies another frame.
+        let sample_map = self.session.sample_track_map();
 
         if let Ok(mut shared) = self.visualizer.shared.lock() {
             shared.open = self.visualizer.open;
@@ -574,9 +608,7 @@ impl MixJamApp {
             shared.live_clock = Some(live_clock);
             shared.live_track_peaks = Some(live_track_peaks);
             shared.beat_clock = beat_clock;
-            if let Some(map) = sample_map {
-                shared.sample_map = map;
-            }
+            shared.sample_map = sample_map;
             if !shared.options_dirty {
                 shared.options = session_opts;
             }
@@ -694,6 +726,9 @@ fn run_visualizer_viewport(
         party_stage: party::PartyStageState {
             bands: &bands,
             beat: &beat_clock,
+            sample_map: Some(&sample_map),
+            sections: sample_map.sections.as_ref(),
+            audio_bars: None,
             generation,
             playing_mix,
             fullscreen: frame_in.fs_now,

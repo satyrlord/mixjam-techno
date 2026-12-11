@@ -74,6 +74,9 @@ fn frame(host: &Arc<Mutex<PartyGlHost>>, playing_mix: bool) -> Arc<PartyUniformF
     let stage = PartyStageState {
         bands: &bands,
         beat: &BeatClock::default(),
+        sample_map: None,
+        sections: &[],
+        audio_bars: None,
         generation: 1,
         playing_mix,
         fullscreen: false,
@@ -84,6 +87,7 @@ fn frame(host: &Arc<Mutex<PartyGlHost>>, playing_mix: bool) -> Arc<PartyUniformF
         sections: false,
         bars: 16,
         excluded_mask: 0,
+        semantic: false,
     };
     let picture = Picture {
         shutter_blur: true,
@@ -148,6 +152,9 @@ fn offline_feedback_and_shutter_keep_low_frame_rate_step() {
     let stage = PartyStageState {
         bands: &bands,
         beat: &beat,
+        sample_map: None,
+        sections: &[],
+        audio_bars: None,
         generation: 1,
         playing_mix: true,
         fullscreen: true,
@@ -162,6 +169,7 @@ fn offline_feedback_and_shutter_keep_low_frame_rate_step() {
             sections: false,
             bars: 16,
             excluded_mask: 0,
+            semantic: false,
         },
         Picture {
             shutter_blur: true,

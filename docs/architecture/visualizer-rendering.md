@@ -50,14 +50,21 @@ no GL calls, so its tests run without a window.
 
 Auto-advance tours the landscapes and the six gate-travel shaders that have a
 vanishing point (`GATE_CYCLE`), in turn. **Voyage** selects the landscapes for
-that tour. In **Sections** mode, each new realm opens on the next song section's
-downbeat. Sections shorter than six bars morph directly to the next landscape,
-or hold the current landscape when it is the only one in the tour. The final
-section holds its landscape to the end. Songs without sections use the 16-bar
-cadence. At a fixed bar cadence, a landscape holds for that cadence and a
-gate-travel shader for half of it, with each swap midpoint on the half-cadence
-grid. The morph lasts one bar, or half a bar at the 8-bar cadence or short
-sections.
+that tour, or switches to **Semantic** (`ui/src/visualizer/semantic.rs`), which
+loads `assets/visualizer/scene-tags.json` at run time and ranks eligible
+landscapes for the opening window and each upcoming section or cadence window
+before gate ignition. The ranking uses the scheduled arrival, so a fixed
+cadence window starts after gate travel. Live lookahead estimates mood from
+clip density and categories, with current audio as a fallback. MP4 export
+uses the measured energy and brightness of the rendered audio. In **Sections**
+mode, each new realm opens on the next song section's downbeat. Sections
+shorter than six bars morph directly to the
+next landscape, or hold the current landscape when it is the only one in the
+tour. The final section holds its landscape to the end. Songs without sections
+use the 16-bar cadence. At a fixed bar cadence, a landscape holds for that
+cadence and a gate-travel shader for half of it, with each swap midpoint on the
+half-cadence grid. The morph lasts one bar, or half a bar at the 8-bar cadence
+or short sections.
 
 The shader clock speed follows a smoothed blend of loudness and transient
 activity (`flux` and `punch`) so sustained pads glide slowly and percussive

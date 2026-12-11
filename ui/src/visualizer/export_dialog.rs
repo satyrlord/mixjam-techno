@@ -62,6 +62,8 @@ pub(in super::super) struct VideoExportDialog {
     pub(in super::super) output_path: String,
     pub(in super::super) start_preset: usize,
     pub(in super::super) excluded_mask: u64,
+    pub(in super::super) semantic: bool,
+    start_preset_edited: bool,
     pub(in super::super) feedback: Option<(String, bool)>,
     pub(super) replacement: Option<PathBuf>,
     initialized: bool,
@@ -81,6 +83,8 @@ impl VideoExportDialog {
         }
         if !self.scenes_edited {
             self.start_preset = opts.party_preset % PRESET_COUNT;
+            self.semantic = opts.party_auto_advance && opts.party_voyage == PartyVoyage::Semantic;
+            self.start_preset_edited = false;
             self.excluded_mask = if opts.party_auto_advance {
                 voyage_excluded_mask(opts.party_voyage)
             } else {
@@ -125,10 +129,16 @@ impl VideoExportDialog {
     }
 
     fn select_start_preset(&mut self, preset: usize) {
-        if self.start_preset != preset {
-            self.start_preset = preset;
-            self.set_excluded(preset, false);
+        if self.start_preset == preset && !self.semantic {
+            return;
         }
+        self.start_preset_edited = true;
+        self.start_preset = preset;
+        self.set_excluded(preset, false);
+    }
+
+    pub(in super::super) fn uses_semantic_start(&self, opts: &VisualizerOptions) -> bool {
+        opts.party_auto_advance && self.semantic && !self.start_preset_edited
     }
 
     pub(in super::super) fn set_excluded(&mut self, preset: usize, excluded: bool) {
@@ -369,16 +379,20 @@ fn draw_scenes_section(ui: &mut egui::Ui, state: &mut VideoExportDialog, opts: &
     ui.horizontal_wrapped(|ui| {
         ui.colored_label(roles().legend, "Starting scene:");
         let current = state.start_preset % PRESET_COUNT;
-        let selected = PRESETS[current].name;
+        let selected = if state.uses_semantic_start(opts) {
+            "Auto (Semantic)"
+        } else {
+            PRESETS[current].name
+        };
         let choice = egui::ComboBox::from_id_salt("export-mp4-start-scene")
             .selected_text(selected)
             .width(190.0)
             .height(340.0)
             .show_ui(ui, |ui| {
-                super::super::theme::without_hardware(|| draw_start_preset_menu(ui, state));
+                super::super::theme::without_hardware(|| draw_start_preset_menu(ui, state, opts));
             });
         form::choice_named(&choice.response, "Starting scene", selected);
-        ui.colored_label(roles().legend, party_summary(opts));
+        ui.colored_label(roles().legend, party_summary(opts, state.semantic));
     });
     ui.add_space(6.0);
     let landscapes_in = state.included_count(&LANDSCAPE_CYCLE);
@@ -389,11 +403,28 @@ fn draw_scenes_section(ui: &mut egui::Ui, state: &mut VideoExportDialog, opts: &
         GATE_CYCLE.len()
     );
     let header = controls::disclosure(header).id_salt("export-mp4-scene-filter");
-    form::disclosure(ui, header, |ui| draw_scene_filter(ui, state));
+    form::disclosure(ui, header, |ui| {
+        draw_scene_filter(ui, state, opts.party_auto_advance)
+    });
 }
 
-fn draw_start_preset_menu(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
+fn draw_start_preset_menu(
+    ui: &mut egui::Ui,
+    state: &mut VideoExportDialog,
+    opts: &VisualizerOptions,
+) {
     ui.spacing_mut().interact_size.y = 24.0;
+    if opts.party_auto_advance && state.semantic {
+        if ui
+            .selectable_label(state.uses_semantic_start(opts), "Auto (Semantic)")
+            .clicked()
+        {
+            state.scenes_edited = true;
+            state.start_preset_edited = false;
+            ui.close();
+        }
+        ui.separator();
+    }
     let current = state.start_preset % PRESET_COUNT;
     for (heading, indices) in preset_groups() {
         ui.add_space(4.0);
@@ -404,7 +435,8 @@ fn draw_start_preset_menu(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
             } else {
                 PRESETS[idx].name.to_owned()
             };
-            if ui.selectable_label(current == idx, label).clicked() {
+            let selected = !state.uses_semantic_start(opts) && current == idx;
+            if ui.selectable_label(selected, label).clicked() {
                 state.select_start_preset(idx);
                 ui.close();
             }
@@ -412,7 +444,7 @@ fn draw_start_preset_menu(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
     }
 }
 
-fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
+fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog, auto_advance: bool) {
     ui.horizontal_wrapped(|ui| {
         ui.colored_label(
             roles().help,
@@ -427,6 +459,15 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
             }
         }
     });
+    ui.add_space(4.0);
+    let semantic_cb = ui.add_enabled(
+        auto_advance,
+        egui::Checkbox::new(&mut state.semantic, "Semantic matching"),
+    );
+    form::register(&semantic_cb);
+    if semantic_cb.changed() {
+        state.scenes_edited = true;
+    }
     ui.add_space(4.0);
     draw_voyage_filter_buttons(ui, state);
     for (heading, indices) in [
@@ -444,7 +485,10 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
 fn draw_voyage_filter_buttons(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
     ui.horizontal_wrapped(|ui| {
         ui.colored_label(roles().legend, "Voyage:");
-        for (voyage, label) in PARTY_VOYAGE_CHOICES {
+        for (voyage, label) in PARTY_VOYAGE_CHOICES
+            .into_iter()
+            .filter(|(voyage, _)| *voyage != PartyVoyage::Semantic)
+        {
             let button = ui.selectable_label(state.matches_voyage(voyage), label);
             form::register(&button);
             if button.clicked() {
@@ -598,13 +642,18 @@ fn footer_row(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
     );
 }
 
-fn party_summary(opts: &VisualizerOptions) -> String {
+fn party_summary(opts: &VisualizerOptions, semantic: bool) -> String {
     let advance = if !opts.party_auto_advance {
         "Auto-advance: Off".to_string()
     } else if opts.party_auto_advance_sections {
         "Auto-advance: Sections".to_string()
     } else {
         format!("Auto-advance: {} bars", opts.party_auto_advance_bars)
+    };
+    let mode = if opts.party_auto_advance && semantic {
+        " · Semantic"
+    } else {
+        ""
     };
     let blur = if opts.shutter_blur {
         " · Shutter blur"
@@ -619,7 +668,7 @@ fn party_summary(opts: &VisualizerOptions) -> String {
     } else {
         String::new()
     };
-    format!("{advance}{blur}{grain}")
+    format!("{advance}{mode}{blur}{grain}")
 }
 
 fn parse_path_input(raw: &str) -> Option<PathBuf> {
@@ -689,6 +738,49 @@ mod tests {
         assert!(!dialog.matches_voyage(PartyVoyage::All));
         dialog.set_excluded(ARCTIC_CYCLE[0], true);
         assert!(!dialog.matches_voyage(PartyVoyage::Arctic));
-        assert_eq!(party_summary(&opts), "Auto-advance: Sections");
+        assert_eq!(party_summary(&opts, false), "Auto-advance: Sections");
+        assert_eq!(
+            party_summary(&opts, true),
+            "Auto-advance: Sections · Semantic"
+        );
+    }
+
+    #[test]
+    fn semantic_export_keeps_semantic_flag_across_realm_filters() {
+        let mut dialog = VideoExportDialog::default();
+        let opts = VisualizerOptions {
+            party_auto_advance: true,
+            party_voyage: PartyVoyage::Semantic,
+            ..VisualizerOptions::default()
+        };
+        dialog.open_with_defaults(&opts, None);
+        assert!(dialog.semantic);
+        assert!(dialog.uses_semantic_start(&opts));
+        dialog.apply_voyage(PartyVoyage::Arctic);
+        assert!(dialog.semantic);
+        assert_eq!(
+            dialog.excluded_mask,
+            voyage_excluded_mask(PartyVoyage::Arctic)
+        );
+        assert!(dialog.uses_semantic_start(&opts));
+        dialog.select_start_preset(ARCTIC_CYCLE[0]);
+        assert!(!dialog.uses_semantic_start(&opts));
+    }
+
+    #[test]
+    fn explicitly_choosing_the_default_scene_survives_reopening() {
+        let opts = VisualizerOptions {
+            party_auto_advance: true,
+            party_voyage: PartyVoyage::Semantic,
+            party_preset: ARCTIC_CYCLE[0],
+            ..VisualizerOptions::default()
+        };
+        let mut dialog = VideoExportDialog::default();
+        dialog.open_with_defaults(&opts, None);
+        assert!(dialog.uses_semantic_start(&opts));
+        dialog.select_start_preset(opts.party_preset);
+        dialog.open_with_defaults(&opts, None);
+        assert!(!dialog.uses_semantic_start(&opts));
+        assert_eq!(dialog.start_preset, opts.party_preset);
     }
 }

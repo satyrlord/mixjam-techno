@@ -151,9 +151,9 @@ Stored fields:
   its default: `frameRate` `60fps`, `filmGrain`, `shutterBlur`, and
   `frameBlend` off, `grainOpacity` `0.35`, `fpsCounter` off, and
   `fpsCounterCorner` `topRight`. `partyVoyage` defaults to `all` and also
-  accepts `wildEarth`, `ancientRealms`, `arctic`, and `neonFuture`. A
-  `partyPreset` past the last preset, from a build with more presets, loads as
-  `0`. The `flashLimit` of older builds is ignored.
+  accepts `semantic`, `wildEarth`, `ancientRealms`, `arctic`, and `neonFuture`.
+  A `partyPreset` past the last preset, from a build with more presets, loads
+  as `0`. The `flashLimit` of older builds is ignored.
 
 Do not store transient drafts or the current playback state. Before a later
 change to this schema, add migration tests.

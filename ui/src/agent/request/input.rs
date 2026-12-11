@@ -229,6 +229,7 @@ impl MixJamApp {
             return Err("Give the full path of the audio WAV file.".into());
         }
         let excluded_mask = exclude_preset_mask(exclude)?;
+        self.commit_visualizer_edits();
         let default_fps = self.session.options().visualizer.frame_rate.fps();
         let config = mixjam_techno::application::VideoExportConfig {
             output: path,

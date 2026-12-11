@@ -558,7 +558,12 @@ mod tests {
     }
 
     fn test_map(tracks: Vec<Vec<SampleClipTag>>, audible: Vec<bool>) -> SampleTrackMap {
-        SampleTrackMap { tracks, audible }
+        SampleTrackMap {
+            title: String::new(),
+            tracks,
+            audible,
+            sections: std::sync::Arc::from([]),
+        }
     }
 
     fn tag(id: u32, start: u32, end: u32, name: &str, cat: [char; 2]) -> SampleClipTag {
@@ -567,6 +572,8 @@ mod tests {
             start_tick: start,
             end_tick: end,
             name: name.into(),
+            group: String::new(),
+            pack: String::new(),
             category: cat,
         }
     }
@@ -694,6 +701,8 @@ mod tests {
         let tag = SampleClipTag {
             sample_id: 42,
             name: "Acid Lead".into(),
+            group: String::new(),
+            pack: String::new(),
             category: ['L', 'D'],
             start_tick: 0,
             end_tick: 960,

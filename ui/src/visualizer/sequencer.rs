@@ -8,8 +8,11 @@
 //! tunnel reverses the motion: the tunnel contracts into the next landscape's
 //! glowing Realm Gate as the camera pulls back to the full painting.
 
+use super::semantic::{SemanticContext, SemanticPlan, same_sample_map};
 use super::shaders::{GATE_CYCLE, LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS, PresetKind, RealmGate};
+use mixjam_techno::application::SampleTrackMap;
 use mixjam_techno::application::analysis::BeatClock;
+use std::sync::Arc;
 use std::time::Instant;
 
 /// Bars at the end of a landscape's hold over which the camera pushes into
@@ -60,6 +63,8 @@ pub(super) struct AutoAdvanceConfig {
     pub(super) bars: u32,
     /// Bit `1 << preset` skips that preset during auto-advance cycles.
     pub(super) excluded_mask: u64,
+    /// Rank eligible landscapes by song section/clip semantic tags and audio mood.
+    pub(super) semantic: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +101,16 @@ struct AutoAdvanceFrame<'a> {
     at: Moment,
     delta: f32,
     jumped: bool,
+    semantic: Option<SemanticContext<'a>>,
+}
+
+#[derive(Default)]
+enum SemanticOpening {
+    #[default]
+    Pending,
+    Explicit,
+    Synced,
+    Matched(Option<Arc<SampleTrackMap>>),
 }
 
 /// How the outgoing and the incoming picture meet.
@@ -262,6 +277,10 @@ pub(super) struct PartySequencer {
     last_landscape: Option<usize>,
     last_gate: Option<usize>,
     excluded_mask: u64,
+    recent_landscapes: Vec<usize>,
+    semantic_plan: Option<SemanticPlan>,
+    semantic_opening: SemanticOpening,
+    semantic_last_bar: Option<u32>,
 }
 
 impl Default for PartySequencer {
@@ -312,6 +331,10 @@ impl Default for PartySequencer {
             last_landscape: None,
             last_gate: None,
             excluded_mask: 0,
+            recent_landscapes: Vec::new(),
+            semantic_plan: None,
+            semantic_opening: SemanticOpening::Pending,
+            semantic_last_bar: None,
         }
     }
 }
