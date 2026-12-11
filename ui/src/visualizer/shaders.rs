@@ -36,6 +36,8 @@ pub(super) struct RealmGate {
     /// Corner rounding of the top and of the bottom edge, as a share of the
     /// half width: 1 is a round arch, 0 a square corner.
     pub(super) round: [f32; 2],
+    /// Counter-clockwise aperture rotation in radians (`0.0` for upright gates).
+    pub(super) tilt: f32,
     /// Faction event-horizon glow tint (linear RGB).
     pub(super) color: [f32; 3],
     /// Radians per second that the tint turns around the grey axis.
@@ -55,11 +57,53 @@ pub(super) struct PartyPreset {
 /// other abstract presets are still picked by hand.
 pub(super) const GATE_CYCLE: [usize; 6] = [10, 0, 11, 3, 12, 13];
 
-/// Landscape sequence touring winter scenes and all 17 natural and ancient
-/// realms. Neighbours differ in color and in the gate's place.
-pub(super) const LANDSCAPE_CYCLE: [usize; 21] = [
-    6, 14, 24, 16, 9, 20, 25, 15, 7, 17, 23, 26, 22, 21, 18, 27, 8, 28, 19, 29, 30,
+/// Narrative 4-act landscape journey touring all 24 scenes without mood whiplash:
+/// daylight nature & ancient realms -> storm, caldera & nocturnal ruins ->
+/// frozen north & aurora -> neon future metropolis. Every thematic voyage is an
+/// order-preserving 6-scene subsequence.
+pub(super) const LANDSCAPE_CYCLE: [usize; 24] = [
+    15, 28, 9, 19, 26, 14, 20, 29, 24, 25, 30, 18, 16, 21, 7, 22, 17, 6, 8, 23, 27, 31, 32, 33,
 ];
+
+/// Wild Earth voyage (6 scenes): waterfall canyon, turquoise coast, red mesas, storm peak, lava, and starlit bay.
+pub(super) const WILD_EARTH_CYCLE: [usize; 6] = [15, 28, 20, 29, 24, 18];
+
+/// Ancient Realms voyage (6 scenes): zen garden, Andean ruins, coastal keep, hilltop citadel, abbey, and mist ruins.
+pub(super) const ANCIENT_REALMS_CYCLE: [usize; 6] = [9, 19, 26, 14, 25, 30];
+
+/// Arctic voyage (6 scenes): glacier peaks, sapphire ice cave, Alpine winter town, fjord, waterfall canyon, and aurora.
+pub(super) const ARCTIC_CYCLE: [usize; 6] = [16, 21, 7, 22, 17, 6];
+
+/// Neon Future voyage (6 scenes): harbor skyline, Supertree grove, tilted neon bridge, monolith expressway, megacity canyon, and spire horizon.
+pub(super) const NEON_FUTURE_CYCLE: [usize; 6] = [8, 23, 27, 31, 32, 33];
+
+pub(super) fn voyage_landscapes(
+    voyage: mixjam_techno::application::options::PartyVoyage,
+) -> &'static [usize] {
+    use mixjam_techno::application::options::PartyVoyage;
+    match voyage {
+        PartyVoyage::All => &LANDSCAPE_CYCLE,
+        PartyVoyage::WildEarth => &WILD_EARTH_CYCLE,
+        PartyVoyage::AncientRealms => &ANCIENT_REALMS_CYCLE,
+        PartyVoyage::Arctic => &ARCTIC_CYCLE,
+        PartyVoyage::NeonFuture => &NEON_FUTURE_CYCLE,
+    }
+}
+
+pub(super) fn voyage_excluded_mask(
+    voyage: mixjam_techno::application::options::PartyVoyage,
+) -> u64 {
+    use mixjam_techno::application::options::PartyVoyage;
+    if voyage == PartyVoyage::All {
+        return 0;
+    }
+    let included = voyage_landscapes(voyage);
+    LANDSCAPE_CYCLE
+        .iter()
+        .copied()
+        .filter(|id| !included.contains(id))
+        .fold(0_u64, |mask, id| mask | (1_u64 << id))
+}
 
 /// Which of a preset's two passes a program runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,24 +158,24 @@ uniform float u_aspect;
 // tunnel into B.
 uniform int u_passage;
 // Each side's Realm Gate on the screen: centre in UV, half size in screen
-// heights (zero without a gate), corner rounding of top and bottom.
+// heights (zero without a gate), corner rounding of top/bottom + tilt radians.
 uniform vec2 u_gate_a_center;
 uniform vec2 u_gate_a_half;
-uniform vec2 u_gate_a_round;
+uniform vec3 u_gate_a_round;
 uniform vec3 u_gate_a_col;
 // x: how lit the portal is, y: beats since it ignited (below zero: never),
 // z: faint shimmer, w: radial motion blur toward the gate.
 uniform vec4 u_gate_a;
 uniform vec2 u_gate_b_center;
 uniform vec2 u_gate_b_half;
-uniform vec2 u_gate_b_round;
+uniform vec3 u_gate_b_round;
 uniform vec3 u_gate_b_col;
 uniform vec4 u_gate_b;
 
 struct Gate {
     vec2 center;
     vec2 span;
-    vec2 corners;
+    vec3 corners;
     vec3 tint;
     vec4 state;
 };
@@ -145,10 +189,19 @@ float morph_luma(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
+vec2 gate_local(vec2 d, float tilt) {
+    if (abs(tilt) <= 1e-5) {
+        return d;
+    }
+    float c = cos(tilt);
+    float s = sin(tilt);
+    return vec2(c * d.x + s * d.y, -s * d.x + c * d.y);
+}
+
 // Signed distance, in screen heights, to an opening with its own rounding
-// at the top and at the bottom.
-float aperture_sd(vec2 uv, vec2 center, vec2 span, vec2 corners) {
-    vec2 d = (uv - center) * vec2(max(u_aspect, 0.5), 1.0);
+// at the top/bottom and optional counter-clockwise tilt (`corners.z`).
+float aperture_sd(vec2 uv, vec2 center, vec2 span, vec3 corners) {
+    vec2 d = gate_local((uv - center) * vec2(max(u_aspect, 0.5), 1.0), corners.z);
     float share = d.y > 0.0 ? corners.x : corners.y;
     float radius = min(share * span.x, span.y);
     vec2 q = abs(d) - (span - vec2(radius));
@@ -180,7 +233,7 @@ vec3 gate_portal_glow(vec2 uv, Gate gate, out float vig_mul) {
     }
     float size = max(gate.span.x, 0.004);
     float sd = aperture_sd(uv, gate.center, gate.span, gate.corners);
-    vec2 d = (uv - gate.center) * vec2(max(u_aspect, 0.5), 1.0);
+    vec2 d = gate_local((uv - gate.center) * vec2(max(u_aspect, 0.5), 1.0), gate.corners.z);
     float ang = atan(d.y, (abs(d.x) < 1e-5 && abs(d.y) < 1e-5) ? 1e-5 : d.x);
     // Elliptic rings, cut by the opening: a surface, not the arch repeated.
     float rn = length(d / max(gate.span, vec2(0.004)));

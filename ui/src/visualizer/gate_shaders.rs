@@ -17,6 +17,35 @@ vec3 gate_tunnel(vec2 p, float spin, float twist, float scale) {
     return vec3(theta, z, r);
 }
 
+// Wrap the angular lattice over one turn. Depth stays unbounded.
+float gate_noise(vec2 p, float angular_cells) {
+    vec2 i = floor(p);
+    vec2 corners = vec2(0.0, 1.0);
+    return noise_cell(mod(i.x + corners, angular_cells), i.y + corners, fract(p));
+}
+
+// Energy-scaled feedback zoom keeping ambient travel serene and capping peak zoom.
+float gate_warp_zoom(float idle_zoom, float travel_zoom, float bass_kick) {
+    return 1.0 + idle_zoom + travel_zoom * u_travel_speed
+        + bass_kick * u_band_energy.x * (0.25 + 0.75 * u_travel_speed);
+}
+
+// Energy-scaled feedback UV warp coordinate keeping ambient travel serene.
+vec2 gate_warp_pos(vec2 p, float idle_zoom, float travel_zoom, float bass_kick, float turn) {
+    return warp_from(
+        p,
+        gate_warp_zoom(idle_zoom, travel_zoom, bass_kick),
+        turn * (0.25 + 0.75 * u_travel_speed)
+    );
+}
+
+// Balanced multi-band driver for post-pass chromatic aberration so bass alone
+// does not over-blur the screen.
+float gate_comp_drive() {
+    return (0.40 * u_band_energy.x + 0.35 * u_band_energy.z + 0.25 * u_band_energy.w)
+        * (0.30 + 0.70 * u_travel_speed);
+}
+
 // Crisp segmented chevron / iris ring SDF mask at radius `rad`.
 float gate_chevron_ring(vec2 p, float rad, float width, float rot_a, float count, float duty) {
     float r = length(p);
@@ -27,30 +56,32 @@ float gate_chevron_ring(vec2 p, float rad, float width, float rot_a, float count
     return arc * ring;
 }
 
-// Relativistic hyperspace star-streaks rushing outward along radial sectors.
-float gate_star_streaks(vec2 p, float t, float speed, float e, float density) {
+// Relativistic hyperspace star-streaks rushing outward with energy-scaled speed
+// and treble-reactive density.
+float gate_star_streaks(vec2 p, float travel, float speed, float hi_band, float density) {
     float r = length(p);
     float a = polar_angle(p);
     float sectors = 96.0;
     float si = floor(fract(a / TAU) * sectors);
     float h = hash11(si * 17.3 + 3.1);
     float h2 = hash11(si * 43.7 + 9.7);
-    float cell_z = 0.08 / max(r, 0.025) - t * speed * (0.7 + 0.6 * h);
+    float cell_z = 0.08 / max(r, 0.025) - travel * speed * (0.7 + 0.6 * h);
     float zi = floor(cell_z);
     float zf = fract(cell_z);
-    float active_streak = step(density - 0.14 * e, hash21(vec2(si, zi)));
+    float thresh = clamp(density + 0.08 - 0.24 * hi_band, 0.52, 0.94);
+    float streak_on = step(thresh, hash21(vec2(si, zi)));
     float center_a = (si + 0.5) / sectors * TAU - PI;
     vec2 dir = vec2(cos(center_a), sin(center_a));
     float perp = abs(dot(p, vec2(-dir.y, dir.x)));
-    float streak_w = 0.0022 + 0.0035 * r;
-    float z_env = smoothstep(0.05, 0.25, zf) * fade_out(0.65, 0.98, zf);
-    return active_streak * z_env * fade_out(0.0, streak_w, perp) * smoothstep(0.03, 0.14, r) * (0.4 + 0.8 * h2);
+    float streak_w = 0.0020 + (0.0018 + 0.0022 * u_travel_speed) * r;
+    float z_env = smoothstep(0.05, 0.25, zf) * fade_out(0.55 + 0.18 * u_travel_speed, 0.98, zf);
+    return streak_on * z_env * fade_out(0.0, streak_w, perp) * smoothstep(0.03, 0.14, r) * (0.4 + 0.8 * h2);
 }
 
 // Radial chromatic aberration + bloom + filmic vignette shared across gates.
-vec3 gate_radial_comp(vec2 uv, float k, float aberration, float bloom_gain) {
+vec3 gate_radial_comp(vec2 uv, float drive, float aberration, float bloom_gain) {
     vec2 d = uv - 0.5;
-    vec2 shift = d * (aberration * (0.45 + 0.95 * k));
+    vec2 shift = d * (aberration * (0.28 + 1.05 * drive));
     vec3 c = vec3(
         img(clamp(uv + shift, 0.0, 1.0)).r,
         img(uv).g,
@@ -61,54 +92,60 @@ vec3 gate_radial_comp(vec2 uv, float k, float aberration, float bloom_gain) {
 }
 "#;
 
-/// Classic electric-blue Stargate wormhole with liquid kawoosh ripples and 9 rotating chevrons.
+/// Classic electric-blue Stargate wormhole with band-split liquid kawoosh, chevrons, and treble streaks.
 pub(super) const STARGATE_WORMHOLE_BODY: &str = r#"
 vec3 scene() {
     vec2 p = scene_pos();
-    float t = u_time;
-    float e = energy();
-    float k = kick();
+    float tr = u_travel;
+    float spd = u_travel_speed;
+    vec4 b = u_band_energy;
+    vec4 bp = u_band_phase;
+    float bass_pulse = b.x * (0.55 + 0.45 * exp(-u_beat_phase * 5.0));
 
-    vec2 q = warp_from(p, 1.028 + 0.042 * k, 0.008 * sin(t * 0.25));
-    vec3 trail = prev_at(q, 0.86);
+    vec2 q = warp_from(
+        p,
+        gate_warp_zoom(0.005, 0.024, 0.028),
+        0.006 * (0.25 + 0.75 * spd) * sin(bp.y * 0.65)
+    );
+    vec3 trail = prev_at(q, 0.81);
 
-    vec3 tun = gate_tunnel(p, t * 0.22, 0.32 * sin(t * 0.35), 0.38);
+    vec3 tun = gate_tunnel(p, bp.y * 0.28, 0.28 * sin(bp.z * 0.42), 0.38);
     float r = tun.z;
-    float flow_z = tun.y - t * 2.15;
+    float flow_z = tun.y - tr * 1.85;
 
-    float rib1 = vnoise(vec2(tun.x * 18.0, flow_z * 2.4));
-    float rib2 = vnoise(vec2(tun.x * 36.0 + rib1 * 2.0, flow_z * 5.2 - t * 0.8));
+    float rib1 = gate_noise(vec2(tun.x * 18.0, flow_z * 2.2), 18.0);
+    float rib2 = gate_noise(vec2(tun.x * 36.0 + rib1 * 2.0, flow_z * 4.8 - bp.y * 0.9), 36.0);
     float spec = sample_spec(0.04 + 0.90 * abs(tun.x * 2.0 - 1.0));
     float walls = pow(clamp(rib1 * 0.62 + rib2 * 0.55, 0.0, 1.0), 1.65)
         * smoothstep(0.03, 0.24, r);
 
-    // Liquid kawoosh shockwaves pulsing outward from the horizon core.
-    float wave = 0.5 + 0.5 * sin(r * 28.0 - t * 7.2 + rib1 * 3.0);
-    float puddle = fade_out(0.04, 0.38, r) * (0.30 + 0.70 * pow(wave, 2.2)) * (0.45 + 0.95 * k + 0.45 * e);
+    // Bass drives deep sapphire liquid kawoosh shockwaves without flooding highs.
+    float wave = 0.5 + 0.5 * sin(r * 26.0 - bp.x * 4.8 + rib1 * 3.0);
+    float puddle = fade_out(0.04, 0.38, r) * (0.24 + 0.76 * pow(wave, 2.2)) * (0.16 + 0.82 * bass_pulse);
 
-    vec3 sapphire = vec3(0.05, 0.40, 0.98);
-    vec3 electric = vec3(0.16, 0.86, 1.00);
-    vec3 col = mix(sapphire, electric, clamp(rib2 * 0.8 + 0.4 * spec, 0.0, 1.0))
-        * walls * (0.48 + 1.25 * e + 0.85 * spec);
-    col += vec3(0.45, 0.92, 1.00) * puddle;
+    vec3 col = mix(vec3(0.04, 0.28, 0.96), vec3(0.08, 0.84, 0.98), clamp(rib2 * 0.75 + 0.45 * b.y, 0.0, 1.0))
+        * walls * (0.16 + 0.78 * b.y + 0.36 * b.x + 0.36 * spec);
+    col += vec3(0.18, 0.54, 1.00) * puddle;
 
-    // Nine rotating event-horizon chevrons locking on the beat.
-    float chev = gate_chevron_ring(p, 0.355 + 0.018 * k, 0.011, t * 0.18, 9.0, 0.56);
-    float outer_arc = gate_chevron_ring(p, 0.405 - 0.012 * k, 0.0045, -t * 0.14, 9.0, 0.38);
-    vec3 chev_col = mix(vec3(1.0, 0.48, 0.12), vec3(0.35, 0.92, 1.0), 0.35 + 0.65 * u_slow.y);
-    col += chev_col * chev * (0.75 + 1.35 * u_fast.x + 0.75 * k);
-    col += vec3(0.28, 0.76, 1.00) * outer_arc * (0.40 + 0.75 * u_fast.z);
+    // Low-mid rotates inner turquoise chevrons; high-mid counter-rotates gold-magenta arcs.
+    float chev = gate_chevron_ring(p, 0.345 + 0.020 * b.y, 0.010 + 0.004 * b.y, bp.y * 0.45, 9.0, 0.48 + 0.16 * b.y);
+    float outer_arc = gate_chevron_ring(p, 0.405 + 0.016 * b.z, 0.005 + 0.003 * b.z, -bp.z * 0.58, 9.0, 0.36 + 0.16 * b.z);
+    col += mix(vec3(0.08, 0.88, 1.00), vec3(0.32, 1.00, 0.78), b.y) * chev * (0.22 + 1.05 * b.y);
+    col += mix(vec3(1.00, 0.56, 0.12), vec3(1.00, 0.28, 0.66), b.z) * outer_arc * (0.18 + 1.10 * b.z);
 
-    float stars = gate_star_streaks(p, t, 3.8, e, 0.78);
-    col += vec3(0.84, 0.96, 1.00) * stars * (0.65 + 0.95 * u_fast.w);
+    // Treble ignites crisp white-cyan star-streaks and sparkling horizon ticks.
+    float stars = gate_star_streaks(p, tr, 3.4, b.w, 0.80);
+    float ticks = gate_chevron_ring(p, 0.285 + 0.010 * b.w, 0.0035, bp.w * 0.85, 24.0, 0.26);
+    col += vec3(0.88, 0.97, 1.00) * stars * (0.14 + 1.10 * b.w);
+    col += vec3(0.92, 0.98, 1.00) * ticks * (0.08 + 0.85 * b.w);
 
-    // Bright singular portal eye.
-    col += vec3(0.85, 0.97, 1.00) * fade_out(0.0, 0.075 + 0.025 * k, r) * (0.55 + 0.70 * e);
-    return mix(col, max(col, trail), keep(0.55));
+    // Controlled sapphire-white portal eye breathing softly with bass.
+    col += vec3(0.56, 0.86, 1.00) * fade_out(0.0, 0.072 + 0.018 * bass_pulse, r) * (0.26 + 0.48 * b.x);
+    return mix(col, max(col, trail), keep(0.45));
 }
 
 vec3 comp() {
-    return gate_radial_comp(v_uv, kick(), 0.0085, 0.68);
+    return gate_radial_comp(v_uv, gate_comp_drive(), 0.0085, 0.44);
 }
 "#;
 
@@ -116,49 +153,55 @@ vec3 comp() {
 pub(super) const ASTRAL_CONDUIT_BODY: &str = r#"
 vec3 scene() {
     vec2 p = scene_pos();
-    float t = u_time;
-    float e = energy();
-    float k = kick();
+    vec4 b = u_band_energy;
+    vec4 bp = u_band_phase;
+    vec3 trail = prev_at(
+        gate_warp_pos(p, 0.004, 0.020, 0.022, -0.007 * cos(bp.y * 0.55)),
+        0.82
+    );
 
-    vec2 q = warp_from(p, 1.022 + 0.034 * k, -0.009 * cos(t * 0.30));
-    vec3 trail = prev_at(q, 0.89);
-
-    vec3 tun = gate_tunnel(p, -t * 0.19, 0.52 * cos(t * 0.27), 0.44);
+    vec3 tun = gate_tunnel(p, -bp.y * 0.26, 0.44 * cos(bp.z * 0.36), 0.44);
     float r = tun.z;
-    float z = tun.y - t * 1.75;
+    float z = tun.y - u_travel * 1.65;
 
-    // Braided twin helical star-rivers running down the tunnel walls.
-    float braid_a = abs(sin((tun.x * TAU) + z * 1.85 + 0.6 * sin(z * 0.7)));
-    float braid_b = abs(cos((tun.x * TAU) - z * 1.55));
+    // Low-mid weaves the orchid-magenta river; high-mid weaves the solar gold river.
+    float braid_a = abs(sin((tun.x * TAU) + z * 1.85 + 0.65 * sin(z * 0.7 + bp.y * 0.9)));
+    float braid_b = abs(cos((tun.x * TAU) - z * 1.55 - 0.55 * sin(z * 0.6 - bp.z * 1.1)));
     float filament_a = pow(clamp(1.0 - braid_a, 0.0, 1.0), 4.0);
     float filament_b = pow(clamp(1.0 - braid_b, 0.0, 1.0), 5.0);
 
-    float nebula = vnoise(vec2(tun.x * 12.0 + sin(z * 0.4), z * 1.6));
+    float nebula = gate_noise(vec2(tun.x * 12.0 + sin(z * 0.4 + bp.x * 0.5), z * 1.6), 12.0);
     float spec = sample_spec(0.05 + 0.88 * fract(z * 0.25));
     float depth_mask = smoothstep(0.025, 0.22, r);
 
-    vec3 col = vec3(0.32, 0.14, 0.88) * nebula * depth_mask * (0.42 + 0.80 * e);
-    col += vec3(0.72, 0.34, 1.00) * filament_a * depth_mask * (0.75 + 1.25 * e + 0.60 * spec);
-    col += vec3(1.00, 0.76, 0.28) * filament_b * depth_mask * (0.55 + 1.15 * u_fast.z + 0.65 * k);
+    // Bass breathes deep violet nebula dust without overwhelming the twin rivers.
+    vec3 col = vec3(0.24, 0.12, 0.82) * nebula * depth_mask * (0.18 + 0.68 * b.x);
+    col += mix(vec3(0.68, 0.24, 1.00), vec3(1.00, 0.36, 0.88), b.y)
+        * filament_a * depth_mask * (0.22 + 0.92 * b.y + 0.30 * spec);
+    col += mix(vec3(1.00, 0.72, 0.24), vec3(1.00, 0.90, 0.46), b.z)
+        * filament_b * depth_mask * (0.18 + 0.95 * b.z);
 
-    // Receding harmonic gold-violet gate rings.
-    float ring_wave = abs(fract(z * 0.55) - 0.5);
-    float rings = fade_out(0.0, 0.055, ring_wave) * depth_mask * (0.45 + 0.90 * k + 0.55 * u_slow.z);
-    col += vec3(0.96, 0.80, 0.44) * rings;
+    // High-mid illuminates harmonic gate rings; treble spins crisp astral dust nodes.
+    float ring_wave = abs(fract(z * 0.55 + bp.z * 0.08) - 0.5);
+    float rings = fade_out(0.0, 0.052 + 0.015 * b.z, ring_wave) * depth_mask * (0.14 + 0.78 * b.z);
+    col += vec3(0.98, 0.82, 0.42) * rings;
 
-    float stars = gate_star_streaks(p, t, 3.1, e, 0.81);
-    col += vec3(1.00, 0.90, 0.76) * stars * (0.55 + 0.95 * u_fast.w);
-    col += vec3(0.88, 0.76, 1.00) * fade_out(0.0, 0.065, r) * (0.45 + 0.65 * u_slow.x);
+    float dust_ring = gate_chevron_ring(p, 0.31 + 0.018 * b.w, 0.005, bp.w * 0.72, 16.0, 0.28);
+    col += vec3(0.92, 0.98, 1.00) * dust_ring * (0.10 + 0.85 * b.w);
 
-    return mix(col, max(col, trail), keep(0.58));
+    float stars = gate_star_streaks(p, u_travel, 2.9, b.w, 0.81);
+    col += vec3(1.00, 0.92, 0.80) * stars * (0.14 + 1.05 * b.w);
+    col += vec3(0.76, 0.58, 1.00) * fade_out(0.0, 0.065 + 0.015 * b.x, r) * (0.24 + 0.48 * b.x);
+
+    return mix(col, max(col, trail), keep(0.46));
 }
 
 vec3 comp() {
-    return gate_radial_comp(v_uv, kick(), 0.0065, 0.72);
+    return gate_radial_comp(v_uv, gate_comp_drive(), 0.0065, 0.46);
 }
 "#;
 
-/// Receding polygonal hyperspace corridor with spectral cosine walls and crystal speed-lines.
+/// Receding hexagonal hyperspace corridor whose frames split across the 4 frequency bands.
 pub(super) const CHROMATIC_SLIPSTREAM_BODY: &str = r#"
 float hex_tunnel_dist(vec2 p, float rot_a) {
     vec2 rp = rot(rot_a) * p;
@@ -169,175 +212,180 @@ float hex_tunnel_dist(vec2 p, float rot_a) {
 
 vec3 scene() {
     vec2 p = scene_pos();
-    float t = u_time;
-    float e = energy();
-    float k = kick();
+    float tr = u_travel;
+    float spd = u_travel_speed;
+    vec4 b = u_band_energy;
+    vec4 bp = u_band_phase;
 
-    vec2 q = warp_from(p, 1.032 + 0.045 * k, 0.006 * u_slow.y);
+    vec2 q = warp_from(
+        p,
+        gate_warp_zoom(0.005, 0.026, 0.026),
+        0.005 * (0.25 + 0.75 * spd) * sin(bp.y * 0.45)
+    );
     vec3 trail = prev_at(q, 0.84);
 
     vec3 col = vec3(0.0);
     for (int i = 0; i < 6; i++) {
         float fi = float(i);
-        float z = fract(fi / 6.0 - t * 0.42);
-        float rad = mix(0.025, 0.64, z * z);
-        float d = abs(hex_tunnel_dist(p, t * 0.22 + fi * 0.16 + u_bar_phase * 0.35) - rad);
-        float edge = fade_out(0.0, 0.0045 + 0.008 * z, d) * smoothstep(0.04, 0.22, z);
-        float spec = sample_spec(0.05 + fi * 0.15);
-        vec3 hue = cosine_palette(
-            fi * 0.14 + z * 0.55 + t * 0.06,
-            vec3(0.50), vec3(0.50), vec3(1.0), vec3(0.00, 0.33, 0.67)
-        );
-        col += hue * edge * (0.45 + 1.15 * e + 0.85 * spec + 0.55 * k);
+        float z = fract(fi / 6.0 - tr * 0.38);
+        float band_v = (i < 2) ? b.x : ((i < 4) ? b.y : ((i == 4) ? b.z : b.w));
+        float phase_v = (i < 2) ? bp.x * 0.36 : ((i < 4) ? -bp.y * 0.52 : ((i == 4) ? bp.z * 0.68 : -bp.w * 0.84));
+        float rad = mix(0.025, 0.64, z * z) + 0.016 * band_v * z;
+        float d = abs(hex_tunnel_dist(p, phase_v + fi * 0.22) - rad);
+        float edge = fade_out(0.0, 0.0040 + (0.007 + 0.004 * band_v) * z, d) * smoothstep(0.04, 0.22, z);
+        float spec = sample_spec(0.06 + fi * 0.15);
+        vec3 hue = (i < 2)
+            ? mix(vec3(0.62, 0.16, 0.96), vec3(1.00, 0.26, 0.44), 0.5 + 0.5 * sin(bp.x * 0.4 + fi))
+            : ((i < 4)
+                ? mix(vec3(0.08, 0.88, 0.66), vec3(0.16, 0.76, 1.00), 0.5 + 0.5 * sin(bp.y * 0.5 + fi))
+                : ((i == 4)
+                    ? vec3(1.00, 0.76, 0.20)
+                    : vec3(0.88, 0.96, 1.00)));
+        col += hue * edge * (0.22 + 0.95 * band_v + 0.32 * spec);
     }
 
-    vec3 tun = gate_tunnel(p, t * 0.15, 0.18 * sin(t * 0.22), 0.34);
-    float walls = vnoise(vec2(tun.x * 24.0, tun.y * 3.0 - t * 3.2));
-    vec3 wall_hue = cosine_palette(
-        tun.x + tun.y * 0.15 - t * 0.08,
-        vec3(0.50), vec3(0.50), vec3(1.0), vec3(0.10, 0.42, 0.78)
-    );
-    col += wall_hue * pow(walls, 2.2) * smoothstep(0.04, 0.28, tun.z) * (0.28 + 0.65 * e);
+    vec3 tun = gate_tunnel(p, bp.y * 0.20, 0.18 * sin(bp.z * 0.35), 0.34);
+    float walls = gate_noise(vec2(tun.x * 24.0, tun.y * 3.0 - tr * 2.8), 24.0);
+    vec3 wall_hue = mix(vec3(0.10, 0.52, 0.96), vec3(0.92, 0.42, 0.88), clamp(b.z * 0.85, 0.0, 1.0));
+    col += wall_hue * pow(walls, 2.2) * smoothstep(0.04, 0.28, tun.z) * (0.14 + 0.42 * (b.y + b.z));
 
-    float stars = gate_star_streaks(p, t, 4.4, e, 0.79);
-    col += vec3(0.95, 0.98, 1.00) * stars * (0.60 + 0.95 * u_fast.w);
-    return mix(col, max(col, trail), keep(0.50));
+    float stars = gate_star_streaks(p, tr, 3.8, b.w, 0.79);
+    col += vec3(0.95, 0.98, 1.00) * stars * (0.14 + 1.05 * b.w);
+    return mix(col, max(col, trail), keep(0.46));
 }
 
 vec3 comp() {
-    return gate_radial_comp(v_uv, kick(), 0.0095, 0.62);
+    return gate_radial_comp(v_uv, gate_comp_drive(), 0.0095, 0.46);
 }
 "#;
 
-/// Layered counter-rotating glyph-aperture irises framing an energized cyan-magenta plasma core.
+/// Layered counter-rotating glyph-aperture irises split cleanly across bass, mids, and treble.
 pub(super) const QUANTUM_APERTURE_BODY: &str = r#"
 vec3 scene() {
     vec2 p = scene_pos();
-    float t = u_time;
-    float e = energy();
-    float k = kick();
+    vec4 b = u_band_energy;
+    vec4 bp = u_band_phase;
+    vec3 trail = prev_at(
+        gate_warp_pos(p, 0.004, 0.022, 0.024, -0.005 * sin(bp.z * 0.5)),
+        0.87
+    );
 
-    vec2 q = warp_from(p, 1.024 + 0.036 * k, -0.005 * sin(t * 0.4));
-    vec3 trail = prev_at(q, 0.87);
-
-    vec3 tun = gate_tunnel(p, t * 0.28, -0.44 * sin(t * 0.31), 0.36);
+    vec3 tun = gate_tunnel(p, bp.x * 0.28, -0.38 * sin(bp.y * 0.38), 0.36);
     float r = tun.z;
-    float plasma = vnoise(vec2(tun.x * 16.0, tun.y * 2.8 - t * 2.5));
-    float spec = sample_spec(0.08 + 0.84 * fract(tun.x * 2.0));
+    float plasma = gate_noise(vec2(tun.x * 16.0, tun.y * 2.8 - u_travel * 2.3), 16.0);
+    float spec_angle = 1.0 - abs(fract(tun.x * 2.0) * 2.0 - 1.0);
+    float spec = sample_spec(0.08 + 0.84 * spec_angle);
 
-    vec3 core_col = mix(vec3(0.08, 0.86, 0.96), vec3(0.96, 0.22, 0.68), smoothstep(0.18, 0.75, plasma));
-    vec3 col = core_col * pow(plasma, 1.55) * smoothstep(0.02, 0.22, r) * (0.48 + 1.10 * e + 0.65 * spec);
+    // Bass powers only the deep cobalt-indigo plasma backdrop and central eye.
+    vec3 core_col = mix(vec3(0.06, 0.42, 0.96), vec3(0.38, 0.16, 0.92), smoothstep(0.18, 0.75, plasma));
+    vec3 col = core_col * pow(plasma, 1.65) * smoothstep(0.02, 0.22, r) * (0.30 + 0.82 * b.x + 0.35 * spec);
 
-    // Three counter-rotating quantum iris aperture rings + electric arc jumps.
-    float iris1 = gate_chevron_ring(p, 0.21 + 0.022 * k, 0.009, t * 0.42, 12.0, 0.62);
-    float iris2 = gate_chevron_ring(p, 0.31 - 0.015 * k, 0.008, -t * 0.31, 6.0, 0.50);
-    float iris3 = gate_chevron_ring(p, 0.41 + 0.012 * u_slow.z, 0.006, t * 0.19, 18.0, 0.44);
+    // Three counter-rotating iris rings: Low-Mid cyan, High-Mid magenta, Treble gold.
+    float iris1 = gate_chevron_ring(p, 0.21 + 0.022 * b.y, 0.0085 + 0.003 * b.y, bp.y * 0.72, 12.0, 0.54 + 0.14 * b.y);
+    float iris2 = gate_chevron_ring(p, 0.31 - 0.018 * b.z, 0.0080 + 0.003 * b.z, -bp.z * 0.66, 6.0, 0.44 + 0.16 * b.z);
+    float iris3 = gate_chevron_ring(p, 0.41 + 0.016 * b.w, 0.0055 + 0.0025 * b.w, bp.w * 0.54, 18.0, 0.38 + 0.16 * b.w);
 
-    col += vec3(0.24, 0.96, 1.00) * iris1 * (0.70 + 1.25 * u_fast.y + 0.60 * k);
-    col += vec3(1.00, 0.45, 0.88) * iris2 * (0.65 + 1.15 * u_fast.z + 0.55 * k);
-    col += vec3(1.00, 0.82, 0.34) * iris3 * (0.45 + 0.95 * u_fast.w);
+    col += vec3(0.16, 0.96, 1.00) * iris1 * (0.40 + 1.25 * b.y);
+    col += vec3(1.00, 0.32, 0.82) * iris2 * (0.38 + 1.25 * b.z);
+    col += vec3(1.00, 0.82, 0.26) * iris3 * (0.28 + 1.15 * b.w);
 
-    // High-energy lightning arcs leaping across aperture sectors.
-    float arc_a = vnoise(vec2(polar_angle(p) * 14.0, t * 5.5)) - 0.5;
-    float arc_ring = fade_out(0.0, 0.0055, abs(r - (0.26 + arc_a * 0.075)));
-    col += vec3(0.86, 0.98, 1.00) * arc_ring * (0.25 + 1.45 * u_punch.w + 0.75 * k);
+    // Treble & upper-mid transients spark crisp white-cyan lightning across aperture sectors.
+    float arc_turn = polar_angle(p) / TAU + 0.5;
+    float arc_a = gate_noise(vec2(arc_turn * 88.0, bp.w * 3.8), 88.0) - 0.5;
+    float arc_ring = fade_out(0.0, 0.0052, abs(r - (0.26 + arc_a * (0.04 + 0.05 * b.w))));
+    col += vec3(0.84, 0.98, 1.00) * arc_ring * (0.14 + 1.15 * b.w + 0.45 * u_punch.w + 0.35 * b.z);
 
-    float stars = gate_star_streaks(p, t, 3.6, e, 0.80);
-    col += vec3(0.90, 0.96, 1.00) * stars * (0.50 + 0.85 * u_fast.w);
-    col += vec3(0.82, 0.98, 1.00) * fade_out(0.0, 0.055 + 0.02 * k, r) * (0.55 + 0.65 * e);
+    float stars = gate_star_streaks(p, u_travel, 3.3, b.w, 0.80);
+    col += vec3(0.90, 0.96, 1.00) * stars * (0.16 + 1.05 * b.w);
+    col += vec3(0.45, 0.88, 1.00) * fade_out(0.0, 0.055 + 0.018 * b.x, r) * (0.35 + 0.55 * b.x);
     return mix(col, max(col, trail), keep(0.56));
 }
 
 vec3 comp() {
-    return gate_radial_comp(v_uv, kick(), 0.008, 0.70);
+    return gate_radial_comp(v_uv, gate_comp_drive(), 0.008, 0.50);
 }
 "#;
 
-/// Organic multi-layered circular cosmic wormhole with curved singularity,
-/// domain-warped spiral plasma currents, rippled torus halos, and orbiting astrolabe rings.
+/// Organic circular cosmic wormhole with band-mapped plasma veins, torus halos, astrolabe rings, and orbiting nodes.
 pub(super) const CELESTIAL_VORTEX_BODY: &str = r#"
 vec3 scene() {
     vec2 p = scene_pos();
-    float t = u_time;
-    float e = energy();
-    float k = kick();
+    float tr = u_travel;
+    float spd = u_travel_speed;
+    vec4 b = u_band_energy;
+    vec4 bp = u_band_phase;
 
-    // Gently banking orbital singularity so the wormhole curves organically.
-    vec2 sway = vec2(sin(t * 0.21), cos(t * 0.17)) * 0.032;
+    // Gentle orbital singularity banking with low-mid motion.
+    vec2 sway = vec2(sin(bp.x * 0.45), cos(bp.y * 0.40)) * (0.018 + 0.018 * spd);
     vec2 pc = p - sway;
     float r = length(pc);
     float a = polar_angle(pc);
 
-    vec2 q = warp_from(p, 1.026 + 0.038 * k, 0.011 * sin(t * 0.29));
-    vec3 trail = prev_at(q, 0.87);
+    vec2 q = warp_from(
+        p,
+        gate_warp_zoom(0.004, 0.023, 0.024),
+        0.009 * (0.25 + 0.75 * spd) * sin(bp.y * 0.42)
+    );
+    vec3 trail = prev_at(q, 0.78);
+    float vel = 0.30 + 0.70 * spd;
 
-    // Dual counter-twisting domain-warped spiral plasma currents.
-    vec3 tun = gate_tunnel(pc, t * 0.24, 0.46 * sin(t * 0.31) + 0.16, 0.40);
-    float flow_z = tun.y - t * 2.05;
-    float warp1 = vnoise(vec2(tun.x * 14.0 + sin(flow_z * 0.45), flow_z * 1.9));
-    float warp2 = vnoise(vec2(tun.x * 28.0 - warp1 * 2.4, flow_z * 3.8 - t * 0.65));
-    float warp3 = vnoise(vec2(tun.x * 48.0 + warp2 * 2.0, flow_z * 6.4 + t * 0.4));
+    vec3 tun = gate_tunnel(pc, bp.y * 0.30, 0.42 * sin(bp.z * 0.38) + 0.16, 0.40);
+    float flow_z = tun.y - tr * 1.65;
+    float warp1 = gate_noise(vec2(tun.x * 14.0 + sin(flow_z * 0.45), flow_z * 1.9), 14.0);
+    float warp2 = gate_noise(vec2(tun.x * 28.0 - warp1 * 2.4, flow_z * 3.8 - bp.y * 0.45), 28.0);
+    float warp3 = gate_noise(vec2(tun.x * 48.0 + warp2 * 2.0, flow_z * 6.4 + bp.z * 0.35), 48.0);
     float plasma = clamp(warp1 * 0.48 + warp2 * 0.36 + warp3 * 0.26, 0.0, 1.0);
-    float filament = pow(1.0 - abs(plasma * 2.0 - 1.0), 5.0);
-    float spec = sample_spec(0.05 + 0.88 * abs(tun.x * 2.0 - 1.0));
+    float filament = pow(1.0 - abs(plasma * 2.0 - 1.0), 10.0);
     float depth_mask = smoothstep(0.03, 0.24, r);
 
-    vec3 deep_col = mix(
-        vec3(0.07, 0.28, 0.86),
-        vec3(0.58, 0.16, 0.92),
-        smoothstep(0.18, 0.82, warp1)
-    );
-    vec3 vein_col = mix(
-        vec3(0.14, 0.94, 0.88),
-        vec3(1.00, 0.72, 0.32),
-        smoothstep(0.18, 0.82, plasma)
-    );
-    vec3 col = deep_col * pow(plasma, 1.6) * depth_mask * (0.45 + 1.05 * e + 0.65 * spec);
-    col += vein_col * filament * depth_mask * (0.65 + 1.20 * e + 0.70 * spec);
+    vec3 deep_col = mix(vec3(0.06, 0.24, 0.88), vec3(0.46, 0.14, 0.92), smoothstep(0.18, 0.82, warp1));
+    vec3 vein_col = mix(vec3(0.08, 0.86, 0.98), vec3(0.64, 0.28, 1.00), clamp(b.z * 0.85, 0.0, 1.0));
+    vec3 col = deep_col * pow(plasma, 2.2) * depth_mask * (0.10 + 0.62 * b.x);
+    col += vein_col * filament * depth_mask * (0.10 + 0.64 * b.y + 0.28 * b.z) * vel;
 
-    // Seven receding organically rippled circular torus halos.
+    // Seven receding torus halos: inner set responds to low-mid, outer set to high-mid.
     for (int i = 0; i < 7; i++) {
         float fi = float(i);
-        float z = fract(fi / 7.0 - t * 0.34);
+        float z = fract(fi / 7.0 - tr * 0.32);
+        float band_h = (i < 3) ? b.y : b.z;
+        float ph_h = (i < 3) ? bp.y * 1.15 : -bp.z * 1.35;
         float base_r = mix(0.032, 0.62, z * z);
-        float ripple = sin(a * 5.0 + z * 5.0 - t * 2.4 + fi * 1.1) * 0.014 * z
-            + cos(a * 3.0 - z * 3.5 + t * 1.7) * 0.010 * z;
+        float ripple = sin(a * 5.0 + z * 5.0 - ph_h + fi * 1.1) * (0.008 + 0.010 * band_h) * z
+            + cos(a * 3.0 - z * 3.5 + ph_h * 0.7) * 0.008 * z;
         float ring_d = abs(r - (base_r + ripple));
-        float halo = fade_out(0.0, 0.0055 + 0.010 * z, ring_d) * smoothstep(0.04, 0.20, z);
-        float band = sample_spec(0.04 + fi * 0.12);
-        vec3 hue = cosine_palette(
-            fi * 0.13 + z * 0.45 + t * 0.05,
-            vec3(0.52), vec3(0.48), vec3(1.0), vec3(0.05, 0.36, 0.70)
-        );
-        col += hue * halo * (0.38 + 0.95 * e + 0.75 * band + 0.45 * k);
+        float halo = fade_out(0.0, 0.005 + (0.006 + 0.006 * band_h) * z, ring_d) * smoothstep(0.04, 0.20, z);
+        vec3 hue = (i < 3)
+            ? mix(vec3(0.12, 0.88, 0.96), vec3(0.28, 1.00, 0.70), z)
+            : mix(vec3(1.00, 0.42, 0.78), vec3(1.00, 0.78, 0.30), z);
+        col += hue * halo * (0.08 + 0.58 * band_h) * vel;
     }
 
-    // Counter-rotating circular astrolabe rings and orbiting plasma nodes.
-    float astro_in = gate_chevron_ring(pc, 0.235 + 0.018 * k, 0.0085, t * 0.34, 12.0, 0.54);
-    float astro_out = gate_chevron_ring(pc, 0.365 - 0.014 * k, 0.0065, -t * 0.23, 18.0, 0.42);
-    col += vec3(0.26, 0.96, 1.00) * astro_in * (0.62 + 1.15 * u_fast.y + 0.55 * k);
-    col += vec3(1.00, 0.62, 0.88) * astro_out * (0.48 + 0.95 * u_fast.z);
+    // Counter-rotating circular astrolabe rings: turquoise low-mid & magenta high-mid.
+    float astro_in = gate_chevron_ring(pc, 0.235 + 0.020 * b.y, 0.0085, bp.y * 0.62, 12.0, 0.50 + 0.14 * b.y);
+    float astro_out = gate_chevron_ring(pc, 0.365 - 0.016 * b.z, 0.0065, -bp.z * 0.54, 18.0, 0.40 + 0.16 * b.z);
+    col += vec3(0.20, 0.96, 1.00) * astro_in * (0.16 + 0.92 * b.y);
+    col += vec3(1.00, 0.46, 0.84) * astro_out * (0.14 + 0.95 * b.z);
 
+    // Six golden-white nodes orbiting on treble phase & intensity.
     for (int j = 0; j < 6; j++) {
         float fj = float(j);
-        float oa = fj * (TAU / 6.0) + t * 0.48 + u_bar_phase * 0.65;
-        float orad = 0.295 + 0.028 * sin(t * 0.9 + fj * 1.7) + 0.018 * k;
+        float oa = fj * (TAU / 6.0) + bp.w * 0.85;
+        float orad = 0.295 + 0.024 * sin(bp.w * 1.1 + fj * 1.7) + 0.016 * b.w;
         vec2 node = vec2(cos(oa), sin(oa)) * orad;
-        float glow = fade_out(0.0, 0.018 + 0.008 * u_fast.w, length(pc - node));
-        col += vec3(1.00, 0.88, 0.58) * glow * (0.55 + 1.05 * u_fast.w);
+        float glow = fade_out(0.0, 0.015 + 0.009 * b.w, length(pc - node));
+        col += vec3(1.00, 0.90, 0.52) * glow * (0.20 + 0.95 * b.w);
     }
 
-    float stars = gate_star_streaks(pc, t, 3.7, e, 0.79);
-    col += vec3(0.90, 0.96, 1.00) * stars * (0.55 + 0.95 * u_fast.w);
+    float stars = gate_star_streaks(pc, tr, 3.4, b.w, 0.79);
+    col += vec3(0.90, 0.96, 1.00) * stars * (0.14 + 1.00 * b.w);
 
-    // Luminous circular corona singularity eye.
-    float corona = fade_out(0.0, 0.085 + 0.025 * k, r);
-    col += mix(vec3(0.42, 0.94, 1.00), vec3(1.00, 0.96, 0.92), fade_out(0.0, 0.038, r))
-        * corona * (0.55 + 0.70 * e);
-    return mix(col, max(col, trail), keep(0.56));
+    float corona = fade_out(0.0, 0.082 + 0.020 * b.x, r);
+    col += mix(vec3(0.32, 0.78, 1.00), vec3(0.96, 0.98, 1.00), fade_out(0.0, 0.036, r))
+        * corona * (0.22 + 0.48 * b.x);
+    return mix(col, max(col, trail), keep(0.42));
 }
 
 vec3 comp() {
-    return gate_radial_comp(v_uv, kick(), 0.0085, 0.72);
+    return gate_radial_comp(v_uv, gate_comp_drive(), 0.0085, 0.40);
 }
 "#;

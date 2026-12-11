@@ -35,10 +35,10 @@ and gives the reason.
 ## Visualizer
 
 - `visualizer [action=open|close] [mode=analyzer|sample|party]
-  [fullscreen=true|false] [preset=0..30]`: opens, closes, or configures the
-  separate **Visualizer** window and selects preset `0` through `30`.
+  [fullscreen=true|false] [preset=0..33]`: opens, closes, or configures the
+  separate **Visualizer** window and selects preset `0` through `33`.
 - `export_video path=FILE.mp4 [audio=FILE.wav] [width=2560] [height=1440]
-  [fps=N] [preset=0..30] [exclude=[...]]` renders a Party Visualizer MP4.
+  [fps=N] [preset=0..33] [exclude=[...]]` renders a Party Visualizer MP4.
   Give full paths.
   The export uses the current project mix unless you supply a WAV. It uses
   the Visualizer picture settings and frame rate unless you override the rate

@@ -130,8 +130,9 @@ not move.
 - **FPS counter** shows the frames drawn each second in a corner of the
   Visualizer, in every mode. **FPS counter position** selects the corner. The
   counter is off by default, and its position is **Top right**.
-- **Auto-advance**, its bars, and **Reset on Play** are the same settings as
-  in the toolbar of the Visualizer window.
+- **Auto-advance**, **Advance timing**, **Voyage** (`All realms`, `Wild Earth`,
+  `Ancient Realms`, `Arctic`, or `Neon Future`), and **Reset on Play** are the
+  same settings as in the toolbar of the Visualizer window.
 
 ## Sample libraries window
 

@@ -218,14 +218,15 @@ somewhere other than `assets/visualizer/` (for a comparison run), and
 All work happens at `1920x1080`, in backdrop UV with `y` up.
 
 1. **Depth estimate.** Run the model on the color backdrop scaled to
-   `1920x1080`, resize the prediction bicubically, and normalize it between its
-   1st and 99.5th percentiles.
+   `1920x1080` and resize the prediction bicubically. Normalize it between
+   the 1st and 99.5th percentiles of the pixels outside a normalized gate
+   radius of `1.35`.
 2. **`R`, occlusion depth.** Smooth the normalized depth with a self-guided
    filter (radius 5, epsilon `0.0025`) so silhouettes stay sharp and photo
    texture never leaks in. Unless the stem is in `NO_SKY_PIN`, pull pixels
    that mask `R` marks as sky and the model sees as far down to depth 0. Then
    remap with a gamma curve that puts the median depth of the gate rim ring
-   (normalized gate radius `0.85` to `1.55`) at `0.5`, and blend the gate and
+   (normalized gate radius `1.35` to `2.15`) at `0.5`, and blend the gate and
    its surround (radius below `1.10` to `1.90`) to exactly `0.5`. The gate
    then sits on the middle particle tier.
 3. **`G`/`B`, tangent normal X/Y.** Take Sobel slopes of the depth blurred

@@ -51,6 +51,10 @@ pub(super) const SCENE_HEADER: &str = r#"#version 330 core
 in vec2 v_uv;
 out vec4 frag_color;
 uniform float u_time;
+uniform float u_travel;
+uniform float u_travel_speed;
+uniform vec4 u_band_energy;
+uniform vec4 u_band_phase;
 uniform vec2 u_resolution;
 uniform vec2 u_backdrop_size;
 uniform float u_beat_phase;
@@ -227,15 +231,19 @@ vec2 hash22(vec2 p) {
     return vec2(hash21(p), hash21(p + vec2(57.0, 113.0)));
 }
 
+float noise_cell(vec2 x, vec2 y, vec2 f) {
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(vec2(x.x, y.x));
+    float b = hash21(vec2(x.y, y.x));
+    float c = hash21(vec2(x.x, y.y));
+    float d = hash21(vec2(x.y, y.y));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
 float vnoise(vec2 p) {
     vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    vec2 corners = vec2(0.0, 1.0);
+    return noise_cell(i.x + corners, i.y + corners, fract(p));
 }
 
 float sd_segment(vec2 p, vec2 a, vec2 b) {
@@ -468,6 +476,39 @@ float window_hearth_glow(vec2 buv, float mask_w, vec2 grid, float t, float e, fl
     return mask_w * wave * beat_wink * (0.42 + 0.58 * e + 0.36 * u_slow.z + 0.28 * u_slow.w);
 }
 
+// 3x3 neighbor-checked near-plane bokeh layer with uncorrelated position/size hashes
+// so large defocused discs never clip along grid cell boundaries.
+float depth_near_bokeh_grid(
+    vec2 gp,
+    float t,
+    float thresh,
+    float rad_base,
+    float rad_span,
+    float dof,
+    vec2 salt
+) {
+    vec2 base_id = floor(gp);
+    vec2 base_f = fract(gp) - 0.5;
+    float acc = 0.0;
+    for (int oy = -1; oy <= 1; oy++) {
+        for (int ox = -1; ox <= 1; ox++) {
+            vec2 off = vec2(float(ox), float(oy));
+            vec2 cid = base_id + off;
+            vec2 prnd = hash22(cid + salt);
+            vec2 arnd = hash22(cid + salt * 2.31 + vec2(37.2, 91.7));
+            if (arnd.x >= thresh) {
+                vec2 cpos = (prnd - 0.5) * 0.58
+                    + 0.07 * vec2(sin(t * 0.95 + prnd.y * TAU), cos(t * 0.80 + prnd.x * TAU));
+                float rad = (rad_base + rad_span * arnd.y) * dof;
+                float d = length(base_f - (off + cpos)) / max(rad, 0.01);
+                acc += exp(-d * d * 1.15)
+                    * (0.72 + 0.28 * smoothstep(0.35, 0.92, d) * fade_out(0.92, 1.45, d));
+            }
+        }
+    }
+    return acc;
+}
+
 // 3-tier Z-depth rising embers/sparks returning vec3(far_occluded, mid_portal, near_bokeh).
 vec3 depth_rising_embers(
     vec2 p,
@@ -484,29 +525,35 @@ vec3 depth_rising_embers(
     vec2 p_far = depth_plane_pos(p, -0.56);
     float sw_f = sin(t * 0.42 + p_far.y * 3.2) * (0.28 + 0.25 * u_slow.z);
     vec2 gpf = p_far * 40.0 - vec2(sw_f, t * (speed * 0.62));
-    vec2 rnd_f = hash22(floor(gpf) + salt);
-    vec2 pf = (rnd_f - 0.5) * 0.66 + 0.08 * vec2(cos(t * 1.4 + rnd_f.y * TAU), sin(t * 1.1 + rnd_f.x * TAU));
-    float far_acc = fade_out(0.0, 0.042, length(fract(gpf) - 0.5 - pf))
-        * step(0.84 - 0.10 * e, rnd_f.x) * env * 0.45 * gates.x;
+    vec2 id_f = floor(gpf);
+    vec2 prnd_f = hash22(id_f + salt);
+    float occ_f = step(0.84 - 0.10 * e, hash21(id_f + salt * 1.9 + vec2(13.7, 29.1)));
+    vec2 pf = (prnd_f - 0.5) * 0.56 + 0.07 * vec2(cos(t * 1.4 + prnd_f.y * TAU), sin(t * 1.1 + prnd_f.x * TAU));
+    float far_acc = fade_out(0.0, 0.042, length(fract(gpf) - 0.5 - pf)) * occ_f * env * 0.45 * gates.x;
 
     vec2 p_mid = depth_plane_pos(p, 0.06);
     float sw_m = sin(t * 0.52 + p_mid.y * 3.8 + 1.9) * (0.36 + 0.30 * u_slow.z);
     vec2 gpm = p_mid * 22.0 - vec2(sw_m, t * speed);
-    vec2 rnd_m = hash22(floor(gpm) + salt * 1.7);
-    vec2 pm = (rnd_m - 0.5) * 0.66 + 0.10 * vec2(cos(t * 1.7 + rnd_m.y * TAU), sin(t * 1.4 + rnd_m.x * TAU));
+    vec2 id_m = floor(gpm);
+    vec2 prnd_m = hash22(id_m + salt * 1.7);
+    float occ_m = step(0.85 - 0.10 * e, hash21(id_m + salt * 2.3 + vec2(41.3, 17.9)));
+    vec2 pm = (prnd_m - 0.5) * 0.48 + 0.06 * vec2(cos(t * 1.7 + prnd_m.y * TAU), sin(t * 1.4 + prnd_m.x * TAU));
     float dm = length(fract(gpm) - 0.5 - pm);
-    float mid_acc = (fade_out(0.0, 0.052, dm) + exp(-dm * 26.0) * 0.28)
-        * step(0.85 - 0.10 * e, rnd_m.x) * env * 0.85 * gates.y;
+    float mid_acc = (fade_out(0.0, 0.052, dm) + exp(-dm * 26.0) * 0.28 * fade_out(0.14, 0.195, dm))
+        * occ_m * env * 0.85 * gates.y;
 
     vec2 p_near = depth_plane_pos(p, 1.38);
     float sw_n = sin(t * 0.46 + p_near.y * 2.6 + 3.7) * 0.42;
     vec2 gpn = p_near * 8.0 - vec2(sw_n, t * (speed * 1.35));
-    vec2 rnd_n = hash22(floor(gpn) + salt * 2.9);
-    vec2 pn = (rnd_n - 0.5) * 0.52 + 0.08 * vec2(cos(t * 1.1 + rnd_n.y * TAU), sin(t * 0.9 + rnd_n.x * TAU));
-    float nrad = (0.095 + 0.060 * rnd_n.y) * (1.0 + 0.18 * bass_b);
-    float dn = length(fract(gpn) - 0.5 - pn) / max(nrad, 0.01);
-    float near_acc = exp(-dn * dn * 1.15) * (0.70 + 0.30 * smoothstep(0.38, 0.92, dn) * fade_out(0.92, 1.45, dn))
-        * step(0.905 - 0.04 * e, rnd_n.x) * env * 0.50 * gates.z;
+    float near_acc = depth_near_bokeh_grid(
+        gpn,
+        t,
+        0.905 - 0.04 * e,
+        0.095,
+        0.060,
+        1.0 + 0.18 * bass_b,
+        salt * 2.9
+    ) * env * 0.50 * gates.z;
 
     return vec3(clamp(far_acc, 0.0, 0.9), clamp(mid_acc, 0.0, 1.2), clamp(near_acc, 0.0, 0.85));
 }
@@ -534,11 +581,12 @@ vec3 depth_snow_layers(
         vec2 gp = p_far * scale + vec2(-sway - t * 0.08, t * (speed * (0.72 + 0.18 * fi)));
         vec2 id = floor(gp);
         vec2 f = fract(gp) - 0.5;
-        vec2 rnd = hash22(id + (fi + 1.0) * salt);
-        vec2 pos = (rnd - 0.5) * 0.72
-            + 0.06 * vec2(sin(t * 1.1 + rnd.y * TAU), cos(t * 0.9 + rnd.x * TAU));
-        float occupied = step(0.76 - 0.10 * e, rnd.x);
-        float rad = mix(0.028, 0.036, fi) * (0.75 + 0.45 * rnd.y);
+        vec2 prnd = hash22(id + (fi + 1.0) * salt);
+        vec2 arnd = hash22(id + (fi + 1.0) * salt * 2.13 + vec2(19.4, 53.1));
+        vec2 pos = (prnd - 0.5) * 0.54
+            + 0.06 * vec2(sin(t * 1.1 + prnd.y * TAU), cos(t * 0.9 + prnd.x * TAU));
+        float occupied = step(0.76 - 0.10 * e, arnd.x);
+        float rad = mix(0.028, 0.036, fi) * (0.75 + 0.45 * arnd.y);
         float d = length(f - pos) / max(rad, 0.005);
         far_acc += exp(-d * d * 2.6) * occupied * (0.30 + 0.22 * e);
     }
@@ -553,32 +601,29 @@ vec3 depth_snow_layers(
         vec2 gp = p_mid * scale + vec2(-sway - t * 0.16, t * (speed * (1.28 + 0.24 * fi)));
         vec2 id = floor(gp);
         vec2 f = fract(gp) - 0.5;
-        vec2 rnd = hash22(id + (fi + 4.0) * salt);
-        vec2 pos = (rnd - 0.5) * 0.70
-            + 0.08 * vec2(sin(t * 1.35 + rnd.y * TAU), cos(t * 1.15 + rnd.x * TAU));
-        float occupied = step(0.78 - 0.12 * e, rnd.x);
-        float rad = mix(0.040, 0.052, fi) * (0.72 + 0.48 * rnd.y);
+        vec2 prnd = hash22(id + (fi + 4.0) * salt);
+        vec2 arnd = hash22(id + (fi + 4.0) * salt * 2.17 + vec2(27.8, 61.3));
+        vec2 pos = (prnd - 0.5) * 0.48
+            + 0.06 * vec2(sin(t * 1.35 + prnd.y * TAU), cos(t * 1.15 + prnd.x * TAU));
+        float occupied = step(0.78 - 0.12 * e, arnd.x);
+        float rad = mix(0.040, 0.052, fi) * (0.72 + 0.48 * arnd.y);
         float d = length(f - pos) / max(rad, 0.005);
         mid_acc += exp(-d * d * 2.0) * occupied * (0.58 + 0.38 * e);
     }
 
-    // Tier 2 (Near Bokeh): sparse, larger, faster, softly defocused discs close to camera.
-    float near_acc = 0.0;
+    // Tier 2 (Near Bokeh): 3x3 neighbor-checked large defocused discs close to camera.
     vec2 p_near = depth_plane_pos(p, 1.38);
     float n_sway = sin(t * 0.62 + p_near.y * 1.8) * (sway_s * 1.45);
     vec2 ngp = p_near * 8.5 + vec2(-n_sway - t * 0.28, t * (speed * 1.95));
-    vec2 nid = floor(ngp);
-    vec2 nf = fract(ngp) - 0.5;
-    vec2 nrnd = hash22(nid + 9.3 * salt);
-    vec2 npos = (nrnd - 0.5) * 0.52
-        + 0.07 * vec2(sin(t * 0.95 + nrnd.y * TAU), cos(t * 0.80 + nrnd.x * TAU));
-    float n_occ = step(0.885 - 0.045 * e, nrnd.x);
-    float dof = 1.0 + 0.18 * bass_b;
-    float nrad = (0.095 + 0.065 * nrnd.y) * dof;
-    float nd = length(nf - npos) / max(nrad, 0.01);
-    float bokeh = exp(-nd * nd * 1.15)
-        * (0.72 + 0.28 * smoothstep(0.35, 0.92, nd) * fade_out(0.92, 1.45, nd));
-    near_acc = bokeh * n_occ * (0.42 + 0.28 * e) * gates.z;
+    float near_acc = depth_near_bokeh_grid(
+        ngp,
+        t,
+        0.885 - 0.045 * e,
+        0.095,
+        0.065,
+        1.0 + 0.18 * bass_b,
+        9.3 * salt
+    ) * (0.42 + 0.28 * e) * gates.z;
 
     return vec3(
         clamp(far_acc * gates.x, 0.0, 0.9),
@@ -695,7 +740,7 @@ void main() {
     bool bad = any(isnan(c)) || any(isinf(c));
     c = bad ? vec3(0.0) : clamp(c, 0.0, 1.0);
     vec3 graded = luma(c) * u_tint.rgb / max(luma(u_tint.rgb), 0.05);
-    c = mix(c, clamp(mix(c, graded, 0.5), 0.0, 1.0), u_tint.a);
+    c = mix(c, clamp(mix(c, graded, 0.12), 0.0, 1.0), u_tint.a);
     frag_color = vec4(c, 1.0);
 }
 "#;

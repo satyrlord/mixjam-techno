@@ -1,6 +1,6 @@
 //! OpenGL fragment-shader Party mode with ping-pong FBO feedback and auto-advance.
 
-use super::super::{hardware, roles, theme};
+use super::super::{form, hardware, roles, theme};
 use super::backdrop_loader::{BackdropLoader, DecodedBackdrop, Texels};
 use super::drivers::Drivers;
 use super::sequencer::{
@@ -8,8 +8,9 @@ use super::sequencer::{
     smoothstep,
 };
 use super::shaders::{
-    BackdropFiles, COMPOSE_FRAG, FULLSCREEN_VERT, PRESET_COUNT, PRESETS, Pass, PresetKind,
-    present_fragment_source, preset_fragment_source,
+    ANCIENT_REALMS_CYCLE, ARCTIC_CYCLE, BackdropFiles, COMPOSE_FRAG, FULLSCREEN_VERT,
+    NEON_FUTURE_CYCLE, PRESET_COUNT, PRESETS, Pass, PresetKind, WILD_EARTH_CYCLE,
+    present_fragment_source, preset_fragment_source, voyage_excluded_mask,
 };
 use super::{
     VisualizerAction, draw_mode_tabs, show_toolbar_panel, toolbar_button, toolbar_divider,
@@ -19,7 +20,9 @@ use eframe::egui::{self, Color32, Rect, Sense};
 use eframe::egui_glow::{self, glow};
 use eframe::glow::HasContext as _;
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
-use mixjam_techno::application::options::{PARTY_AUTO_ADVANCE_CHOICES, VisualizerOptions};
+use mixjam_techno::application::options::{
+    PARTY_AUTO_ADVANCE_CHOICES, PARTY_VOYAGE_CHOICES, VisualizerOptions,
+};
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -129,6 +132,12 @@ pub(super) struct PartyUniformFrame {
     /// The shader clock's rate and the song's beats, per second, which place
     /// the shutter's sub-frames in time.
     time_rate: f32,
+    travel: f32,
+    travel_rate: f32,
+    travel_speed: f32,
+    band_energy: [f32; 4],
+    band_phase: [f32; 4],
+    band_phase_rate: [f32; 4],
     beats_per_second: f32,
     /// How long the shutter is open, in seconds; zero without shutter blur.
     shutter: f32,
@@ -176,7 +185,9 @@ impl PartyUniformFrame {
                     stage.left() + on_screen.center[0] * stage.width(),
                     stage.top() + (1.0 - on_screen.center[1]) * stage.height(),
                 ),
-                egui::vec2(on_screen.half[0], on_screen.half[1]) * 2.0 * stage.height(),
+                egui::vec2(on_screen.bounds_half[0], on_screen.bounds_half[1])
+                    * 2.0
+                    * stage.height(),
             )
         });
         StageGate { opening, dim }
@@ -223,6 +234,21 @@ impl Picture {
             frame_blend: opts.frame_blend,
             film_grain: opts.film_grain,
             grain_opacity: opts.grain_opacity,
+        }
+    }
+
+    fn shutter_sec(self, dt: f32, offline: bool) -> f32 {
+        if !self.shutter_blur {
+            return 0.0;
+        }
+        (if offline { dt } else { dt.min(0.05) }) * SHUTTER_SHARE
+    }
+
+    fn grain_sigma(self) -> f32 {
+        if self.film_grain {
+            GRAIN_SIGMA * self.grain_opacity.clamp(0.0, 1.0)
+        } else {
+            0.0
         }
     }
 }
@@ -307,7 +333,7 @@ pub(super) fn draw_backdrop_stage(
         enabled: opts.party_auto_advance,
         sections: opts.party_auto_advance_sections,
         bars: opts.party_auto_advance_bars,
-        excluded_mask: 0,
+        excluded_mask: voyage_excluded_mask(opts.party_voyage),
     };
     let mut preset = opts.party_preset;
     let picture = Picture::of(opts);
@@ -456,6 +482,13 @@ impl PartyGlHost {
         let drivers = Drivers::of(bands);
         let time_sec = timing.advance(&mut self.sequencer, drivers, stage.beat, stage.playing_mix);
         self.sequencer.update_bass_breath(bands.slow[0]);
+        let band_energy = drivers.split_bands(bands.slow);
+        self.sequencer.update_tunnel_motion(
+            band_energy,
+            drivers.balanced_activity(),
+            drivers.smoothness(),
+            stage.playing_mix,
+        );
         self.sequencer.update_beat(
             preset,
             auto_advance,
@@ -504,22 +537,16 @@ impl PartyGlHost {
                 (dt * 60.0).clamp(0.25, 4.0)
             },
             time_rate: sequencer.last_speed as f32,
+            travel: sequencer.travel_sec as f32,
+            travel_rate: sequencer.travel_rate as f32,
+            travel_speed: sequencer.smoothed_travel_norm as f32,
+            band_energy,
+            band_phase: sequencer.band_phase.map(|p| p as f32),
+            band_phase_rate: sequencer.band_phase_rate.map(|r| r as f32),
             beats_per_second,
-            shutter: if picture.shutter_blur {
-                if timing.is_offline() {
-                    dt * SHUTTER_SHARE
-                } else {
-                    dt.min(0.05) * SHUTTER_SHARE
-                }
-            } else {
-                0.0
-            },
+            shutter: picture.shutter_sec(dt, timing.is_offline()),
             frame_blend: picture.frame_blend,
-            grain: if picture.film_grain {
-                GRAIN_SIGMA * picture.grain_opacity.clamp(0.0, 1.0)
-            } else {
-                0.0
-            },
+            grain: picture.grain_sigma(),
             seed: sequencer.frames,
         }
     }
@@ -562,6 +589,22 @@ fn draw_backdrop_toolbar(
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
 ) {
+    let compact = ui.available_width() < 900.0;
+    if compact {
+        ui.vertical(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                draw_mode_tabs(ui, &mut opts.mode, opts_changed);
+                toolbar_divider(ui);
+                draw_preset_controls(ui, &mut opts.party_preset, opts_changed);
+            });
+            ui.horizontal_wrapped(|ui| {
+                draw_auto_advance_controls(ui, opts, opts_changed);
+                toolbar_divider(ui);
+                draw_transport_controls(ui, playing_mix, video_export_active, action);
+            });
+        });
+        return;
+    }
     ui.horizontal_wrapped(|ui| {
         draw_mode_tabs(ui, &mut opts.mode, opts_changed);
         toolbar_divider(ui);
@@ -569,26 +612,35 @@ fn draw_backdrop_toolbar(
         toolbar_divider(ui);
         draw_auto_advance_controls(ui, opts, opts_changed);
         toolbar_divider(ui);
-        let play_label = if playing_mix {
-            "Pause (Space)"
-        } else {
-            "Play (Space)"
-        };
-        let play_lit = playing_mix.then_some(hardware::key::Lit::Lime);
-        if toolbar_button(ui, play_label, play_lit).clicked() {
-            action.play_pause = true;
-        }
-        if toolbar_button(ui, "Full (F11)", None).clicked() {
-            action.toggle_fullscreen = true;
-        }
-        let export_lit = video_export_active.then_some(hardware::key::Lit::Amber);
-        if toolbar_button(ui, "Export MP4…", export_lit)
-            .on_hover_text("Export Party Visualizer video as MP4")
-            .clicked()
-        {
-            action.open_export_video = true;
-        }
+        draw_transport_controls(ui, playing_mix, video_export_active, action);
     });
+}
+
+fn draw_transport_controls(
+    ui: &mut egui::Ui,
+    playing_mix: bool,
+    video_export_active: bool,
+    action: &mut VisualizerAction,
+) {
+    let play_label = if playing_mix {
+        "Pause (Space)"
+    } else {
+        "Play (Space)"
+    };
+    let play_lit = playing_mix.then_some(hardware::key::Lit::Lime);
+    if toolbar_button(ui, play_label, play_lit).clicked() {
+        action.play_pause = true;
+    }
+    if toolbar_button(ui, "Full (F11)", None).clicked() {
+        action.toggle_fullscreen = true;
+    }
+    let export_lit = video_export_active.then_some(hardware::key::Lit::Amber);
+    if toolbar_button(ui, "Export MP4…", export_lit)
+        .on_hover_text("Export Party Visualizer video as MP4")
+        .clicked()
+    {
+        action.open_export_video = true;
+    }
 }
 
 fn draw_preset_group(
@@ -647,52 +699,25 @@ fn draw_preset_menu(
 ) {
     theme::without_hardware(|| {
         ui.spacing_mut().interact_size.y = 26.0;
-        let (gate_travel, winter_realms, landscape_realms) = partition_preset_groups();
-        draw_preset_group(
-            ui,
-            current,
-            preset,
-            opts_changed,
-            "Gate Travel & Abstract",
-            &gate_travel,
-        );
-        draw_preset_group(
-            ui,
-            current,
-            preset,
-            opts_changed,
-            "Winter Realms",
-            &winter_realms,
-        );
-        draw_preset_group(
-            ui,
-            current,
-            preset,
-            opts_changed,
-            "Landscape Realms",
-            &landscape_realms,
-        );
+        for (heading, indices) in preset_groups() {
+            draw_preset_group(ui, current, preset, opts_changed, heading, &indices);
+        }
     });
 }
 
-pub(super) fn partition_preset_groups() -> (Vec<usize>, Vec<usize>, Vec<usize>) {
-    let mut gate_travel = Vec::new();
-    let mut winter_realms = Vec::new();
-    let mut landscape_realms = Vec::new();
-    for (idx, preset) in PRESETS.iter().enumerate() {
-        if preset.kind == PresetKind::Gate {
-            gate_travel.push(idx);
-        } else if is_winter_preset(idx) {
-            winter_realms.push(idx);
-        } else {
-            landscape_realms.push(idx);
-        }
-    }
-    (gate_travel, winter_realms, landscape_realms)
-}
-
-pub(super) fn is_winter_preset(idx: usize) -> bool {
-    (6..=9).contains(&idx)
+pub(super) fn preset_groups() -> [(&'static str, Vec<usize>); 5] {
+    let gate_travel = PRESETS
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, preset)| (preset.kind == PresetKind::Gate).then_some(idx))
+        .collect();
+    [
+        ("Gate Travel & Abstract", gate_travel),
+        ("Wild Earth", WILD_EARTH_CYCLE.to_vec()),
+        ("Ancient Realms", ANCIENT_REALMS_CYCLE.to_vec()),
+        ("Arctic", ARCTIC_CYCLE.to_vec()),
+        ("Neon Future", NEON_FUTURE_CYCLE.to_vec()),
+    ]
 }
 
 fn draw_auto_advance_controls(
@@ -726,6 +751,28 @@ fn draw_auto_advance_controls(
                 }
             });
         });
+    draw_voyage_choice(ui, opts, opts_changed);
+}
+
+fn draw_voyage_choice(ui: &mut egui::Ui, opts: &mut VisualizerOptions, opts_changed: &mut bool) {
+    let current = opts.party_voyage;
+    let response = egui::ComboBox::from_id_salt("visualizer-party-voyage")
+        .selected_text(current.label())
+        .width(114.0)
+        .show_ui(ui, |ui| {
+            theme::without_hardware(|| {
+                ui.spacing_mut().interact_size.y = 26.0;
+                for (voyage, label) in PARTY_VOYAGE_CHOICES {
+                    if ui.selectable_label(current == voyage, label).clicked() && current != voyage
+                    {
+                        opts.party_voyage = voyage;
+                        *opts_changed = true;
+                        ui.close();
+                    }
+                }
+            });
+        });
+    form::choice_named(&response.response, "Voyage", current.label());
 }
 
 #[path = "party/gl_state.rs"]

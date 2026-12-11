@@ -309,10 +309,17 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
     section(ui, PARTY_AND_SAMPLE);
     switch(ui, AUTO_ADVANCE, &mut values.party_auto_advance);
     advance_timing(ui, values);
+    choice(
+        ui,
+        PARTY_VOYAGE,
+        &mut values.party_voyage,
+        &PARTY_VOYAGE_CHOICES,
+    );
     help(
         ui,
         "Sections syncs each new realm to the song's section boundaries (16 bars if none). \
-         A fixed bar count holds each realm for that many bars and gate travel for half as many.",
+         A fixed bar count holds each realm for that many bars and gate travel for half as many. \
+         Voyage chooses which thematic world group Auto-advance tours.",
     );
     ui.separator();
     section(ui, ANALYZER);

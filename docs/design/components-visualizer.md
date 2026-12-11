@@ -28,7 +28,7 @@ plot.
 
 ## Sample mode
 
-Sample mode shares the OpenGL stage, 31 presets, Stargate auto-advance, and
+Sample mode shares the OpenGL stage, 34 presets, Stargate auto-advance, and
 toolbar controls of Party mode. It adds only live floating sample labels:
 
 - Left and right slots show a compact white two-letter category chip beside the
@@ -42,27 +42,30 @@ toolbar controls of Party mode. It adds only live floating sample labels:
 
 ## Party mode
 
-Party mode renders audio-reactive GPU visuals through 31 original presets:
+Party mode renders audio-reactive GPU visuals through 34 original presets:
 
 - **Gate Travel & Abstract** (`0`–`5`, `10`–`13`): five trail shaders (`Event
   Horizon`, `Mandala Engine`, `Ink Flow`, `Harmonograph`, `Faceted Crystal`)
   plus five Stargate wormhole shaders (`Celestial Vortex`, `Stargate Wormhole`,
   `Astral Conduit`, `Chromatic Slipstream`, `Quantum Aperture`).
-- **Winter Realms** (`6`–`9`): `Aurora`, `Old Town`, `New Town`, and
-  `Zen Village`.
-- **Landscape Realms** (`14`–`30`): `Citadel`, `Emerald Falls`, `Glacier Peak`,
-  `Aurora Canyon`, `Starlit Cove`, `Misty Bayou`, `Red Mesa`, `Iron Gorge`,
-  `Arctic Fjord`, `Crystal Cavern`, `Volcanic Caldera`, `Moonlit Abbey`,
-  `Harbor Keep`, `Sunlit Glade`, `Azure Cliffs`, `Storm Crag`, and
-  `Shadow Ruins`.
+- **Wild Earth**: `Emerald Falls`, `Azure Cliffs`, `Red Mesa`, `Storm Crag`,
+  `Volcanic Caldera`, and `Starlit Cove`.
+- **Ancient Realms**: `Zen Village`, `Cloud Citadel`, `Harbor Keep`, `Citadel`,
+  `Moonlit Abbey`, and `Shadow Ruins`.
+- **Arctic**: `Glacier Peak`, `Glacier Vault`, `Old Town`, `Arctic Fjord`,
+  `Aurora Canyon`, and `Aurora`.
+- **Neon Future**: `New Town`, `Neon Grove`, `Prism Bridge`, `Hyperway`,
+  `Cyber Canyon`, and `Spire Horizon`.
 
-All 21 landscape presets keep their 4K backgrounds sharp while they animate
+All 24 landscape presets keep their 4K backgrounds sharp while they animate
 skies, water, stars, auroras, portals, lightning, weather, and embers with
-the music. Each realm (`6`–`9` Winter, `14`–`30` Landscape) has a measured
-**Realm Gate**.
+the music. Each realm has a measured **Realm Gate**. The **Voyage** control
+in the Auto-advance toolbar selects all realms or one landscape group.
 
 - At rest, the painting fills the stage. The camera keeps the gate in view
   when the window crops the landscape.
+- The camera and Sample labels use the screen bounds of the tilted Prism
+  Bridge gate.
 - Before auto-advance leaves a realm, its gate shimmers on downbeats, ignites
   with one burst and shock ring, and the camera pushes into it.
 - The gate-travel shader shows inside the opening, which grows past the frame.
@@ -81,6 +84,9 @@ double-click) hides the toolbar. `Esc` exits fullscreen or closes the window.
 
 The toolbar in each mode opens **Export MP4** in the main window. The
 dialog uses the shared tool shell and keeps Tab inside while it is on top.
-Scene filters affect the export cycle. The dialog shows the active output
-path and progress during the export. Choosing an existing destination
-requires explicit confirmation before rendering starts.
+Scene filters affect the export cycle. The dialog uses the current Voyage as
+the default filter when Auto-advance is on. Its own scene edits stay in the
+dialog. A Voyage button is selected when the checked landscapes match it.
+The dialog shows the active output path and progress during the export.
+Choosing an existing destination requires explicit confirmation before
+rendering starts.

@@ -135,10 +135,10 @@ Album Review (reviews of albums and of your own songs, without opening the Album
                          that id, under the same rules.
 
 Other
-  visualizer [action=open|close] [mode=analyzer|sample|party] [fullscreen=true|false] [preset=0..30]
+  visualizer [action=open|close] [mode=analyzer|sample|party] [fullscreen=true|false] [preset=0..33]
                          Open, close, or configure the Visualizer window.
   export_video path=FILE.mp4 [audio=FILE.wav] [width=2560] [height=1440] [fps=N]
-                         [preset=0..30] [exclude=[...]]
+                         [preset=0..33] [exclude=[...]]
                          Render a Party Visualizer MP4 with ffmpeg. Use full paths.
                          Defaults to the project mix and the Visualizer frame rate.
   analyzer               Live master spectrum average (1/6-oct bands), max hold,

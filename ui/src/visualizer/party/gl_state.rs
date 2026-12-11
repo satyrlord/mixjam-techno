@@ -264,6 +264,10 @@ pub(super) fn compile_preset_slot(
 pub(super) struct SceneProgram {
     pub(super) program: glow::Program,
     pub(super) time: Option<glow::UniformLocation>,
+    pub(super) travel: Option<glow::UniformLocation>,
+    pub(super) travel_speed: Option<glow::UniformLocation>,
+    pub(super) band_energy: Option<glow::UniformLocation>,
+    pub(super) band_phase: Option<glow::UniformLocation>,
     pub(super) resolution: Option<glow::UniformLocation>,
     pub(super) backdrop_size: Option<glow::UniformLocation>,
     pub(super) beat_phase: Option<glow::UniformLocation>,
@@ -357,6 +361,10 @@ impl SceneProgram {
             Self {
                 program,
                 time: at("u_time"),
+                travel: at("u_travel"),
+                travel_speed: at("u_travel_speed"),
+                band_energy: at("u_band_energy"),
+                band_phase: at("u_band_phase"),
                 resolution: at("u_resolution"),
                 backdrop_size: at("u_backdrop_size"),
                 beat_phase: at("u_beat_phase"),
@@ -396,6 +404,16 @@ impl SceneProgram {
         };
         unsafe {
             gl.uniform_1_f32(self.time.as_ref(), frame.time + offset * frame.time_rate);
+            gl.uniform_1_f32(
+                self.travel.as_ref(),
+                frame.travel + offset * frame.travel_rate,
+            );
+            gl.uniform_1_f32(self.travel_speed.as_ref(), frame.travel_speed);
+            v4(&self.band_energy, frame.band_energy);
+            v4(
+                &self.band_phase,
+                std::array::from_fn(|i| frame.band_phase[i] + offset * frame.band_phase_rate[i]),
+            );
             gl.uniform_2_f32(self.resolution.as_ref(), size[0] as f32, size[1] as f32);
             gl.uniform_2_f32(
                 self.backdrop_size.as_ref(),
@@ -453,7 +471,12 @@ impl GateLocations {
         unsafe {
             gl.uniform_2_f32(self.center.as_ref(), gate.center[0], gate.center[1]);
             gl.uniform_2_f32(self.half.as_ref(), gate.half[0], gate.half[1]);
-            gl.uniform_2_f32(self.round.as_ref(), gate.round[0], gate.round[1]);
+            gl.uniform_3_f32(
+                self.round.as_ref(),
+                gate.round[0],
+                gate.round[1],
+                gate.round[2],
+            );
             gl.uniform_3_f32(self.color.as_ref(), r, g, b);
             gl.uniform_4_f32(self.state.as_ref(), x, y, z, w);
         }
@@ -465,7 +488,7 @@ impl GateLocations {
 pub(super) struct GateUniforms {
     pub(super) center: [f32; 2],
     pub(super) half: [f32; 2],
-    pub(super) round: [f32; 2],
+    pub(super) round: [f32; 3],
     pub(super) color: [f32; 3],
     /// Portal light, beats since ignition, shimmer and radial blur.
     pub(super) state: [f32; 4],
@@ -482,7 +505,7 @@ impl GateUniforms {
         let none = Self {
             center: [0.5, 0.5],
             half: [0.0, 0.0],
-            round: [1.0, 1.0],
+            round: [1.0, 1.0, 0.0],
             color: [0.25, 0.78, 1.0],
             state: [0.0, -1.0, 0.0, 0.0],
         };
@@ -499,7 +522,7 @@ impl GateUniforms {
         Self {
             center: on_screen.center,
             half: on_screen.half,
-            round: gate.round,
+            round: [gate.round[0], gate.round[1], gate.tilt],
             color: gate_color(preset, frame.time),
             state: [
                 side.light.lit,

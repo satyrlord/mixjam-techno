@@ -174,7 +174,7 @@ screen.
 
 #### V1.3: Party
 
-- **Holds**: the 31 visuals across Gate Travel, Winter, and Landscape realms,
+- **Holds**: the 34 visuals across Gate Travel and the four 6-scene Voyages,
   the grouped preset selector, Auto-advance (`Sections`, `8`, `16`, or `32`
   bars), and the optional FPS counter.
 - **Code**: `ui/src/visualizer/party.rs`, `ui/src/visualizer/shaders.rs`,

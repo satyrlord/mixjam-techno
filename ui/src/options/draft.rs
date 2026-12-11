@@ -151,6 +151,7 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 4] {
         party_auto_advance,
         party_auto_advance_sections,
         party_auto_advance_bars,
+        party_voyage,
         frame_rate,
         film_grain,
         grain_opacity,
@@ -195,6 +196,7 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 4] {
             (*party_auto_advance_sections != shown.party_auto_advance_sections)
                 || (!*party_auto_advance_sections
                     && *party_auto_advance_bars != shown.party_auto_advance_bars),
+            *party_voyage != shown.party_voyage,
             *reset_on_play != shown.reset_on_play,
         ]),
     ]

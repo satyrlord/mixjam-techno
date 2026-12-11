@@ -17,8 +17,9 @@ Each Party and Sample frame goes through these passes:
    written as black, so it cannot stay in the feedback.
 2. **Shutter** (Shutter motion blur): four sub-frames, evenly spread over
    half the frame time, add into the feedback texture with a constant blend
-   weight of 1/4. The sub-frames move the shader clock, the beat phase, and
-   the beat index, not the audio.
+   weight of 1/4. The sub-frames move the shader clock, the tunnel travel
+   clock, the four band phases, the beat phase, and the beat index. They use
+   the same audio features for all four samples.
 3. **Comp**: the preset's `comp()` grades the new feedback frame into an
    `RGBA8` display texture: bloom from the mip levels, a filmic tone curve,
    and a vignette. The comp is never fed back, so its glow does not build up.
@@ -48,17 +49,23 @@ decide which preset shows, when it changes, and where the camera stands. It has
 no GL calls, so its tests run without a window.
 
 Auto-advance tours the landscapes and the six gate-travel shaders that have a
-vanishing point (`GATE_CYCLE`), in turn. In **Sections** mode, each new realm
-opens on the next song section's downbeat. Sections shorter than six bars
-morph directly to the next landscape. The final section holds its landscape to
-the end. Songs without sections use the 16-bar cadence. At a
-fixed bar cadence, a landscape holds for that cadence and a gate-travel shader
-for half of it, with each swap midpoint on the half-cadence grid. The morph
-lasts one bar, or half a bar at the 8-bar cadence or short sections.
+vanishing point (`GATE_CYCLE`), in turn. **Voyage** selects the landscapes for
+that tour. In **Sections** mode, each new realm opens on the next song section's
+downbeat. Sections shorter than six bars morph directly to the next landscape,
+or hold the current landscape when it is the only one in the tour. The final
+section holds its landscape to the end. Songs without sections use the 16-bar
+cadence. At a fixed bar cadence, a landscape holds for that cadence and a
+gate-travel shader for half of it, with each swap midpoint on the half-cadence
+grid. The morph lasts one bar, or half a bar at the 8-bar cadence or short
+sections.
 
 The shader clock speed follows a smoothed blend of loudness and transient
 activity (`flux` and `punch`) so sustained pads glide slowly and percussive
-drops accelerate. Opening fade-ins, closing fade-outs, and explicit `Fade`
+drops accelerate. The tunnel shaders also use an integrated travel clock and
+four separate ornament phases. The travel rate follows the mix of the four
+frequency bands and its transient activity. Each ornament phase follows its
+own band. Tunnel noise wraps around each turn so the two ends of the angle
+range meet smoothly. Opening fade-ins, closing fade-outs, and explicit `Fade`
 sections fade from or to black while mid-song quiet breaks stay visible.
 
 Before the swap that leaves a landscape:
@@ -114,7 +121,7 @@ route, and the exit of the application first write the edits that remain.
   `ui/src/visualizer/party/render.rs`, `ui/src/visualizer/shaders.rs`,
   `ui/src/visualizer/shaders/glsl.rs`, `ui/src/visualizer/shaders/presets.rs`,
   `ui/src/visualizer/gate_shaders.rs`, `ui/src/visualizer/winter_shaders.rs`,
-  `ui/src/visualizer/realm_shaders.rs`): renders 31 `#version 330 core` presets
+  `ui/src/visualizer/realm_shaders.rs`): renders 34 `#version 330 core` presets
   through `egui_glow::CallbackFn`, with the passes above, a `64x1` spectrum
   texture, the bundled `1024x1024` tribal mask texture (`u_mask`), and runtime
   PNGs from `assets/visualizer/`: backdrop color (`u_backdrop`), RGBA semantic

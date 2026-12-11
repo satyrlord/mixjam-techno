@@ -1,8 +1,9 @@
-//! 17 legal 4K nature and architectural realm Visualizer shaders (`Citadel`,
-//! `Emerald Falls`, `Glacier Peak`, `Aurora Canyon`, `Starlit Cove`,
-//! `Misty Bayou`, `Red Mesa`, `Iron Gorge`, `Arctic Fjord`, `Crystal Cavern`,
-//! `Volcanic Caldera`, `Moonlit Abbey`, `Harbor Keep`, `Sunlit Glade`,
-//! `Azure Cliffs`, `Storm Crag`, `Shadow Ruins`).
+//! 20 legal 4K nature, ancient, arctic, and neon-future realm Visualizer shaders
+//! (`Citadel`, `Emerald Falls`, `Glacier Peak`, `Aurora Canyon`, `Starlit Cove`,
+//! `Cloud Citadel`, `Red Mesa`, `Glacier Vault`, `Arctic Fjord`, `Neon Grove`,
+//! `Volcanic Caldera`, `Moonlit Abbey`, `Harbor Keep`, `Prism Bridge`,
+//! `Azure Cliffs`, `Storm Crag`, `Shadow Ruins`, `Hyperway`, `Cyber Canyon`,
+//! `Spire Horizon`).
 //!
 //! Static 4K landscape artwork (`u_backdrop`), semantic masks (`u_scene_mask`:
 //! `R` = sky/vault, `G` = water/waterfalls/lava, `B` = highlights/portal rim,
@@ -453,25 +454,30 @@ vec3 comp() {
 }
 "#;
 
-/// Misty Bayou: cypress wetland lagoon, depth-occluded canopy shafts, calm ripples, 3-slice mist, and 3-tier fireflies.
-pub(super) const MISTY_BAYOU_BODY: &str = r#"
+/// Cloud Citadel: mist-shrouded Andean stone ruins, depth-occluded sunbeams, soaring condors, and 3-tier golden motes.
+pub(super) const CLOUD_CITADEL_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
-    float shafts = realm_sunbeams(c.b_uv, c.t, c.e, 0.66, -0.18) * (0.55 + 0.45 * c.m.a);
-    vec3 fireflies = depth_motes_far_mid(
-        c.p, c.d, c.t, c.e, vec3(0.58, 1.0, 0.42), vec3(1.0, 0.82, 0.34), 29.1
-    ) * (1.0 - c.m.r * 0.75);
-    float glint = realm_rim_shimmer(c, 2.4, 20.0);
-    vec3 fresh = fireflies * 0.78 + vec3(0.78, 0.95, 0.72) * shafts * 0.52 + vec3(0.70, 0.95, 0.42) * glint * 0.38;
-    return realm_trail(fresh, prev_at(c.p - vec2(0.0004, -0.0003) * u_frame_scale, 0.80), 0.42);
+    vec2 p_sky = depth_plane_pos(c.p, -0.76);
+    float beams = realm_sunbeams(c.b_uv, c.t, c.e, 0.54, -0.22) * (0.50 + 0.50 * c.m.a);
+    float birds = realm_birds(p_sky, c.m.r, c.t, 1.0, vec2(0.24, 0.30), 0.030);
+    vec3 motes = depth_motes_far_mid(
+        c.p, c.d, c.t, c.e, vec3(0.68, 0.96, 0.78), vec3(1.0, 0.90, 0.62), 29.1
+    ) * (0.38 + 0.42 * c.m.a);
+    float gleam = realm_rim_shimmer(c, 1.9, 15.0);
+    vec3 fresh = vec3(0.96, 0.98, 0.88) * beams * 0.48
+        + vec3(0.64, 0.96, 0.74) * gleam * 0.46
+        + motes
+        + vec3(0.16, 0.19, 0.22) * birds * 0.44;
+    return realm_trail(fresh, prev_at(c.p - vec2(0.0005, -0.0003) * u_frame_scale, 0.78), 0.40);
 }
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
     return realm_comp_2d(
-        c, vec3(0.88, 0.94, 0.86), 0.14, vec3(0.46, 0.60, 0.48), 0.34,
-        vec3(0.68, 0.94, 0.78), 0.0, 0.38, vec3(0.0), 0.0,
-        vec3(0.68, 1.0, 0.48), vec3(1.0, 0.84, 0.38), 0.48, 67.1, 0.44, 0.18, 0.14, 0.14
+        c, vec3(0.92, 0.95, 0.98), 0.24, vec3(0.80, 0.86, 0.90), 0.34,
+        vec3(0.0), 2.0, 0.0, vec3(0.62, 0.96, 0.74), 0.34,
+        vec3(0.74, 0.98, 0.82), vec3(1.0, 0.92, 0.68), 0.32, 67.1, 0.42, 0.15, 0.18, 0.20
     );
 }
 "#;
@@ -498,24 +504,29 @@ vec3 comp() {
 }
 "#;
 
-/// Iron Gorge: misty coastal arch bridge and cliffs, calm ocean surf, 3-slice fog, and 3-tier sea-spray motes.
-pub(super) const IRON_GORGE_BODY: &str = r#"
+/// Glacier Vault: luminous sapphire ice cave, refracted vault caustics, cold cavern mist, and 3-tier diamond frost.
+pub(super) const GLACIER_VAULT_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
-    vec3 spray = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(0.92, 0.88, 0.78), vec3(1.0, 0.74, 0.42), 61.1)
-        * (0.35 + 0.45 * c.m.a);
-    float glint = realm_rim_shimmer(c, 2.1, 16.0);
-    vec3 fresh = spray * 0.52 + vec3(1.0, 0.68, 0.32) * glint * 0.46;
-    return realm_trail(fresh, prev_at(c.p - vec2(0.0, 0.0007) * u_frame_scale, 0.76), 0.38);
+    float caust = 0.5 + 0.5 * sin(c.b_uv.x * 26.0 + c.b_uv.y * 18.0 - c.t * 1.45)
+        * cos(c.b_uv.x * 19.0 - c.b_uv.y * 23.0 + c.t * 1.05);
+    float vault_pulse = c.m.b * (0.34 + 0.66 * pow(caust, 1.8)) * (0.36 + 0.48 * c.e + 0.34 * u_slow.z);
+    vec3 crystal = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(0.26, 0.88, 1.0), vec3(0.84, 0.96, 1.0), 61.1) * 0.56;
+    vec3 fresh = vec3(0.18, 0.84, 1.0) * vault_pulse * 0.58 + crystal;
+    return realm_trail(fresh, prev_at(c.p - vec2(0.0, 0.0005) * u_frame_scale, 0.80), 0.44);
 }
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_2d(
-        c, vec3(0.92, 0.95, 0.98), 0.22, vec3(0.80, 0.86, 0.92), 0.28,
-        vec3(0.86, 0.94, 1.0), 0.0, 0.40, vec3(1.0, 0.62, 0.20), 0.36,
-        vec3(0.94, 0.92, 0.86), vec3(1.0, 0.76, 0.46), 0.26, 79.3, 0.42, 0.14, 0.14, 0.22
+    vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
+    vec3 mist = depth_sliced_mist(
+        c.p, c.b_uv, c.d, c.m.a, c.t, c.e,
+        vec3(0.24, 0.68, 0.92), vec3(0.46, 0.84, 1.0), 0.22, 0.18, 0.20
     );
+    vec3 snow_t = depth_snow_layers(c.p, c.d, c.t, c.e * 0.65, u_parallax.w, 0.20, 0.14, vec2(61.9, 29.3));
+    vec3 frost = vec3(0.68, 0.94, 1.0) * (snow_t.x * 0.26 + snow_t.y * 0.44 + snow_t.z * 0.42);
+    vec3 ice_glow = vec3(0.20, 0.82, 1.0) * (c.m.b * 0.38 * (0.30 + 0.46 * c.e + 0.30 * u_slow.w));
+    return realm_compose(c, base, mist + frost + ice_glow, vec3(0.18, 0.66, 0.96), 0.24, 0.0, 0.46, 0.18);
 }
 "#;
 
@@ -545,22 +556,25 @@ vec3 comp() {
 }
 "#;
 
-/// Crystal Cavern: illuminated stalactite grotto, 3-tier glowing mineral spores, and depth cavern haze.
-pub(super) const CRYSTAL_CAVERN_BODY: &str = r#"
+/// Neon Grove: bioluminescent futuristic Supertrees, starry midnight sky, violet-cyan canopy pulse, and 3-tier cyber spores.
+pub(super) const NEON_GROVE_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
-    vec3 spores = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(1.0, 0.58, 0.26), vec3(0.98, 0.32, 0.60), 37.3) * 0.68;
-    float mineral = realm_rim_shimmer(c, 2.2, 22.0);
-    vec3 fresh = spores + vec3(1.0, 0.54, 0.36) * mineral * 0.48;
-    return realm_trail(fresh, prev_at(c.p - vec2(0.0, 0.0007) * u_frame_scale, 0.80), 0.44);
+    vec2 p_sky = depth_plane_pos(c.p, -0.88);
+    float stars = realm_sky_stars(p_sky, c.m.r, c.t, 0.55 * u_slow.w + 0.45 * u_fast.w, vec2(37.3, 83.1));
+    vec3 spores = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(0.86, 0.32, 1.0), vec3(0.18, 0.92, 1.0), 37.3) * 0.72;
+    float pulse = window_hearth_glow(c.b_uv, c.m.b, vec2(68.0, 44.0), c.t, c.e, c.k);
+    vec3 neon = mix(vec3(0.86, 0.26, 1.0), vec3(0.18, 0.94, 1.0), 0.5 + 0.5 * sin(c.t * 0.55 + c.b_uv.x * 7.0));
+    vec3 fresh = vec3(0.84, 0.88, 1.0) * stars * 0.54 + neon * pulse * 0.64 + spores;
+    return realm_trail(fresh, prev_at(c.p - vec2(0.0, 0.0008) * u_frame_scale, 0.80), 0.44);
 }
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
     return realm_comp_2d(
-        c, vec3(0.52, 0.34, 0.58), 0.14, vec3(0.48, 0.30, 0.52), 0.24,
-        vec3(0.0), 2.0, 0.0, vec3(0.0), 0.0,
-        vec3(1.0, 0.64, 0.34), vec3(0.98, 0.38, 0.64), 0.46, 89.1, 0.44, 0.18, 0.20, 0.0
+        c, vec3(0.32, 0.16, 0.54), 0.06, vec3(0.38, 0.18, 0.64), 0.20,
+        vec3(0.0), 2.0, 0.0, vec3(0.84, 0.32, 1.0), 0.42,
+        vec3(0.88, 0.36, 1.0), vec3(0.22, 0.94, 1.0), 0.46, 89.1, 0.46, 0.18, 0.20, 0.0
     );
 }
 "#;
@@ -644,26 +658,30 @@ vec3 comp() {
 }
 "#;
 
-/// Sunlit Glade: emerald woodland clearing, depth-occluded sunbeams, 3-slice forest mist, and 3-tier fairy motes.
-pub(super) const SUNLIT_GLADE_BODY: &str = r#"
+/// Prism Bridge: twisted cyan neon truss bridge, rhythmic LED rib pulse, twilight haze, and 3-tier frost flurries.
+pub(super) const PRISM_BRIDGE_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
-    vec3 fairies = depth_motes_far_mid(
-        c.p, c.d, c.t, c.e, vec3(0.44, 1.0, 0.76), vec3(1.0, 0.86, 0.44), 61.3
-    ) * (1.0 - c.m.r * 0.70);
-    float sun = realm_sunbeams(c.b_uv, c.t, c.e, 0.34, -0.26) * (0.65 + 0.35 * c.m.a);
-    float glint = realm_rim_shimmer(c, 2.0, 18.0);
-    vec3 fresh = fairies * 0.82 + vec3(0.95, 0.98, 0.78) * sun * 0.54 + vec3(0.48, 0.96, 0.74) * glint * 0.46;
-    return realm_trail(fresh, prev_at(c.p + vec2(0.0003, -0.0005) * u_frame_scale, 0.80), 0.44);
+    vec2 p_sky = depth_plane_pos(c.p, -0.86);
+    float stars = realm_sky_stars(p_sky, c.m.r, c.t, 0.6 * u_slow.w + 0.4 * u_fast.w, vec2(61.3, 47.9));
+    float rib_wave = 0.52 + 0.48 * sin(length(c.bp - vec2(0.0, -0.26)) * 22.0 - c.t * 3.4);
+    float leds = c.m.b * (0.45 + 0.55 * rib_wave) * (0.42 + 0.54 * c.e + 0.34 * u_slow.z + 0.30 * u_fast.w);
+    vec3 sparks = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(0.18, 0.94, 1.0), vec3(0.76, 0.96, 1.0), 61.3) * 0.46;
+    vec3 fresh = vec3(0.72, 0.95, 1.0) * stars * 0.38 + vec3(0.14, 0.94, 1.0) * leds * 0.72 + sparks;
+    return realm_trail(fresh, prev_at(c.p + vec2(0.0, -0.0005) * u_frame_scale, 0.78), 0.42);
 }
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    return realm_comp_2d(
-        c, vec3(0.94, 0.98, 1.0), 0.14, vec3(0.56, 0.76, 0.62), 0.26,
-        vec3(0.0), 2.0, 0.0, vec3(0.0), 0.0,
-        vec3(0.54, 1.0, 0.78), vec3(1.0, 0.88, 0.48), 0.48, 103.7, 0.44, 0.14, 0.16, 0.22
+    vec3 snow_t = depth_snow_layers(c.p, c.d, c.t, c.e * 0.72, u_parallax.w, 0.22, 0.16, vec2(103.7, 31.9));
+    vec3 snow = vec3(0.66, 0.95, 1.0) * (snow_t.x * 0.24 + snow_t.y * 0.40 + snow_t.z * 0.38);
+    vec3 led_fx = vec3(0.16, 0.94, 1.0) * (c.m.b * 0.46 * (0.30 + 0.52 * c.e + 0.30 * u_slow.w));
+    vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
+    vec3 haze = depth_sliced_mist(
+        c.p, c.b_uv, c.d, c.m.a, c.t, c.e,
+        vec3(0.14, 0.56, 0.68), vec3(0.20, 0.72, 0.84), 0.18, 0.15, 0.16
     );
+    return realm_compose(c, base, haze + snow + led_fx, vec3(0.14, 0.62, 0.78), 0.20, 0.0, 0.46, 0.16);
 }
 "#;
 
@@ -730,5 +748,85 @@ vec3 comp() {
         vec3(0.0), 2.0, 0.0, vec3(0.0), 0.0,
         vec3(0.32, 0.98, 0.62), vec3(0.78, 0.96, 0.66), 0.42, 113.9, 0.46, 0.20, 0.24, 0.0
     );
+}
+"#;
+
+/// Hyperway: illuminated monolith expressway, starry midnight sky, laser-trail shimmer, and 3-tier cyber sparks.
+pub(super) const HYPERWAY_BODY: &str = r#"
+vec3 scene() {
+    RealmCtx c = realm_ctx();
+    vec2 p_sky = depth_plane_pos(c.p, -0.88);
+    float stars = realm_sky_stars(p_sky, c.m.r, c.t, 0.55 * u_slow.w + 0.45 * u_fast.w, vec2(83.7, 29.1));
+    float lamps = window_hearth_glow(c.b_uv, c.m.b, vec2(82.0, 46.0), c.t, c.e, c.k);
+    vec3 sparks = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(0.78, 0.44, 1.0), vec3(1.0, 0.74, 0.36), 127.1) * 0.56;
+    vec3 trail_col = mix(vec3(0.82, 0.48, 1.0), vec3(1.0, 0.80, 0.46), fade_out(0.06, 0.40, c.b_uv.y));
+    vec3 fresh = vec3(0.86, 0.90, 1.0) * stars * 0.52 + trail_col * lamps * 0.62 + sparks;
+    return realm_trail(fresh, prev_at(c.p - vec2(0.0, 0.0006) * u_frame_scale, 0.78), 0.42);
+}
+
+vec3 comp() {
+    RealmCtx c = realm_ctx();
+    return realm_comp_2d(
+        c, vec3(0.30, 0.20, 0.48), 0.05, vec3(0.38, 0.28, 0.58), 0.18,
+        vec3(0.0), 2.0, 0.0, vec3(0.80, 0.50, 1.0), 0.36,
+        vec3(0.82, 0.46, 1.0), vec3(1.0, 0.76, 0.40), 0.36, 131.3, 0.46, 0.16, 0.18, 0.0
+    );
+}
+"#;
+
+/// Cyber Canyon: dark nocturnal megacity towers, flickering window grids, crimson traffic pulse, 3-slice neon smog, and 3-tier embers.
+pub(super) const CYBER_CANYON_BODY: &str = r#"
+vec3 scene() {
+    RealmCtx c = realm_ctx();
+    float win_tw = window_hearth_glow(c.b_uv, c.m.b, vec2(96.0, 60.0), c.t, c.e, c.k);
+    float lateral = (c.b_uv.x - 0.50) / 0.16;
+    float artery = exp(-lateral * lateral) * fade_out(0.08, 0.68, c.b_uv.y);
+    vec3 glow_col = mix(vec3(0.32, 0.88, 1.0), vec3(1.0, 0.30, 0.24), artery * 0.78);
+    vec3 embers = depth_rising_embers(c.p, c.d, c.t, c.e, u_parallax.w, 0.40, vec2(137.9, 53.3));
+    vec3 motes = mix(vec3(0.28, 0.90, 1.0), vec3(1.0, 0.34, 0.30), artery) * (embers.x * 0.46 + embers.y * 0.72);
+    vec3 fresh = glow_col * win_tw * 0.66 + motes;
+    return realm_trail(fresh, prev_at(c.p - vec2(0.0002, 0.0008) * u_frame_scale, 0.80), 0.42);
+}
+
+vec3 comp() {
+    RealmCtx c = realm_ctx();
+    vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
+    vec3 smog = depth_sliced_mist(
+        c.p, c.b_uv, c.d, c.m.a, c.t, c.e,
+        vec3(0.14, 0.42, 0.52), vec3(0.64, 0.22, 0.34), 0.22, 0.18, 0.20
+    );
+    vec3 emb = depth_rising_embers(c.p, c.d, c.t, c.e, u_parallax.w, 0.40, vec2(137.9, 53.3));
+    vec3 near_bokeh = vec3(1.0, 0.36, 0.38) * emb.z * 0.48;
+    vec3 emit_fx = vec3(0.34, 0.86, 1.0) * (c.m.b * 0.30 * (0.28 + 0.44 * c.e + 0.28 * u_slow.z));
+    return realm_compose(c, base, smog + near_bokeh + emit_fx, vec3(0.16, 0.46, 0.58), 0.22, 0.0, 0.46, 0.18);
+}
+"#;
+
+/// Spire Horizon: futuristic cobalt skyline and spire, mirror harbor ripples, portal water reflection, stars, and 3-tier bokeh.
+pub(super) const SPIRE_HORIZON_BODY: &str = r#"
+vec3 scene() {
+    RealmCtx c = realm_ctx();
+    vec2 p_sky = depth_plane_pos(c.p, -0.88);
+    float stars = realm_sky_stars(p_sky, c.m.r, c.t, 0.6 * u_slow.w + 0.4 * u_fast.w, vec2(149.1, 67.3));
+    float win_tw = window_hearth_glow(c.b_uv, c.m.b, vec2(88.0, 52.0), c.t, c.e, c.k);
+    vec3 motes = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(0.30, 0.78, 1.0), vec3(1.0, 0.84, 0.48), 151.7) * 0.44;
+    return realm_trail(
+        vec3(0.84, 0.92, 1.0) * stars * 0.58 + vec3(0.66, 0.86, 1.0) * win_tw * 0.64 + motes,
+        prev_at(c.p + vec2(0.0002, -0.0003) * u_frame_scale, 0.78),
+        0.40
+    );
+}
+
+vec3 comp() {
+    RealmCtx c = realm_ctx();
+    vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
+    vec3 harbor = realm_calm_water_pass(c.b_uv, c.m.g, c.t, c.e, vec3(0.56, 0.84, 1.0), 0.44, base);
+    vec3 mist = depth_sliced_mist(
+        c.p, c.b_uv, c.d, c.m.a, c.t, c.e,
+        vec3(0.24, 0.52, 0.82), vec3(0.34, 0.66, 0.94), 0.14, 0.10, 0.12
+    );
+    vec3 bokeh = depth_motes_near_bokeh(c.p, c.t, c.e, u_parallax.w, vec3(0.34, 0.80, 1.0), vec3(1.0, 0.84, 0.46), 157.3) * 0.30;
+    vec3 spire = vec3(0.36, 0.80, 1.0) * (c.m.b * 0.36 * (0.28 + 0.44 * c.e + 0.28 * u_slow.z));
+    return realm_compose(c, base, harbor + mist + bokeh + spire, vec3(0.24, 0.54, 0.86), 0.18, 0.0, 0.44, 0.16);
 }
 "#;

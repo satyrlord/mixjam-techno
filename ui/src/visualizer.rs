@@ -1142,7 +1142,10 @@ mod tests {
     #[test]
     fn export_uses_an_included_scene_when_the_saved_start_is_excluded() {
         assert_eq!(resolve_export_start_preset(None, 8, 0), Ok(8));
-        assert_eq!(resolve_export_start_preset(None, 8, 1 << 8), Ok(6));
+        assert_eq!(
+            resolve_export_start_preset(None, 8, 1 << 8),
+            Ok(shaders::LANDSCAPE_CYCLE[0])
+        );
         assert_eq!(resolve_export_start_preset(Some(14), 8, 1 << 8), Ok(14));
     }
 

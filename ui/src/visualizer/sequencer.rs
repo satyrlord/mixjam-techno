@@ -44,6 +44,14 @@ const MIN_WORMHOLE_SECTION_BARS: f32 = 6.0;
 const FADE_MIN_SPEED: f64 = 0.04;
 /// Idle ambient clock speed when visible and silent or stopped.
 const IDLE_SPEED: f64 = 0.20;
+/// Normalized tunnel cruise floor during silence/ambient passages.
+const TRAVEL_IDLE_NORM: f64 = 0.08;
+/// Peak tunnel travel clock rate matching the previous baseline max speed.
+const MAX_TRAVEL_RATE: f64 = 2.40;
+/// Idle per-band ornament rotation rates `[bass, low_mid, high_mid, treble]`.
+const BAND_PHASE_BASE: [f64; 4] = [0.10, 0.12, 0.14, 0.16];
+/// Peak audio-reactive phase gains `[bass, low_mid, high_mid, treble]`.
+const BAND_PHASE_GAIN: [f64; 4] = [1.15, 1.45, 1.85, 2.40];
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct AutoAdvanceConfig {
@@ -206,6 +214,13 @@ pub(super) struct PartySequencer {
     pub(super) last_elapsed_dt: f64,
     /// The rate of the shader clock in the last frame.
     pub(super) last_speed: f64,
+    /// Monotonic integrated tunnel travel clock (slow in ambient, capped at peak).
+    pub(super) travel_sec: f64,
+    pub(super) travel_rate: f64,
+    pub(super) smoothed_travel_norm: f64,
+    /// Monotonic per-band ornamental rotation/flow phases `[bass, low_mid, high_mid, treble]`.
+    pub(super) band_phase: [f64; 4],
+    pub(super) band_phase_rate: [f64; 4],
     /// Frames drawn, which seed the grain.
     pub(super) frames: u32,
     pub(super) current: usize,
@@ -257,6 +272,11 @@ impl Default for PartySequencer {
             last_dt: 0.016,
             last_elapsed_dt: 0.016,
             last_speed: 0.0,
+            travel_sec: 0.0,
+            travel_rate: TRAVEL_IDLE_NORM * MAX_TRAVEL_RATE,
+            smoothed_travel_norm: TRAVEL_IDLE_NORM,
+            band_phase: [0.0; 4],
+            band_phase_rate: BAND_PHASE_BASE,
             frames: 0,
             current: 0,
             outgoing: None,
@@ -506,8 +526,17 @@ pub(super) struct Camera {
 pub(super) struct ScreenGate {
     /// Screen UV, `y` from the bottom.
     pub(super) center: [f32; 2],
-    /// Half width and half height, in screen heights.
+    /// Local half width and half height, in screen heights, for the shader.
     pub(super) half: [f32; 2],
+    /// Axis-aligned half width and half height after gate rotation.
+    pub(super) bounds_half: [f32; 2],
+}
+
+/// Axis-aligned bounds of a rectangle rotated around its centre.
+fn rotated_half(half: [f32; 2], tilt: f32) -> [f32; 2] {
+    let (sin, cos) = tilt.sin_cos();
+    let (sin, cos) = (sin.abs(), cos.abs());
+    [cos * half[0] + sin * half[1], sin * half[0] + cos * half[1]]
 }
 
 /// The share of the backdrop that covers a view at zoom 1, as the shaders'
@@ -577,7 +606,8 @@ pub(super) fn camera(
         };
     };
     let span = cover(view, backdrop);
-    let fill = (GATE_FILL * span[1] / (2.0 * gate.half[1])).clamp(FILL_ZOOM.0, FILL_ZOOM.1);
+    let rotated_half = rotated_half(gate.half, gate.tilt);
+    let fill = (GATE_FILL * span[1] / (2.0 * rotated_half[1])).clamp(FILL_ZOOM.0, FILL_ZOOM.1);
     let arrival_t = shot.drift_bars.max(0.0) / ARRIVAL_DRIFT_BARS;
     let arrival_drift = ARRIVAL_DRIFT * (1.0 - (1.0 + arrival_t) * (-arrival_t).exp());
     let z_blend = smoothstep(0.0, 2.5, shot.drift_bars);
@@ -624,11 +654,13 @@ pub(super) fn screen_gate(
     backdrop: [f32; 2],
 ) -> ScreenGate {
     let span = cover(view, backdrop);
+    let half = gate.half.map(|half| half * camera.zoom / span[1]);
     ScreenGate {
         center: std::array::from_fn(|i| {
             (gate.uv[i] - camera.center[i]) * camera.zoom / span[i] + 0.5
         }),
-        half: gate.half.map(|half| half * camera.zoom / span[1]),
+        half,
+        bounds_half: rotated_half(half, gate.tilt),
     }
 }
 

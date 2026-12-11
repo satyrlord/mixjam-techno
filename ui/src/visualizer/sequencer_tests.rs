@@ -111,7 +111,7 @@ fn the_trip_alternates_cadence_landscapes_and_half_cadence_tunnels() {
     let mut bar = 0_u32;
     let mut landscapes = vec![6];
     let mut tunnels = Vec::new();
-    for step in 0..42 {
+    for step in 0..(LANDSCAPE_CYCLE.len() * 2) {
         let hold = hold_bars_for(rig.preset, 16);
         assert_eq!(hold, if step % 2 == 0 { 16 } else { 8 }, "step {step}");
         for _ in 0..hold {
@@ -231,7 +231,7 @@ fn every_gate_fills_most_of_the_frame_at_the_swap() {
         };
         let cam = camera(Some(gate), view, backdrop, shot);
         let on_screen = screen_gate(gate, cam, view, backdrop);
-        let share = on_screen.half[1] * 2.0;
+        let share = on_screen.bounds_half[1] * 2.0;
         assert!((0.7..=1.01).contains(&share), "{}: {share}", preset);
         // The camera never looks past the painting.
         let span = cover(view, backdrop);
@@ -240,6 +240,31 @@ fn every_gate_fills_most_of_the_frame_at_the_swap() {
             assert!(center - half >= -1e-4 && center + half <= 1.0001);
         }
     }
+}
+
+#[test]
+fn prism_bridge_camera_zoom_accounts_for_its_rotated_gate_height() {
+    let view = [1920.0, 1080.0];
+    let backdrop = [1376.0, 768.0];
+    let gate = gate_of(27).unwrap();
+    assert_ne!(gate.tilt, 0.0);
+    let cam = camera(
+        Some(gate),
+        view,
+        backdrop,
+        Shot {
+            push: 1.0,
+            ..Shot::default()
+        },
+    );
+    let on_screen = screen_gate(gate, cam, view, backdrop);
+    assert!(
+        (on_screen.bounds_half[1] * 2.0 - GATE_FILL).abs() < 1e-4,
+        "Prism Bridge rotated opening height was {}, expected {GATE_FILL}",
+        on_screen.bounds_half[1] * 2.0
+    );
+    // The local aperture size remains available for the compose shader.
+    assert!((on_screen.half[1] - gate.half[1] * cam.zoom / cover(view, backdrop)[1]).abs() < 1e-5);
 }
 
 #[test]
@@ -735,6 +760,39 @@ fn sections_mode_morphs_cleanly_across_very_short_sections() {
 }
 
 #[test]
+fn a_single_realm_stays_on_screen_across_a_short_section() {
+    use mixjam_techno::application::{Section, TICKS_PER_BAR};
+
+    let sections = [0, 4].map(|bar| Section {
+        start_tick: bar * TICKS_PER_BAR,
+        name: format!("Section {bar}"),
+    });
+    let mut rig = Rig::new(8, 16);
+    rig.auto.sections = true;
+    rig.auto.excluded_mask = LANDSCAPE_CYCLE
+        .iter()
+        .copied()
+        .filter(|&id| id != 8)
+        .fold(0_u64, |mask, id| mask | (1_u64 << id));
+    for step in 0..=8 * 32 {
+        let bar = step as f32 / 32.0;
+        let beat =
+            BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 140.0, &sections);
+        rig.seq.update_beat(
+            &mut rig.preset,
+            rig.auto,
+            &mut rig.changed,
+            &beat,
+            rig.playing,
+        );
+        assert_eq!(rig.seq.outgoing, None, "self-transition at bar {bar}");
+    }
+    assert_eq!(rig.preset, 8);
+    assert!(!rig.changed);
+    assert!(rig.seq.shot.drift_bars > 7.9);
+}
+
+#[test]
 fn smooth_pads_glide_slower_than_percussive_drops() {
     use super::super::drivers::Drivers;
     use mixjam_techno::application::analysis::BandFeatures;
@@ -958,9 +1016,9 @@ fn seeking_back_to_the_opening_rearms_the_fade_once() {
 
 #[test]
 fn excluded_mask_skips_new_town_and_updates_upcoming_and_tunnel_tint() {
-    // Sunlit Glade (27) sits right before New Town (8), which sits before Azure Cliffs (28).
+    // Aurora (6) sits right before New Town (8), which leads into Neon Grove (23).
     let mask = 1_u64 << 8;
-    let mut rig = Rig::new(27, 8);
+    let mut rig = Rig::new(6, 8);
     rig.auto.excluded_mask = mask;
     let mut visited = Vec::new();
     rig.play(0.0, 13.0, |_, seq| {
@@ -968,11 +1026,11 @@ fn excluded_mask_skips_new_town_and_updates_upcoming_and_tunnel_tint() {
             visited.push(seq.current);
         }
         if kind_of(seq.current) == PresetKind::Gate {
-            assert_eq!(seq.upcoming(), Some(28));
+            assert_eq!(seq.upcoming(), Some(23));
             let tint = seq.tunnel_tint(|p| {
                 if p == 8 {
                     [1.0, 0.0, 0.0]
-                } else if p == 28 {
+                } else if p == 23 {
                     [0.0, 0.0, 1.0]
                 } else {
                     [0.0, 1.0, 0.0]
@@ -989,8 +1047,8 @@ fn excluded_mask_skips_new_town_and_updates_upcoming_and_tunnel_tint() {
         "New Town must be skipped: {visited:?}"
     );
     assert!(
-        visited.contains(&28),
-        "Azure Cliffs must follow tunnel: {visited:?}"
+        visited.contains(&23),
+        "Neon Grove must follow tunnel: {visited:?}"
     );
 }
 
@@ -998,7 +1056,7 @@ fn excluded_mask_skips_new_town_and_updates_upcoming_and_tunnel_tint() {
 fn excluded_mask_skips_excluded_tunnel_and_falls_back_when_all_excluded() {
     let tunnel_skip = 1_u64 << GATE_CYCLE[0];
     assert_eq!(next_in_cycle(&GATE_CYCLE, None, tunnel_skip), GATE_CYCLE[1]);
-    assert_eq!(next_in_cycle(&LANDSCAPE_CYCLE, Some(27), 1_u64 << 8), 28);
+    assert_eq!(next_in_cycle(&LANDSCAPE_CYCLE, Some(6), 1_u64 << 8), 23);
 
     let all_landscapes = LANDSCAPE_CYCLE
         .iter()
@@ -1007,6 +1065,59 @@ fn excluded_mask_skips_excluded_tunnel_and_falls_back_when_all_excluded() {
         next_in_cycle(&LANDSCAPE_CYCLE, Some(LANDSCAPE_CYCLE[0]), all_landscapes),
         LANDSCAPE_CYCLE[1]
     );
+}
+
+#[test]
+fn each_voyage_tours_only_its_own_landscapes_in_narrative_order() {
+    use super::super::shaders::{voyage_excluded_mask, voyage_landscapes};
+    use mixjam_techno::application::options::PartyVoyage;
+
+    for voyage in PartyVoyage::ALL {
+        let expected = voyage_landscapes(voyage);
+        let mask = voyage_excluded_mask(voyage);
+        let mut rig = Rig::new(expected[0], 8);
+        rig.auto.excluded_mask = mask;
+        let mut seen_landscapes = Vec::new();
+        let bars = (expected.len() as f32 + 1.0) * 12.0;
+        rig.play(0.0, bars, |_, seq| {
+            let cur = seq.current;
+            if kind_of(cur) == PresetKind::Landscape && seen_landscapes.last().copied() != Some(cur)
+            {
+                assert!(
+                    expected.contains(&cur),
+                    "voyage {voyage:?} leaked landscape {cur}"
+                );
+                seen_landscapes.push(cur);
+            }
+        });
+        assert!(
+            seen_landscapes.starts_with(expected),
+            "voyage {voyage:?}: expected prefix {expected:?}, got {seen_landscapes:?}"
+        );
+    }
+}
+
+#[test]
+fn disabled_auto_advance_does_not_apply_voyage_tint_to_a_manual_gate() {
+    use super::super::shaders::voyage_excluded_mask;
+    use mixjam_techno::application::options::PartyVoyage;
+
+    let mut rig = Rig::new(GATE_CYCLE[0], 16);
+    rig.auto.excluded_mask = voyage_excluded_mask(PartyVoyage::NeonFuture);
+    let tint = |id| {
+        if id == 8 {
+            [0.0, 0.0, 1.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        }
+    };
+    rig.auto.enabled = false;
+    rig.at(0.0);
+    assert_eq!(rig.seq.tunnel_tint(tint), [1.0, 0.0, 0.0]);
+
+    rig.auto.enabled = true;
+    rig.at(0.25);
+    assert_eq!(rig.seq.tunnel_tint(tint), [0.0, 0.0, 1.0]);
 }
 
 #[test]
@@ -1114,4 +1225,120 @@ fn tunnel_exit_hands_off_smoothly_into_ambient_lateral_motion() {
         (zoom_after - zoom_at_rest).abs() < 0.01,
         "arrival handoff should glide without a snap: {zoom_at_rest} -> {zoom_after}"
     );
+}
+
+#[test]
+fn tunnel_travel_slows_for_ambient_caps_at_peak_and_splits_bands_cleanly() {
+    use super::super::drivers::Drivers;
+    use mixjam_techno::application::analysis::BandFeatures;
+
+    let ambient = BandFeatures {
+        fast: [0.16, 0.22, 0.18, 0.10],
+        slow: [0.16, 0.22, 0.18, 0.10],
+        punch: [0.01, 0.01, 0.01, 0.01],
+        level: 0.24,
+        flux: 0.03,
+        spectrum_64: vec![0.15; 64],
+    };
+    let peak = BandFeatures {
+        fast: [0.95, 0.85, 0.90, 0.92],
+        slow: [0.90, 0.80, 0.82, 0.85],
+        punch: [0.95, 0.78, 0.85, 0.90],
+        level: 0.96,
+        flux: 0.90,
+        spectrum_64: vec![0.85; 64],
+    };
+    let bass_only = BandFeatures {
+        fast: [1.0, 0.0, 0.0, 0.0],
+        slow: [1.0, 0.0, 0.0, 0.0],
+        punch: [1.0, 0.0, 0.0, 0.0],
+        level: 0.80,
+        flux: 0.45,
+        spectrum_64: vec![0.0; 64],
+    };
+    let high_mid_only = BandFeatures {
+        fast: [0.0, 0.0, 0.9, 0.0],
+        slow: [0.0, 0.0, 0.8, 0.0],
+        punch: [0.0, 0.0, 0.9, 0.0],
+        level: 0.55,
+        flux: 0.50,
+        spectrum_64: vec![0.0; 64],
+    };
+
+    let bass_split = Drivers::of(&bass_only).split_bands(bass_only.slow);
+    assert!(
+        bass_split[0] > 0.60 && bass_split[0] < 0.92,
+        "bass should compress cleanly: {bass_split:?}"
+    );
+    assert_eq!(bass_split[1], 0.0);
+    assert_eq!(bass_split[2], 0.0);
+    assert_eq!(bass_split[3], 0.0);
+
+    let mid_split = Drivers::of(&high_mid_only).split_bands(high_mid_only.slow);
+    assert_eq!(mid_split[0], 0.0);
+    assert_eq!(mid_split[1], 0.0);
+    assert!(mid_split[2] > 0.70, "high-mid split too low: {mid_split:?}");
+    assert_eq!(mid_split[3], 0.0);
+
+    let mid_beat = BeatClock {
+        bar_index: 20,
+        ..BeatClock::default().with_song_bounds(Some(64.0), 0.0, 0.0)
+    };
+    let step_seq = |seq: &mut PartySequencer, feat: &BandFeatures, playing: bool| {
+        let d = Drivers::of(feat);
+        let b = if playing {
+            d.split_bands(feat.slow)
+        } else {
+            [0.0; 4]
+        };
+        seq.advance_offline_motion(
+            1.0 / 60.0,
+            d.motion_drive(),
+            d.smoothness(),
+            d.level,
+            &mid_beat,
+            playing,
+        );
+        seq.update_tunnel_motion(b, d.balanced_activity(), d.smoothness(), playing);
+    };
+
+    let mut seq_ambient = PartySequencer::default();
+    let mut seq_peak = PartySequencer::default();
+    let mut seq_bass = PartySequencer::default();
+    for _ in 0..180 {
+        step_seq(&mut seq_ambient, &ambient, true);
+        step_seq(&mut seq_peak, &peak, true);
+        step_seq(&mut seq_bass, &bass_only, true);
+    }
+
+    assert!(
+        seq_ambient.travel_rate * 3.5 < seq_peak.travel_rate,
+        "ambient={} peak={}",
+        seq_ambient.travel_rate,
+        seq_peak.travel_rate
+    );
+    assert!(
+        seq_peak.travel_rate <= MAX_TRAVEL_RATE + 1e-6,
+        "peak exceeded cap: {} > {}",
+        seq_peak.travel_rate,
+        MAX_TRAVEL_RATE
+    );
+    assert!(
+        seq_bass.band_phase[0] > seq_bass.band_phase[2] * 3.0,
+        "bass phase did not isolate cleanly: {:?}",
+        seq_bass.band_phase
+    );
+
+    // Dropping straight from peak techno to silence must keep all tunnel clocks monotonic.
+    let mut prev_travel = seq_peak.travel_sec;
+    let mut prev_bands = seq_peak.band_phase;
+    for _ in 0..60 {
+        step_seq(&mut seq_peak, &BandFeatures::default(), true);
+        assert!(seq_peak.travel_sec >= prev_travel);
+        for (&curr, &prev) in seq_peak.band_phase.iter().zip(prev_bands.iter()) {
+            assert!(curr >= prev);
+        }
+        prev_travel = seq_peak.travel_sec;
+        prev_bands = seq_peak.band_phase;
+    }
 }

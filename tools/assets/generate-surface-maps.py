@@ -47,11 +47,10 @@ NO_SKY_PIN = {
     "old-town",
     "zen-village",
     "realm-aurora-canyon",
-    "realm-misty-bayou",
-    "realm-crystal-cavern",
-    "realm-sunlit-glade",
+    "realm-glacier-vault",
     "realm-azure-cliffs",
     "realm-storm-crag",
+    "realm-cyber-canyon",
 }
 
 ENTRY = re.compile(
@@ -136,18 +135,6 @@ def build_surface_map(model, processor, device: str, scene: dict) -> tuple[Image
         ).squeeze()
     raw = pred.detach().cpu().numpy().astype(np.float32)
 
-    lo = float(np.percentile(raw, 1.0))
-    hi = float(np.percentile(raw, 99.5))
-    norm = np.clip((raw - lo) / max(hi - lo, 1e-5), 0.0, 1.0)
-
-    # R: occlusion depth. Pin confident sky to the far plane.
-    occ = self_guided_filter(norm, radius=5, eps=0.0025)
-    sky_pin = None
-    if sky_mask is not None and float(sky_mask.max()) > 0.2:
-        raw_is_sky = 1.0 - smoothstep(0.06, 0.18, norm)
-        sky_pin = smoothstep(0.40, 0.85, sky_mask) * raw_is_sky
-        occ = np.clip(occ * (1.0 - 0.98 * sky_pin), 0.0, 1.0)
-
     # Backdrop UV with y up, as the shaders see it after the loader's flip.
     xs = (np.arange(OUT_W, dtype=np.float32) + 0.5) / OUT_W
     ys = 1.0 - (np.arange(OUT_H, dtype=np.float32) + 0.5) / OUT_H
@@ -160,8 +147,23 @@ def build_surface_map(model, processor, device: str, scene: dict) -> tuple[Image
     dy = uy - gy
     rn = np.sqrt((dx / max(hw, 1e-4)) ** 2 + (dy / max(hh, 1e-4)) ** 2)
 
-    # Put the gate rim at mid depth, and lock the gate and its surround to 0.5.
-    rim_sel = (rn >= 0.85) & (rn <= 1.55)
+    # Normalize depth outside the painted portal ring so a sky-backed ring
+    # never dominates the upper percentile and crushes the rest of the scene.
+    scene_raw = raw[rn > 1.35] if np.any(rn > 1.35) else raw
+    lo = float(np.percentile(scene_raw, 1.0))
+    hi = float(np.percentile(scene_raw, 99.5))
+    norm = np.clip((raw - lo) / max(hi - lo, 1e-5), 0.0, 1.0)
+
+    # R: occlusion depth. Pin confident sky to the far plane.
+    occ = self_guided_filter(norm, radius=5, eps=0.0025)
+    sky_pin = None
+    if sky_mask is not None and float(sky_mask.max()) > 0.2:
+        raw_is_sky = 1.0 - smoothstep(0.06, 0.18, norm)
+        sky_pin = smoothstep(0.40, 0.85, sky_mask) * raw_is_sky
+        occ = np.clip(occ * (1.0 - 0.98 * sky_pin), 0.0, 1.0)
+
+    # Put the gate surround at mid depth, and lock the gate and its surround to 0.5.
+    rim_sel = (rn >= 1.35) & (rn <= 2.15)
     d_gate = float(np.median(occ[rim_sel])) if np.any(rim_sel) else 0.5
     occ = remap_portal_plane(occ, d_gate)
     lock_occ = 1.0 - smoothstep(1.10, 1.90, rn)

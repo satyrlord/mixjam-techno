@@ -137,7 +137,7 @@ fn agent_visualizer_takes_each_preset_and_names_the_range() {
     let settings = reserve_settings_folder();
     app.session = app.session.with_settings_root(settings.to_path_buf());
     separate_windows(&ctx);
-    for preset in 0..31 {
+    for preset in 0..34 {
         let reply = agent(
             &ctx,
             &mut app,
@@ -149,14 +149,14 @@ fn agent_visualizer_takes_each_preset_and_names_the_range() {
     }
     assert!(app.visualizer.open);
     assert_eq!(stored(&app).mode, VisualizerMode::Party);
-    assert_eq!(stored(&app).party_preset, 30);
-    let reply = agent(&ctx, &mut app, &port, &["visualizer", "preset=31"]);
+    assert_eq!(stored(&app).party_preset, 33);
+    let reply = agent(&ctx, &mut app, &port, &["visualizer", "preset=34"]);
     assert_eq!(reply["ok"], false, "{reply}");
     assert!(
-        reply["error"].as_str().unwrap().contains("0 through 30"),
+        reply["error"].as_str().unwrap().contains("0 through 33"),
         "{reply}"
     );
-    assert_eq!(stored(&app).party_preset, 30);
+    assert_eq!(stored(&app).party_preset, 33);
     let reply = agent(&ctx, &mut app, &port, &["visualizer", "action=close"]);
     assert_eq!(reply["ok"], true, "{reply}");
     assert!(!app.visualizer.open);
@@ -172,11 +172,11 @@ fn agent_video_export_rejects_conflicting_scene_filters_before_preparation() {
     for (exclude, message) in [
         ("[0,3,10,11,12,13]", "Keep at least one gate-travel scene"),
         (
-            "[6,7,8,9,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30]",
+            "[6,7,8,9,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33]",
             "Keep at least one landscape scene",
         ),
         ("[8]", "Starting preset 8 is excluded"),
-        ("[31]", "Use 0 through 30"),
+        ("[34]", "Use 0 through 33"),
     ] {
         let reply = agent(
             &ctx,
@@ -689,7 +689,7 @@ fn export_mp4_dialog_excludes_scenes_safely_and_validates_inputs() {
 
     // Attempting to exclude every landscape leaves the final remaining one enabled.
     let cycle = [
-        6, 14, 24, 16, 9, 20, 25, 15, 7, 17, 23, 26, 22, 21, 18, 27, 8, 28, 19, 29, 30,
+        6, 14, 24, 16, 9, 20, 25, 15, 7, 17, 23, 26, 22, 21, 18, 27, 8, 28, 19, 29, 30, 31, 32, 33,
     ];
     for id in cycle {
         dlg.set_excluded(id, true);

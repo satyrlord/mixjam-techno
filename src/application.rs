@@ -43,9 +43,9 @@ pub mod eq {
 pub mod options {
     pub use crate::options::{
         AppOptions, DriveOversampling, LaneHeight, MeterDisplayRate, Oversampling,
-        PARTY_AUTO_ADVANCE_CHOICES, PlaybackBufferTarget, SampleQuality, ScreenCorner,
-        SongFolderMode, StartingModule, Theme, VISUALIZER_PRESETS, VisualizerFrameRate,
-        VisualizerMode, VisualizerOptions, WorkspaceLayout,
+        PARTY_AUTO_ADVANCE_CHOICES, PARTY_VOYAGE_CHOICES, PartyVoyage, PlaybackBufferTarget,
+        SampleQuality, ScreenCorner, SongFolderMode, StartingModule, Theme, VISUALIZER_PRESETS,
+        VisualizerFrameRate, VisualizerMode, VisualizerOptions, WorkspaceLayout,
     };
     /// The message when the active options changed after a draft was taken.
     pub const STALE_DRAFT: &str =

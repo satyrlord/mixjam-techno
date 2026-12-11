@@ -134,6 +134,7 @@ pub(crate) const FRAME_BLEND: &str = "Frame blending";
 pub(crate) const PARTY_AND_SAMPLE: &str = "Party and Sample";
 pub(crate) const AUTO_ADVANCE: &str = "Auto-advance presets";
 pub(crate) const AUTO_ADVANCE_BARS: &str = "Advance timing";
+pub(crate) const PARTY_VOYAGE: &str = "Voyage";
 pub(crate) const ANALYZER: &str = "Analyzer";
 pub(crate) const RESET_ON_PLAY: &str = "Reset on Play";
 
@@ -147,4 +148,6 @@ pub(crate) const SCREEN_CORNERS: [(ScreenCorner, &str); 4] = [
     (ScreenCorner::BottomLeft, "Bottom left"),
     (ScreenCorner::BottomRight, "Bottom right"),
 ];
-pub(crate) use mixjam_techno::application::options::PARTY_AUTO_ADVANCE_CHOICES as AUTO_ADVANCE_BAR_CHOICES;
+pub(crate) use mixjam_techno::application::options::{
+    PARTY_AUTO_ADVANCE_CHOICES as AUTO_ADVANCE_BAR_CHOICES, PARTY_VOYAGE_CHOICES,
+};

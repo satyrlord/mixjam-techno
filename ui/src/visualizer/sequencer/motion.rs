@@ -40,6 +40,7 @@ impl PartySequencer {
         self.pending
             .map(|(preset, _)| preset)
             .or_else(|| self.auto_playing.then(|| self.next_trip_preset()))
+            .filter(|&preset| preset != self.current)
     }
 
     pub(in super::super) fn passage(&self) -> Passage {
@@ -251,6 +252,56 @@ impl PartySequencer {
         self.time_sec
     }
 
+    /// Integrate the energy-scaled tunnel travel clock (ambient cruise up to
+    /// `MAX_TRAVEL_RATE`) and independent per-band ornamental phases monotonically.
+    pub(in super::super) fn update_tunnel_motion(
+        &mut self,
+        band_energy: [f32; 4],
+        balanced_activity: f32,
+        smoothness: f32,
+        playing_mix: bool,
+    ) {
+        let dt = self.last_dt;
+        let fade = f64::from(self.fade_visibility.clamp(0.0, 1.0));
+        let b = band_energy.map(|v| f64::from(v.clamp(0.0, 1.0)));
+        let mean_band = 0.22 * b[0] + 0.26 * b[1] + 0.28 * b[2] + 0.24 * b[3];
+        let peak_band = b[0].max(b[1]).max(b[2]).max(b[3]);
+        let spectral = (mean_band * 0.72 + peak_band * 0.28).clamp(0.0, 1.0);
+        let act = f64::from(balanced_activity.clamp(0.0, 1.0));
+        let raw_drive = (spectral * (0.16 + 0.84 * act) + act * 0.28).clamp(0.0, 1.0);
+        let fade_mul = (0.25 + 0.75 * fade).clamp(0.25, 1.0);
+        let target_norm = if !playing_mix {
+            TRAVEL_IDLE_NORM
+        } else {
+            ((TRAVEL_IDLE_NORM + (1.0 - TRAVEL_IDLE_NORM) * raw_drive.powf(1.12)) * fade_mul)
+                .clamp(TRAVEL_IDLE_NORM, 1.0)
+        };
+        let smooth = f64::from(smoothness.clamp(0.0, 1.0));
+        let tau = if target_norm > self.smoothed_travel_norm {
+            0.22 + 0.48 * smooth
+        } else {
+            0.50 + 0.65 * smooth
+        };
+        let alpha = 1.0 - (-dt / tau).exp();
+        self.smoothed_travel_norm = (self.smoothed_travel_norm
+            + (target_norm - self.smoothed_travel_norm) * alpha)
+            .clamp(TRAVEL_IDLE_NORM, 1.0);
+        self.travel_rate = MAX_TRAVEL_RATE * self.smoothed_travel_norm;
+        self.travel_sec += dt * self.travel_rate;
+
+        let motion_scale = 0.35 + 0.65 * act;
+        let band_alpha = 1.0 - (-dt / 0.08).exp();
+        for (i, &energy) in b.iter().enumerate() {
+            let target_rate = if !playing_mix {
+                BAND_PHASE_BASE[i] * 0.6
+            } else {
+                (BAND_PHASE_BASE[i] * 0.70 + BAND_PHASE_GAIN[i] * energy * motion_scale) * fade_mul
+            };
+            self.band_phase_rate[i] += (target_rate - self.band_phase_rate[i]) * band_alpha;
+            self.band_phase[i] += dt * self.band_phase_rate[i];
+        }
+    }
+
     fn update_fade(&mut self, beat: &BeatClock, playing_mix: bool, level: f32, dt: f32) {
         let bar = beat.bar_index as f32 + beat.bar_phase.clamp(0.0, 1.0);
         if !playing_mix {
@@ -375,7 +426,11 @@ impl PartySequencer {
             auto_advance.bars.max(1)
         };
         self.auto_playing = playing_mix && auto_advance.enabled;
-        self.excluded_mask = auto_advance.excluded_mask;
+        self.excluded_mask = if auto_advance.enabled {
+            auto_advance.excluded_mask
+        } else {
+            0
+        };
         if jumped {
             self.swap_bar = None;
         }
@@ -575,10 +630,11 @@ impl PartySequencer {
         let plan = self.resolve_hold_plan(frame.beat, frame.at, frame.auto, frame.jumped);
         self.active_hold_bars = plan.hold_bars;
         self.active_push_bars = plan.push_bars;
-        self.swap_bar = plan.swap;
         self.swap_dissolve = plan.dissolve;
         self.direct_landscape_next = plan.direct_landscape;
-        let Some(swap) = plan.swap else {
+        let next = self.next_trip_preset();
+        self.swap_bar = plan.swap.filter(|_| next != self.current);
+        let Some(swap) = self.swap_bar else {
             return;
         };
         if frame.at.bar < swap - plan.dissolve * 0.5 - 0.001 {
@@ -592,7 +648,7 @@ impl PartySequencer {
         };
         let middle = start + plan.dissolve * 0.5;
         self.start_transition(
-            self.next_trip_preset(),
+            next,
             TransitionKind::Bars {
                 start,
                 bars: plan.dissolve,

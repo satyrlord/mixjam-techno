@@ -2,13 +2,16 @@
 
 use super::super::theme::roles;
 use super::super::{controls, dialog, form, name_control};
-use super::party::{is_winter_preset, partition_preset_groups};
+use super::party::preset_groups;
 use super::sequencer::is_excluded;
-use super::shaders::{GATE_CYCLE, LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS, PresetKind};
+use super::shaders::{
+    ANCIENT_REALMS_CYCLE, ARCTIC_CYCLE, GATE_CYCLE, LANDSCAPE_CYCLE, NEON_FUTURE_CYCLE,
+    PRESET_COUNT, PRESETS, PresetKind, WILD_EARTH_CYCLE, voyage_excluded_mask,
+};
 use super::video_export::VideoExportProgress;
 use eframe::egui::{self, Align, Layout};
 use mixjam_techno::application::VideoExportConfig;
-use mixjam_techno::application::options::VisualizerOptions;
+use mixjam_techno::application::options::{PARTY_VOYAGE_CHOICES, PartyVoyage, VisualizerOptions};
 use std::path::{Path, PathBuf};
 
 pub(in super::super) const WINDOW_TITLE: &str = "Export MP4";
@@ -62,6 +65,7 @@ pub(in super::super) struct VideoExportDialog {
     pub(in super::super) feedback: Option<(String, bool)>,
     pub(super) replacement: Option<PathBuf>,
     initialized: bool,
+    scenes_edited: bool,
 }
 
 impl VideoExportDialog {
@@ -73,8 +77,15 @@ impl VideoExportDialog {
         self.open = true;
         if !self.initialized {
             self.fps = opts.frame_rate.fps();
-            self.start_preset = opts.party_preset % PRESET_COUNT;
             self.initialized = true;
+        }
+        if !self.scenes_edited {
+            self.start_preset = opts.party_preset % PRESET_COUNT;
+            self.excluded_mask = if opts.party_auto_advance {
+                voyage_excluded_mask(opts.party_voyage)
+            } else {
+                0
+            };
         }
         if self.output_path.trim().is_empty()
             && let Some(path) = suggested_output
@@ -113,6 +124,13 @@ impl VideoExportDialog {
         is_excluded(self.excluded_mask, preset)
     }
 
+    fn select_start_preset(&mut self, preset: usize) {
+        if self.start_preset != preset {
+            self.start_preset = preset;
+            self.set_excluded(preset, false);
+        }
+    }
+
     pub(in super::super) fn set_excluded(&mut self, preset: usize, excluded: bool) {
         if preset >= PRESET_COUNT {
             return;
@@ -121,11 +139,29 @@ impl VideoExportDialog {
         if excluded {
             if self.can_exclude(preset) {
                 self.excluded_mask |= bit;
+                self.scenes_edited = true;
                 self.reconcile_start_preset();
             }
         } else {
             self.excluded_mask &= !bit;
+            self.scenes_edited = true;
         }
+    }
+
+    fn apply_voyage(&mut self, voyage: PartyVoyage) {
+        let landscape_mask = LANDSCAPE_CYCLE
+            .iter()
+            .fold(0_u64, |mask, id| mask | (1_u64 << id));
+        self.excluded_mask = (self.excluded_mask & !landscape_mask) | voyage_excluded_mask(voyage);
+        self.scenes_edited = true;
+        self.reconcile_start_preset();
+    }
+
+    fn matches_voyage(&self, voyage: PartyVoyage) -> bool {
+        let landscape_mask = LANDSCAPE_CYCLE
+            .iter()
+            .fold(0_u64, |mask, id| mask | (1_u64 << id));
+        self.excluded_mask & landscape_mask == voyage_excluded_mask(voyage)
     }
 
     pub(in super::super) fn can_exclude(&self, preset: usize) -> bool {
@@ -359,12 +395,7 @@ fn draw_scenes_section(ui: &mut egui::Ui, state: &mut VideoExportDialog, opts: &
 fn draw_start_preset_menu(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
     ui.spacing_mut().interact_size.y = 24.0;
     let current = state.start_preset % PRESET_COUNT;
-    let (gate_travel, winter_realms, landscape_realms) = partition_preset_groups();
-    for (heading, indices) in [
-        ("Gate Travel & Abstract", gate_travel),
-        ("Winter Realms", winter_realms),
-        ("Landscape Realms", landscape_realms),
-    ] {
+    for (heading, indices) in preset_groups() {
         ui.add_space(4.0);
         ui.colored_label(roles().legend, heading);
         for idx in indices {
@@ -374,8 +405,7 @@ fn draw_start_preset_menu(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
                 PRESETS[idx].name.to_owned()
             };
             if ui.selectable_label(current == idx, label).clicked() {
-                state.start_preset = idx;
-                state.set_excluded(idx, false);
+                state.select_start_preset(idx);
                 ui.close();
             }
         }
@@ -393,19 +423,35 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
             form::register(&include);
             if include.clicked() {
                 state.excluded_mask = 0;
+                state.scenes_edited = true;
             }
         }
     });
     ui.add_space(4.0);
-    let (winter, realms): (Vec<usize>, Vec<usize>) = LANDSCAPE_CYCLE
-        .iter()
-        .copied()
-        .partition(|&idx| is_winter_preset(idx));
-    draw_exclusion_group(ui, state, "Winter realms", &winter);
-    ui.add_space(4.0);
-    draw_exclusion_group(ui, state, "Landscape realms", &realms);
-    ui.add_space(4.0);
-    draw_exclusion_group(ui, state, "Gate tunnels", &GATE_CYCLE);
+    draw_voyage_filter_buttons(ui, state);
+    for (heading, indices) in [
+        ("Wild Earth", WILD_EARTH_CYCLE.as_slice()),
+        ("Ancient Realms", ANCIENT_REALMS_CYCLE.as_slice()),
+        ("Arctic", ARCTIC_CYCLE.as_slice()),
+        ("Neon Future", NEON_FUTURE_CYCLE.as_slice()),
+        ("Gate tunnels", GATE_CYCLE.as_slice()),
+    ] {
+        ui.add_space(4.0);
+        draw_exclusion_group(ui, state, heading, indices);
+    }
+}
+
+fn draw_voyage_filter_buttons(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(roles().legend, "Voyage:");
+        for (voyage, label) in PARTY_VOYAGE_CHOICES {
+            let button = ui.selectable_label(state.matches_voyage(voyage), label);
+            form::register(&button);
+            if button.clicked() {
+                state.apply_voyage(voyage);
+            }
+        }
+    });
 }
 
 fn draw_exclusion_group(
@@ -579,4 +625,70 @@ fn party_summary(opts: &VisualizerOptions) -> String {
 fn parse_path_input(raw: &str) -> Option<PathBuf> {
     let trimmed = raw.trim().trim_matches('"');
     (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_defaults_follow_live_voyage_on_reopen_until_edited() {
+        let mut dialog = VideoExportDialog::default();
+        let mut opts = VisualizerOptions {
+            party_auto_advance: true,
+            party_preset: 27,
+            ..VisualizerOptions::default()
+        };
+        dialog.open_with_defaults(&opts, None);
+        assert_eq!((dialog.excluded_mask, dialog.start_preset), (0, 27));
+        dialog.select_start_preset(27);
+
+        opts.party_voyage = PartyVoyage::Arctic;
+        dialog.open_with_defaults(&opts, None);
+        assert_eq!(
+            dialog.excluded_mask,
+            voyage_excluded_mask(PartyVoyage::Arctic)
+        );
+        assert_eq!(dialog.start_preset, ARCTIC_CYCLE[0]);
+
+        dialog.set_excluded(27, false);
+        let custom_mask = dialog.excluded_mask;
+        opts.party_voyage = PartyVoyage::NeonFuture;
+        dialog.open_with_defaults(&opts, None);
+        assert_eq!(dialog.excluded_mask, custom_mask);
+        assert_eq!(dialog.start_preset, ARCTIC_CYCLE[0]);
+    }
+
+    #[test]
+    fn an_inactive_voyage_keeps_the_manual_export_scene() {
+        let mut dialog = VideoExportDialog::default();
+        let opts = VisualizerOptions {
+            party_voyage: PartyVoyage::Arctic,
+            party_preset: 27,
+            ..VisualizerOptions::default()
+        };
+        dialog.open_with_defaults(&opts, None);
+        assert_eq!((dialog.excluded_mask, dialog.start_preset), (0, 27));
+    }
+
+    #[test]
+    fn export_voyage_changes_landscapes_and_keeps_gate_exclusions() {
+        let mut dialog = VideoExportDialog::default();
+        let opts = VisualizerOptions {
+            party_auto_advance: true,
+            ..VisualizerOptions::default()
+        };
+        dialog.open_with_defaults(&opts, None);
+        dialog.set_excluded(GATE_CYCLE[0], true);
+        dialog.apply_voyage(PartyVoyage::Arctic);
+        assert_eq!(
+            dialog.excluded_mask,
+            voyage_excluded_mask(PartyVoyage::Arctic) | (1_u64 << GATE_CYCLE[0])
+        );
+        assert!(dialog.matches_voyage(PartyVoyage::Arctic));
+        assert!(!dialog.matches_voyage(PartyVoyage::All));
+        dialog.set_excluded(ARCTIC_CYCLE[0], true);
+        assert!(!dialog.matches_voyage(PartyVoyage::Arctic));
+        assert_eq!(party_summary(&opts), "Auto-advance: Sections");
+    }
 }

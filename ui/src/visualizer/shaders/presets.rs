@@ -4,7 +4,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
     PartyPreset {
         name: "Event Horizon",
         kind: PresetKind::Gate,
-        helpers: "",
+        helpers: gate_shaders::GATE_HELPERS,
         body: EVENT_HORIZON_BODY,
         backdrop: None,
         gate: None,
@@ -63,6 +63,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.3602, 0.2863],
             half: [0.0421, 0.0775],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [0.16, 0.96, 0.68],
             hue_drift: 0.0,
         }),
@@ -81,6 +82,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.2406, 0.2102],
             half: [0.038, 0.0704],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [1.0, 0.76, 0.34],
             hue_drift: 0.0,
         }),
@@ -99,6 +101,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.5005, 0.4639],
             half: [0.0657, 0.0685],
             round: [1.0, 1.0],
+            tilt: 0.0,
             color: [0.18, 0.9, 1.0],
             hue_drift: 0.0,
         }),
@@ -117,6 +120,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.3568, 0.4875],
             half: [0.0296, 0.0796],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [1.0, 0.64, 0.72],
             hue_drift: 0.0,
         }),
@@ -167,6 +171,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.6242, 0.3051],
             half: [0.0333, 0.063],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [1.0, 0.82, 0.36],
             hue_drift: 0.0,
         }),
@@ -185,6 +190,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.5378, 0.3667],
             half: [0.0398, 0.0602],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [0.5, 0.96, 0.4],
             hue_drift: 0.0,
         }),
@@ -203,6 +209,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.6815, 0.4625],
             half: [0.0657, 0.0685],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [0.36, 0.52, 1.0],
             hue_drift: 0.0,
         }),
@@ -221,6 +228,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.3469, 0.3704],
             half: [0.0463, 0.087],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [0.25, 0.78, 1.0],
             hue_drift: 1.2,
         }),
@@ -239,25 +247,27 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.4242, 0.3537],
             half: [0.063, 0.0972],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [0.1, 0.85, 0.72],
             hue_drift: 0.0,
         }),
     },
     PartyPreset {
-        name: "Misty Bayou",
+        name: "Cloud Citadel",
         kind: PresetKind::Landscape,
         helpers: realm_shaders::REALM_HELPERS,
-        body: realm_shaders::MISTY_BAYOU_BODY,
+        body: realm_shaders::CLOUD_CITADEL_BODY,
         backdrop: Some(BackdropFiles {
-            color: "realm-misty-bayou.png",
-            mask: "realm-misty-bayou-mask.png",
-            depth: Some("realm-misty-bayou-depth.png"),
+            color: "realm-cloud-citadel.png",
+            mask: "realm-cloud-citadel-mask.png",
+            depth: Some("realm-cloud-citadel-depth.png"),
         }),
         gate: Some(RealmGate {
-            uv: [0.4516, 0.4796],
-            half: [0.0352, 0.0694],
+            uv: [0.6139, 0.3208],
+            half: [0.0262, 0.0708],
             round: [1.0, 0.0],
-            color: [0.55, 0.78, 0.22],
+            tilt: 0.0,
+            color: [0.46, 0.94, 0.68],
             hue_drift: 0.0,
         }),
     },
@@ -275,25 +285,27 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.5203, 0.3245],
             half: [0.0384, 0.0787],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [1.0, 0.68, 0.28],
             hue_drift: 0.0,
         }),
     },
     PartyPreset {
-        name: "Iron Gorge",
+        name: "Glacier Vault",
         kind: PresetKind::Landscape,
         helpers: realm_shaders::REALM_HELPERS,
-        body: realm_shaders::IRON_GORGE_BODY,
+        body: realm_shaders::GLACIER_VAULT_BODY,
         backdrop: Some(BackdropFiles {
-            color: "realm-iron-gorge.png",
-            mask: "realm-iron-gorge-mask.png",
-            depth: Some("realm-iron-gorge-depth.png"),
+            color: "realm-glacier-vault.png",
+            mask: "realm-glacier-vault-mask.png",
+            depth: Some("realm-glacier-vault-depth.png"),
         }),
         gate: Some(RealmGate {
-            uv: [0.6117, 0.3245],
-            half: [0.0667, 0.0741],
+            uv: [0.6146, 0.2532],
+            half: [0.0500, 0.0806],
             round: [1.0, 0.0],
-            color: [1.0, 0.62, 0.18],
+            tilt: 0.0,
+            color: [0.16, 0.82, 1.0],
             hue_drift: 0.0,
         }),
     },
@@ -311,25 +323,27 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.7237, 0.3282],
             half: [0.0417, 0.075],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [0.86, 0.94, 1.0],
             hue_drift: 0.0,
         }),
     },
     PartyPreset {
-        name: "Crystal Cavern",
+        name: "Neon Grove",
         kind: PresetKind::Landscape,
         helpers: realm_shaders::REALM_HELPERS,
-        body: realm_shaders::CRYSTAL_CAVERN_BODY,
+        body: realm_shaders::NEON_GROVE_BODY,
         backdrop: Some(BackdropFiles {
-            color: "realm-crystal-cavern.png",
-            mask: "realm-crystal-cavern-mask.png",
-            depth: Some("realm-crystal-cavern-depth.png"),
+            color: "realm-neon-grove.png",
+            mask: "realm-neon-grove-mask.png",
+            depth: Some("realm-neon-grove-depth.png"),
         }),
         gate: Some(RealmGate {
-            uv: [0.4742, 0.4306],
-            half: [0.0398, 0.0694],
-            round: [1.0, 0.0],
-            color: [1.0, 0.26, 0.62],
+            uv: [0.6986, 0.2988],
+            half: [0.0600, 0.0697],
+            round: [1.0, 1.0],
+            tilt: 0.0,
+            color: [0.84, 0.28, 1.0],
             hue_drift: 0.0,
         }),
     },
@@ -347,6 +361,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.6193, 0.2387],
             half: [0.0255, 0.0475],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [1.0, 0.38, 0.16],
             hue_drift: 0.0,
         }),
@@ -365,6 +380,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.6391, 0.2787],
             half: [0.0426, 0.0833],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [0.7, 0.95, 0.24],
             hue_drift: 0.0,
         }),
@@ -383,25 +399,27 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.2857, 0.3889],
             half: [0.0491, 0.0824],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [1.0, 0.7, 0.62],
             hue_drift: 0.0,
         }),
     },
     PartyPreset {
-        name: "Sunlit Glade",
+        name: "Prism Bridge",
         kind: PresetKind::Landscape,
         helpers: realm_shaders::REALM_HELPERS,
-        body: realm_shaders::SUNLIT_GLADE_BODY,
+        body: realm_shaders::PRISM_BRIDGE_BODY,
         backdrop: Some(BackdropFiles {
-            color: "realm-sunlit-glade.png",
-            mask: "realm-sunlit-glade-mask.png",
-            depth: Some("realm-sunlit-glade-depth.png"),
+            color: "realm-prism-bridge.png",
+            mask: "realm-prism-bridge-mask.png",
+            depth: Some("realm-prism-bridge-depth.png"),
         }),
         gate: Some(RealmGate {
-            uv: [0.501, 0.6028],
-            half: [0.0463, 0.0852],
-            round: [1.0, 0.0],
-            color: [0.4, 0.95, 0.8],
+            uv: [0.4921, 0.1791],
+            half: [0.0578, 0.0578],
+            round: [0.0, 0.0],
+            tilt: 0.1972,
+            color: [0.14, 0.94, 1.0],
             hue_drift: 0.0,
         }),
     },
@@ -419,6 +437,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.7396, 0.4347],
             half: [0.0343, 0.05],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [0.62, 0.42, 1.0],
             hue_drift: 0.0,
         }),
@@ -437,6 +456,7 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.3797, 0.4023],
             half: [0.031, 0.0481],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [0.95, 0.16, 0.2],
             hue_drift: 0.0,
         }),
@@ -455,62 +475,127 @@ pub(in crate::visualizer) const PRESETS: [PartyPreset; PRESET_COUNT] = [
             uv: [0.6204, 0.335],
             half: [0.0502, 0.0914],
             round: [1.0, 0.0],
+            tilt: 0.0,
             color: [0.08, 0.78, 0.4],
+            hue_drift: 0.0,
+        }),
+    },
+    PartyPreset {
+        name: "Hyperway",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::HYPERWAY_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-hyperway.png",
+            mask: "realm-hyperway-mask.png",
+            depth: Some("realm-hyperway-depth.png"),
+        }),
+        gate: Some(RealmGate {
+            uv: [0.4947, 0.2475],
+            half: [0.0618, 0.0623],
+            round: [1.0, 1.0],
+            tilt: 0.0,
+            color: [0.76, 0.42, 1.0],
+            hue_drift: 0.0,
+        }),
+    },
+    PartyPreset {
+        name: "Cyber Canyon",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::CYBER_CANYON_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-cyber-canyon.png",
+            mask: "realm-cyber-canyon-mask.png",
+            depth: Some("realm-cyber-canyon-depth.png"),
+        }),
+        gate: Some(RealmGate {
+            uv: [0.3685, 0.2600],
+            half: [0.0222, 0.0609],
+            round: [1.0, 0.0],
+            tilt: 0.0,
+            color: [1.0, 0.28, 0.36],
+            hue_drift: 0.0,
+        }),
+    },
+    PartyPreset {
+        name: "Spire Horizon",
+        kind: PresetKind::Landscape,
+        helpers: realm_shaders::REALM_HELPERS,
+        body: realm_shaders::SPIRE_HORIZON_BODY,
+        backdrop: Some(BackdropFiles {
+            color: "realm-spire-horizon.png",
+            mask: "realm-spire-horizon-mask.png",
+            depth: Some("realm-spire-horizon-depth.png"),
+        }),
+        gate: Some(RealmGate {
+            uv: [0.3488, 0.4519],
+            half: [0.0497, 0.0497],
+            round: [1.0, 1.0],
+            tilt: 0.0,
+            color: [0.24, 0.72, 1.0],
             hue_drift: 0.0,
         }),
     },
 ];
 
-/// A vortex that pulls the spectrum's ring out into spiral arms.
+/// A vortex that pulls the spectrum's ring out into spiral arms with band-split accents.
 const EVENT_HORIZON_BODY: &str = r#"
 vec3 scene() {
     vec2 p = scene_pos();
     float r = length(p);
     float a = polar_angle(p);
-    float k = kick();
-    float e = energy();
+    float tr = u_travel;
+    float spd = u_travel_speed;
+    vec4 b = u_band_energy;
+    vec4 bp = u_band_phase;
 
-    // The picture streams out of the center and turns, fastest at the core.
-    // The turn swings slowly from one way to the other.
-    float zoom = 1.010 + 0.006 * r + 0.022 * k;
-    float turn = (0.010 + 0.010 * u_slow.y) * sin(u_time * 0.07) / (r + 0.30);
+    // Energy-scaled travel zoom and gentle orbital curl.
+    float zoom = gate_warp_zoom(0.0025 + 0.003 * r, 0.015, 0.012);
+    float turn = (0.004 + 0.008 * b.y) * (0.25 + 0.75 * spd) * sin(bp.y * 0.25) / (r + 0.30);
     vec2 q = warp_from(p, zoom, turn);
-    q += 0.0035 * u_frame_scale * (0.3 + u_slow.z)
-        * vec2(sin(q.y * 9.0 + u_time * 0.7), cos(q.x * 9.0 - u_time * 0.6));
-    vec3 col = prev_at(q, 0.955);
+    q += 0.0028 * u_frame_scale * (0.2 + 0.8 * b.z) * (0.25 + 0.75 * spd)
+        * vec2(sin(q.y * 9.0 + bp.z * 0.8), cos(q.x * 9.0 - bp.z * 0.7));
+    vec3 col = prev_at(q, 0.84);
 
-    // The spectrum as a ring, low in the middle of each side.
+    // High-mid illuminates the main spectral horizon ring in magenta-gold hues.
     float u = abs(fract(a / TAU + 0.25) * 2.0 - 1.0);
     float s = sample_spec(0.03 + 0.90 * u);
-    float ring_r = 0.11 + 0.05 * k + 0.17 * s * (0.4 + e);
-    float ring = fade_out(0.0, 0.0035 + 0.004 * s, abs(r - ring_r));
-    vec3 hue = cosine_palette(
-        u * 0.45 + u_bar_phase * 0.25 + u_time * 0.02,
-        vec3(0.5), vec3(0.5), vec3(1.0), vec3(0.0, 0.33, 0.67)
+    float ring_r = 0.115 + 0.025 * b.x + 0.15 * s * (0.35 + 0.75 * b.z);
+    float ring = fade_out(0.0, 0.0032 + 0.004 * b.z, abs(r - ring_r));
+    vec3 hue = mix(
+        cosine_palette(
+            u * 0.45 + bp.z * 0.12,
+            vec3(0.55), vec3(0.45), vec3(1.0), vec3(0.02, 0.35, 0.68)
+        ),
+        vec3(1.00, 0.56, 0.28),
+        0.35 * b.z
     );
-    col += hue * ring * (0.5 + 1.6 * s);
+    col += hue * ring * (0.24 + 0.78 * b.z + 0.40 * s);
 
-    // The highs throw sparks off the ring.
+    // Low-mid drives the rotating emerald-teal inner accretion chevron ring.
+    float inner_ring = gate_chevron_ring(p, 0.085 + 0.016 * b.y, 0.0045, bp.y * 0.55, 8.0, 0.46 + 0.14 * b.y);
+    col += vec3(0.10, 0.92, 0.84) * inner_ring * (0.20 + 0.90 * b.y);
+
+    // Treble throws crisp ice-white sparks off the ring plus distant star-streaks.
     float cells = 48.0;
     float ci = floor((a / TAU + 0.5) * cells);
-    float h = hash21(vec2(ci, floor(u_time * 20.0)));
+    float h = hash21(vec2(ci, floor(bp.w * 5.5)));
     float ca = (ci + 0.5) / cells * TAU - PI;
-    vec2 sp = vec2(cos(ca), sin(ca)) * (ring_r + 0.03 + 0.10 * h);
-    float spark = step(1.0 - 0.35 * u_fast.w, h) * fade_out(0.0, 0.006, length(p - sp));
-    col += vec3(1.0, 0.95, 0.90) * spark * 1.4;
+    vec2 sp = vec2(cos(ca), sin(ca)) * (ring_r + 0.03 + 0.09 * h);
+    float spark = step(1.0 - (0.08 + 0.36 * b.w), h) * fade_out(0.0, 0.0055, length(p - sp));
+    col += vec3(0.92, 0.97, 1.00) * spark * (0.18 + 1.05 * b.w);
 
-    // A small core that follows the bass, slowly.
-    col += vec3(0.55, 0.75, 1.0) * fade_out(0.0, 0.05, r) * 0.25 * u_slow.x;
+    float stars = gate_star_streaks(p, tr, 3.0, b.w, 0.84);
+    col += vec3(0.86, 0.94, 1.00) * stars * (0.12 + 0.78 * b.w);
+
+    // Deep cobalt-amber gravitational core breathing with compressed bass.
+    col += vec3(0.28, 0.54, 1.00) * fade_out(0.0, 0.052 + 0.012 * b.x, r) * (0.20 + 0.48 * b.x);
     return col;
 }
 
 vec3 comp() {
-    vec2 uv = v_uv;
-    vec2 d = uv - 0.5;
-    float split = 0.0015 + 0.005 * kick();
-    vec3 c = vec3(img(uv + d * split).r, img(uv).g, img(uv - d * split).b);
-    c += bloom(uv) * 0.6;
-    return tonemap(c * 1.1) * vignette(uv);
+    return gate_radial_comp(v_uv, gate_comp_drive(), 0.0055, 0.42);
 }
 "#;
 

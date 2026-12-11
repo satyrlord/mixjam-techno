@@ -2,16 +2,63 @@ use super::render::*;
 use super::*;
 
 #[test]
-fn preset_menus_keep_the_four_winter_realms_in_their_group() {
-    let (_, winter, landscapes) = partition_preset_groups();
+fn preset_menus_group_all_thirty_four_presets_into_five_thematic_groups() {
+    let groups = preset_groups();
+    assert_eq!(groups[0].0, "Gate Travel & Abstract");
+    assert_eq!(groups[0].1.len(), 10);
+    assert_eq!(groups[1].0, "Wild Earth");
+    assert_eq!(groups[1].1.len(), 6);
+    assert_eq!(groups[2].0, "Ancient Realms");
+    assert_eq!(groups[2].1.len(), 6);
+    assert_eq!(groups[3].0, "Arctic");
+    assert_eq!(groups[3].1.len(), 6);
+    assert_eq!(groups[4].0, "Neon Future");
     assert_eq!(
-        winter
+        groups[4]
+            .1
             .iter()
             .map(|&id| PRESETS[id].name)
             .collect::<Vec<_>>(),
-        ["Aurora", "Old Town", "New Town", "Zen Village"]
+        [
+            "New Town",
+            "Neon Grove",
+            "Prism Bridge",
+            "Hyperway",
+            "Cyber Canyon",
+            "Spire Horizon",
+        ]
     );
-    assert_eq!(landscapes.len(), 17);
+    let mut covered = [false; PRESET_COUNT];
+    for (_, indices) in groups {
+        for id in indices {
+            assert!(!covered[id], "duplicate preset {id} in preset_groups");
+            covered[id] = true;
+        }
+    }
+    assert!(covered.into_iter().all(|seen| seen));
+}
+
+#[test]
+fn voyage_combo_exposes_its_name_and_selected_value() {
+    use mixjam_techno::application::options::PartyVoyage;
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut opts = VisualizerOptions {
+        party_voyage: PartyVoyage::Arctic,
+        ..VisualizerOptions::default()
+    };
+    let output = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            draw_voyage_choice(ui, &mut opts, &mut false);
+        });
+    });
+    let tree = output.platform_output.accesskit_update.unwrap();
+    assert!(tree.nodes.iter().any(|(_, node)| {
+        node.role() == egui::accesskit::Role::ComboBox
+            && node.label() == Some("Voyage")
+            && node.value() == Some("Arctic")
+    }));
 }
 
 /// What the shaders get for one window frame.
@@ -342,6 +389,42 @@ fn the_stage_gate_follows_the_camera_and_dims_for_a_passage() {
         BACKDROP_SIZE
     });
     assert_eq!(from_gate, pushed);
+}
+
+#[test]
+fn prism_bridge_stage_gate_bounds_contain_the_rotated_aperture_corners() {
+    let host = Arc::new(Mutex::new(PartyGlHost::default()));
+    let mut frame = (*frame(&host, false)).clone();
+    frame.active_preset = 27;
+    frame.outgoing_preset = None;
+    frame.passage = Passage::Morph;
+    let stage = Rect::from_min_size(egui::pos2(11.0, 17.0), egui::vec2(1376.0, 768.0));
+    let gate = gate_of(frame.active_preset).unwrap();
+    let cam = camera(
+        Some(gate),
+        [stage.width(), stage.height()],
+        BACKDROP_SIZE,
+        frame.side_b.shot,
+    );
+    let on_screen = screen_gate(gate, cam, [stage.width(), stage.height()], BACKDROP_SIZE);
+    let opening = frame.stage_gate(stage, |_| BACKDROP_SIZE).opening.unwrap();
+    let (sin, cos) = gate.tilt.sin_cos();
+    for x_sign in [-1.0, 1.0] {
+        for y_sign in [-1.0, 1.0] {
+            let local_x = x_sign * on_screen.half[0];
+            let local_y = y_sign * on_screen.half[1];
+            let rotated_x = cos * local_x - sin * local_y;
+            let rotated_y = sin * local_x + cos * local_y;
+            let corner = egui::pos2(
+                stage.left() + on_screen.center[0] * stage.width() + rotated_x * stage.height(),
+                stage.top() + (1.0 - on_screen.center[1] - rotated_y) * stage.height(),
+            );
+            assert!(
+                opening.expand(0.001).contains(corner),
+                "rotated corner {corner:?} escaped the stage bounds {opening:?}"
+            );
+        }
+    }
 }
 
 #[test]

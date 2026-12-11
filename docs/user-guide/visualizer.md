@@ -12,21 +12,22 @@ To change the mode, use the top bar or press `1`, `2`, or `3`:
   filled **Average**, a **Max hold** trace, and a reference line (**Ref**). You
   can choose `Mid` or `Side`, the smoothing (`1/3`, `1/6`, or `1/12` octave),
   and the display tilt (`0`, `+3`, or `+4.5 dB/oct`).
-- **2 Sample**: the 31 visuals and controls of Party, with the names of the
+- **2 Sample**: the 34 visuals and controls of Party, with the names of the
   sounds. A name fades in when its track outputs sound, and fades out when
   the track is silent. A muted track shows no name.
-- **3 Party**: 31 visuals that move with the music — ten abstract and
-  Stargate wormhole visuals (`Event Horizon` to `Faceted Crystal`, plus
+- **3 Party**: 34 visuals that move with the music — ten gate-travel and
+  abstract visuals (`Event Horizon` to `Faceted Crystal`, plus
   `Stargate Wormhole`, `Astral Conduit`, `Chromatic Slipstream`, and
-  `Quantum Aperture`), four winter scenes (`Aurora`, `Old Town`, `New Town`,
-  and `Zen Village`), and 17 landscape realms
-  (`Citadel` through `Shadow Ruins`).
+  `Quantum Aperture`), and 24 landscapes grouped into four 6-scene **Voyages**
+  (`Wild Earth`, `Ancient Realms`, `Arctic`, and `Neon Future`).
 
-Each winter and landscape realm has a **Realm Gate**. With **Auto-advance** on,
-**Sections** timing opens the next realm on the next section's downbeat.
-Sections shorter than six bars blend directly into the next realm. Songs
-without sections use a 16-bar cadence. With a fixed timing of `8`, `16`, or
-`32` bars, gate travel lasts half as long as a realm.
+Each landscape realm has a **Realm Gate**. With **Auto-advance** on, choose a
+**Voyage** (`All realms`, `Wild Earth`, `Ancient Realms`, `Arctic`, or
+`Neon Future`) to focus the journey's theme. **Sections** timing opens the next
+realm on the next section's downbeat. Sections shorter than six bars blend
+directly into the next realm. Songs without sections use a 16-bar cadence.
+With a fixed timing of `8`, `16`, or `32` bars, gate travel lasts half as long
+as a realm.
 
 Opening fade-ins, closing fade-outs, and `Fade` sections fade from or to
 black. Sustained sounds move more slowly than percussive drops. A manual
@@ -53,8 +54,9 @@ PATH before you export.
 1. Select the resolution and frame rate.
 2. Select **Current song mix** or choose an **External WAV file**. An
    external WAV uses the current song's tempo and section bookmarks.
-3. Select the starting scene. With **Auto-advance** on, clear the scenes
-   you want to skip. Keep one landscape and one gate tunnel available.
+3. Select the starting scene. With **Auto-advance** on, the filter starts
+   with the current **Voyage**. You can choose a Voyage in the dialog or
+   clear individual scenes. Keep one landscape and one gate tunnel available.
 4. Choose the output path and select **Export MP4**. To replace a file,
    select **Replace existing MP4** when asked.
 

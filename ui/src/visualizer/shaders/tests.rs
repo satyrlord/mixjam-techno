@@ -20,6 +20,28 @@ fn smoothstep_literal_edges_are_in_ascending_order() {
 }
 
 #[test]
+fn cyber_canyon_uses_a_defined_gaussian_on_both_sides_of_the_road() {
+    let artery = realm_shaders::CYBER_CANYON_BODY
+        .lines()
+        .find(|line| line.trim_start().starts_with("float artery ="))
+        .expect("Cyber Canyon traffic glow");
+    // GLSL pow is undefined for negative bases, even with an exponent of 2.
+    assert!(!artery.contains("pow("), "{artery}");
+}
+
+#[test]
+fn tunnel_angles_use_periodic_noise() {
+    for &id in &GATE_CYCLE {
+        let preset = &PRESETS[id];
+        assert!(
+            !preset.body.contains("vnoise("),
+            "{} must wrap angular noise around the tunnel",
+            preset.name
+        );
+    }
+}
+
+#[test]
 fn presets_keep_glsl_reserved_identifiers_available() {
     for (name, source) in sources() {
         for line in source.lines() {
@@ -52,18 +74,39 @@ fn shared_shader_constants_use_glsl_declarations() {
 /// sound moves all the time that has passed, so the picture jumps.
 #[test]
 fn nothing_that_follows_the_sound_scales_the_clock() {
+    let is_ident_cont = |s: &str| {
+        s.chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    let clocks = [
+        "u_time",
+        "u_travel",
+        "u_band_phase.x",
+        "u_band_phase.y",
+        "u_band_phase.z",
+        "u_band_phase.w",
+    ];
     for (name, source) in sources() {
-        assert!(!source.contains("* u_time"), "{name}");
-        assert!(!source.contains("u_time*"), "{name}");
-        for after in source.split("u_time * ").skip(1) {
-            let factor = match after.strip_prefix('(') {
-                Some(group) => group.split(')').next().unwrap(),
-                None => after.split([' ', ')', ',', ';']).next().unwrap(),
-            };
-            let sound = factor.contains("u_") || factor.contains("energy");
-            assert!(!sound, "{name}: u_time * {factor}");
-            let constant = factor.starts_with(|first: char| first.is_ascii_digit());
-            assert!(constant, "{name}: u_time * {factor}");
+        for clock in clocks {
+            for pat in [format!("* {clock}"), format!("{clock}*")] {
+                for rest in source.split(&pat).skip(1) {
+                    assert!(
+                        pat.starts_with("* ") && is_ident_cont(rest),
+                        "{name}: {clock}"
+                    );
+                }
+            }
+            for after in source.split(&format!("{clock} * ")).skip(1) {
+                let factor = match after.strip_prefix('(') {
+                    Some(group) => group.split(')').next().unwrap(),
+                    None => after.split([' ', ')', ',', ';']).next().unwrap(),
+                };
+                let sound = factor.contains("u_") || factor.contains("energy");
+                assert!(!sound, "{name}: {clock} * {factor}");
+                let constant = factor.starts_with(|first: char| first.is_ascii_digit());
+                assert!(constant, "{name}: {clock} * {factor}");
+            }
         }
     }
 }
@@ -163,7 +206,7 @@ fn the_tribal_mask_is_sampled_without_a_branch_and_composited_premultiplied() {
 
 #[test]
 fn winter_scenes_and_morph_transition_are_wired() {
-    assert_eq!(PRESET_COUNT, 31);
+    assert_eq!(PRESET_COUNT, 34);
     for (idx, name) in [
         (6, "Aurora"),
         (7, "Old Town"),
@@ -172,7 +215,14 @@ fn winter_scenes_and_morph_transition_are_wired() {
         (10, "Stargate Wormhole"),
         (13, "Quantum Aperture"),
         (14, "Citadel"),
+        (19, "Cloud Citadel"),
+        (21, "Glacier Vault"),
+        (23, "Neon Grove"),
+        (27, "Prism Bridge"),
         (30, "Shadow Ruins"),
+        (31, "Hyperway"),
+        (32, "Cyber Canyon"),
+        (33, "Spire Horizon"),
     ] {
         assert_eq!(PRESETS[idx].name, name);
     }
@@ -212,6 +262,33 @@ fn stargate_trip_cycles_cover_all_presets_without_duplicates() {
     ] {
         assert!(!GATE_CYCLE.contains(&preset_index(name)), "{name}");
     }
+
+    // Thematic voyage slices partition LANDSCAPE_CYCLE cleanly into 6-scene arcs and preserve narrative order.
+    let mut voyage_seen = [false; PRESET_COUNT];
+    for voyage_slice in [
+        WILD_EARTH_CYCLE.as_slice(),
+        ANCIENT_REALMS_CYCLE.as_slice(),
+        ARCTIC_CYCLE.as_slice(),
+        NEON_FUTURE_CYCLE.as_slice(),
+    ] {
+        assert_eq!(voyage_slice.len(), 6, "each voyage must hold 6 landscapes");
+        let mut prev_pos = None;
+        for &id in voyage_slice {
+            assert!(!voyage_seen[id], "duplicate preset {id} across voyages");
+            voyage_seen[id] = true;
+            let pos = LANDSCAPE_CYCLE
+                .iter()
+                .position(|&entry| entry == id)
+                .expect("voyage preset must be in LANDSCAPE_CYCLE");
+            if let Some(prev) = prev_pos {
+                assert!(pos > prev, "voyage {voyage_slice:?} broke narrative order");
+            }
+            prev_pos = Some(pos);
+        }
+    }
+    for &id in &LANDSCAPE_CYCLE {
+        assert!(voyage_seen[id], "missing landscape {id} from voyages");
+    }
 }
 
 #[test]
@@ -241,6 +318,12 @@ fn all_landscapes_have_bounded_realm_gates_and_compose_has_portal_uniforms() {
                     gate.round
                 );
                 assert!(
+                    gate.tilt.is_finite() && gate.tilt.abs() <= std::f32::consts::FRAC_PI_2,
+                    "{}: tilt out of range {}",
+                    preset.name,
+                    gate.tilt
+                );
+                assert!(
                     gate.color.iter().any(|&c| c > 0.2),
                     "{}: dim gate color {:?}",
                     preset.name,
@@ -261,6 +344,7 @@ fn all_landscapes_have_bounded_realm_gates_and_compose_has_portal_uniforms() {
         "u_gate_b_half",
         "u_passage",
         "u_aspect",
+        "gate_local",
         "gate_portal_glow",
     ] {
         assert!(COMPOSE_FRAG.contains(sym), "missing {sym}");
@@ -277,7 +361,7 @@ fn all_landscapes_have_bounded_realm_gates_and_compose_has_portal_uniforms() {
 }
 
 #[test]
-fn all_twenty_one_landscapes_have_surface_maps_and_2d_living_effects() {
+fn all_twenty_four_landscapes_have_surface_maps_and_2d_living_effects() {
     for sym in [
         "u_depth_map",
         "u_parallax",
@@ -290,6 +374,7 @@ fn all_twenty_one_landscapes_have_surface_maps_and_2d_living_effects() {
         "depth_sliced_mist",
         "portal_water_reflection",
         "window_hearth_glow",
+        "depth_near_bokeh_grid",
     ] {
         assert!(
             SCENE_HEADER.contains(sym) || SCENE_HELPERS.contains(sym),
@@ -343,4 +428,65 @@ fn all_twenty_one_landscapes_have_surface_maps_and_2d_living_effects() {
     assert!(realm_shaders::REALM_HELPERS.contains("volumetric_god_rays"));
     assert!(realm_shaders::REALM_HELPERS.contains("depth_sliced_mist"));
     assert!(realm_shaders::REALM_HELPERS.contains("portal_water_reflection"));
+    for helper_name in ["depth_rising_embers(", "depth_snow_layers("] {
+        let body = SCENE_HELPERS
+            .split(helper_name)
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .expect(helper_name);
+        assert!(
+            body.contains("depth_near_bokeh_grid("),
+            "{helper_name} missing 3x3 near-bokeh helper"
+        );
+    }
+}
+
+#[test]
+fn all_six_gate_cycle_tunnels_use_energy_scaled_travel_and_split_bands() {
+    for sym in [
+        "u_travel",
+        "u_travel_speed",
+        "u_band_energy",
+        "u_band_phase",
+    ] {
+        assert!(SCENE_HEADER.contains(sym), "missing {sym} in SCENE_HEADER");
+    }
+    assert!(gate_shaders::GATE_HELPERS.contains("gate_warp_zoom"));
+    assert!(gate_shaders::GATE_HELPERS.contains("gate_warp_pos"));
+    assert!(gate_shaders::GATE_HELPERS.contains("gate_comp_drive"));
+    for &idx in &GATE_CYCLE {
+        let preset = &PRESETS[idx];
+        assert!(preset.helpers.contains("gate_warp_zoom"), "{}", preset.name);
+        assert!(
+            preset.body.contains("gate_warp_zoom") || preset.body.contains("gate_warp_pos"),
+            "{} missing energy-scaled warp helper",
+            preset.name
+        );
+        let combined = format!("{}{}", preset.helpers, preset.body);
+        for required in [
+            "u_travel",
+            "u_travel_speed",
+            "u_band_energy",
+            "u_band_phase",
+            "gate_comp_drive",
+        ] {
+            assert!(
+                preset.body.contains(required) || combined.contains(required),
+                "{} missing {required}",
+                preset.name
+            );
+        }
+        for direct in [
+            "u_travel",
+            "u_band_energy",
+            "u_band_phase",
+            "gate_comp_drive",
+        ] {
+            assert!(
+                preset.body.contains(direct),
+                "{} missing direct {direct}",
+                preset.name
+            );
+        }
+    }
 }

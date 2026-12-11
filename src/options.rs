@@ -146,13 +146,57 @@ impl ScreenCorner {
 }
 
 /// The shaders that Sample and Party modes can show.
-pub const VISUALIZER_PRESETS: usize = 31;
+pub const VISUALIZER_PRESETS: usize = 34;
 /// Auto-advance timing choices shared by the Visualizer toolbar and Options page.
 pub const PARTY_AUTO_ADVANCE_CHOICES: [(Option<u32>, &str); 4] = [
     (None, "Sections"),
     (Some(8), "8 bars"),
     (Some(16), "16 bars"),
     (Some(32), "32 bars"),
+];
+
+/// Thematic scene voyage for Party auto-advance and preset filtering.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PartyVoyage {
+    #[default]
+    All,
+    WildEarth,
+    AncientRealms,
+    Arctic,
+    NeonFuture,
+}
+
+impl PartyVoyage {
+    pub const ALL: [Self; 5] = [
+        Self::All,
+        Self::WildEarth,
+        Self::AncientRealms,
+        Self::Arctic,
+        Self::NeonFuture,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All realms",
+            Self::WildEarth => "Wild Earth",
+            Self::AncientRealms => "Ancient Realms",
+            Self::Arctic => "Arctic",
+            Self::NeonFuture => "Neon Future",
+        }
+    }
+}
+
+/// Thematic voyage choices shared by the Visualizer toolbar, Export MP4, and Options page.
+pub const PARTY_VOYAGE_CHOICES: [(PartyVoyage, &str); 5] = [
+    (PartyVoyage::All, PartyVoyage::All.label()),
+    (PartyVoyage::WildEarth, PartyVoyage::WildEarth.label()),
+    (
+        PartyVoyage::AncientRealms,
+        PartyVoyage::AncientRealms.label(),
+    ),
+    (PartyVoyage::Arctic, PartyVoyage::Arctic.label()),
+    (PartyVoyage::NeonFuture, PartyVoyage::NeonFuture.label()),
 ];
 
 /// The film grain's opacity when the options file does not give one.
@@ -177,6 +221,7 @@ pub struct VisualizerOptions {
     #[serde(default)]
     pub party_auto_advance_sections: bool,
     pub party_auto_advance_bars: u32,
+    pub party_voyage: PartyVoyage,
     pub frame_rate: VisualizerFrameRate,
     pub film_grain: bool,
     /// How strong the film grain is, from 0 to 1.
@@ -211,6 +256,7 @@ impl Default for VisualizerOptions {
             party_auto_advance: false,
             party_auto_advance_sections: true,
             party_auto_advance_bars: 16,
+            party_voyage: PartyVoyage::All,
             frame_rate: VisualizerFrameRate::Fps60,
             film_grain: false,
             grain_opacity: DEFAULT_GRAIN_OPACITY,
@@ -242,6 +288,7 @@ impl VisualizerOptions {
             party_auto_advance: page.party_auto_advance,
             party_auto_advance_sections: page.party_auto_advance_sections,
             party_auto_advance_bars: page.party_auto_advance_bars,
+            party_voyage: page.party_voyage,
             frame_rate: page.frame_rate,
             film_grain: page.film_grain,
             grain_opacity: page.grain_opacity,
@@ -841,6 +888,7 @@ mod tests {
                 party_auto_advance: true,
                 party_auto_advance_sections: false,
                 party_auto_advance_bars: 32,
+                party_voyage: PartyVoyage::Arctic,
                 frame_rate: VisualizerFrameRate::Fps30,
                 film_grain: true,
                 grain_opacity: 0.5,
@@ -861,6 +909,10 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("partyAutoAdvanceSections");
+        legacy_val["visualizer"]
+            .as_object_mut()
+            .unwrap()
+            .remove("partyVoyage");
         legacy_val["visualizer"]["samplePreset"] = serde_json::json!(7);
         fs::write(
             root.join("options.json"),
@@ -869,7 +921,14 @@ mod tests {
         .unwrap();
         let legacy_loaded = load(&root);
         assert!(legacy_loaded.error.is_none() && !legacy_loaded.invalid);
-        assert_eq!(legacy_loaded.values, custom);
+        let expected_legacy = AppOptions {
+            visualizer: VisualizerOptions {
+                party_voyage: PartyVoyage::All,
+                ..custom.visualizer.clone()
+            },
+            ..custom.clone()
+        };
+        assert_eq!(legacy_loaded.values, expected_legacy);
 
         let mut bad = custom.clone();
         bad.visualizer.window_rect = Some([0.0, 0.0, 100.0, 100.0]);
@@ -903,6 +962,7 @@ mod tests {
         // A value that is not valid is an invalid file, as for other options.
         for (key, value) in [
             ("mode", serde_json::json!("unknown")),
+            ("partyVoyage", serde_json::json!("mars")),
             ("frameRate", serde_json::json!("120fps")),
             ("fpsCounterCorner", serde_json::json!("middle")),
             ("grainOpacity", serde_json::json!(2.0)),

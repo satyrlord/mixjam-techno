@@ -3,8 +3,8 @@
 Runtime 4K PNG artwork (`3840×2160`), matching RGBA semantic masks, and 1080p
 `RGBA8` surface maps (`*-depth.png`: `R` = self-guided occlusion depth,
 `G`/`B` = tangent-space surface normal XY, `A` = cavity ambient occlusion)
-for the 21 landscape Visualizer presets (`Aurora`, `Old Town`, `New Town`,
-`Zen Village`, and the 17 landscape realms). Backdrops stay strictly rigid so
+for the 24 landscape Visualizer presets (`Aurora`, `Old Town`, `New Town`,
+`Zen Village`, and the 20 landscape realms). Backdrops stay strictly rigid so
 architecture and hairlines never smudge; dynamic elements (2D normal-mapped
 portal and sky relighting, drifting cloud shadows, single-pass depth-occluded
 god rays, 3-slice rolling atmospheric mist, aurora curtains, 3-tier Z-depth
@@ -32,10 +32,10 @@ image.
 
 ## Landscape realms
 
-All 17 landscape realm backdrops (`realm-<name>.png`, paired with
+All 20 landscape realm backdrops (`realm-<name>.png`, paired with
 `realm-<name>-mask.png`) share a uniform RGBA semantic contract: `R` = open sky
-or cavern ceiling vault, `G` = water, waterfalls, or molten lava channels, `B` =
-portal rim highlights, sunlit highlights, or glowing mineral accents, and `A` =
+or glacier vault, `G` = water, waterfalls, or molten lava channels, `B` =
+portal rim highlights, illuminated architecture, or glowing accents, and `A` =
 atmospheric mist, haze, or valley depth.
 
 | Preset | File stem | Primary shader drivers |
@@ -45,15 +45,18 @@ atmospheric mist, haze, or valley depth.
 | Glacier Peak | `realm-glacier-peak` | Glacial lake wave distortion, frost highlights, snowfall |
 | Aurora Canyon | `realm-aurora-canyon` | Twilight aurora ribbons, waterfall flow, valley fireflies |
 | Starlit Cove | `realm-starlit-cove` | Starry twilight sky, coastal surf waves, horizon glow |
-| Misty Bayou | `realm-misty-bayou` | Canopy sun shafts, wetland ripple reflections, mist |
+| Cloud Citadel | `realm-cloud-citadel` | Andean clouds, sunbeams, rolling mist, condors |
 | Red Mesa | `realm-red-mesa` | Sunset canyon beams, glowing desert clouds, drifting dust |
-| Iron Gorge | `realm-iron-gorge` | Misty clouds, ocean surf waves, fog, wind sparks |
+| Glacier Vault | `realm-glacier-vault` | Sapphire ice caustics, subterranean frost mist, diamond snow |
 | Arctic Fjord | `realm-arctic-fjord` | Arctic sky stars and aurora band, fjord waves, snowfall |
-| Crystal Cavern | `realm-crystal-cavern` | Underground haze, glowing mineral highlights, spore motes |
+| Neon Grove | `realm-neon-grove` | Midnight stars, glowing violet-cyan canopies, cyber spores |
 | Volcanic Caldera | `realm-volcanic-caldera` | Molten lava river glow, storm lightning, rising embers |
 | Moonlit Abbey | `realm-moonlit-abbey` | Storm clouds, lightning, ruin mist, wisps, ravens |
 | Harbor Keep | `realm-harbor-keep` | Highland clouds, sunbeams, calm loch waves, birds |
-| Sunlit Glade | `realm-sunlit-glade` | Forest canopy sunbeams, woodland mist, fairy motes |
+| Prism Bridge | `realm-prism-bridge` | Pulsing cyan diamond LEDs, tilted square portal, twilight flurries |
 | Azure Cliffs | `realm-azure-cliffs` | Sunlit clouds, turquoise bay waves, coastal sparkles |
 | Storm Crag | `realm-storm-crag` | Storm clouds, mountain lightning, mist, soaring birds |
 | Shadow Ruins | `realm-shadow-ruins` | Highland fog drift, emerald lightning, spectral wisps |
+| Hyperway | `realm-hyperway` | Midnight stars, monolith glow, laser-trail shimmer, cyber sparks |
+| Cyber Canyon | `realm-cyber-canyon` | Flickering window grids, crimson traffic pulse, neon canyon smog |
+| Spire Horizon | `realm-spire-horizon` | Starry cobalt sky, mirror bay ripples, portal water reflection |
