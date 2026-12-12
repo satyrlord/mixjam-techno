@@ -115,7 +115,7 @@ not move.
 
 - **Frame rate**: **30 FPS** or **60 FPS**, the most frames each second that
   the Visualizer draws. 30 FPS uses less of the graphics card and gives a
-  film-like motion. The trails of the visuals last the same time at both
+  film-like motion. The trails of the scenes last the same time at both
   rates. When **Meter display rate** is **Reduced**, the Visualizer draws a
   maximum of 30 frames each second.
 - **Film grain**, **Shutter motion blur**, and **Frame blending** apply to
@@ -130,7 +130,7 @@ not move.
 - **FPS counter** shows the frames drawn each second in a corner of the
   Visualizer, in every mode. **FPS counter position** selects the corner. The
   counter is off by default, and its position is **Top right**.
-- **Auto-advance**, **Advance timing**, **Voyage** (`All realms`, `Semantic`,
+- **Auto-advance**, **Advance timing**, **Voyage** (`All scenes`, `Semantic`,
   `Wild Earth`, `Ancient Realms`, `Arctic`, or `Neon Future`), and **Reset on
   Play** are the same settings as in the toolbar of the Visualizer window.
 

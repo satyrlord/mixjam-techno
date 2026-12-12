@@ -317,10 +317,10 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
     );
     help(
         ui,
-        "Sections syncs each new realm to the song's section boundaries (16 bars if none). \
-         A fixed bar count holds each realm for that many bars and gate travel for half as many. \
-         Voyage chooses All realms, Semantic matching from your song's sections, sample names, \
-         and mood, or one thematic world group.",
+        "Each section changes the scene at the song's section boundaries (every 16 bars if \
+         none). A fixed bar count holds each landscape for that many bars and each tunnel for \
+         half as many. Voyage chooses the landscapes: all of them, the ones that fit your \
+         song's sections, sample names, and mood (Semantic), or one group.",
     );
     ui.separator();
     section(ui, ANALYZER);
@@ -345,7 +345,7 @@ fn advance_timing(ui: &mut egui::Ui, values: &mut VisualizerOptions) {
             .iter()
             .any(|(key, _)| *key == current)
     {
-        let label = format!("{bars} bars");
+        let label = format!("Every {bars} bars");
         let mut choices = AUTO_ADVANCE_BAR_CHOICES.to_vec();
         choices.push((current, &label));
         choice(ui, AUTO_ADVANCE_BARS, &mut cadence, &choices);

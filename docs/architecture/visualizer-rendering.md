@@ -56,10 +56,10 @@ landscapes for the opening window and each upcoming section or cadence window
 before gate ignition. The ranking uses the scheduled arrival, so a fixed
 cadence window starts after gate travel. Live lookahead estimates mood from
 clip density and categories, with current audio as a fallback. MP4 export
-uses the measured energy and brightness of the rendered audio. In **Sections**
-mode, each new realm opens on the next song section's downbeat. Sections
-shorter than six bars morph directly to the
-next landscape, or hold the current landscape when it is the only one in the
+uses the measured energy and brightness of the rendered audio. With
+**Each section** timing, each new landscape opens on the next song section's
+downbeat. Sections shorter than six bars morph directly to the next landscape,
+or hold the current landscape when it is the only one in the
 tour. The final section holds its landscape to the end. Songs without sections
 use the 16-bar cadence. At a fixed bar cadence, a landscape holds for that
 cadence and a gate-travel shader for half of it, with each swap midpoint on the
@@ -93,7 +93,7 @@ The compose pass then uses one of three passages:
 - **Morph**: all other pairs. A curl field, a radial swirl, and the brightness
   gradients of both pictures warp them into one another.
 
-A visual picked by hand starts on the next beat and takes eight beats. While
+A scene picked by hand starts on the next beat and takes eight beats. While
 playback is stopped, it takes 6 seconds. A pick during a switch starts a
 1-second morph from the picture on screen.
 
@@ -116,6 +116,11 @@ landscape on its own thread, so the downbeat of the swap does not wait.
 `Arc<Mutex<...>>` state, and each opening has a new `ViewportId`. The window
 sends edits to the main window, which writes the options. A close, by any
 route, and the exit of the application first write the edits that remain.
+
+Windows paints one window at a time. During playback, the Visualizer can thus
+keep the main window from its turn, which also holds the requests that the
+Visualizer sends to it. If the main window does not draw for 120 ms, the
+Visualizer leaves out one frame (`main_window_waits`).
 
 - **Analyzer** (`ui/src/visualizer/analyzer.rs`): plots the filled average, the
   live trace, the max hold trace, and the reference line. It also has a hover
@@ -143,8 +148,14 @@ route, and the exit of the application first write the edits that remain.
 - **FPS counter** (`ui/src/visualizer/fps.rs`): counts the frames of the last
   second and shows the rate in the chosen corner, in every mode. The number
   changes twice a second.
+- **Toolbar** (`ui/src/visualizer/toolbar.rs`): the panel, the one key form,
+  the choice lists, and the rule that a group of keys stays on one row. All
+  modes use it.
+- **Fullscreen note** (`ui/src/visualizer/fullscreen.rs`): the text that tells
+  how to leave fullscreen, for about three seconds.
 - **Keys** (`ui/src/visualizer/keys.rs`): each key acts once for each press,
-  without modifiers. An open list keeps all keys.
+  without modifiers. An open list keeps all keys. `R` and `F` act only in
+  Analyzer, and the scene keys only in Sample and Party.
 - **Placement** (`ui/src/visualizer/placement.rs`): writes the window place to
   the options when the window stops moving. It restores the place only if a
   monitor shows the title bar.

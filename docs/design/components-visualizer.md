@@ -8,10 +8,27 @@ and `F9` open and close it. It has three modes, which toolbar tabs and the keys
 `options.json`, but never the fullscreen state. It restores the place only if a
 monitor shows it.
 
-The Visualizer toolbar in every mode adopts the active theme (`Studio`,
-`Aero`, or `Vintage`). In `Studio`, all three mode toolbars use a graphite
-panel with frosted keys and vertical grooves, while the Analyzer plot, advice
-panel, and Sample and Party OpenGL stages stay flat screen surfaces.
+A **scene** is one picture of Sample and Party: a landscape, a tunnel, or an
+abstract picture. A **Voyage** is a group of landscapes. No text in the window
+uses another word for these two.
+
+## Toolbar
+
+The toolbar has the material of the active theme in every mode. `Studio` has a
+graphite panel with frosted keys and grooves. `Aero` has the gloss rail with
+gel keys. `Vintage` has the brass rail with metal keys. The Analyzer plot, the
+advice panel, and the stages of Sample and Party stay flat screen surfaces.
+
+- **One key**: each control is 26 points high, and the controls of a row share
+  one center line. The arrows are chevrons that the toolbar draws.
+- **Groups**: the toolbar shows the modes, the settings of the mode, and then
+  Play, Full, and Export. A group never breaks. If it does not fit, it moves
+  to the next row as a whole. At 1120 points, each mode uses one row.
+- **States**: a mode or a running song lights the full key. A setting that is
+  on has accent text and a bar at its foot. A held picture or a running export
+  lights the key in the warning color.
+- **Lists**: a list opens with its current row in view. The headings of the
+  scene list are smaller and dimmer than its rows.
 
 ## Analyzer mode
 
@@ -21,20 +38,26 @@ and panel have less than 760 points of total width, the panel moves below the
 plot.
 
 - **Plot**: `20 Hz–20 kHz` log frequency axis, dB grid, filled average, labeled
-  `Live` and `Max hold` traces, reference line, and hint markers below the
-  legend. Hovering reads the frequency, musical note, and levels.
-- **Mix advice panel**: wrapped cards for resonances, spiky peaks, tilt, and
-  broad buildups, a maximum of five. They never alter a mix control.
+  `Live` and `Max hold` traces, and reference line. Hovering reads the
+  frequency, musical note, and levels.
+- **Traces**: the roles `trace_live` and `trace_hold` and the accent (Average)
+  are three separate hues in each theme. `Live` never goes above `Max hold`.
+- **Dashed lines**: the reference line and the hint markers. The labels of the
+  markers stay below the legend and do not cover each other.
+- **Mix advice panel**: cards as wide as the panel for resonances, spiky peaks,
+  tilt, and broad buildups, a maximum of five. They never alter a mix control.
+  Without a card, the panel says what to do next: play, wait, or unfreeze.
 
 ## Sample mode
 
-Sample mode shares the OpenGL stage, 34 presets, Stargate auto-advance, and
+Sample mode shares the OpenGL stage, 34 scenes, Stargate auto-advance, and
 toolbar controls of Party mode. It adds only live floating sample labels:
 
 - Left and right slots show a compact white two-letter category chip beside the
   sample name. The `badges` section of `assets/categories/categories.json`
-  picks the letters. The name is bare and white, with the case of the library. There
-  are no cards and no HUD chrome.
+  picks the letters. The name is white, with the case of the library and a thin
+  dark outline that keeps it legible on a bright sky. There are no cards and
+  no HUD chrome.
 - Labels fade smoothly in when a track outputs sound, stay steady across short
   rhythmic gaps, fade out once silent, and honor Mute and Solo.
 - Labels leave the Realm Gate open: they ease above or below it, and dim while
@@ -42,9 +65,10 @@ toolbar controls of Party mode. It adds only live floating sample labels:
 
 ## Party mode
 
-Party mode renders audio-reactive GPU visuals through 34 original presets:
+Party mode renders 34 original audio-reactive scenes on the GPU. The scene
+list, the arrow keys, and `[` and `]` use the order of these groups:
 
-- **Gate Travel & Abstract** (`0`–`5`, `10`–`13`): five trail shaders (`Event
+- **Tunnels & Abstract** (`0`–`5`, `10`–`13`): five trail shaders (`Event
   Horizon`, `Mandala Engine`, `Ink Flow`, `Harmonograph`, `Faceted Crystal`)
   plus five Stargate wormhole shaders (`Celestial Vortex`, `Stargate Wormhole`,
   `Astral Conduit`, `Chromatic Slipstream`, `Quantum Aperture`).
@@ -57,40 +81,46 @@ Party mode renders audio-reactive GPU visuals through 34 original presets:
 - **Neon Future**: `New Town`, `Neon Grove`, `Prism Bridge`, `Hyperway`,
   `Cyber Canyon`, and `Spire Horizon`.
 
-All 24 landscape presets keep their 4K backgrounds sharp while they animate
+All 24 landscapes keep their 4K backgrounds sharp while they animate
 skies, water, stars, auroras, portals, lightning, weather, and embers with
-the music. Each realm has a measured **Realm Gate**. The **Voyage** control
-in the Auto-advance toolbar selects all realms, **Semantic** matching, or one
+the music. Each landscape has a measured **Realm Gate**. The **Voyage**
+control beside Auto-advance selects all scenes, **Semantic** matching, or one
 landscape group.
 
 - At rest, the painting fills the stage. The camera keeps the gate in view
   when the window crops the landscape.
 - The camera and Sample labels use the screen bounds of the tilted Prism
   Bridge gate.
-- Before auto-advance leaves a realm, its gate shimmers on downbeats, ignites
-  with one burst and shock ring, and the camera pushes into it.
-- The gate-travel shader shows inside the opening, which grows past the frame.
-  It takes the colors of the realms on both sides of it.
-- The tunnel contracts into the next realm's glowing gate. The camera pulls
+- Before auto-advance leaves a landscape, its gate shimmers on downbeats,
+  ignites with one burst and shock ring, and the camera pushes into it.
+- The tunnel shows inside the opening, which grows past the frame. It takes
+  the colors of the landscapes on both sides of it.
+- The tunnel contracts into the next landscape's glowing gate. The camera pulls
   back to show the full painting, then the gate light fades.
 
 The timing of these steps is in
 [the Visualizer architecture](../architecture/visualizer-rendering.md#the-edit).
 
 The optional FPS counter appears in a corner of the stage below the toolbar.
-It uses a small monospace label on a dark plate. Fullscreen (`F11` or
-double-click) hides the toolbar. `Esc` exits fullscreen or closes the window.
+It uses a small monospace label on a dark plate.
+
+## Fullscreen
+
+`F11`, `Full`, or a double-click fills the screen and hides the toolbar in
+every mode. A note at the top, **Esc leaves full screen**, stays for about
+three seconds. `Esc` exits fullscreen. In a window, it closes the Visualizer.
 
 ## Export MP4
 
-The toolbar in each mode opens **Export MP4** in the main window. In
+The toolbar in each mode opens **Export MP4** in the main window, which
+comes to the front. The tooltip of the key says so. In
 **All commands** (`Ctrl+K`), the **View** group also opens this dialog, even
 when the Visualizer is closed. The dialog uses the shared tool shell and
 keeps Tab inside while it is on top.
 Scene filters affect the export cycle. The dialog uses the current Voyage as
 the default filter when Auto-advance is on, and turns on **Semantic matching**
 when the live Voyage is `Semantic`. Its own scene edits stay in the dialog.
-**Semantic matching** stays independent of the realm filter buttons so exports
+**Semantic matching** stays independent of the Voyage buttons so exports
 can match sections inside any checked subset of landscapes. A Voyage button is
 selected when the checked landscapes match it.
 The dialog shows the active output path and progress during the export.

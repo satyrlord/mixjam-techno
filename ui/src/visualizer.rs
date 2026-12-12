@@ -19,6 +19,8 @@ mod drivers;
 pub(super) mod export_dialog;
 #[path = "visualizer/fps.rs"]
 mod fps;
+#[path = "visualizer/fullscreen.rs"]
+mod fullscreen;
 #[path = "visualizer/gate_shaders.rs"]
 mod gate_shaders;
 #[path = "visualizer/keys.rs"]
@@ -37,6 +39,8 @@ pub(super) mod semantic;
 mod sequencer;
 #[path = "visualizer/shaders.rs"]
 mod shaders;
+#[path = "visualizer/toolbar.rs"]
+mod toolbar;
 #[path = "visualizer/video_export.rs"]
 mod video_export;
 #[path = "visualizer/winter_shaders.rs"]
@@ -113,8 +117,14 @@ pub(super) struct VisualizerShared {
     pub(super) request_open_export_video: bool,
     pub(super) options_dirty: bool,
     pub(super) captured_screenshot: Option<Arc<egui::ColorImage>>,
+    /// When the window went to full screen, while it is there.
+    fullscreen_since: Option<Instant>,
     /// When the window's next frame is due, which keeps its frame rate.
     next_frame_due: Option<Instant>,
+    /// When the main window last drew, and when this window last left out a
+    /// frame for it.
+    main_drawn: Option<Instant>,
+    yielded: Option<Instant>,
     /// The frames that the window draws, for the frame counter.
     fps: fps::FpsMeter,
 }
@@ -145,7 +155,10 @@ impl Default for VisualizerShared {
             request_open_export_video: false,
             options_dirty: false,
             captured_screenshot: None,
+            fullscreen_since: None,
             next_frame_due: None,
+            main_drawn: None,
+            yielded: None,
             fps: fps::FpsMeter::default(),
         }
     }
@@ -381,6 +394,8 @@ impl MixJamApp {
             egui::Order::Middle,
             egui::Id::new(export_dialog::WINDOW_TITLE),
         ));
+        // The Visualizer asked for it, so the main window comes to the front.
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         ctx.request_repaint();
     }
@@ -597,6 +612,7 @@ impl MixJamApp {
         let sample_map = self.session.sample_track_map();
 
         if let Ok(mut shared) = self.visualizer.shared.lock() {
+            shared.main_drawn = Some(Instant::now());
             shared.open = self.visualizer.open;
             shared.theme = theme;
             shared.reduced_rate = reduced_rate;
@@ -623,7 +639,7 @@ fn resolve_export_start_preset(
 ) -> Result<usize, String> {
     for (cycle, label) in [
         (shaders::LANDSCAPE_CYCLE.as_slice(), "landscape"),
-        (shaders::GATE_CYCLE.as_slice(), "gate-travel"),
+        (shaders::GATE_CYCLE.as_slice(), "tunnel"),
     ] {
         if cycle
             .iter()
@@ -642,9 +658,7 @@ fn resolve_export_start_preset(
     };
     if preset >= shaders::PRESET_COUNT {
         let last = shaders::PRESET_COUNT - 1;
-        return Err(format!(
-            "Unknown preset \"{preset}\". Use 0 through {last}."
-        ));
+        return Err(format!("Unknown scene \"{preset}\". Use 0 through {last}."));
     }
     if sequencer::is_excluded(excluded_mask, preset) {
         return Err(format!(
@@ -716,7 +730,12 @@ fn run_visualizer_viewport(
     let options_snapshot = guard.options.clone();
     let frozen = guard.frozen;
     let video_export_active = guard.video_export_active;
-    let fps = guard.fps.frame(Instant::now());
+    let now = Instant::now();
+    let fps = guard.fps.frame(now);
+    let fullscreen_since = frame_in
+        .fs_now
+        .then(|| *guard.fullscreen_since.get_or_insert(now));
+    guard.fullscreen_since = fullscreen_since;
     drop(guard);
 
     let mut edited_opts = options_snapshot;
@@ -750,6 +769,9 @@ fn run_visualizer_viewport(
     );
     if edited_opts.fps_counter {
         fps::paint(vp_ctx, edited_opts.fps_counter_corner, fps);
+    }
+    if let Some(since) = fullscreen_since {
+        fullscreen::paint_hint(vp_ctx, now.duration_since(since));
     }
 
     commit_viewport_actions(
@@ -786,6 +808,7 @@ fn draw_mode(
             let analyzer_stage = analyzer::AnalyzerStageState {
                 snapshot: stage.snapshot,
                 frozen: stage.frozen,
+                playing_mix: stage.party_stage.playing_mix,
                 fullscreen: stage.party_stage.fullscreen,
                 export_active: stage.party_stage.video_export_active,
             };
@@ -949,7 +972,11 @@ fn commit_viewport_actions(
     let now = Instant::now();
     let due = {
         let mut guard = lock_ok(shared);
-        let due = next_frame_due(guard.next_frame_due, now, gap);
+        let mut due = next_frame_due(guard.next_frame_due, now, gap);
+        if playing_mix && main_window_waits(guard.main_drawn, guard.yielded, now) {
+            guard.yielded = Some(now);
+            due += gap;
+        }
         guard.next_frame_due = Some(due);
         due
     };
@@ -990,6 +1017,27 @@ pub(super) fn next_frame_due(previous: Option<Instant>, now: Instant, gap: Durat
     }
 }
 
+/// Whether this window must leave out a frame, so the main window can draw.
+/// Windows paints one window at a time, and a frame that follows the last one
+/// at once keeps the main window waiting: its playhead stops, and so do Play
+/// and Pause in this window. The main window draws at least each 60 ms during
+/// playback. If a left-out frame did not help, as with a minimized main
+/// window, this window tries again only after a long time.
+pub(super) fn main_window_waits(
+    main_drawn: Option<Instant>,
+    yielded: Option<Instant>,
+    now: Instant,
+) -> bool {
+    const LATE: Duration = Duration::from_millis(120);
+    const RETRY: Duration = Duration::from_secs(2);
+    let Some(drawn) = main_drawn else {
+        return false;
+    };
+    let since = |at: Instant| now.saturating_duration_since(at);
+    let retry = yielded.is_none_or(|at| at < drawn || since(at) >= RETRY);
+    since(drawn) >= LATE && retry
+}
+
 fn has_root_actions(action: &VisualizerAction) -> bool {
     action.moved
         || action.close
@@ -1023,154 +1071,70 @@ fn apply_actions_to_shared(
     wake_root
 }
 
-pub(super) fn show_toolbar_panel(
-    ctx: &egui::Context,
-    id: &'static str,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
-    if theme::hardware() {
-        egui::TopBottomPanel::top(id)
-            .frame(
-                egui::Frame::new()
-                    .fill(roles().canvas)
-                    .inner_margin(egui::Margin::symmetric(8, 8)),
-            )
-            .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
-                ui.spacing_mut().interact_size.y = 22.0;
-                let bar = ui.max_rect().expand2(Vec2::new(8.0, 8.0));
-                hardware::panel::panel(ui.painter(), bar, 0.0);
-                hardware::panel::groove_h(
-                    ui.painter(),
-                    bar.left()..=bar.right(),
-                    bar.bottom() - 1.5,
-                );
-                add_contents(ui);
-            });
-        return;
-    }
-    egui::TopBottomPanel::top(id)
-        .frame(
-            egui::Frame::new()
-                .fill(roles().panel)
-                .inner_margin(egui::Margin::symmetric(8, 8))
-                .stroke(Stroke::new(1.0_f32, roles().line)),
-        )
-        .show(ctx, |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            ui.spacing_mut().button_padding.x = 5.0;
-            add_contents(ui);
-        });
-}
-
-pub(super) fn toolbar_divider(ui: &mut egui::Ui) {
-    if theme::hardware() {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(4.0, 22.0), Sense::hover());
-        hardware::panel::groove_v(
-            ui.painter(),
-            rect.center().x,
-            (rect.top() + 2.0)..=(rect.bottom() - 2.0),
-        );
-    } else {
-        ui.separator();
-    }
-}
-
-fn toolbar_key_size(ui: &egui::Ui, label: &str) -> Vec2 {
-    let text_w = ui.fonts_mut(|fonts| {
-        fonts
-            .layout_no_wrap(
-                label.to_owned(),
-                FontId::new(11.0, theme::print_family()),
-                Color32::WHITE,
-            )
-            .size()
-            .x
-    });
-    Vec2::new((text_w.ceil() + 12.0).max(24.0), 22.0)
-}
-
-fn toolbar_key(
-    ui: &mut egui::Ui,
-    label: &str,
-    lit: Option<hardware::key::Lit>,
-    selected: Option<bool>,
-) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(toolbar_key_size(ui, label), Sense::click());
-    controls::reveal_focus(ui, &response);
-    let painted = hardware::key::paint_control(ui.painter(), rect, &response, lit);
-    hardware::key::label(ui, painted.face, label, 11.0, painted.ink);
-    if let Some(checked) = selected {
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::WidgetType::SelectableLabel,
-                response.enabled(),
-                checked,
-                label,
-            )
-        });
-        response
-            .ctx
-            .accesskit_node_builder(response.id, |node| node.set_selected(checked));
-    } else {
-        named(&response, egui::WidgetType::Button, label);
-    }
-    response
-}
-
-pub(super) fn toolbar_button(
-    ui: &mut egui::Ui,
-    label: &str,
-    lit: Option<hardware::key::Lit>,
-) -> egui::Response {
-    if theme::hardware() {
-        toolbar_key(ui, label, lit, None)
-    } else {
-        ui.button(label)
-    }
-}
-
-pub(super) fn toolbar_toggle(ui: &mut egui::Ui, label: &str, value: &mut bool) -> egui::Response {
-    if theme::hardware() {
-        let (_, rect) = ui.allocate_space(toolbar_key_size(ui, label) + Vec2::splat(3.0));
-        let response = controls::toggle_at(ui, rect, label, label, value);
-        controls::reveal_focus(ui, &response);
-        response
-    } else {
-        ui.checkbox(value, label)
-    }
-}
-
-pub(super) fn select_toolbar_option(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
-    if theme::hardware() {
-        toolbar_key(
-            ui,
-            label,
-            selected.then_some(hardware::key::Lit::Lime),
-            Some(selected),
-        )
-        .clicked()
-    } else {
-        ui.selectable_label(selected, label).clicked()
-    }
-}
-
-pub(super) fn draw_mode_tabs(ui: &mut egui::Ui, mode: &mut VisualizerMode, changed: &mut bool) {
-    for candidate in VisualizerMode::ALL {
+/// The modes of the window, the first group of each toolbar.
+fn draw_mode_tabs(ui: &mut egui::Ui, mode: &mut VisualizerMode, changed: &mut bool) {
+    const TABS: [(VisualizerMode, &str, &str); 3] = [
+        (
+            VisualizerMode::Analyzer,
+            "1 Analyzer",
+            "Spectrum and mix advice (1)",
+        ),
+        (
+            VisualizerMode::Sample,
+            "2 Sample",
+            "Scenes with the name of each sound (2)",
+        ),
+        (VisualizerMode::Party, "3 Party", "Scenes (3)"),
+    ];
+    for (candidate, label, hint) in TABS {
         let selected = *mode == candidate;
-        let label = format!(
-            "{} {}",
-            match candidate {
-                VisualizerMode::Analyzer => "1",
-                VisualizerMode::Sample => "2",
-                VisualizerMode::Party => "3",
-            },
-            candidate.label()
-        );
-        if select_toolbar_option(ui, &label, selected) && !selected {
+        let tab = toolbar::option(ui, label, selected, toolbar::Mark::On).hover_hint(hint);
+        if tab.clicked() && !selected {
             *mode = candidate;
             *changed = true;
         }
+    }
+}
+
+const FULL: &str = "Full (F11)";
+const EXPORT: &str = "Export MP4…";
+const PLAY: &str = "Play (Space)";
+const PAUSE: &str = "Pause (Space)";
+
+/// The last group of each toolbar: playback, full screen, and the export.
+fn draw_transport_group(
+    ui: &mut egui::Ui,
+    playing_mix: bool,
+    export_active: bool,
+    action: &mut VisualizerAction,
+) {
+    // Play and Pause share one width, so the keys after them never move.
+    let play_width = toolbar::key_width(ui, PLAY).max(toolbar::key_width(ui, PAUSE));
+    let widths = [
+        play_width,
+        toolbar::key_width(ui, FULL),
+        toolbar::key_width(ui, EXPORT),
+    ];
+    toolbar::group(ui, &widths);
+    let label = if playing_mix { PAUSE } else { PLAY };
+    let mark = toolbar::Mark::On.when(playing_mix);
+    if toolbar::action(ui, "play", label, play_width, mark).clicked() {
+        action.play_pause = true;
+    }
+    if toolbar::button(ui, FULL, toolbar::Mark::Off)
+        .hover_hint("Fill the screen and hide this toolbar. Esc comes back.")
+        .clicked()
+    {
+        action.toggle_fullscreen = true;
+    }
+    let mark = toolbar::Mark::Alert.when(export_active);
+    let hint = if export_active {
+        "An export runs. Select to see its progress in the main window."
+    } else {
+        "Render the Party picture as a video file. The settings open in the main window."
+    };
+    if toolbar::button(ui, EXPORT, mark).hover_hint(hint).clicked() {
+        action.open_export_video = true;
     }
 }
 

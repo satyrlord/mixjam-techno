@@ -15,7 +15,8 @@ never block the audio callback:
    - Live and long-term STFT spectra (`src/analysis/spectrum.rs`, `LIVE_FFT_SIZE`
      `4096` and `ACCUM_FFT_SIZE` `8192`) of the `Mid` or `Side` signal, with
      fractional octave smoothing (`1/3`, `1/6`, `1/12`) and display tilt (`0`,
-     `+3`, `+4.5 dB/oct`).
+     `+3`, `+4.5 dB/oct`). Max hold keeps the peaks of both spectra, so the
+     live trace never goes above it.
    - Advice hints (`src/analysis/hints.rs`) for narrow resonances, spiky peaks,
      broad buildups, and tilt against the reference slope. The display tilt and
      the display smoothing do not change them.

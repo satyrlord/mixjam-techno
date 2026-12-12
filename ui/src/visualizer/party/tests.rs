@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn preset_menus_group_all_thirty_four_presets_into_five_thematic_groups() {
     let groups = preset_groups();
-    assert_eq!(groups[0].0, "Gate Travel & Abstract");
+    assert_eq!(groups[0].0, "Tunnels & Abstract");
     assert_eq!(groups[0].1.len(), 10);
     assert_eq!(groups[1].0, "Wild Earth");
     assert_eq!(groups[1].1.len(), 6);
@@ -39,18 +39,33 @@ fn preset_menus_group_all_thirty_four_presets_into_five_thematic_groups() {
 }
 
 #[test]
+fn the_next_and_previous_scenes_follow_the_list() {
+    let order: Vec<usize> = preset_groups()
+        .into_iter()
+        .flat_map(|(_, scenes)| scenes)
+        .collect();
+    assert_eq!(order.len(), PRESET_COUNT);
+    for (place, &scene) in order.iter().enumerate() {
+        let next = order[(place + 1) % order.len()];
+        assert_eq!(step_scene(scene, 1), next);
+        assert_eq!(step_scene(next, -1), scene);
+    }
+}
+
+#[test]
 fn voyage_combo_exposes_its_name_and_selected_value() {
     use mixjam_techno::application::options::PartyVoyage;
 
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let mut opts = VisualizerOptions {
+        party_auto_advance: true,
         party_voyage: PartyVoyage::Arctic,
         ..VisualizerOptions::default()
     };
     let output = ctx.run(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
-            draw_voyage_choice(ui, &mut opts, &mut false);
+            draw_auto_advance_controls(ui, &mut opts, &mut false);
         });
     });
     let tree = output.platform_output.accesskit_update.unwrap();

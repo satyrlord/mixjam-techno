@@ -231,13 +231,22 @@ fn paint_raised_key_face(
 /// Paint the key face for `role` in the theme's material when `raised`, and
 /// return the face rectangle, where a label sits.
 fn key_face(ui: &egui::Ui, response: &Response, role: ButtonRole, raised: bool) -> Rect {
-    let rect = response.rect;
-    let down = response.is_pointer_button_down_on();
     let base = match role {
         ButtonRole::Secondary | ButtonRole::Tertiary => roles().face,
         ButtonRole::Primary => roles().primary,
         ButtonRole::Danger => roles().danger,
     };
+    tinted_key_face(ui, response, role, base, raised)
+}
+
+fn tinted_key_face(
+    ui: &egui::Ui,
+    response: &Response,
+    role: ButtonRole,
+    base: Color32,
+    raised: bool,
+) -> Rect {
+    let down = response.is_pointer_button_down_on();
     let base = if !response.enabled() {
         roles().disabled_face
     } else if down {
@@ -249,7 +258,39 @@ fn key_face(ui: &egui::Ui, response: &Response, role: ButtonRole, raised: bool) 
     };
     let face = key_face_rect(response);
     if raised {
-        paint_raised_key_face(ui.painter(), rect, face, base, role, roles().material);
+        paint_raised_key_face(
+            ui.painter(),
+            response.rect,
+            face,
+            base,
+            role,
+            roles().material,
+        );
+    }
+    face
+}
+
+/// A toolbar key in the theme's material, filled with `light` while it is lit,
+/// and the rectangle of its face. Its focus ring stays inside the key, because
+/// the next key is near.
+pub(crate) fn toolbar_key(ui: &egui::Ui, response: &Response, light: Option<Color32>) -> Rect {
+    let base = light.unwrap_or(roles().face);
+    let face = tinted_key_face(ui, response, ButtonRole::Secondary, base, true);
+    if let Some(light) = light {
+        metal::paint_glow_ring(ui.painter(), face, 3.0, light);
+    }
+    if response.has_focus() {
+        let ring = if light.is_some() {
+            roles().legend
+        } else {
+            focus_color(ui)
+        };
+        ui.painter().rect_stroke(
+            response.rect,
+            roles().corner(5.0),
+            Stroke::new(2.0_f32, ring),
+            egui::StrokeKind::Inside,
+        );
     }
     face
 }

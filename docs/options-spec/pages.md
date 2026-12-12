@@ -94,13 +94,13 @@ the draft does not change.
 
 | Control | Default | Required behavior |
 | --- | --- | --- |
-| Frame rate | `60 FPS` | Choices: `30 FPS`, `60 FPS`: the most frames each second in every mode. With Meter display rate at Reduced, the window draws at 30 FPS at most. The feedback trails of the visuals last the same time at both rates. |
-| Film grain | Off | Party and Sample only. A fine monochrome Gaussian grain, strongest in the midtones and none on black, new in each frame. It is added on the screen pass, after the visuals. |
+| Frame rate | `60 FPS` | Choices: `30 FPS`, `60 FPS`: the most frames each second in every mode. With Meter display rate at Reduced, the window draws at 30 FPS at most. The feedback trails of the scenes last the same time at both rates. |
+| Film grain | Off | Party and Sample only. A fine monochrome Gaussian grain, strongest in the midtones and none on black, new in each frame. It is added on the screen pass, after the scene. |
 | Grain opacity | 35% | 0% to 100% in whole percent. The strength of Film grain; 100% is a standard deviation of 0.05. Disabled while Film grain is off. |
 | Shutter motion blur | Off | Party and Sample only. Draws each frame as the average of four sub-frames over half the frame time (a 180 degree shutter). Costs about four times the GPU time of a frame. Adds no delay. |
 | Frame blending | Off | Party and Sample only. Mixes each frame with the frames before it. Half of the last frame stays at 60 FPS, and the share follows the frame time. Can be on together with Shutter motion blur. |
-| Auto-advance, Advance timing | Off, Sections | The same values as the Visualizer toolbar (`Sections`, `8 bars`, `16 bars`, or `32 bars`). |
-| Voyage | All realms | Sets the landscape group for Auto-advance. The same value as the Visualizer toolbar. Choices: All realms, Wild Earth, Ancient Realms, Arctic, and Neon Future. |
+| Auto-advance, Advance timing | Off, Each section | The same values as the Visualizer toolbar (`Each section`, `Every 8 bars`, `Every 16 bars`, or `Every 32 bars`). |
+| Voyage | All scenes | Sets the landscape group for Auto-advance. The same value as the Visualizer toolbar. Choices: All scenes, Semantic, Wild Earth, Ancient Realms, Arctic, and Neon Future. |
 | FPS counter | Off | Shows the frames drawn in the last second in a corner of the Visualizer, in every mode. The number changes twice a second. |
 | FPS counter position | Top right | Choices: `Top left`, `Top right`, `Bottom left`, `Bottom right`. Disabled while FPS counter is off. |
 | Reset on Play | On | The same value as the Analyzer toolbar. |

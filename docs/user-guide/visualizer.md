@@ -12,36 +12,36 @@ To change the mode, use the top bar or press `1`, `2`, or `3`:
   filled **Average**, a **Max hold** trace, and a reference line (**Ref**). You
   can choose `Mid` or `Side`, the smoothing (`1/3`, `1/6`, or `1/12` octave),
   and the display tilt (`0`, `+3`, or `+4.5 dB/oct`).
-- **2 Sample**: the 34 visuals and controls of Party, with the names of the
+- **2 Sample**: the 34 scenes and controls of Party, with the names of the
   sounds. A name fades in when its track outputs sound, and fades out when
   the track is silent. A muted track shows no name.
-- **3 Party**: 34 visuals that move with the music — ten gate-travel and
-  abstract visuals (`Event Horizon` to `Faceted Crystal`, plus
+- **3 Party**: 34 scenes that move with the music. There are ten tunnels and
+  abstract scenes (`Event Horizon` to `Faceted Crystal`, plus
   `Stargate Wormhole`, `Astral Conduit`, `Chromatic Slipstream`, and
   `Quantum Aperture`), and 24 landscapes grouped into four 6-scene **Voyages**
   (`Wild Earth`, `Ancient Realms`, `Arctic`, and `Neon Future`).
 
-Each landscape realm has a **Realm Gate**. With **Auto-advance** on, choose a
-**Voyage** (`All realms`, `Semantic`, `Wild Earth`, `Ancient Realms`, `Arctic`,
+Each landscape has a **Realm Gate**. With **Auto-advance** on, choose a
+**Voyage** (`All scenes`, `Semantic`, `Wild Earth`, `Ancient Realms`, `Arctic`,
 or `Neon Future`) to focus the journey's theme. **Semantic** ranks the 24
 landscapes for each upcoming window from section bookmarks, unmuted sample
 names, library and pack names, the song title, and the window's mood,
-starting directly on a matching scene at bar 0. **Sections** timing opens the
-next realm on the next section's downbeat. Sections shorter than six bars blend
-directly into the next realm. Songs without sections use a 16-bar cadence.
-With a fixed timing of `8`, `16`, or `32` bars, gate travel lasts half as long
-as a realm.
+starting directly on a matching scene at bar 0. The timing **Each section**
+opens the next landscape on the next section's downbeat. Sections shorter than
+six bars blend directly into the next landscape. Songs without sections use a
+16-bar cadence. With a fixed timing (**Every 8**, **16**, or **32 bars**), a
+tunnel lasts half as long as a landscape.
 
 Opening fade-ins, closing fade-outs, and `Fade` sections fade from or to
 black. Sustained sounds move more slowly than percussive drops. A manual
 change during playback starts on the next beat. If you interrupt a transition,
-the new visual fades in immediately from the picture on screen.
+the new scene fades in immediately from the picture on screen.
 
 **Reset on Play** clears the average and Max hold when playback starts. It is on
 by default. A seek keeps them. When playback stops, Analyzer keeps its last
 reading. Sample and Party continue to animate.
 
-The visuals show the sound that you hear when each frame is on the screen. The
+The scenes show the sound that you hear when each frame is on the screen. The
 Visualizer allows for the delay of the audio device and of the display by
 itself, so you do not set an offset. The **Visualizer** page of
 [Options](options.md#visualizer-page) sets the frame rate (30 or 60 FPS), film
@@ -50,9 +50,9 @@ FPS counter for every mode.
 
 ## Export an MP4
 
-Select **Export MP4…** in the Visualizer toolbar. The export uses Party
-visuals, even when the window shows Analyzer or Sample. Put `ffmpeg` on
-PATH before you export.
+Select **Export MP4…** in the Visualizer toolbar. The settings open
+in the main window. The export uses the Party scenes, even when the window
+shows Analyzer or Sample. Put `ffmpeg` on PATH before you export.
 
 1. Select the resolution and frame rate.
 2. Select **Current song mix** or choose an **External WAV file**. An
@@ -60,7 +60,7 @@ PATH before you export.
 3. Select the starting scene. With **Auto-advance** and **Semantic matching**
    on, **Auto (Semantic)** matches the opening. When Auto-advance is on, the
    filter starts with the current **Voyage**. You can toggle **Semantic
-   matching** independently, choose a realm filter, or clear individual
+   matching** independently, choose a Voyage, or clear individual
    scenes so semantic matching ranks only the enabled landscapes. Keep one
    landscape and one gate tunnel available. For an external WAV, the matcher
    uses the current song's bookmarks and analyzes the WAV for mood.
@@ -74,11 +74,11 @@ cancellation to finish before starting another export.
 
 - `1`, `2`, `3`: Analyzer, Sample, and Party
 - `Space`: play or pause, if no control has focus
-- `R`: clear the average and Max hold
-- `F`: freeze or unfreeze the Analyzer plot and its advice
-- `[` and `]`: change the visual in Sample and Party. The left and right arrows
-  do the same if no control has focus.
-- `F11` or double-click: fullscreen on or off
+- `R`: in Analyzer, clear the live trace, the average, and Max hold
+- `F`: in Analyzer, freeze or unfreeze the plot and its advice
+- `[` and `]`: in Sample and Party, go to the previous or next scene of the
+  scene list. The left and right arrows do the same if no control has focus.
+- `F11` or double-click: fullscreen on or off. Fullscreen hides the toolbar.
 - `Esc`: exit fullscreen. In a window, close the Visualizer.
 - `F9`: close the Visualizer
 

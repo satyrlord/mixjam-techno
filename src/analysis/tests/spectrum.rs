@@ -186,6 +186,56 @@ fn synthetic_hint_rules_match_clean_resonance_spiky_tilt_and_broad() {
     );
 }
 
+/// Short hits fill the short live window more than the long accumulation
+/// window. The max hold must still hold everything that the live trace showed.
+#[test]
+fn no_trace_goes_above_the_max_hold() {
+    let rate = 48_000;
+    let mut analyzer = SpectrumAnalyzer::new(rate);
+    let freqs = display_frequencies();
+    let tone = sine_interleaved(6500.0, rate, 24_000, 0.8);
+    let mut hits = white_noise(24_000, 5, 0.01);
+    for (index, sample) in hits.iter_mut().enumerate() {
+        // A 2 ms hit, ten times a second.
+        if (index / 2) % 4800 < 96 {
+            *sample += tone[index];
+        }
+    }
+    let check = |analyzer: &SpectrumAnalyzer, when: &str| {
+        for octaves in [1.0 / 24.0, 1.0 / 6.0, 1.0] {
+            let hold = analyzer.max_hold_db_at(&freqs, octaves, 4.5);
+            let live = analyzer.live_power_bins();
+            let live = analyzer.smooth_db_at(&live, LIVE_FFT_SIZE, &freqs, octaves, 4.5);
+            let average = analyzer.average_power_bins();
+            let average = analyzer.smooth_db_at(&average, ACCUM_FFT_SIZE, &freqs, octaves, 4.5);
+            for (index, hold) in hold.iter().enumerate() {
+                let (live, average) = (live[index], average[index]);
+                assert!(
+                    live <= hold + 1e-3 && average <= hold + 1e-3,
+                    "{when}, {octaves} oct, {} Hz: live {live}, average {average}, hold {hold}",
+                    freqs[index]
+                );
+            }
+        }
+    };
+    for (index, block) in hits.chunks(2 * 480).enumerate() {
+        analyzer.push_interleaved(block, 2, ChannelMode::Mid);
+        check(&analyzer, &format!("block {index}"));
+    }
+    let loudest = |analyzer: &SpectrumAnalyzer| {
+        let live = analyzer.live_power_bins();
+        power_to_db(live.into_iter().fold(0.0, f64::max))
+    };
+    assert!(loudest(&analyzer) > -60.0);
+
+    // A reset clears the live trace too, so it cannot stay above a new hold.
+    analyzer.reset();
+    assert_eq!(loudest(&analyzer), FLOOR_DB);
+    check(&analyzer, "after the reset");
+    analyzer.push_interleaved(&hits[..2 * 4096], 2, ChannelMode::Side);
+    check(&analyzer, "after the new start");
+}
+
 #[test]
 fn a_buildup_that_reaches_the_last_band_is_still_reported() {
     // A 1/12 octave grid that ends inside the fit range, at its highest band.

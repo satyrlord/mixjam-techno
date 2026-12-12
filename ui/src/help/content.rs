@@ -622,11 +622,11 @@ pub(super) const VISUALIZER: &[Block] = &[
         ),
         (
             "Sample",
-            "The visuals of Party, with the name of the sound that each track plays.",
+            "The scenes of Party, with the name of the sound that each track plays.",
         ),
         (
             "Party",
-            "Thirty-one visuals: realms and gate-travel shaders.",
+            "Thirty-four scenes that move with the music: landscapes, tunnels, and abstract scenes.",
         ),
     ]),
     Heading("Keys"),
@@ -636,9 +636,13 @@ pub(super) const VISUALIZER: &[Block] = &[
         ("Leave", &["Esc"], "full screen first, then the window"),
         ("Close", &["F9"], ""),
         ("Play / pause", &["Space"], ""),
-        ("Reset", &["R"], "clears the average and Max hold"),
-        ("Freeze", &["F"], "holds the Analyzer picture"),
-        ("Change visual", &["[", "]"], "or the left and right arrows"),
+        (
+            "Reset",
+            &["R"],
+            "Analyzer: clears the live trace, the average, and Max hold",
+        ),
+        ("Freeze", &["F"], "Analyzer: holds the picture"),
+        ("Change scene", &["[", "]"], "or the left and right arrows"),
     ]),
     Heading("Analyzer"),
     Facts(&[
@@ -659,10 +663,10 @@ pub(super) const VISUALIZER: &[Block] = &[
     ]),
     Heading("Sample and Party"),
     Facts(&[
-        "Auto-advance holds each realm for the selected bars. Gate travel lasts half as long.",
-        "Before auto-advance leaves a realm, its gate lights up and the camera flies through it.",
+        "Auto-advance holds each landscape for the selected bars. A tunnel lasts half as long.",
+        "Before Auto-advance leaves a landscape, its gate lights up and the camera flies through it.",
         "A manual change starts on the next beat during playback, or at once during a transition.",
-        "The visuals follow the sound that you hear, also through the delay of the audio device.",
+        "The scenes follow the sound that you hear, also through the delay of the audio device.",
         "Options, Visualizer sets the frame rate, film grain, motion blur, and the FPS counter.",
     ]),
 ];

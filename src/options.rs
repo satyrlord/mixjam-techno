@@ -149,10 +149,10 @@ impl ScreenCorner {
 pub const VISUALIZER_PRESETS: usize = 34;
 /// Auto-advance timing choices shared by the Visualizer toolbar and Options page.
 pub const PARTY_AUTO_ADVANCE_CHOICES: [(Option<u32>, &str); 4] = [
-    (None, "Sections"),
-    (Some(8), "8 bars"),
-    (Some(16), "16 bars"),
-    (Some(32), "32 bars"),
+    (None, "Each section"),
+    (Some(8), "Every 8 bars"),
+    (Some(16), "Every 16 bars"),
+    (Some(32), "Every 32 bars"),
 ];
 
 /// Thematic scene voyage for Party auto-advance and preset filtering.
@@ -180,7 +180,7 @@ impl PartyVoyage {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::All => "All realms",
+            Self::All => "All scenes",
             Self::Semantic => "Semantic",
             Self::WildEarth => "Wild Earth",
             Self::AncientRealms => "Ancient Realms",
@@ -360,7 +360,7 @@ fn validate_window_rect(rect: Option<[f32; 4]>) -> Result<(), String> {
 fn validate_preset(preset: usize) -> Result<(), String> {
     if preset >= VISUALIZER_PRESETS {
         return Err(format!(
-            "The Visualizer preset must be from 0 to {}.",
+            "The Visualizer scene must be from 0 to {}.",
             VISUALIZER_PRESETS - 1
         ));
     }

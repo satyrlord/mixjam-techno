@@ -1,7 +1,7 @@
 //! Floating "Export MP4" dialog opened from the Visualizer toolbar.
 
-use super::super::theme::roles;
-use super::super::{controls, dialog, form, name_control};
+use super::super::theme::{Material, roles};
+use super::super::{HoverHints, controls, dialog, form, name_control};
 use super::party::preset_groups;
 use super::sequencer::is_excluded;
 use super::shaders::{
@@ -300,6 +300,7 @@ fn draw_body(
     progress: Option<&VideoExportProgress>,
 ) -> ExportDialogCommand {
     let mut cmd = ExportDialogCommand::None;
+    light_selection(ui);
     if let Some(progress) = progress {
         draw_active_progress(ui, progress, &mut cmd);
         return cmd;
@@ -314,6 +315,14 @@ fn draw_body(
     ui.add_space(12.0);
     draw_idle_footer(ui, state, &mut cmd);
     cmd
+}
+
+/// On Studio, a selected option has the light of an active control. Amber, the
+/// accent of the window's palette, means a warning there.
+fn light_selection(ui: &mut egui::Ui) {
+    if roles().material == Material::Flat {
+        ui.visuals_mut().selection.bg_fill = roles().accent;
+    }
 }
 
 fn draw_format_section(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
@@ -475,7 +484,7 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog, auto_adva
         ("Ancient Realms", ANCIENT_REALMS_CYCLE.as_slice()),
         ("Arctic", ARCTIC_CYCLE.as_slice()),
         ("Neon Future", NEON_FUTURE_CYCLE.as_slice()),
-        ("Gate tunnels", GATE_CYCLE.as_slice()),
+        ("Tunnels", GATE_CYCLE.as_slice()),
     ] {
         ui.add_space(4.0);
         draw_exclusion_group(ui, state, heading, indices);
@@ -513,7 +522,7 @@ fn draw_exclusion_group(
                     state.can_exclude(idx),
                     egui::Checkbox::new(&mut included, PRESETS[idx].name),
                 )
-                .on_disabled_hover_text("Keep at least one scene of this kind enabled.");
+                .disabled_hint("Keep at least one scene of this kind enabled.");
             form::register(&response);
             if response.changed() {
                 state.set_excluded(idx, !included);
@@ -646,9 +655,9 @@ fn party_summary(opts: &VisualizerOptions, semantic: bool) -> String {
     let advance = if !opts.party_auto_advance {
         "Auto-advance: Off".to_string()
     } else if opts.party_auto_advance_sections {
-        "Auto-advance: Sections".to_string()
+        "Auto-advance: Each section".to_string()
     } else {
-        format!("Auto-advance: {} bars", opts.party_auto_advance_bars)
+        format!("Auto-advance: Every {} bars", opts.party_auto_advance_bars)
     };
     let mode = if opts.party_auto_advance && semantic {
         " · Semantic"
@@ -738,10 +747,10 @@ mod tests {
         assert!(!dialog.matches_voyage(PartyVoyage::All));
         dialog.set_excluded(ARCTIC_CYCLE[0], true);
         assert!(!dialog.matches_voyage(PartyVoyage::Arctic));
-        assert_eq!(party_summary(&opts, false), "Auto-advance: Sections");
+        assert_eq!(party_summary(&opts, false), "Auto-advance: Each section");
         assert_eq!(
             party_summary(&opts, true),
-            "Auto-advance: Sections · Semantic"
+            "Auto-advance: Each section · Semantic"
         );
     }
 

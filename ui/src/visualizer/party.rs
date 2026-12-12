@@ -1,6 +1,6 @@
 //! OpenGL fragment-shader Party mode with ping-pong FBO feedback and auto-advance.
 
-use super::super::{form, hardware, roles, theme};
+use super::super::{HoverHints, roles};
 use super::backdrop_loader::{BackdropLoader, DecodedBackdrop, Texels};
 use super::drivers::Drivers;
 use super::semantic::{SceneTagCatalog, SemanticContext, WindowMood};
@@ -13,11 +13,8 @@ use super::shaders::{
     NEON_FUTURE_CYCLE, PRESET_COUNT, PRESETS, Pass, PresetKind, WILD_EARTH_CYCLE,
     present_fragment_source, preset_fragment_source, voyage_excluded_mask,
 };
-use super::{
-    VisualizerAction, draw_mode_tabs, show_toolbar_panel, toolbar_button, toolbar_divider,
-    toolbar_toggle,
-};
-use eframe::egui::{self, Color32, Rect, Sense};
+use super::{VisualizerAction, draw_mode_tabs, draw_transport_group, toolbar};
+use eframe::egui::{self, Color32, Rect, Sense, Vec2};
 use eframe::egui_glow::{self, glow};
 use eframe::glow::HasContext as _;
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
@@ -334,17 +331,15 @@ pub(super) fn draw_backdrop_stage(
     overlay: impl FnOnce(&egui::Ui, Rect, StageGate),
 ) {
     if !stage.fullscreen {
-        theme::with_hardware(|| {
-            show_toolbar_panel(ctx, "visualizer-backdrop-bar", |ui| {
-                draw_backdrop_toolbar(
-                    ui,
-                    stage.playing_mix,
-                    stage.video_export_active,
-                    opts,
-                    opts_changed,
-                    action,
-                );
-            });
+        toolbar::show(ctx, "visualizer-backdrop-bar", |ui| {
+            draw_backdrop_toolbar(
+                ui,
+                stage.playing_mix,
+                stage.video_export_active,
+                opts,
+                opts_changed,
+                action,
+            );
         });
     }
 
@@ -619,121 +614,62 @@ fn draw_backdrop_toolbar(
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
 ) {
-    let compact = ui.available_width() < 900.0;
-    if compact {
-        ui.vertical(|ui| {
-            ui.horizontal_wrapped(|ui| {
-                draw_mode_tabs(ui, &mut opts.mode, opts_changed);
-                toolbar_divider(ui);
-                draw_preset_controls(ui, &mut opts.party_preset, opts_changed);
-            });
-            ui.horizontal_wrapped(|ui| {
-                draw_auto_advance_controls(ui, opts, opts_changed);
-                toolbar_divider(ui);
-                draw_transport_controls(ui, playing_mix, video_export_active, action);
-            });
-        });
-        return;
+    draw_mode_tabs(ui, &mut opts.mode, opts_changed);
+    draw_scene_controls(ui, &mut opts.party_preset, opts_changed);
+    draw_auto_advance_controls(ui, opts, opts_changed);
+    draw_transport_group(ui, playing_mix, video_export_active, action);
+}
+
+fn draw_scene_controls(ui: &mut egui::Ui, scene: &mut usize, opts_changed: &mut bool) {
+    let current = *scene % PRESET_COUNT;
+    let name = PRESETS[current].name;
+    let width = toolbar::choice_width(ui, name, 150.0);
+    toolbar::group(ui, &[toolbar::KEY_HEIGHT, width, toolbar::KEY_HEIGHT]);
+    let mut chosen = current;
+    if toolbar::arrow(ui, "Previous scene", Vec2::LEFT)
+        .hover_hint("Previous scene ([)")
+        .clicked()
+    {
+        chosen = step_scene(current, -1);
     }
-    ui.horizontal_wrapped(|ui| {
-        draw_mode_tabs(ui, &mut opts.mode, opts_changed);
-        toolbar_divider(ui);
-        draw_preset_controls(ui, &mut opts.party_preset, opts_changed);
-        toolbar_divider(ui);
-        draw_auto_advance_controls(ui, opts, opts_changed);
-        toolbar_divider(ui);
-        draw_transport_controls(ui, playing_mix, video_export_active, action);
+    toolbar::choice(ui, "Scene", name, width, |ui, opened| {
+        draw_scene_menu(ui, current, opened, &mut chosen);
     });
-}
-
-fn draw_transport_controls(
-    ui: &mut egui::Ui,
-    playing_mix: bool,
-    video_export_active: bool,
-    action: &mut VisualizerAction,
-) {
-    let play_label = if playing_mix {
-        "Pause (Space)"
-    } else {
-        "Play (Space)"
-    };
-    let play_lit = playing_mix.then_some(hardware::key::Lit::Lime);
-    if toolbar_button(ui, play_label, play_lit).clicked() {
-        action.play_pause = true;
-    }
-    if toolbar_button(ui, "Full (F11)", None).clicked() {
-        action.toggle_fullscreen = true;
-    }
-    let export_lit = video_export_active.then_some(hardware::key::Lit::Amber);
-    if toolbar_button(ui, "Export MP4…", export_lit)
-        .on_hover_text("Export Party Visualizer video as MP4")
+    if toolbar::arrow(ui, "Next scene", Vec2::RIGHT)
+        .hover_hint("Next scene (])")
         .clicked()
     {
-        action.open_export_video = true;
+        chosen = step_scene(current, 1);
     }
-}
-
-fn draw_preset_group(
-    ui: &mut egui::Ui,
-    current: usize,
-    preset: &mut usize,
-    opts_changed: &mut bool,
-    heading: &str,
-    indices: &[usize],
-) {
-    ui.add_space(4.0);
-    ui.colored_label(roles().legend, heading);
-    for &idx in indices {
-        if ui
-            .selectable_label(current == idx, PRESETS[idx].name)
-            .clicked()
-            && current != idx
-        {
-            *preset = idx;
-            *opts_changed = true;
-            ui.close();
-        }
-    }
-}
-
-fn draw_preset_controls(ui: &mut egui::Ui, preset: &mut usize, opts_changed: &mut bool) {
-    let current = *preset % PRESET_COUNT;
-    if toolbar_button(ui, "<", None)
-        .on_hover_text("Previous preset ([)")
-        .clicked()
-    {
-        *preset = (current + PRESET_COUNT - 1) % PRESET_COUNT;
-        *opts_changed = true;
-    }
-    let response = egui::ComboBox::from_id_salt("visualizer-backdrop-preset")
-        .selected_text(PRESETS[current].name)
-        .width(150.0)
-        .height(380.0)
-        .show_ui(ui, |ui| {
-            draw_preset_menu(ui, current, preset, opts_changed);
-        });
-    form::choice_named(&response.response, "Preset", PRESETS[current].name);
-    if toolbar_button(ui, ">", None)
-        .on_hover_text("Next preset (])")
-        .clicked()
-    {
-        *preset = (current + 1) % PRESET_COUNT;
+    if chosen != current {
+        *scene = chosen;
         *opts_changed = true;
     }
 }
 
-fn draw_preset_menu(
-    ui: &mut egui::Ui,
-    current: usize,
-    preset: &mut usize,
-    opts_changed: &mut bool,
-) {
-    theme::without_hardware(|| {
-        ui.spacing_mut().interact_size.y = 26.0;
-        for (heading, indices) in preset_groups() {
-            draw_preset_group(ui, current, preset, opts_changed, heading, &indices);
+fn draw_scene_menu(ui: &mut egui::Ui, current: usize, opened: bool, chosen: &mut usize) {
+    for (group, (heading, scenes)) in preset_groups().into_iter().enumerate() {
+        toolbar::menu_heading(ui, heading, group == 0);
+        for scene in scenes {
+            if toolbar::menu_row(ui, PRESETS[scene].name, current == scene, opened) {
+                *chosen = scene;
+            }
         }
-    });
+    }
+}
+
+/// The scene `step` places from `current` in the order of the scene list,
+/// which starts again after its last scene.
+pub(super) fn step_scene(current: usize, step: isize) -> usize {
+    let order: Vec<usize> = preset_groups()
+        .into_iter()
+        .flat_map(|(_, scenes)| scenes)
+        .collect();
+    let at = order
+        .iter()
+        .position(|&scene| scene == current)
+        .unwrap_or(0);
+    order[(at as isize + step).rem_euclid(order.len() as isize) as usize]
 }
 
 pub(super) fn preset_groups() -> [(&'static str, Vec<usize>); 5] {
@@ -743,7 +679,7 @@ pub(super) fn preset_groups() -> [(&'static str, Vec<usize>); 5] {
         .filter_map(|(idx, preset)| (preset.kind == PresetKind::Gate).then_some(idx))
         .collect();
     [
-        ("Gate Travel & Abstract", gate_travel),
+        ("Tunnels & Abstract", gate_travel),
         ("Wild Earth", WILD_EARTH_CYCLE.to_vec()),
         ("Ancient Realms", ANCIENT_REALMS_CYCLE.to_vec()),
         ("Arctic", ARCTIC_CYCLE.to_vec()),
@@ -756,55 +692,48 @@ fn draw_auto_advance_controls(
     opts: &mut VisualizerOptions,
     opts_changed: &mut bool,
 ) {
-    if toolbar_toggle(ui, "Auto-advance", &mut opts.party_auto_advance).changed() {
+    const TOGGLE: &str = "Auto-advance";
+    let timing = match opts.party_auto_advance_cadence() {
+        None => "Each section".to_owned(),
+        Some(bars) => format!("Every {bars} bars"),
+    };
+    let timing_width = toolbar::choice_width(ui, &timing, 0.0);
+    let voyage_width = toolbar::choice_width(ui, opts.party_voyage.label(), 0.0);
+    let widths = [toolbar::key_width(ui, TOGGLE), timing_width, voyage_width];
+    let shown = if opts.party_auto_advance { 3 } else { 1 };
+    toolbar::group(ui, &widths[..shown]);
+    if toolbar::toggle(ui, TOGGLE, &mut opts.party_auto_advance)
+        .hover_hint("Change the scene by itself while the song plays")
+        .changed()
+    {
         *opts_changed = true;
     }
-    if !opts.party_auto_advance {
+    if shown == 1 {
         return;
     }
     let current = opts.party_auto_advance_cadence();
-    let selected = match current {
-        None => "Sections".to_string(),
-        Some(bars) => format!("{bars} bars"),
-    };
-    let response = egui::ComboBox::from_id_salt("visualizer-party-bars")
-        .selected_text(&selected)
-        .width(74.0)
-        .show_ui(ui, |ui| {
-            theme::without_hardware(|| {
-                ui.spacing_mut().interact_size.y = 26.0;
-                for (choice, label) in PARTY_AUTO_ADVANCE_CHOICES {
-                    if ui.selectable_label(current == choice, label).clicked() {
-                        opts.set_party_auto_advance_cadence(choice);
-                        *opts_changed = true;
-                        ui.close();
-                    }
-                }
-            });
-        });
-    form::choice_named(&response.response, "Advance timing", &selected);
-    draw_voyage_choice(ui, opts, opts_changed);
-}
-
-fn draw_voyage_choice(ui: &mut egui::Ui, opts: &mut VisualizerOptions, opts_changed: &mut bool) {
+    toolbar::choice(ui, "Advance timing", &timing, timing_width, |ui, opened| {
+        for (choice, label) in PARTY_AUTO_ADVANCE_CHOICES {
+            if toolbar::menu_row(ui, label, current == choice, opened) {
+                opts.set_party_auto_advance_cadence(choice);
+                *opts_changed = true;
+            }
+        }
+    })
+    .hover_hint("Advance timing: when the scene changes");
     let current = opts.party_voyage;
-    let response = egui::ComboBox::from_id_salt("visualizer-party-voyage")
-        .selected_text(current.label())
-        .width(106.0)
-        .show_ui(ui, |ui| {
-            theme::without_hardware(|| {
-                ui.spacing_mut().interact_size.y = 26.0;
-                for (voyage, label) in PARTY_VOYAGE_CHOICES {
-                    if ui.selectable_label(current == voyage, label).clicked() && current != voyage
-                    {
-                        opts.party_voyage = voyage;
-                        *opts_changed = true;
-                        ui.close();
-                    }
-                }
-            });
-        });
-    form::choice_named(&response.response, "Voyage", current.label());
+    let label = current.label();
+    toolbar::choice(ui, "Voyage", label, voyage_width, |ui, opened| {
+        for (voyage, label) in PARTY_VOYAGE_CHOICES {
+            if toolbar::menu_row(ui, label, current == voyage, opened) {
+                opts.party_voyage = voyage;
+                *opts_changed = true;
+            }
+        }
+    })
+    .hover_hint(
+        "Voyage: the scenes that Auto-advance uses. Semantic picks scenes that fit the sound.",
+    );
 }
 
 #[path = "party/gl_state.rs"]

@@ -187,7 +187,7 @@ fn agent_video_export_rejects_conflicting_scene_filters_before_preparation() {
     let output = settings.join("export.mp4");
     let path = format!("path={}", output.display());
     for (exclude, message) in [
-        ("[0,3,10,11,12,13]", "Keep at least one gate-travel scene"),
+        ("[0,3,10,11,12,13]", "Keep at least one tunnel scene"),
         (
             "[6,7,8,9,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33]",
             "Keep at least one landscape scene",
@@ -249,6 +249,17 @@ fn run_visualizer_mode_frame(
     opts: &mut VisualizerOptions,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
+    run_visualizer_stage(ctx, size, theme, opts, events, false)
+}
+
+fn run_visualizer_stage(
+    ctx: &egui::Context,
+    size: Vec2,
+    theme: theme::Theme,
+    opts: &mut VisualizerOptions,
+    events: Vec<egui::Event>,
+    fullscreen: bool,
+) -> egui::FullOutput {
     let input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
         events,
@@ -276,7 +287,7 @@ fn run_visualizer_mode_frame(
             audio_bars: None,
             generation: 1,
             playing_mix: false,
-            fullscreen: false,
+            fullscreen,
             video_export_active: false,
         };
         match opts.mode {
@@ -284,7 +295,8 @@ fn run_visualizer_mode_frame(
                 let stage = visualizer::analyzer::AnalyzerStageState {
                     snapshot: &snap,
                     frozen: false,
-                    fullscreen: false,
+                    playing_mix: false,
+                    fullscreen,
                     export_active: false,
                 };
                 visualizer::analyzer::draw(ctx, &stage, opts, &mut changed, &mut action);
@@ -543,8 +555,6 @@ fn visualizer_backdrop_controls_do_not_overlap() {
                         "1 Analyzer",
                         "2 Sample",
                         "3 Party",
-                        "<",
-                        ">",
                         "Auto-advance",
                         "Play (Space)",
                         "Full (F11)",
@@ -579,24 +589,164 @@ fn visualizer_backdrop_toolbar_stays_single_row_at_default_widths() {
                         "1 Analyzer",
                         "2 Sample",
                         "3 Party",
-                        "<",
-                        ">",
                         "Auto-advance",
                         "Play (Space)",
                         "Full (F11)",
                         "Export MP4…",
                     ],
                 );
-                let first_top = screen(&output).node("1 Analyzer").rect().top();
-                for name in ["Preset", "Advance timing", "Voyage", "Export MP4…"] {
+                let first = screen(&output).node("1 Analyzer").rect();
+                for name in ["Scene", "Advance timing", "Voyage", "Export MP4…"] {
                     let rect = screen(&output).node(name).rect();
                     assert!(
-                        (rect.top() - first_top).abs() <= 6.0,
-                        "{theme:?} {voyage:?} {size:?}: {name} wrapped onto row 2 (top={:.1} vs {first_top:.1})",
-                        rect.top()
+                        (rect.center().y - first.center().y).abs() <= 0.01,
+                        "{theme:?} {voyage:?} {size:?}: {name} left the row ({rect:?} vs {first:?})"
                     );
                 }
             }
+        }
+    });
+}
+
+/// The places of the toolbar's controls, by name.
+fn toolbar_keys(output: &egui::FullOutput, names: &[&str]) -> Vec<(String, Rect)> {
+    names
+        .iter()
+        .map(|&name| (name.to_owned(), screen(output).node(name).rect()))
+        .collect()
+}
+
+const ANALYZER_GROUPS: [&[&str]; 3] = [
+    &["1 Analyzer", "2 Sample", "3 Party"],
+    &["Reset (R)", "Freeze (F)", "Reset on Play"],
+    &["Play (Space)", "Full (F11)", "Export MP4…"],
+];
+const PARTY_GROUPS: [&[&str]; 4] = [
+    &["1 Analyzer", "2 Sample", "3 Party"],
+    &["Previous scene", "Scene", "Next scene"],
+    &["Auto-advance", "Advance timing", "Voyage"],
+    &["Play (Space)", "Full (F11)", "Export MP4…"],
+];
+
+/// Every control has one height, the controls of a row share its center, and a
+/// group never splits over two rows, in every theme and at every width.
+#[test]
+fn visualizer_toolbar_keys_align_and_groups_stay_whole() {
+    each_theme(|theme| {
+        for mode in VisualizerMode::ALL {
+            let groups: &[&[&str]] = if mode == VisualizerMode::Analyzer {
+                &ANALYZER_GROUPS
+            } else {
+                &PARTY_GROUPS
+            };
+            for width in [560.0, 640.0, 760.0, 940.0, 1040.0, 1120.0, 1440.0] {
+                let mut opts = VisualizerOptions {
+                    mode,
+                    party_auto_advance: true,
+                    ..VisualizerOptions::default()
+                };
+                let size = Vec2::new(width, 680.0);
+                let (_, output) = mode_test_frame(size, theme, &mut opts);
+                let case = format!("{theme:?} {mode:?} {width}");
+                let mut rows: Vec<f32> = Vec::new();
+                for group in groups {
+                    let keys = toolbar_keys(&output, group);
+                    let center = keys[0].1.center().y;
+                    for (name, rect) in &keys {
+                        assert!(
+                            (rect.height() - 26.0).abs() < 0.01,
+                            "{case} {name}: {rect:?}"
+                        );
+                        assert!(
+                            (rect.center().y - center).abs() < 0.01,
+                            "{case}: {name} left its group ({rect:?})"
+                        );
+                        assert!(rect.width() >= 24.0, "{case} {name}: {rect:?}");
+                        assert!(rect.right() <= width, "{case} {name}: {rect:?}");
+                    }
+                    if rows.iter().all(|row| (row - center).abs() > 0.01) {
+                        rows.push(center);
+                    }
+                }
+                for pair in rows.windows(2) {
+                    assert!((pair[1] - pair[0] - 30.0).abs() < 0.01, "{case}: {rows:?}");
+                }
+                if width >= 1120.0 {
+                    assert_eq!(rows.len(), 1, "{case}: {rows:?}");
+                }
+            }
+        }
+    });
+}
+
+/// A main window that waits gets one frame's time, and a minimized one, which
+/// never draws, does not cost a frame again and again.
+#[test]
+fn the_window_leaves_out_a_frame_for_a_waiting_main_window() {
+    use visualizer::main_window_waits as waits;
+    let start = std::time::Instant::now();
+    let at = |ms| start + std::time::Duration::from_millis(ms);
+    assert!(!waits(None, None, at(5000)));
+    assert!(!waits(Some(at(0)), None, at(60)));
+    assert!(waits(Some(at(0)), None, at(130)));
+    assert!(!waits(Some(at(0)), Some(at(130)), at(300)));
+    assert!(waits(Some(at(0)), Some(at(130)), at(2200)));
+    assert!(waits(Some(at(150)), Some(at(130)), at(300)));
+}
+
+/// The list opens with the current scene in view, also one far down the list.
+#[test]
+fn the_scene_list_opens_at_the_current_scene() {
+    each_theme(|theme| {
+        let size = Vec2::new(1120.0, 680.0);
+        let mut opts = VisualizerOptions {
+            mode: VisualizerMode::Party,
+            party_preset: 30,
+            ..VisualizerOptions::default()
+        };
+        let (ctx, output) = mode_test_frame(size, theme, &mut opts);
+        let click = egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Click,
+            target: screen(&output).node("Scene").id(),
+            data: None,
+        });
+        let _ = run_visualizer_mode_frame(&ctx, size, theme, &mut opts, vec![click]);
+        for _ in 0..2 {
+            let _ = run_visualizer_mode_frame(&ctx, size, theme, &mut opts, vec![]);
+        }
+        let output = run_visualizer_mode_frame(&ctx, size, theme, &mut opts, vec![]);
+        let row = screen(&output)
+            .nodes()
+            .filter(|node| node.node().label() == Some("Shadow Ruins"))
+            .map(|node| node.rect())
+            .next()
+            .expect("the current scene has a row");
+        assert!(
+            row.top() >= 40.0 && row.bottom() <= 440.0,
+            "{theme:?}: the current scene is out of view ({row:?})"
+        );
+    });
+}
+
+#[test]
+fn full_screen_hides_the_toolbar_in_every_mode() {
+    each_theme(|theme| {
+        for mode in VisualizerMode::ALL {
+            let mut opts = VisualizerOptions {
+                mode,
+                ..VisualizerOptions::default()
+            };
+            let ctx = egui::Context::default();
+            configure_style(&ctx);
+            ctx.enable_accesskit();
+            let size = Vec2::new(960.0, 640.0);
+            let output = run_visualizer_stage(&ctx, size, theme, &mut opts, vec![], true);
+            assert!(
+                screen(&output)
+                    .nodes()
+                    .all(|node| node.node().label() != Some("Export MP4…")),
+                "{theme:?} {mode:?}"
+            );
         }
     });
 }
@@ -922,7 +1072,9 @@ fn agent_inspects_and_operates_visualizer_viewport_controls() {
         "1 Analyzer",
         "2 Sample",
         "3 Party",
-        "Preset",
+        "Scene",
+        "Previous scene",
+        "Next scene",
         "Auto-advance",
         "Advance timing",
         "Voyage",
@@ -962,14 +1114,16 @@ fn agent_inspects_and_operates_visualizer_viewport_controls() {
         PartyVoyage::WildEarth
     );
 
-    let opened = run_dual(&mut app, &["click", "window=Visualizer", "target=Preset"]);
+    // The list opens at the current scene, so the first scenes are out of view.
+    assert_eq!(stored(&app).party_preset, 6);
+    let opened = run_dual(&mut app, &["click", "window=Visualizer", "target=Scene"]);
     assert_eq!(opened["ok"], true, "{opened}");
     let clipped = run_dual(
         &mut app,
         &[
             "click",
             "window=Visualizer",
-            "target=Shadow Ruins",
+            "target=Ink Flow",
             "pointer=true",
         ],
     );
@@ -980,12 +1134,12 @@ fn agent_inspects_and_operates_visualizer_viewport_controls() {
         &[
             "click",
             "window=Visualizer",
-            "target=Ink Flow",
+            "target=Arctic Fjord",
             "pointer=true",
         ],
     );
     assert_eq!(visible["ok"], true, "{visible}");
-    assert_eq!(stored(&app).party_preset, 2);
+    assert_eq!(stored(&app).party_preset, 22);
 }
 
 fn visualizer_request(
@@ -1064,12 +1218,7 @@ fn visualizer_request_fails_when_the_window_closes_or_a_modal_interrupts_a_pick(
         let mut interrupted = false;
         let reply = visualizer_request(
             &port,
-            &[
-                "set",
-                "window=Visualizer",
-                "target=Preset",
-                "value=Ink Flow",
-            ],
+            &["set", "window=Visualizer", "target=Scene", "value=Ink Flow"],
             || {
                 if step_root_and_visualizer(&ctx, &mut app, id) && !interrupted {
                     interrupted = true;

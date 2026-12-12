@@ -82,11 +82,13 @@ impl DisplayTilt {
         }
     }
 
+    /// The tilt per octave. The toolbar key has no room for "per octave", so
+    /// its tooltip says it.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Zero => "0 dB/oct",
-            Self::Three => "+3 dB/oct",
-            Self::FourPointFive => "+4.5 dB/oct",
+            Self::Zero => "0 dB",
+            Self::Three => "+3 dB",
+            Self::FourPointFive => "+4.5 dB",
         }
     }
 }
@@ -215,6 +217,9 @@ pub struct SpectrumAnalyzer {
     live_stft: StftBuffers,
     accum_stft: StftBuffers,
     live_bin_db: Vec<f32>,
+    /// The highest level that each live bin had. The live window is shorter
+    /// than the accumulation window, so a short hit is higher here.
+    live_hold_db: Vec<f32>,
     accum_sum_power: Vec<f64>,
     max_hold_power: Vec<f64>,
     spike_frames: Vec<u64>,
@@ -234,6 +239,7 @@ impl SpectrumAnalyzer {
             live_stft: StftBuffers::new(LIVE_FFT_SIZE),
             accum_stft: StftBuffers::new(ACCUM_FFT_SIZE),
             live_bin_db: vec![FLOOR_DB; live_bins],
+            live_hold_db: vec![FLOOR_DB; live_bins],
             accum_sum_power: vec![0.0; accum_bins],
             max_hold_power: vec![0.0; accum_bins],
             spike_frames: vec![0; accum_bins],
@@ -253,7 +259,12 @@ impl SpectrumAnalyzer {
         self.frames_analyzed
     }
 
-    pub fn reset_accumulation(&mut self) {
+    /// Start the measurement again. The live trace starts again too, or it
+    /// would show sound that the new max hold does not hold.
+    pub fn reset(&mut self) {
+        self.live_bin_db.fill(FLOOR_DB);
+        self.live_hold_db.fill(FLOOR_DB);
+        self.live_stft.reset();
         self.accum_sum_power.fill(0.0);
         self.max_hold_power.fill(0.0);
         self.spike_frames.fill(0);
@@ -266,9 +277,7 @@ impl SpectrumAnalyzer {
         let rate = sample_rate.max(8000);
         if rate != self.sample_rate {
             self.sample_rate = rate;
-            self.live_bin_db.fill(FLOOR_DB);
-            self.live_stft.reset();
-            self.reset_accumulation();
+            self.reset();
         }
     }
 
@@ -283,8 +292,12 @@ impl SpectrumAnalyzer {
         let release_step =
             LIVE_RELEASE_DB_PER_SEC * (self.live_stft.hop as f32 / self.sample_rate as f32);
         let live_bin_db = &mut self.live_bin_db;
+        let live_hold_db = &mut self.live_hold_db;
         self.live_stft.push_and_run(&self.scratch_mono, |power| {
             update_live_ballistics(power, live_bin_db, release_step);
+            for (hold, &live) in live_hold_db.iter_mut().zip(&*live_bin_db) {
+                *hold = hold.max(live);
+            }
         });
 
         let accum_sum = &mut self.accum_sum_power;
@@ -307,16 +320,7 @@ impl SpectrumAnalyzer {
     }
 
     pub fn live_power_bins(&self) -> Vec<f64> {
-        self.live_bin_db
-            .iter()
-            .map(|&db| {
-                if db <= FLOOR_DB {
-                    0.0
-                } else {
-                    10.0_f64.powf(f64::from(db) / 10.0)
-                }
-            })
-            .collect()
+        powers_of(&self.live_bin_db)
     }
 
     pub fn average_power_bins(&self) -> Vec<f64> {
@@ -324,8 +328,28 @@ impl SpectrumAnalyzer {
         self.accum_sum_power.iter().map(|&s| s / denom).collect()
     }
 
-    pub fn max_hold_power_bins(&self) -> &[f64] {
-        &self.max_hold_power
+    /// The smoothed max hold (in dB) at `freqs`. It holds the live trace and
+    /// the accumulated frames, so neither the live nor the average curve with
+    /// the same smoothing can go above it.
+    pub fn max_hold_db_at(&self, freqs: &[f32], octaves: f64, tilt_db_per_oct: f32) -> Vec<f32> {
+        let mut hold = self.smooth_db_at(
+            &self.max_hold_power,
+            ACCUM_FFT_SIZE,
+            freqs,
+            octaves,
+            tilt_db_per_oct,
+        );
+        let live = self.smooth_db_at(
+            &powers_of(&self.live_hold_db),
+            LIVE_FFT_SIZE,
+            freqs,
+            octaves,
+            tilt_db_per_oct,
+        );
+        for (hold, live) in hold.iter_mut().zip(live) {
+            *hold = hold.max(live);
+        }
+        hold
     }
 
     pub fn peakiness_bins(&self) -> Vec<f32> {
@@ -385,6 +409,20 @@ impl SpectrumAnalyzer {
             })
             .collect()
     }
+}
+
+/// The linear powers of levels in dB. The floor is silence.
+fn powers_of(levels_db: &[f32]) -> Vec<f64> {
+    levels_db
+        .iter()
+        .map(|&db| {
+            if db <= FLOOR_DB {
+                0.0
+            } else {
+                10.0_f64.powf(f64::from(db) / 10.0)
+            }
+        })
+        .collect()
 }
 
 fn clean_sample(value: f32) -> f32 {

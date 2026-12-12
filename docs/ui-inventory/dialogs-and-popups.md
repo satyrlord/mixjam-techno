@@ -91,7 +91,7 @@ A popup belongs to the screen that opens it, but it has its own content.
 Give it a separate pass. The lists of plain combo boxes stay with their
 parent screen: the Sounds sort and filters (M4), the source selector (T2),
 the effect preset (T3), the effect and preset selectors (B3), the track
-selector (T4), the album sort (U3.1), and the Visualizer presets (V1).
+selector (T4), the album sort (U3.1), and the Visualizer scenes (V1).
 
 ### P1: Clip menu
 
@@ -149,9 +149,11 @@ which toolbar tabs and the keys 1, 2, and 3 select. Each mode is a separate
 screen.
 
 - **Opens**: F9, or Visualizer in the View group of the rail.
-- **Palette**: the active theme. In Studio, each mode's toolbar is hardware.
-- **Shared frame**: the toolbar with the mode tabs, and fullscreen (F11 or a
-  double-click), which hides the toolbar.
+- **Palette**: the active theme. Each mode's toolbar has the panel and the
+  keys of the theme.
+- **Shared frame**: the toolbar with the mode tabs, Play, Full, and Export
+  MP4, and fullscreen (F11 or a double-click), which hides the toolbar and
+  shows a short note about Esc.
 - **Code**: `ui/src/visualizer.rs`, `ui/src/visualizer/`.
 - **Spec**: [Visualizer](../design/components-visualizer.md),
   [guide](../user-guide/visualizer.md),
@@ -160,10 +162,10 @@ screen.
 
 #### V1.1: Analyzer
 
-- **Holds**: the slim toolbar (Mid or Side, smoothing, tilt, Reset on Play),
-  the plot (20 Hz to 20 kHz, dB grid, Live, Average, Max hold, Ref, and hover
-  readout), and the MIX ADVICE panel with up to five hint cards. The panel
-  moves below the plot in a narrow window.
+- **Holds**: the slim toolbar (smoothing, tilt, Mid or Side, Reset, Freeze,
+  and Reset on Play), the plot (20 Hz to 20 kHz, dB grid, Live, Average, Max
+  hold, Ref, and hover readout), and the MIX ADVICE panel with up to five
+  hint cards. The panel moves below the plot in a narrow window.
 - **Code**: `ui/src/visualizer/analyzer.rs`.
 
 #### V1.2: Sample
@@ -174,9 +176,9 @@ screen.
 
 #### V1.3: Party
 
-- **Holds**: the 34 visuals across Gate Travel and the four 6-scene Voyages,
-  the grouped preset selector, Auto-advance (`Sections`, `8`, `16`, or `32`
-  bars), and the optional FPS counter.
+- **Holds**: the 34 scenes (tunnels, abstract scenes, and the four 6-scene
+  Voyages), the grouped scene selector, Auto-advance (each section, or every
+  8, 16, or 32 bars), and the optional FPS counter.
 - **Code**: `ui/src/visualizer/party.rs`, `ui/src/visualizer/shaders.rs`,
   `ui/src/visualizer/gate_shaders.rs`, `ui/src/visualizer/winter_shaders.rs`,
   `ui/src/visualizer/realm_shaders.rs`, `ui/src/visualizer/drivers.rs`,

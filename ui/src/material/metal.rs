@@ -251,15 +251,17 @@ fn lamp_light(face: Rect, point: Pos2, lamp: egui::Color32) -> egui::Color32 {
     egui::Color32::from_rgba_unmultiplied(lamp.r(), lamp.g(), lamp.b(), alpha.round() as u8)
 }
 
-/// Light a Vintage rubber key whose cap is `face`, with corners of `radius`,
-/// from a lamp under it when `lit`: an amber light through the cap from its
-/// middle, and a glow on the plate round it. Other materials and an unlit
-/// key do not change.
-pub(in super::super) fn paint_lamp(painter: &egui::Painter, face: Rect, radius: f32, lit: bool) {
-    if !lit || roles().material != Material::Metal || !face.is_positive() {
+/// The glow of a lit Vintage key on the plate round it, in the color of its
+/// `lamp`. Other materials do not change.
+pub(in super::super) fn paint_glow_ring(
+    painter: &egui::Painter,
+    face: Rect,
+    radius: f32,
+    lamp: egui::Color32,
+) {
+    if roles().material != Material::Metal {
         return;
     }
-    let lamp = roles().lamp_on;
     let glow =
         |alpha: u8| egui::Color32::from_rgba_unmultiplied(lamp.r(), lamp.g(), lamp.b(), alpha);
     painter.rect_stroke(
@@ -274,6 +276,18 @@ pub(in super::super) fn paint_lamp(painter: &egui::Painter, face: Rect, radius: 
         egui::Stroke::new(2.0_f32, glow(LAMP_GLOW / 3)),
         egui::StrokeKind::Outside,
     );
+}
+
+/// Light a Vintage rubber key whose cap is `face`, with corners of `radius`,
+/// from a lamp under it when `lit`: an amber light through the cap from its
+/// middle, and a glow on the plate round it. Other materials and an unlit
+/// key do not change.
+pub(in super::super) fn paint_lamp(painter: &egui::Painter, face: Rect, radius: f32, lit: bool) {
+    if !lit || roles().material != Material::Metal || !face.is_positive() {
+        return;
+    }
+    let lamp = roles().lamp_on;
+    paint_glow_ring(painter, face, radius, lamp);
     let rows = panel::pool_rows(face, radius, LAMP_STEPS as usize);
     painter.add(panel::rounded_mesh(
         face,

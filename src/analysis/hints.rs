@@ -122,8 +122,7 @@ fn collect_tilt_hint(slope: f32, reference_slope: f32, out: &mut Vec<AnalysisHin
         severity_db: mag * 2.0,
         short_label: format!("{:+.1} dB/oct", diff),
         message: format!(
-            "Overall balance is {mag:.1} dB/oct {dir} than the reference. \
-             Consider a broad Tilt EQ on the master."
+            "The balance is {dir} than the reference. Try a broad Tilt EQ on the master."
         ),
     });
 }
@@ -200,10 +199,8 @@ fn build_narrow_hint(freq_hz: f32, excess_db: f32, spiky: bool) -> AnalysisHint 
             end_freq_hz: None,
             severity_db: excess_db,
             short_label: format!("{f_text} spiky"),
-            message: format!(
-                "Spiky energy near {f_text}. Solo the hats and cymbals and \
-                 lower the one that peaks (or soften it there)."
-            ),
+            message: "Solo the hats and cymbals, and lower the one that peaks or soften it here."
+                .to_owned(),
         }
     } else {
         AnalysisHint {
@@ -212,10 +209,7 @@ fn build_narrow_hint(freq_hz: f32, excess_db: f32, spiky: bool) -> AnalysisHint 
             end_freq_hz: None,
             severity_db: excess_db,
             short_label: format!("{f_text} +{excess_db:.1} dB"),
-            message: format!(
-                "Resonance near {f_text} (+{excess_db:.1} dB). \
-                 Consider a narrow cut or resonance suppression."
-            ),
+            message: "Try a narrow cut or resonance suppression.".to_owned(),
         }
     }
 }
@@ -279,10 +273,7 @@ impl BroadFit<'_> {
             end_freq_hz: Some(f_b),
             severity_db: max_excess,
             short_label: format!("{a_text}-{b_text}"),
-            message: format!(
-                "Buildup from {a_text} to {b_text}. Solo lanes in this range \
-                 and lower the one that dominates."
-            ),
+            message: "Solo the lanes in this range, and lower the one that dominates.".to_owned(),
         })
     }
 }

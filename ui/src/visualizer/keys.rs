@@ -13,8 +13,11 @@ pub(super) fn handle(
     choose_mode(ctx, &mut shared.options, &mut shared.options_dirty);
     // A focused control takes Space and the arrows itself.
     let free = ctx.memory(|memory| memory.focused().is_none());
-    if shared.options.mode != VisualizerMode::Analyzer {
-        step_preset(ctx, free, &mut shared.options, &mut shared.options_dirty);
+    if shared.options.mode == VisualizerMode::Analyzer {
+        action.reset |= plain_key(ctx, egui::Key::R);
+        action.toggle_freeze |= plain_key(ctx, egui::Key::F);
+    } else {
+        step_scene(ctx, free, &mut shared.options, &mut shared.options_dirty);
     }
     if plain_key(ctx, egui::Key::F9) {
         action.close = true;
@@ -25,8 +28,6 @@ pub(super) fn handle(
         action.toggle_fullscreen = fullscreen;
         action.close |= !fullscreen;
     }
-    action.reset |= plain_key(ctx, egui::Key::R);
-    action.toggle_freeze |= plain_key(ctx, egui::Key::F);
     action.play_pause |= free && plain_key(ctx, egui::Key::Space);
 }
 
@@ -43,16 +44,16 @@ fn choose_mode(ctx: &egui::Context, options: &mut VisualizerOptions, dirty: &mut
     }
 }
 
-fn step_preset(ctx: &egui::Context, free: bool, options: &mut VisualizerOptions, dirty: &mut bool) {
+fn step_scene(ctx: &egui::Context, free: bool, options: &mut VisualizerOptions, dirty: &mut bool) {
     let pressed = |bracket, arrow| plain_key(ctx, bracket) || (free && plain_key(ctx, arrow));
     let step = if pressed(egui::Key::OpenBracket, egui::Key::ArrowLeft) {
-        shaders::PRESET_COUNT - 1
+        -1
     } else if pressed(egui::Key::CloseBracket, egui::Key::ArrowRight) {
         1
     } else {
         return;
     };
-    options.party_preset = (options.party_preset + step) % shaders::PRESET_COUNT;
+    options.party_preset = party::step_scene(options.party_preset, step);
     *dirty = true;
 }
 
@@ -123,7 +124,7 @@ mod tests {
         assert_eq!(shared.options.mode, VisualizerMode::Party);
         assert!(!shared.options_dirty);
         for (preset, bracket) in [
-            (shaders::PRESET_COUNT - 1, egui::Key::OpenBracket),
+            (party::step_scene(0, -1), egui::Key::OpenBracket),
             (0, egui::Key::CloseBracket),
             (1, egui::Key::ArrowRight),
         ] {
@@ -131,6 +132,20 @@ mod tests {
             assert_eq!(shared.options.party_preset, preset);
         }
         assert!(shared.options_dirty);
+    }
+
+    #[test]
+    fn reset_and_freeze_act_only_where_the_window_shows_them() {
+        let ctx = egui::Context::default();
+        for mode in VisualizerMode::ALL {
+            let mut shared = party();
+            shared.options.mode = mode;
+            let keys = tap([egui::Key::R, egui::Key::F]);
+            let action = press(&ctx, &mut shared, false, keys, egui::Modifiers::NONE);
+            let shown = mode == VisualizerMode::Analyzer;
+            assert_eq!(action.reset, shown, "{mode:?}");
+            assert_eq!(action.toggle_freeze, shown, "{mode:?}");
+        }
     }
 
     #[test]
@@ -154,9 +169,9 @@ mod tests {
         let ctx = egui::Context::default();
         let mut shared = party();
         ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("button")));
-        let events = tap([egui::Key::Space, egui::Key::ArrowRight, egui::Key::R]);
+        let events = tap([egui::Key::Space, egui::Key::ArrowRight]);
         let action = press(&ctx, &mut shared, false, events, egui::Modifiers::NONE);
-        assert!(!action.play_pause && action.reset);
+        assert!(!action.play_pause);
         assert_eq!(shared.options.party_preset, 0);
     }
 

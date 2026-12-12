@@ -36,12 +36,12 @@ and gives the reason.
 
 - `visualizer [action=open|close] [mode=analyzer|sample|party]
   [fullscreen=true|false] [preset=0..33]`: opens, closes, or configures the
-  separate **Visualizer** window and selects preset `0` through `33`.
+  separate **Visualizer** window. `preset` selects a scene.
 - `ui window=Visualizer` lists the controls in that window. Use `click` or
   `set` with `window=Visualizer`. In Party or Sample mode, turn on
-  `Auto-advance` to show `Advance timing` and `Voyage`. To select a preset
+  `Auto-advance` to show `Advance timing` and `Voyage`. To select a scene
   outside the visible part of the list, use
-  `set window=Visualizer target=Preset value="Shadow Ruins"`.
+  `set window=Visualizer target=Scene value="Shadow Ruins"`.
   Restore a minimized window before you use its controls. Raw keyboard and
   pointer requests and the reported keyboard focus refer to the main window.
 - `click window=Visualizer target="Export MP4…"` opens the **Export MP4**
@@ -52,12 +52,12 @@ and gives the reason.
   Give full paths.
   The export uses the current project mix unless you supply a WAV. It uses
   the Visualizer picture settings and frame rate unless you override the rate
-  (1 to 120 FPS). Use `exclude=[8,14]` to skip presets 8 and 14. Keep at least
-  one landscape and one gate-travel scene from the auto-advance cycles. An
-  explicit starting preset must be included. If you omit `preset` and the
+  (1 to 120 FPS). Use `exclude=[8,14]` to skip scenes 8 and 14. Keep at least
+  one landscape and one tunnel from the auto-advance cycles. An explicit
+  starting scene must be included. If you omit `preset` and the
   Visualizer uses **Semantic** with **Auto-advance** on, the export matches
   the opening window among the included landscapes. For other Voyages it
-  uses the saved preset, or the first included landscape if excluded.
+  uses the saved scene, or the first included landscape if excluded.
   Put `ffmpeg` on PATH. Use `wait idle=true` and check the returned status
   for the export result.
 - `analyzer`: returns a JSON snapshot (`run`, `frames_analyzed`, `sample_rate`,

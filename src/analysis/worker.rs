@@ -278,7 +278,7 @@ impl WorkerState {
             }
             WorkerMessage::Reset => {
                 self.pending_reset = false;
-                self.analyzer.reset_accumulation();
+                self.analyzer.reset();
                 Step::Publish
             }
             WorkerMessage::Stop => Step::Stop,
@@ -303,7 +303,7 @@ impl WorkerState {
         }
         self.frozen = frozen;
         if !frozen && std::mem::take(&mut self.pending_reset) {
-            self.analyzer.reset_accumulation();
+            self.analyzer.reset();
         }
         Step::Publish
     }
@@ -355,11 +355,11 @@ impl WorkerState {
         }
     }
 
-    /// Reset the accumulation, now or when Freeze ends.
+    /// Reset the measurement, now or when Freeze ends.
     fn reset_when_unfrozen(&mut self) {
         self.pending_reset = self.frozen;
         if !self.frozen {
-            self.analyzer.reset_accumulation();
+            self.analyzer.reset();
         }
     }
 
@@ -415,7 +415,6 @@ impl WorkerState {
         let tilt = self.config.tilt.db_per_oct();
         let live_power = self.analyzer.live_power_bins();
         let avg_power = self.analyzer.average_power_bins();
-        let max_power = self.analyzer.max_hold_power_bins();
         let rate = self.analyzer.sample_rate();
 
         let live_db = self
@@ -424,9 +423,7 @@ impl WorkerState {
         let average_db =
             self.analyzer
                 .smooth_db_at(&avg_power, ACCUM_FFT_SIZE, &freqs, octaves, tilt);
-        let max_hold_db =
-            self.analyzer
-                .smooth_db_at(max_power, ACCUM_FFT_SIZE, &freqs, octaves, tilt);
+        let max_hold_db = self.analyzer.max_hold_db_at(&freqs, octaves, tilt);
 
         let untitled_1_12 =
             smooth_psd_curve(&avg_power, rate, ACCUM_FFT_SIZE, &freqs, 1.0 / 12.0, 0.0);
@@ -458,14 +455,9 @@ impl WorkerState {
             1.0 / 6.0,
             0.0,
         );
-        let max_hold_sixth_oct_db = smooth_psd_curve(
-            max_power,
-            rate,
-            ACCUM_FFT_SIZE,
-            &self.sixth_centers,
-            1.0 / 6.0,
-            0.0,
-        );
+        let max_hold_sixth_oct_db =
+            self.analyzer
+                .max_hold_db_at(&self.sixth_centers, 1.0 / 6.0, 0.0);
         let bands_sixth_oct = self
             .sixth_centers
             .iter()

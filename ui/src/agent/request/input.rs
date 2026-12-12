@@ -203,7 +203,7 @@ impl MixJamApp {
             && p >= VISUALIZER_PRESETS
         {
             let last = VISUALIZER_PRESETS - 1;
-            return Err(format!("Unknown preset \"{p}\". Use 0 through {last}."));
+            return Err(format!("Unknown scene \"{p}\". Use 0 through {last}."));
         }
         if action.is_none_or(|a| a.eq_ignore_ascii_case("open")) {
             self.open_visualizer_window(ctx, parsed_mode, fullscreen, preset)?;
@@ -552,9 +552,7 @@ fn exclude_preset_mask(exclude: &[usize]) -> Result<u64, String> {
     for &preset in exclude {
         if preset >= VISUALIZER_PRESETS {
             let last = VISUALIZER_PRESETS - 1;
-            return Err(format!(
-                "Unknown preset \"{preset}\". Use 0 through {last}."
-            ));
+            return Err(format!("Unknown scene \"{preset}\". Use 0 through {last}."));
         }
         mask |= 1_u64 << preset;
     }

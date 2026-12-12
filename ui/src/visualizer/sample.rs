@@ -417,11 +417,7 @@ fn draw_floating_label(
     if kick_punch > 0.22 {
         paint_kick_chroma_text(painter, text_pos, center, &name_galley, fade, kick_punch);
     }
-    painter.galley_with_override_text_color(
-        text_pos + Vec2::new(1.5, 2.0),
-        Arc::clone(&name_galley),
-        Color32::from_rgba_unmultiplied(6, 3, 12, shadow_alpha),
-    );
+    paint_name_outline(painter, text_pos, &name_galley, font_size, fade);
     painter.rect_filled(
         chip_rect,
         3.5 * scale,
@@ -433,6 +429,29 @@ fn draw_floating_label(
         name_galley,
         Color32::from_rgba_unmultiplied(255, 255, 255, name_alpha),
     );
+}
+
+/// Set a name off from a bright scene: a dark line close round its letters,
+/// in a soft shade. The name stays bare, without a card behind it.
+fn paint_name_outline(
+    painter: &egui::Painter,
+    text_pos: Pos2,
+    name: &Arc<Galley>,
+    font_size: f32,
+    fade: f32,
+) {
+    let line = (font_size * 0.05).clamp(1.0, 1.7);
+    for (reach, alpha) in [(line * 2.4, 46.0), (line, 150.0)] {
+        let color = Color32::from_rgba_unmultiplied(6, 3, 12, (alpha * fade) as u8);
+        for turn in 0..8_u8 {
+            let way = Vec2::angled(f32::from(turn) * std::f32::consts::FRAC_PI_4);
+            painter.galley_with_override_text_color(
+                text_pos + way * reach,
+                Arc::clone(name),
+                color,
+            );
+        }
+    }
 }
 
 fn flank_max_name_width(

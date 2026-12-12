@@ -43,7 +43,7 @@ fn visualizer_options_show_a_saved_custom_cadence() {
     let output = frame(&ctx, &mut app, vec![], NONE);
     assert_eq!(
         screen(&output).node(AUTO_ADVANCE_BARS).value(),
-        Some("12 bars")
+        Some("Every 12 bars")
     );
 }
 
