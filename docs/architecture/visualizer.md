@@ -79,6 +79,36 @@ requires confirmation to replace an existing destination. Cancellation keeps
 the export active until the worker and any OpenGL resources and encoder have
 finished cleanup.
 
+## Semantic replay tests
+
+The [replay tests](../../ui/src/visualizer/semantic_replay_tests.rs) run the
+native matcher and sequencer without a window. Synthetic cases check section
+and fixed timing, excluded scenes, direct transitions, tunnel previews and
+tints. The trace distinguishes a planned destination from an arrival. A plan
+past the end of the song has no arrival.
+
+The optional recording test reads a project and a WAV through the application
+test API. It checks their hashes and uses the export analyzer at 30 FPS.
+Project runs keep clip timing and can hide all names and categories. WAV runs
+omit the sample map and can hide bookmark names. All runs keep the bookmarks
+for timing. The replay samples the sequence every sixteenth of a bar, uses
+silence as the live fallback and compares tint at shader time zero.
+
+The baseline test compares the original picker with absent and zero-weight
+evidence. The [comparison tests](../../ui/src/visualizer/semantic_fusion_tests.rs)
+accept calibrated confidences from an offline fixture. They compare the
+baseline, mix cues, placed sample cues and both sources together. First they
+reuse each original history and tie break. Then they let each variant build
+its own history. This separates a change in ranking from the effect of an
+earlier choice on later scenes.
+
+Mix cues use the overlap with each arrival window. Repeated placements of the
+same audio crop count once over their combined coverage. Only the strongest
+sample contribution per concrete tag counts. A recognized concrete section
+or clip name, or an explicit tag negation, blocks additional weights in that
+window. The WAV modes receive no sample cues. Raw cosine scores never enter
+the picker. The replay, comparison and recording reader are test code only.
+
 ## Frame pacing
 
 `frame_interval` is 1/30 or 1/60 s from the Frame rate option. Reduced Meter

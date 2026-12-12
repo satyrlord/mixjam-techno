@@ -216,6 +216,21 @@ mod tests {
     }
 
     #[test]
+    fn sunset_drive_separates_oncoming_and_receding_traffic_below_the_gate() {
+        let files = PRESETS[24].backdrop.unwrap();
+        let mask = decode(files).unwrap().mask;
+        assert_eq!((mask.width, mask.height), (3840, 2160));
+        // The loader flips the image. At the bend the center stripe is at x = 1962.
+        let pixels = mask.rgba.as_chunks::<4>().0;
+        let row = &pixels.as_chunks::<3840>().0[359];
+        assert!(row[..1962].iter().any(|p| p[1] > 200));
+        assert!(row[1962..].iter().any(|p| p[2] > 200));
+        assert!(row[..1962].iter().all(|p| p[2] == 0));
+        assert!(row[1962..].iter().all(|p| p[1] == 0));
+        assert!(row.iter().all(|p| p[0] == 0));
+    }
+
+    #[test]
     fn a_mask_from_another_backdrop_size_is_rejected() {
         let texels = |width, height| Texels {
             width,

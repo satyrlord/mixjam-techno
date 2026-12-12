@@ -140,6 +140,38 @@ pub use visualizer::{
 use wave_scan::WaveScan;
 pub use wave_scan::WaveScanStatus;
 
+/// Read-only inputs for the native Semantic replay tests. Opening a fixture
+/// must not change the user's recent songs or start the video encoder.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub mod replay_fixture {
+    use super::*;
+
+    pub fn file_hash(path: &Path) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        let mut file = std::fs::File::open(path)
+            .unwrap_or_else(|e| panic!("Cannot open {}: {e}", path.display()));
+        std::io::copy(&mut file, &mut hash)
+            .unwrap_or_else(|e| panic!("Cannot read {}: {e}", path.display()));
+        format!("{:x}", hash.finalize())
+    }
+
+    pub fn project(path: &Path) -> Result<(Arc<SampleTrackMap>, f64, f32), String> {
+        let (project, library, _) = crate::project_io::open_song(path, &Library::empty())?;
+        let end = project.end_tick() as f32 / TICKS_PER_BAR as f32;
+        let bpm = project.bpm;
+        let mut session = Session::headless(Arc::new(library), project)?;
+        Ok((session.sample_track_map(), bpm, end))
+    }
+
+    pub fn wav(path: &Path, fps: u32) -> Result<(Vec<analysis::BandFeatures>, f64), String> {
+        let pcm = audio::read_wav(path)?;
+        let seconds = pcm.frames() as f64 / f64::from(pcm.sample_rate);
+        Ok((crate::video_export::analyze_pcm_frames(&pcm, fps), seconds))
+    }
+}
+
 #[derive(Clone, Copy)]
 struct SongBeatBounds {
     song_end_bar: Option<f32>,

@@ -21,6 +21,9 @@ To change the mode, use the top bar or press `1`, `2`, or `3`:
   `Quantum Aperture`), and 24 landscapes grouped into four 6-scene **Voyages**
   (`Wild Earth`, `Ancient Realms`, `Arctic`, and `Neon Future`).
 
+In **Wild Earth**, **Sunset Drive** follows a desert road at dusk. The bass
+drives the red taillights. The treble drives the approaching headlights.
+
 Each landscape has a **Realm Gate**. With **Auto-advance** on, choose a
 **Voyage** (`All scenes`, `Semantic`, `Wild Earth`, `Ancient Realms`, `Arctic`,
 or `Neon Future`) to focus the journey's theme. **Semantic** ranks the 24

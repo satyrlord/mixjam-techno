@@ -122,7 +122,7 @@ fn analyzer_has_the_metadata_needed_for_an_immediate_party_switch() {
     let (ctx, mut app, _root) = isolated_fixture();
     let sections = vec![mixjam_techno::application::Section {
         start_tick: 0,
-        name: "Volcanic Storm".into(),
+        name: "Desert Sunset Drive".into(),
     }];
     app.session
         .edit(mixjam_techno::application::EditCommand::SetSections(

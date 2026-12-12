@@ -1,12 +1,12 @@
 //! 20 legal 4K nature, ancient, arctic, and neon-future realm Visualizer shaders
 //! (`Citadel`, `Emerald Falls`, `Glacier Peak`, `Aurora Canyon`, `Starlit Cove`,
 //! `Cloud Citadel`, `Red Mesa`, `Glacier Vault`, `Arctic Fjord`, `Neon Grove`,
-//! `Volcanic Caldera`, `Moonlit Abbey`, `Harbor Keep`, `Prism Bridge`,
+//! `Sunset Drive`, `Moonlit Abbey`, `Harbor Keep`, `Prism Bridge`,
 //! `Azure Cliffs`, `Storm Crag`, `Shadow Ruins`, `Hyperway`, `Cyber Canyon`,
 //! `Spire Horizon`).
 //!
 //! Static 4K landscape artwork (`u_backdrop`), semantic masks (`u_scene_mask`:
-//! `R` = sky/vault, `G` = water/waterfalls/lava, `B` = highlights/portal rim,
+//! `R` = sky/vault, `G` = water/headlights, `B` = highlights/taillights,
 //! `A` = atmospheric mist/depth), and 1080p RGBA8 surface maps (`u_depth_map`:
 //! `R` = depth, `GB` = normal XY, `A` = AO) stay pixel-rigid in `comp()`
 //! while driving normal-mapped 2D lighting, depth-occluded god rays, rolling
@@ -65,7 +65,7 @@ vec3 realm_trail(vec3 fresh, vec3 trail, float mix_keep) {
 }
 
 // Daylight-preserving HDR compositing from linear albedo: keeps photographs
-// crisp while rolling bright emissives, lightning, and lava off smoothly.
+// crisp while rolling bright emissives and lightning off smoothly.
 vec3 backdrop_hdr_lin(vec3 lin, vec3 add_linear) {
     vec3 add_rolled = add_linear / (vec3(1.0) + max(add_linear, vec3(0.0)) * 0.62);
     vec3 merged = lin + add_rolled;
@@ -152,7 +152,7 @@ vec3 realm_calm_water_pass(
 }
 
 // Shared dual-phase downward UV advection on liquid channels (`m.g`),
-// safely masked so cliff edges never bleed into flowing water or magma.
+// safely masked so cliff edges never bleed into flowing water.
 void realm_advect_liquid(
     vec2 b_uv,
     float liq_mask,
@@ -199,18 +199,6 @@ vec3 realm_waterfall_flow(
     float drive = 0.36 + 0.58 * e + 0.24 * u_slow.z + 0.22 * u_slow.w;
     return foam_col * (pow(clamp(streaks, 0.0, 1.0), 1.9) * 0.62 + smoothstep(0.32, 0.78, spray) * 0.32)
         * liq_mask * drive;
-}
-
-// Slow viscous dual-phase UV advection for molten lava rivers plus pulsing magma veins.
-vec3 realm_lava_flow(vec2 b_uv, float lava_mask, float t, float e, inout vec3 base_srgb) {
-    if (lava_mask < 0.01) {
-        return vec3(0.0);
-    }
-    realm_advect_liquid(b_uv, lava_mask, t, 0.14, 0.022, 18.0, 0.9, 0.85, base_srgb);
-    float flow = realm_fbm(vec2(b_uv.x * 22.0 + sin(b_uv.y * 12.0) * 0.7, b_uv.y * 18.0 + t * 0.85));
-    float vein = pow(clamp(flow, 0.0, 1.0), 1.45);
-    return mix(vec3(1.0, 0.24, 0.03), vec3(1.0, 0.84, 0.22), vein)
-        * (0.34 + 0.62 * e + 0.36 * u_slow.x + 0.24 * u_slow.z + 0.45 * vein) * lava_mask;
 }
 
 // Drifting sky clouds paired with 3-slice depth-occluded rolling mist.
@@ -295,7 +283,7 @@ float realm_rim_shimmer(RealmCtx c, float rate, float freq) {
     return wave * c.m.b * (0.30 + 0.46 * c.e + 0.30 * u_slow.z + 0.24 * u_slow.w);
 }
 
-// Unified 2D living-painting compositor for landscape realms (`liq_mode`: 0=calm_water, 1=waterfall_flow, 2=none, 3=lava_flow).
+// Unified 2D living-painting compositor for landscape realms (`liq_mode`: 0=calm_water, 1=waterfall_flow, 2=none).
 vec3 realm_comp_2d(
     RealmCtx c,
     vec3 cloud_col,
@@ -322,8 +310,6 @@ vec3 realm_comp_2d(
         liq = realm_calm_water_pass(c.b_uv, c.m.g, c.t, c.e, liq_col, liq_arg, base);
     } else if (liq_mode < 1.5) {
         liq = realm_waterfall_flow(c.b_uv, c.m.g, c.t, c.e, liq_col, liq_arg, base);
-    } else if (liq_mode > 2.5) {
-        liq = realm_lava_flow(c.b_uv, c.m.g, c.t, c.e, base);
     }
     vec3 atmo = realm_depth_clouds_mist(
         c.p, c.b_uv, c.d, c.m.r, c.m.a, c.t, c.e, cloud_col, mist_col, cloud_gain, mist_gain
@@ -579,28 +565,51 @@ vec3 comp() {
 }
 "#;
 
-/// Volcanic Caldera: flowing molten lava river, sky-locked storm lightning, magma bounce, and 3-tier rising embers.
-pub(super) const VOLCANIC_CALDERA_BODY: &str = r#"
+/// Sunset Drive: light trails follow the two lanes of a winding desert road.
+pub(super) const SUNSET_DRIVE_BODY: &str = r#"
+// A shallow perspective curve accelerates headlights as they approach.
+// The two clocks advance continuously with bass and treble activity.
+vec3 sunset_traffic(RealmCtx c) {
+    float road = fade_out(0.255, 0.284, c.b_uv.y);
+    float distance_down = max(0.284 - c.b_uv.y, 0.0);
+    float travel = log(1.0 + distance_down * 15.0);
+    float toward = 0.5 + 0.5 * cos(travel * 5.2 - u_band_phase.w * 1.4);
+    float away = 0.5 + 0.5 * cos(travel * 6.4 + u_band_phase.x * 2.0);
+    vec3 head = vec3(0.40, 0.78, 1.0) * c.m.g * (0.18 + 1.30 * toward * toward);
+    vec3 tail = vec3(1.0, 0.066, 0.13) * c.m.b * (0.28 + 1.54 * away * away);
+    return (head + tail) * road * (0.56 + 0.56 * c.e);
+}
+
 vec3 scene() {
     RealmCtx c = realm_ctx();
-    vec3 bolt = realm_lightning(depth_plane_pos(c.p, -0.78), c.m.r, c.t, c.k, vec3(1.0, 0.38, 0.16), 5.3);
-    vec3 embers = depth_rising_embers(c.p, c.d, c.t, c.e, u_parallax.w, 0.56, vec2(41.9, 67.3));
-    float glow = realm_rim_shimmer(c, 2.4, 18.0);
-    vec3 fresh = bolt + vec3(1.0, 0.46, 0.14) * ((embers.x * 0.55 + embers.y * 0.85) + glow * 0.46);
-    return realm_trail(fresh, prev_at(c.p - vec2(0.0004, 0.0010) * u_frame_scale, 0.78), 0.42);
+    vec3 dust = depth_motes_far_mid(c.p, c.d, c.t, c.e,
+        vec3(1.0, 0.54, 0.22), vec3(1.0, 0.76, 0.42), 41.9);
+    vec3 lit = sunset_traffic(c) + dust * (0.10 + 0.38 * c.m.a);
+    return realm_trail(lit, prev_at(c.p, 0.75), 0.38);
 }
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
     vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
-    vec3 lava = realm_lava_flow(c.b_uv, c.m.g, c.t, c.e, base);
-    vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.d, c.m.r, c.m.a, c.t, c.e, vec3(0.92, 0.34, 0.14), vec3(0.74, 0.32, 0.14), 0.22, 0.18);
-    vec3 emb = depth_rising_embers(c.p, c.d, c.t, c.e, u_parallax.w, 0.56, vec2(41.9, 67.3));
-    vec3 near_bokeh = vec3(1.0, 0.52, 0.18) * emb.z * 0.72;
-    vec3 magma_up = vec3(1.0, 0.34, 0.08) * (max(-surface_normal(c.surf).y, 0.0) * c.m.a * (0.20 + 0.34 * c.e));
-    vec3 emit_fx = vec3(1.0, 0.44, 0.14) * (c.m.b * 0.38 * (0.30 + 0.45 * c.e + 0.25 * u_slow.x)) + magma_up;
-    vec3 sky_flash = vec3(0.46, 0.20, 0.12) + soft(vec2(c.uv.x, 0.80), 6.0) * 0.85;
-    return realm_compose(c, base, lava + atmo + near_bokeh + emit_fx, sky_flash, 0.24, 0.0, 0.48, 0.18);
+    // Keep cloud detail in the sky and retain the mountain silhouettes.
+    vec2 sun = (c.b_uv - vec2(0.298, 0.552)) * vec2(backdrop_aspect(), 1.0);
+    float radius = length(sun);
+    float altitude = smoothstep(0.52, 0.98, c.b_uv.y);
+    vec3 sunset = mix(vec3(1.0, 0.43, 0.19), vec3(0.75, 0.22, 0.43),
+        smoothstep(0.0, 0.48, altitude));
+    sunset = mix(sunset, vec3(0.13, 0.14, 0.40), smoothstep(0.32, 1.0, altitude));
+    float cloud = luma(base) * 1.65 - 0.93;
+    float halo = exp(-radius * 6.2);
+    vec3 sky = sunset * (0.82 + cloud) + vec3(1.0, 0.60, 0.23) * halo * 0.38;
+    vec3 land = base * vec3(0.84, 0.67, 0.94) + vec3(0.025, 0.0, 0.045);
+    base = mix(land, sky, c.m.r);
+    float disc = fade_out(0.058, 0.060, radius);
+    vec3 sunlight = vec3(1.0, 0.81, 0.38) * c.m.r * (disc + halo * halo * 0.28);
+    vec3 haze = depth_sliced_mist(c.p, c.b_uv, c.d, c.m.a, c.t, c.e,
+        vec3(1.0, 0.32, 0.17), vec3(0.62, 0.26, 0.39), 0.22, 0.13, 0.04);
+    float glint = realm_rim_shimmer(c, 1.5, 16.0) * smoothstep(0.284, 0.31, c.b_uv.y);
+    vec3 light = sunlight + haze + vec3(1.0, 0.48, 0.18) * glint * 0.42;
+    return realm_compose(c, base, light, vec3(1.0, 0.45, 0.22), 0.14, 0.12, 0.62, 0.16);
 }
 "#;
 

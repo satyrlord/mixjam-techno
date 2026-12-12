@@ -58,14 +58,14 @@ pub(super) struct PartyPreset {
 pub(super) const GATE_CYCLE: [usize; 6] = [10, 0, 11, 3, 12, 13];
 
 /// Narrative 4-act landscape journey touring all 24 scenes without mood whiplash:
-/// daylight nature & ancient realms -> storm, caldera & nocturnal ruins ->
+/// daylight nature & ancient realms -> storm, sunset & nocturnal ruins ->
 /// frozen north & aurora -> neon future metropolis. Every thematic voyage is an
 /// order-preserving 6-scene subsequence.
 pub(super) const LANDSCAPE_CYCLE: [usize; 24] = [
     15, 28, 9, 19, 26, 14, 20, 29, 24, 25, 30, 18, 16, 21, 7, 22, 17, 6, 8, 23, 27, 31, 32, 33,
 ];
 
-/// Wild Earth voyage (6 scenes): waterfall canyon, turquoise coast, red mesas, storm peak, lava, and starlit bay.
+/// Wild Earth voyage (6 scenes): waterfall canyon, turquoise coast, red mesas, storm peak, sunset highway, and starlit bay.
 pub(super) const WILD_EARTH_CYCLE: [usize; 6] = [15, 28, 20, 29, 24, 18];
 
 /// Ancient Realms voyage (6 scenes): zen garden, Andean ruins, coastal keep, hilltop citadel, abbey, and mist ruins.

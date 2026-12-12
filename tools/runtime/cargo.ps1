@@ -30,6 +30,7 @@ $toolchainRoot = Join-Path (& (Join-Path $PSScriptRoot 'local-data-root.ps1')) '
 # The package version must be semantic, and Cargo prints it. Keep it equal to the
 # application version of this checkout: `1.005` is package version `1.5.0`.
 # The major comes from Cargo.toml. The minor is the Git commit count, as in build.rs.
+$versionChanged = $false
 $count = & git -C $workspace rev-list --count HEAD 2>$null
 if ($LASTEXITCODE -eq 0) {
     $encoding = [Text.UTF8Encoding]::new($false)
@@ -53,6 +54,7 @@ if ($LASTEXITCODE -eq 0) {
     $line = 'version = "' + $version + '"'
     if ($current.Value -ne $line) {
         Write-Whole $manifest ($text.Remove($current.Index, $current.Length).Insert($current.Index, $line))
+        $versionChanged = $true
     }
     # Check the lockfile even if a previous run already replaced the manifest.
     $lock = Join-Path $workspace 'Cargo.lock'
@@ -61,6 +63,7 @@ if ($LASTEXITCODE -eq 0) {
         $updated = [regex]::Replace($text, '(?<=name = "mixjam-(?:techno|ui)"\r?\nversion = ")[^"]+', $version)
         if ($updated -cne $text) {
             Write-Whole $lock $updated
+            $versionChanged = $true
         }
     }
 }
@@ -81,4 +84,20 @@ try {
     $env:RUSTUP_HOME = $savedRustup
     $env:PATH = $savedPath
 }
+
+if ($result -eq 0 -and $subcommand -and $subcommand -notin @('clean', 'fmt', 'metadata', 'version', 'help')) {
+    $pruneScript = Join-Path $PSScriptRoot 'prune-target.ps1'
+    if (Test-Path -LiteralPath $pruneScript) {
+        try {
+            if ($versionChanged) {
+                & $pruneScript -WorkspaceRoot $workspace -DebugMaxAgeMinutes 15 -Force
+            } else {
+                & $pruneScript -WorkspaceRoot $workspace
+            }
+        } catch {
+            # Target pruning is best-effort and must not fail a successful Cargo run.
+        }
+    }
+}
+
 exit $result

@@ -73,7 +73,7 @@ list, the arrow keys, and `[` and `]` use the order of these groups:
   plus five Stargate wormhole shaders (`Celestial Vortex`, `Stargate Wormhole`,
   `Astral Conduit`, `Chromatic Slipstream`, `Quantum Aperture`).
 - **Wild Earth**: `Emerald Falls`, `Azure Cliffs`, `Red Mesa`, `Storm Crag`,
-  `Volcanic Caldera`, and `Starlit Cove`.
+  `Sunset Drive`, and `Starlit Cove`.
 - **Ancient Realms**: `Zen Village`, `Cloud Citadel`, `Harbor Keep`, `Citadel`,
   `Moonlit Abbey`, and `Shadow Ruins`.
 - **Arctic**: `Glacier Peak`, `Glacier Vault`, `Old Town`, `Arctic Fjord`,

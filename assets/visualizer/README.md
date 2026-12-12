@@ -9,7 +9,7 @@ architecture and hairlines never smudge; dynamic elements (2D normal-mapped
 portal and sky relighting, drifting cloud shadows, single-pass depth-occluded
 god rays, 3-slice rolling atmospheric mist, aurora curtains, 3-tier Z-depth
 particles, noise-driven window glow, skyline searchlights, water/waterfall
-flow, lava glow, lightning, and embers) are synthesized in GLSL.
+flow, light trails, lightning, and embers) are synthesized in GLSL.
 
 `tools/assets/generate-surface-maps.py` builds the surface maps from each
 color backdrop, its mask, and its calibrated gate; the `visualizer-backdrop`
@@ -49,9 +49,14 @@ or edit scene profiles without recompiling:
 
 All 20 landscape realm backdrops (`realm-<name>.png`, paired with
 `realm-<name>-mask.png`) share a uniform RGBA semantic contract: `R` = open sky
-or glacier vault, `G` = water, waterfalls, or molten lava channels, `B` =
-portal rim highlights, illuminated architecture, or glowing accents, and `A` =
-atmospheric mist, haze, or valley depth.
+or glacier vault, `G` = water, waterfalls or headlights, `B` = portal rim
+highlights, illuminated architecture or glowing accents, and `A` = atmospheric
+mist, haze or valley depth.
+
+Sunset Drive uses `G` for approaching headlights and `B` for receding taillights
+and the bronze arch. The source is Emily Hassell's public domain photograph
+[Pinto Basin Road at sunset](https://commons.wikimedia.org/wiki/File:Pinto_Basin_Road_at_sunset_(51144210967).jpg)
+for the National Park Service.
 
 | Preset | File stem | Primary shader drivers |
 | --- | --- | --- |
@@ -65,7 +70,7 @@ atmospheric mist, haze, or valley depth.
 | Glacier Vault | `realm-glacier-vault` | Sapphire ice caustics, subterranean frost mist, diamond snow |
 | Arctic Fjord | `realm-arctic-fjord` | Arctic sky stars and aurora band, fjord waves, snowfall |
 | Neon Grove | `realm-neon-grove` | Midnight stars, glowing violet-cyan canopies, cyber spores |
-| Volcanic Caldera | `realm-volcanic-caldera` | Molten lava river glow, storm lightning, rising embers |
+| Sunset Drive | `realm-sunset-drive` | Sunset behind the ridge, valley haze, two lanes of light trails |
 | Moonlit Abbey | `realm-moonlit-abbey` | Storm clouds, lightning, ruin mist, wisps, ravens |
 | Harbor Keep | `realm-harbor-keep` | Highland clouds, sunbeams, calm loch waves, birds |
 | Prism Bridge | `realm-prism-bridge` | Pulsing cyan diamond LEDs, tilted square portal, twilight flurries |

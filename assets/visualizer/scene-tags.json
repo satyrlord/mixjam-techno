@@ -181,7 +181,7 @@
       "war", "battle", "march", "quest", "journey", "adventure", "berg", "gipfel"
     ],
     "drive": [
-      "drive", "driving", "drop", "main", "chorus", "hook", "rush", "rushing",
+      "drive", "driving", "road trip", "open road", "drop", "main", "chorus", "hook", "rush", "rushing",
       "fast", "speed", "speeding", "race", "racing", "turbo", "nitro", "chase",
       "pursuit", "escape", "run", "running", "sprint", "accelerate", "velocity",
       "momentum", "energy", "energetic", "intense", "intensity", "power",
@@ -263,10 +263,10 @@
       "energy": "peak",
       "brightness": "dark"
     },
-    "realm-volcanic-caldera": {
-      "tags": ["fire", "storm", "drive", "industrial"],
+    "realm-sunset-drive": {
+      "tags": ["desert", "fire", "night", "drive"],
       "energy": "peak",
-      "brightness": "dark"
+      "brightness": "bright"
     },
     "realm-moonlit-abbey": {
       "tags": ["ancient", "night", "mist", "melancholy"],

@@ -422,7 +422,8 @@ fn all_twenty_four_landscapes_have_surface_maps_and_2d_living_effects() {
     assert!(PRESETS[9].body.contains("depth_motes_far_mid"));
     assert!(PRESETS[15].body.contains("realm_comp_2d"));
     assert!(PRESETS[17].body.contains("realm_comp_2d"));
-    assert!(PRESETS[24].body.contains("realm_lava_flow"));
+    assert_eq!(PRESETS[24].name, "Sunset Drive");
+    assert!(PRESETS[24].body.contains("sunset_traffic"));
     assert!(PRESETS[26].body.contains("realm_calm_water_pass"));
     assert!(realm_shaders::REALM_HELPERS.contains("relight_2d"));
     assert!(realm_shaders::REALM_HELPERS.contains("volumetric_god_rays"));

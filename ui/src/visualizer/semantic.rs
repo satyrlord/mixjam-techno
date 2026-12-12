@@ -48,6 +48,8 @@ pub(super) struct SceneProfile {
 /// Compiled lookup tables from `assets/visualizer/scene-tags.json`.
 #[derive(Clone, Debug, Default)]
 pub(super) struct SceneTagCatalog {
+    #[cfg(test)]
+    replay: Option<Arc<replay::Recorder>>,
     tag_scales: Vec<f32>,
     single_triggers: HashMap<String, Vec<usize>>,
     phrase_triggers: Vec<(Vec<String>, usize)>,
@@ -74,6 +76,8 @@ impl SceneTagCatalog {
         let scenes = compile_scenes(&raw.scenes, &tag_ids);
         let tag_scales = tag_names.iter().map(|name| tag_scale_for(name)).collect();
         Self {
+            #[cfg(test)]
+            replay: None,
             tag_scales,
             single_triggers,
             phrase_triggers,
@@ -360,9 +364,29 @@ impl<'a> SemanticContext<'a> {
             .filter(|&id| !is_excluded(excluded_mask, id))
             .collect();
         if candidates.len() <= 1 {
-            return candidates.first().copied().unwrap_or(narrative_next);
+            let only = candidates.first().copied().unwrap_or(narrative_next);
+            #[cfg(test)]
+            if let Some(recorder) = &self.catalog.replay {
+                recorder.forced(
+                    [start_bar, end_bar],
+                    recent,
+                    excluded_mask,
+                    only,
+                    narrative_next,
+                );
+            }
+            return only;
         }
         let scores = self.score_window(start_bar, end_bar);
+        #[cfg(test)]
+        let (scores, mut trace) = replay::begin(
+            self,
+            [start_bar, end_bar],
+            scores,
+            recent,
+            excluded_mask,
+            narrative_next,
+        );
         let mut best_id = narrative_next;
         let mut best_score = f32::NEG_INFINITY;
         for id in candidates {
@@ -370,11 +394,15 @@ impl<'a> SemanticContext<'a> {
                 continue;
             }
             let total = self.score_candidate(id, &scores, recent, narrative_next);
+            #[cfg(test)]
+            trace.candidate(id, total);
             if total > best_score {
                 best_score = total;
                 best_id = id;
             }
         }
+        #[cfg(test)]
+        trace.finish(best_id);
         best_id
     }
 
@@ -650,3 +678,7 @@ fn average_bar_mood(bars: &[WindowMood], start_bar: f32, end_bar: f32) -> Option
 #[cfg(test)]
 #[path = "semantic_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "semantic_replay_tests.rs"]
+mod replay;

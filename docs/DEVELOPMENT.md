@@ -58,6 +58,14 @@ the same version in that form to the root `Cargo.toml` and `Cargo.lock`:
 file is different. The major number of the package version must be equal to
 `APP_MAJOR_VERSION`.
 
+Because each package version creates new Cargo artifact hashes,
+`tools/runtime/cargo.ps1` runs `tools/runtime/prune-target.ps1` after version
+bumps and every 24 hours when no other Cargo or Rust build is active. The
+pruner removes stale versioned workspace files in `target/debug/incremental`,
+`target/debug/deps`, `target/debug/build`, `target/debug/examples`, and
+`target/release`, while keeping third-party dependency caches and
+`target/release/mixjam-techno.exe`.
+
 ## Checks
 
 ~~~powershell
@@ -124,6 +132,7 @@ The Python tests check these items:
 - The `.mixjam` projection (formats 8 through 30 to schema-4 JSON) in
   `tools/runtime/mixjam_song.py`.
 - The change measurements of `tools/measure-change.py`.
+- The target artifact pruner in `tools/runtime/prune-target.ps1`.
 
 ### Change measurements
 

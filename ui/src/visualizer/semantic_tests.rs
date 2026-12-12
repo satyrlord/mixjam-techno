@@ -354,7 +354,7 @@ fn sequencer_semantic_lookahead_locks_upcoming_tint_and_exit() {
         },
         Section {
             start_tick: 32 * TICKS_PER_BAR,
-            name: "Volcanic Storm".into(),
+            name: "Desert Sunset Drive".into(),
         },
     ];
     let map = Arc::new(SampleTrackMap {
@@ -418,7 +418,7 @@ fn sequencer_semantic_lookahead_locks_upcoming_tint_and_exit() {
         ),
         "expected a Neon Future landscape for 'Cyberpunk Neon Highway', got {neon_name}"
     );
-    assert_eq!(PRESETS[exits[1]].name, "Volcanic Caldera");
+    assert_eq!(PRESETS[exits[1]].name, "Sunset Drive");
 }
 
 #[test]
@@ -427,14 +427,7 @@ fn fixed_lookahead_ranks_the_landscape_after_the_tunnel() {
     let map = Arc::new(SampleTrackMap {
         tracks: vec![
             vec![clip(16, 8, "Cyberpunk Neon Highway", "", "", ['F', 'X'])],
-            vec![clip(
-                32,
-                8,
-                "Volcanic Storm Inferno Industrial Furnace",
-                "",
-                "",
-                ['F', 'X'],
-            )],
+            vec![clip(32, 8, "Desert Sunset Drive", "", "", ['F', 'X'])],
         ],
         audible: vec![true; 2],
         ..SampleTrackMap::default()
@@ -471,7 +464,7 @@ fn fixed_lookahead_ranks_the_landscape_after_the_tunnel() {
             let beat = BeatClock::from_ticks(tick, 120.0, &[]);
             seq.update_beat(&mut preset, auto, &mut false, &beat, true, Some(ctx));
         }
-        assert_eq!(PRESETS[preset].name, "Volcanic Caldera");
+        assert_eq!(PRESETS[preset].name, "Sunset Drive");
     }
 }
 
@@ -482,7 +475,7 @@ fn a_seek_replans_the_exit_and_an_explicit_opening_survives_the_rewind() {
         "Forest Dawn",
         "Cyberpunk Neon Highway",
         "Break",
-        "Volcanic Storm",
+        "Desert Sunset Drive",
     ]
     .into_iter()
     .enumerate()
@@ -513,7 +506,7 @@ fn a_seek_replans_the_exit_and_an_explicit_opening_survives_the_rewind() {
     };
     step(&mut seq, &mut preset, 0.0, true);
     step(&mut seq, &mut preset, 43.5, true);
-    assert_eq!(PRESETS[seq.upcoming().unwrap()].name, "Volcanic Caldera");
+    assert_eq!(PRESETS[seq.upcoming().unwrap()].name, "Sunset Drive");
     seq.keep_start_preset();
     let explicit = preset_by_name("Aurora");
     preset = explicit;
@@ -564,7 +557,7 @@ fn editing_opening_metadata_before_play_updates_the_scene() {
     let after = Arc::new(SampleTrackMap {
         sections: [Section {
             start_tick: 0,
-            name: "Volcanic Storm Inferno Industrial Furnace".into(),
+            name: "Desert Sunset Drive".into(),
         }]
         .into(),
         ..SampleTrackMap::default()
@@ -588,7 +581,7 @@ fn editing_opening_metadata_before_play_updates_the_scene() {
         };
         let beat = BeatClock::from_tick(0, 120.0, &sample_map.sections);
         seq.update_beat(&mut preset, auto, &mut false, &beat, playing, Some(ctx));
-        assert_eq!(PRESETS[preset].name == "Volcanic Caldera", playing);
+        assert_eq!(PRESETS[preset].name == "Sunset Drive", playing);
     }
 }
 
