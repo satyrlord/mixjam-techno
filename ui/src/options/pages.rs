@@ -319,7 +319,8 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
         ui,
         "Sections syncs each new realm to the song's section boundaries (16 bars if none). \
          A fixed bar count holds each realm for that many bars and gate travel for half as many. \
-         Voyage chooses which thematic world group Auto-advance tours.",
+         Voyage chooses All realms, Semantic matching from your song's sections, sample names, \
+         and mood, or one thematic world group.",
     );
     ui.separator();
     section(ui, ANALYZER);

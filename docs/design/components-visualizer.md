@@ -83,8 +83,10 @@ double-click) hides the toolbar. `Esc` exits fullscreen or closes the window.
 
 ## Export MP4
 
-The toolbar in each mode opens **Export MP4** in the main window. The
-dialog uses the shared tool shell and keeps Tab inside while it is on top.
+The toolbar in each mode opens **Export MP4** in the main window. In
+**All commands** (`Ctrl+K`), the **View** group also opens this dialog, even
+when the Visualizer is closed. The dialog uses the shared tool shell and
+keeps Tab inside while it is on top.
 Scene filters affect the export cycle. The dialog uses the current Voyage as
 the default filter when Auto-advance is on, and turns on **Semantic matching**
 when the live Voyage is `Semantic`. Its own scene edits stay in the dialog.

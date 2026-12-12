@@ -36,9 +36,13 @@ impl MixJamApp {
     /// when no control has focus, or the focused widget has no accessible
     /// node.
     pub(super) fn agent_focus(&self, ctx: &egui::Context) -> Option<UiNode> {
-        let focused = ctx.memory(|memory| memory.focused())?;
-        let id = format!("#{}", focused.value());
-        self.agent_nodes(ctx).into_iter().find(|node| node.id == id)
+        // Keyboard requests go to the main window, even if a deferred
+        // Visualizer pass was the last pass that egui finished.
+        let focused = ctx.with_plugin(|tap: &mut TreeTap| tap.root_focus)??;
+        let id = format!("#{}", focused.0);
+        self.viewport_nodes(ctx, egui::ViewportId::ROOT)
+            .into_iter()
+            .find(|node| node.id == id)
     }
 
     /// A sound by id, or by a name that only one sound has.
@@ -100,6 +104,10 @@ impl MixJamApp {
             (self.stretch.open, "Time Stretcher"),
             (self.album_review.open, album_review::TITLE),
             (self.visualizer.open, "Visualizer"),
+            (
+                self.visualizer.export_dialog.open,
+                visualizer::export_dialog::WINDOW_TITLE,
+            ),
             (
                 self.session.has_recorded_take() && !self.session.is_recording(),
                 "Recorded take",

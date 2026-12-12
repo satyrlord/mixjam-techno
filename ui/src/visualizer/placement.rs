@@ -2,7 +2,7 @@
 
 use super::*;
 
-const DEFAULT_SIZE: [f32; 2] = [1040.0, 660.0];
+const DEFAULT_SIZE: [f32; 2] = [1120.0, 680.0];
 const MIN_SIZE: [f32; 2] = [560.0, 360.0];
 /// A move or a resize goes into the options this long after the last one.
 const SAVE_DELAY: Duration = Duration::from_millis(400);

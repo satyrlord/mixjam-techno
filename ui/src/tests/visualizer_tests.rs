@@ -557,6 +557,51 @@ fn visualizer_backdrop_controls_do_not_overlap() {
 }
 
 #[test]
+fn visualizer_backdrop_toolbar_stays_single_row_at_default_widths() {
+    use mixjam_techno::application::options::PartyVoyage;
+    each_theme(|theme| {
+        for voyage in [PartyVoyage::Semantic, PartyVoyage::AncientRealms] {
+            for size in [Vec2::new(1040.0, 660.0), Vec2::new(1120.0, 680.0)] {
+                let mut opts = VisualizerOptions {
+                    mode: VisualizerMode::Party,
+                    party_auto_advance: true,
+                    party_auto_advance_sections: true,
+                    party_voyage: voyage,
+                    party_preset: 12, // Chromatic Slipstream (longest preset name)
+                    ..VisualizerOptions::default()
+                };
+                let (_, output) = mode_test_frame(size, theme, &mut opts);
+                assert_toolbar_controls_fit_and_do_not_overlap(
+                    &output,
+                    theme,
+                    size,
+                    &[
+                        "1 Analyzer",
+                        "2 Sample",
+                        "3 Party",
+                        "<",
+                        ">",
+                        "Auto-advance",
+                        "Play (Space)",
+                        "Full (F11)",
+                        "Export MP4…",
+                    ],
+                );
+                let first_top = screen(&output).node("1 Analyzer").rect().top();
+                for name in ["Preset", "Advance timing", "Voyage", "Export MP4…"] {
+                    let rect = screen(&output).node(name).rect();
+                    assert!(
+                        (rect.top() - first_top).abs() <= 6.0,
+                        "{theme:?} {voyage:?} {size:?}: {name} wrapped onto row 2 (top={:.1} vs {first_top:.1})",
+                        rect.top()
+                    );
+                }
+            }
+        }
+    });
+}
+
+#[test]
 fn visualizer_frames_keep_their_rate_and_cadence() {
     use mixjam_techno::application::options::VisualizerFrameRate;
     use std::time::{Duration, Instant};
@@ -618,7 +663,13 @@ fn export_mp4_dialog_opens_from_visualizer_request_and_browses_paths() {
     shared(&app).request_open_export_video = true;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(app.visualizer.export_dialog.open);
-    let _ = agent(&ctx, &mut app, &port, &["state"]);
+    let reply = agent(&ctx, &mut app, &port, &["state"]);
+    assert!(
+        reply["windows"]
+            .as_array()
+            .is_some_and(|w| w.iter().any(|name| name == "Export MP4")),
+        "state.windows must include Export MP4: {reply}"
+    );
 
     let reply = agent(
         &ctx,
@@ -832,4 +883,240 @@ fn open_export_test_song(ctx: &egui::Context, app: &mut MixJamApp, path: &Path) 
         frame(ctx, app, vec![], egui::Modifiers::NONE);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+}
+
+#[test]
+fn agent_inspects_and_operates_visualizer_viewport_controls() {
+    use mixjam_techno::application::options::PartyVoyage;
+    let (ctx, mut app, port) = agent_fixture();
+    let settings = reserve_settings_folder();
+    app.session = app.session.with_settings_root(settings.to_path_buf());
+    separate_windows(&ctx);
+    app.toggle_visualizer_window(&ctx);
+    edit(&app, |o| {
+        o.mode = VisualizerMode::Party;
+        o.party_auto_advance = true;
+        o.party_voyage = PartyVoyage::Semantic;
+    });
+    let vp_id = visualizer::visualizer_viewport_id(app.visualizer.generation);
+    let run_dual = |app: &mut MixJamApp, args: &[&str]| {
+        visualizer_request(&port, args, || {
+            step_root_and_visualizer(&ctx, app, vp_id);
+        })
+    };
+
+    // Prime both viewport trees.
+    for _ in 0..3 {
+        step_root_and_visualizer(&ctx, &mut app, vp_id);
+    }
+
+    let ui = run_dual(&mut app, &["ui", "window=Visualizer"]);
+    assert_eq!(ui["ok"], true, "{ui}");
+    let labels: Vec<&str> = ui["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["label"].as_str())
+        .collect();
+    for expected in [
+        "1 Analyzer",
+        "2 Sample",
+        "3 Party",
+        "Preset",
+        "Auto-advance",
+        "Advance timing",
+        "Voyage",
+        "Export MP4…",
+    ] {
+        assert!(
+            labels.contains(&expected),
+            "Visualizer ui missing {expected:?}: {labels:?}"
+        );
+    }
+
+    let clicked = run_dual(
+        &mut app,
+        &["click", "window=Visualizer", "target=Export MP4…"],
+    );
+    assert_eq!(clicked["ok"], true, "{clicked}");
+    assert!(app.visualizer.export_dialog.open);
+    assert!(
+        clicked["windows"]
+            .as_array()
+            .is_some_and(|w| w.iter().any(|name| name == "Export MP4")),
+        "{clicked}"
+    );
+
+    let set_voyage = run_dual(
+        &mut app,
+        &[
+            "set",
+            "window=Visualizer",
+            "target=Voyage",
+            "value=Wild Earth",
+        ],
+    );
+    assert_eq!(set_voyage["ok"], true, "{set_voyage}");
+    assert_eq!(
+        app.session.options().visualizer.party_voyage,
+        PartyVoyage::WildEarth
+    );
+
+    let opened = run_dual(&mut app, &["click", "window=Visualizer", "target=Preset"]);
+    assert_eq!(opened["ok"], true, "{opened}");
+    let clipped = run_dual(
+        &mut app,
+        &[
+            "click",
+            "window=Visualizer",
+            "target=Shadow Ruins",
+            "pointer=true",
+        ],
+    );
+    assert_eq!(clipped["ok"], false, "{clipped}");
+    assert!(clipped["error"].as_str().unwrap().contains("out of view"));
+    let visible = run_dual(
+        &mut app,
+        &[
+            "click",
+            "window=Visualizer",
+            "target=Ink Flow",
+            "pointer=true",
+        ],
+    );
+    assert_eq!(visible["ok"], true, "{visible}");
+    assert_eq!(stored(&app).party_preset, 2);
+}
+
+fn visualizer_request(
+    port: &(u16, String),
+    args: &[&str],
+    mut step: impl FnMut(),
+) -> serde_json::Value {
+    let (port, key) = port.clone();
+    let owned: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
+    let client = std::thread::spawn(move || {
+        let mut output = Vec::new();
+        mixjam_techno::agent::send(
+            port,
+            &key,
+            [mixjam_techno::agent::request_line(&owned)],
+            &mut output,
+        )
+        .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&output).unwrap()
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !client.is_finished() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "agent {args:?} timed out"
+        );
+        step();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    client.join().unwrap()
+}
+
+fn step_root_and_visualizer(
+    ctx: &egui::Context,
+    app: &mut MixJamApp,
+    vp_id: egui::ViewportId,
+) -> bool {
+    let mut root_input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 1000.0))),
+        ..Default::default()
+    };
+    root_input.viewports.insert(vp_id, Default::default());
+    app.agent_frame(ctx, &mut root_input);
+    let output = ctx.run(root_input, |ctx| app.draw(ctx));
+    let Some(child) = output.viewport_output.get(&vp_id) else {
+        return false;
+    };
+    let draw = child.viewport_ui_cb.as_ref().unwrap();
+    let mut vp_input = egui::RawInput {
+        viewport_id: vp_id,
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1120.0, 680.0))),
+        ..Default::default()
+    };
+    vp_input
+        .viewports
+        .insert(vp_id, egui::ViewportInfo::default());
+    app.agent_frame(ctx, &mut vp_input);
+    let sent_input = !vp_input.events.is_empty();
+    let _ = ctx.run(vp_input, |vp_ctx| draw(vp_ctx));
+    sent_input
+}
+
+#[test]
+fn visualizer_request_fails_when_the_window_closes_or_a_modal_interrupts_a_pick() {
+    for close in [false, true] {
+        let (ctx, mut app, port) = agent_fixture();
+        let settings = reserve_settings_folder();
+        app.session = app.session.with_settings_root(settings.to_path_buf());
+        separate_windows(&ctx);
+        app.open_visualizer_window(&ctx, Some(VisualizerMode::Party), None, Some(0))
+            .unwrap();
+        let id = visualizer::visualizer_viewport_id(app.visualizer.generation);
+        for _ in 0..3 {
+            step_root_and_visualizer(&ctx, &mut app, id);
+        }
+        let mut interrupted = false;
+        let reply = visualizer_request(
+            &port,
+            &[
+                "set",
+                "window=Visualizer",
+                "target=Preset",
+                "value=Ink Flow",
+            ],
+            || {
+                if step_root_and_visualizer(&ctx, &mut app, id) && !interrupted {
+                    interrupted = true;
+                    if close {
+                        app.close_visualizer_window();
+                    } else {
+                        app.commands = Some(Default::default());
+                    }
+                }
+            },
+        );
+        assert!(interrupted);
+        assert_eq!(reply["ok"], false, "closed={close}: {reply}");
+        assert_eq!(stored(&app).party_preset, 0);
+        let reason = if close { "closed" } else { "All commands" };
+        assert!(reply["error"].as_str().unwrap().contains(reason), "{reply}");
+        if !close {
+            let state = visualizer_request(&port, &["state"], || {
+                step_root_and_visualizer(&ctx, &mut app, id);
+            });
+            assert_eq!(state["focus"]["label"], "Find a command");
+        }
+    }
+}
+
+#[test]
+fn a_minimized_visualizer_does_not_hold_the_agent_queue() {
+    let (ctx, mut app, port) = agent_fixture();
+    separate_windows(&ctx);
+    app.toggle_visualizer_window(&ctx);
+    let id = visualizer::visualizer_viewport_id(app.visualizer.generation);
+    for _ in 0..3 {
+        step_root_and_visualizer(&ctx, &mut app, id);
+    }
+    let reply = visualizer_request(
+        &port,
+        &["click", "window=Visualizer", "target=Export MP4…"],
+        || {
+            let mut input = egui::RawInput::default();
+            input.viewports.entry(id).or_default().minimized = Some(true);
+            app.agent_frame(&ctx, &mut input);
+            let _ = ctx.run(input, |ctx| app.draw(ctx));
+        },
+    );
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert!(reply["error"].as_str().unwrap().contains("minimized"));
+    let state = agent(&ctx, &mut app, &port, &["state"]);
+    assert_eq!(state["ok"], true);
+    assert!(!app.visualizer.export_dialog.open);
 }

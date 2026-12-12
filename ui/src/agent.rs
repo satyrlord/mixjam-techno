@@ -9,7 +9,6 @@ use mixjam_techno::application::agent::{
 };
 use std::{
     collections::{HashMap, VecDeque},
-    sync::Mutex,
     time::{Duration, Instant},
 };
 #[path = "agent/request.rs"]
@@ -21,13 +20,8 @@ mod tree;
 pub(super) use tree::nodes;
 use tree::*;
 
-/// The controls of the last finished frame, shared with the output tap.
-type Tree = Arc<Mutex<Vec<UiNode>>>;
-
 pub(super) struct Driver {
     server: Server,
-    tree: Tree,
-    tapped: bool,
     job: Option<Job>,
 }
 
@@ -38,7 +32,11 @@ struct Job {
     clips: Vec<u64>,
     /// The id of the control to report.
     control: Option<String>,
+    viewport: egui::ViewportId,
+    started: Instant,
 }
+
+const CHILD_TIMEOUT: Duration = Duration::from_secs(10);
 
 enum Step {
     /// Events for one frame, with the modifier keys held during it.
@@ -75,6 +73,7 @@ enum Start {
         steps: Vec<Step>,
         clips: Vec<u64>,
         control: Option<String>,
+        viewport: egui::ViewportId,
     },
 }
 
@@ -84,14 +83,30 @@ impl Start {
             steps,
             clips: Vec::new(),
             control: None,
+            viewport: egui::ViewportId::ROOT,
         }
     }
 }
 
-/// Copies each ROOT frame's accessibility tree for the driver.
+/// Keep the controls and focus of each finished frame in the egui plugin.
+/// The raw input hook runs before egui switches to the input's viewport.
+#[derive(Default)]
 struct TreeTap {
-    tree: Tree,
-    capture: bool,
+    root: Vec<UiNode>,
+    root_focus: Option<accesskit::NodeId>,
+    visualizer: Vec<UiNode>,
+    visualizer_id: Option<egui::ViewportId>,
+    capture: egui::ViewportId,
+    defocus: Option<String>,
+}
+
+impl TreeTap {
+    fn sync_visualizer(&mut self, viewport: Option<egui::ViewportId>) {
+        if self.visualizer_id != viewport {
+            self.visualizer_id = viewport;
+            self.visualizer.clear();
+        }
+    }
 }
 
 impl egui::Plugin for TreeTap {
@@ -99,35 +114,26 @@ impl egui::Plugin for TreeTap {
         "mixjam-agent-tree"
     }
 
+    fn on_begin_pass(&mut self, ctx: &egui::Context) {
+        if let Some(keep) = self.defocus.take() {
+            defocus_other(ctx, &keep);
+        }
+    }
+
     fn on_end_pass(&mut self, ctx: &egui::Context) {
-        self.capture = ctx.viewport_id() == egui::ViewportId::ROOT;
+        self.capture = ctx.viewport_id();
     }
 
     fn output_hook(&mut self, output: &mut egui::FullOutput) {
-        if self.capture
-            && let Some(update) = &output.platform_output.accesskit_update
-            && let Ok(mut tree) = self.tree.lock()
-        {
-            *tree = nodes(update);
+        let Some(update) = &output.platform_output.accesskit_update else {
+            return;
+        };
+        if self.capture == egui::ViewportId::ROOT {
+            self.root = nodes(update);
+            self.root_focus = Some(update.focus);
+        } else if self.visualizer_id == Some(self.capture) {
+            self.visualizer = scoped_nodes(update, "Visualizer");
         }
-    }
-}
-
-impl Driver {
-    pub(super) fn new(server: Server) -> Self {
-        Self {
-            server,
-            tree: Tree::default(),
-            tapped: false,
-            job: None,
-        }
-    }
-
-    fn nodes(&self) -> Vec<UiNode> {
-        self.tree
-            .lock()
-            .map(|tree| tree.clone())
-            .unwrap_or_default()
     }
 }
 
@@ -230,30 +236,22 @@ fn rect_view(rect: Rect) -> [f32; 4] {
 impl MixJamApp {
     /// Let agents drive this window through `server`.
     pub fn attach_agent(&mut self, server: Server, ctx: &egui::Context) {
+        ctx.add_plugin(TreeTap::default());
         let ctx = ctx.clone();
-        server.set_waker(move || ctx.request_repaint());
-        self.agent = Some(Driver::new(server));
+        server.set_waker(move || ctx.request_repaint_of(egui::ViewportId::ROOT));
+        self.agent = Some(Driver { server, job: None });
     }
 
-    /// Run before each frame: take requests, and add the input of the request
-    /// in progress to the frame.
+    /// Take new requests on the main window. Only the target viewport can
+    /// consume the input steps of a request in progress.
     pub(super) fn agent_frame(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
-        if input.viewport_id != egui::ViewportId::ROOT {
-            return;
-        }
         let Some(driver) = self.agent.as_mut() else {
             return;
         };
-        if !driver.tapped {
-            ctx.add_plugin(TreeTap {
-                tree: driver.tree.clone(),
-                capture: true,
-            });
-            driver.tapped = true;
-        }
+        let mut job = driver.job.take();
         // The platform adapter turns the tree off when no screen reader runs.
         ctx.enable_accesskit();
-        let mut job = driver.job.take();
+        ctx.with_plugin(|tap: &mut TreeTap| tap.sync_visualizer(self.active_visualizer_viewport()));
         while self.run_next_agent_iteration(ctx, input, &mut job) {}
         if let Some(driver) = self.agent.as_mut() {
             driver.job = job;
@@ -261,17 +259,58 @@ impl MixJamApp {
     }
 
     pub(super) fn agent_keep_alive(&self, ctx: &egui::Context) {
-        if self
-            .agent
-            .as_ref()
-            .is_some_and(|driver| driver.job.is_some())
-        {
+        if let Some(job) = self.agent.as_ref().and_then(|driver| driver.job.as_ref()) {
             let predicted = ctx.input(|i| i.predicted_dt).clamp(0.0, 0.1);
-            ctx.request_repaint_after_for(
-                Duration::from_secs_f32(predicted + 0.016),
-                egui::ViewportId::ROOT,
-            );
+            ctx.request_repaint_after_for(Duration::from_secs_f32(predicted + 0.016), job.viewport);
+            if job.viewport != egui::ViewportId::ROOT {
+                // A minimized or stalled child may never draw the next frame.
+                let remaining = CHILD_TIMEOUT.saturating_sub(job.started.elapsed());
+                ctx.request_repaint_after_for(remaining, egui::ViewportId::ROOT);
+            }
         }
+    }
+
+    pub(super) fn active_visualizer_viewport(&self) -> Option<egui::ViewportId> {
+        self.visualizer
+            .open
+            .then(|| visualizer::visualizer_viewport_id(self.visualizer.generation))
+    }
+
+    pub(super) fn target_viewport(&self, node: &UiNode) -> egui::ViewportId {
+        if node.window.as_deref() == Some("Visualizer") {
+            self.active_visualizer_viewport()
+                .unwrap_or(egui::ViewportId::ROOT)
+        } else {
+            egui::ViewportId::ROOT
+        }
+    }
+
+    fn child_job_error(
+        &self,
+        ctx: &egui::Context,
+        input: &egui::RawInput,
+        job: &Job,
+    ) -> Option<String> {
+        if self.active_visualizer_viewport() != Some(job.viewport) {
+            return Some("The Visualizer window closed during the request.".into());
+        }
+        if let Some(modal) = self.blocking_modal(ctx) {
+            return Some(format!(
+                "Visualizer controls are disabled while the {modal} modal is open."
+            ));
+        }
+        if let Some(info) = input.viewports.get(&job.viewport) {
+            if info.close_requested() {
+                return Some("The Visualizer window is closing.".into());
+            }
+            if info.minimized == Some(true) {
+                return Some(
+                    "Restore the minimized Visualizer window before using its controls.".into(),
+                );
+            }
+        }
+        (job.started.elapsed() >= CHILD_TIMEOUT)
+            .then(|| "The Visualizer window did not finish the request in time.".into())
     }
 
     fn run_next_agent_iteration(
@@ -280,35 +319,72 @@ impl MixJamApp {
         input: &mut egui::RawInput,
         job: &mut Option<Job>,
     ) -> bool {
+        let root = egui::ViewportId::ROOT;
         let Some(mut current) = job.take() else {
-            *job = self.start_next_agent_job(ctx);
+            if input.viewport_id == root {
+                *job = self.start_next_agent_job(ctx);
+            }
             return job.is_some();
         };
+        if current.viewport != root
+            && let Some(error) = self.child_job_error(ctx, input, &current)
+        {
+            current.respond.send(Err(error));
+            ctx.request_repaint_of(root);
+            return false;
+        }
+        if current.viewport != input.viewport_id {
+            ctx.request_repaint_of(current.viewport);
+            *job = Some(current);
+            return false;
+        }
         // The window closes after this frame. Reply while one still runs.
         if self.files.allow_close {
             current.steps.clear();
         }
         let Some(step) = current.steps.pop_front() else {
-            let outcome = self.agent_outcome(ctx, current.clips, current.control);
-            current.respond.send(Ok(Body::Done(Box::new(outcome))));
-            return true;
+            return self.finish_agent_steps(ctx, current, job);
         };
+        self.execute_job_step(ctx, input, current, step, job)
+    }
+
+    fn finish_agent_steps(
+        &self,
+        ctx: &egui::Context,
+        mut current: Job,
+        job: &mut Option<Job>,
+    ) -> bool {
+        if current.viewport != egui::ViewportId::ROOT {
+            // Apply pending edits and draw any requested dialog before replying.
+            current.viewport = egui::ViewportId::ROOT;
+            current.steps.extend([Step::Idle, Step::Idle]);
+            ctx.request_repaint_of(current.viewport);
+            *job = Some(current);
+            return false;
+        }
+        let outcome = self.agent_outcome(ctx, current.clips, current.control);
+        current.respond.send(Ok(Body::Done(Box::new(outcome))));
+        true
+    }
+
+    fn execute_job_step(
+        &mut self,
+        ctx: &egui::Context,
+        input: &mut egui::RawInput,
+        mut current: Job,
+        step: Step,
+        job: &mut Option<Job>,
+    ) -> bool {
         // Text fields ignore keys while the window is in the background.
         input.focused = true;
-        match self.advance_agent_step(ctx, input, &mut current.steps, step) {
-            StepFlow::Continue => {
-                *job = Some(current);
-                true
-            }
-            StepFlow::Break => {
-                *job = Some(current);
-                false
-            }
-            StepFlow::Reply(result) => {
-                current.respond.send(*result);
-                true
-            }
+        let flow = self.advance_agent_step(ctx, input, current.viewport, &mut current.steps, step);
+        if let StepFlow::Reply(result) = flow {
+            current.respond.send(*result);
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+            return false;
         }
+        *job = Some(current);
+        matches!(flow, StepFlow::Continue)
     }
 
     fn start_next_agent_job(&mut self, ctx: &egui::Context) -> Option<Job> {
@@ -320,12 +396,15 @@ impl MixJamApp {
                     steps,
                     clips,
                     control,
+                    viewport,
                 }) => {
                     return Some(Job {
                         respond,
+                        started: Instant::now(),
                         steps: steps.into(),
                         clips,
                         control,
+                        viewport,
                     });
                 }
                 Err(error) => respond.send(Err(error)),
@@ -337,6 +416,7 @@ impl MixJamApp {
         &mut self,
         ctx: &egui::Context,
         input: &mut egui::RawInput,
+        viewport: egui::ViewportId,
         steps: &mut VecDeque<Step>,
         step: Step,
     ) -> StepFlow {
@@ -346,14 +426,14 @@ impl MixJamApp {
                 if held != egui::Modifiers::NONE {
                     input.modifiers = held;
                 }
-                ctx.request_repaint();
+                ctx.request_repaint_of(viewport);
                 StepFlow::Break
             }
             Step::Idle => {
-                ctx.request_repaint();
+                ctx.request_repaint_of(viewport);
                 StepFlow::Break
             }
-            Step::Pick { value, known } => self.step_pick(ctx, &value, &known, steps),
+            Step::Pick { value, known } => self.step_pick(ctx, viewport, &value, &known, steps),
             Step::ClosePopups | Step::Defocus(..) => self.advance_simple_step(ctx, step),
             Step::Shoot { path, visualizer } => {
                 self.begin_shot_step(ctx, path, visualizer, steps);
@@ -371,7 +451,9 @@ impl MixJamApp {
     fn advance_simple_step(&self, ctx: &egui::Context, step: Step) -> StepFlow {
         match step {
             Step::ClosePopups => egui::Popup::close_all(ctx),
-            Step::Defocus(keep) => defocus_other(ctx, &keep),
+            Step::Defocus(keep) => {
+                ctx.with_plugin(|tap: &mut TreeTap| tap.defocus = Some(keep));
+            }
             _ => {}
         }
         StepFlow::Continue
@@ -380,14 +462,20 @@ impl MixJamApp {
     fn step_pick(
         &self,
         ctx: &egui::Context,
+        viewport: egui::ViewportId,
         value: &str,
         known: &BTreeSet<String>,
         steps: &mut VecDeque<Step>,
     ) -> StepFlow {
         let options: Vec<UiNode> = self
-            .agent_nodes(ctx)
+            .viewport_nodes(ctx, viewport)
             .into_iter()
-            .filter(|node| node.clickable && !node.label.is_empty() && !known.contains(&node.id))
+            .filter(|node| {
+                node.enabled
+                    && node.clickable
+                    && !node.label.is_empty()
+                    && !known.contains(&node.id)
+            })
             .collect();
         match find_pick_option(&options, value) {
             Some(option) => {
@@ -396,7 +484,7 @@ impl MixJamApp {
             }
             None => {
                 egui::Popup::close_all(ctx);
-                ctx.request_repaint();
+                ctx.request_repaint_of(viewport);
                 let choices = options
                     .iter()
                     .map(|node| node.label.as_str())

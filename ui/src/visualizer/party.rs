@@ -705,13 +705,14 @@ fn draw_preset_controls(ui: &mut egui::Ui, preset: &mut usize, opts_changed: &mu
         *preset = (current + PRESET_COUNT - 1) % PRESET_COUNT;
         *opts_changed = true;
     }
-    egui::ComboBox::from_id_salt("visualizer-backdrop-preset")
+    let response = egui::ComboBox::from_id_salt("visualizer-backdrop-preset")
         .selected_text(PRESETS[current].name)
-        .width(166.0)
+        .width(150.0)
         .height(380.0)
         .show_ui(ui, |ui| {
             draw_preset_menu(ui, current, preset, opts_changed);
         });
+    form::choice_named(&response.response, "Preset", PRESETS[current].name);
     if toolbar_button(ui, ">", None)
         .on_hover_text("Next preset (])")
         .clicked()
@@ -766,9 +767,9 @@ fn draw_auto_advance_controls(
         None => "Sections".to_string(),
         Some(bars) => format!("{bars} bars"),
     };
-    egui::ComboBox::from_id_salt("visualizer-party-bars")
-        .selected_text(selected)
-        .width(84.0)
+    let response = egui::ComboBox::from_id_salt("visualizer-party-bars")
+        .selected_text(&selected)
+        .width(74.0)
         .show_ui(ui, |ui| {
             theme::without_hardware(|| {
                 ui.spacing_mut().interact_size.y = 26.0;
@@ -781,6 +782,7 @@ fn draw_auto_advance_controls(
                 }
             });
         });
+    form::choice_named(&response.response, "Advance timing", &selected);
     draw_voyage_choice(ui, opts, opts_changed);
 }
 
@@ -788,7 +790,7 @@ fn draw_voyage_choice(ui: &mut egui::Ui, opts: &mut VisualizerOptions, opts_chan
     let current = opts.party_voyage;
     let response = egui::ComboBox::from_id_salt("visualizer-party-voyage")
         .selected_text(current.label())
-        .width(114.0)
+        .width(106.0)
         .show_ui(ui, |ui| {
             theme::without_hardware(|| {
                 ui.spacing_mut().interact_size.y = 26.0;

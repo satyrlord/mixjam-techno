@@ -408,3 +408,30 @@ fn the_rail_opens_the_command_list_and_a_command_runs_its_tool() {
         "The list runs the status bar's Tools switch"
     );
 }
+
+#[test]
+fn ctrl_k_lists_and_opens_export_mp4_dialog() {
+    let (ctx, mut app) = fixture();
+    assert!(!app.command_active(commands::Command::ExportVideo));
+    ctx.enable_accesskit();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    frame(
+        &ctx,
+        &mut app,
+        vec![key_event(egui::Key::K, egui::Modifiers::COMMAND)],
+        egui::Modifiers::COMMAND,
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::Text("mp4".into()),
+            key_event(egui::Key::Enter, egui::Modifiers::NONE),
+        ],
+        egui::Modifiers::NONE,
+    );
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(app.commands.is_none());
+    assert!(app.visualizer.export_dialog.open);
+    assert!(app.command_active(commands::Command::ExportVideo));
+}

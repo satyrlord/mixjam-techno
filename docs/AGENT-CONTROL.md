@@ -52,8 +52,10 @@ The Inspector describes a mixed Reverse selection in the checkbox's
 `description`. `set` accepts `true` or `false` and applies it to every
 selected clip.
 
-`key`, `type`, `pointer`, and `scroll` send keyboard and mouse input to a
-position. `state` gives the position of the arrangement and of each clip.
+`key`, `type`, `pointer`, and `scroll` send input to the main window.
+Use `click` or `set` with `window=Visualizer` for the separate Visualizer
+window. Its control positions are relative to that window.
+`state` gives the position of the arrangement and of each clip.
 `arrangement.rows` lists the rows from `top` in steps of `row_height`.
 A row's `kind` is `group`, `track`, or `add`. Its `group` indexes
 `song.lane_groups` from 1, or its `track` gives the 1-based track number.
@@ -91,8 +93,8 @@ bays expose these mode keys:
 
 ## Keyboard focus
 
-`state` and `ui` have a `focus` field. It is the control that has the keyboard
-focus, in the form of a `ui` entry. It is `null` when no control has focus. Use
+`state` and `ui` have a `focus` field. It identifies the control with keyboard
+focus in the main window. It is `null` when no control there has focus. Use
 it to check the Tab order: send `key key=Tab`, then read `focus`. A control
 without an accessible name is not in `focus`.
 
@@ -106,8 +108,8 @@ synth board.
 ## Options
 
 To open or focus the Options Utility window, click `Options`, or send Ctrl+,
-through `key`. Its named `Audio`, `Workspace`, and `Files` selectors show the
-controls on each page. Use `set` with labels such as these:
+through `key`. Its `Audio`, `Workspace`, `Files`, and `Visualizer` selectors
+show the controls on each page. Use `set` with labels such as these:
 
 - `Drive playback oversampling`: `2x` or `Off`.
 - `Sample playback quality`: `High` or `Low`.

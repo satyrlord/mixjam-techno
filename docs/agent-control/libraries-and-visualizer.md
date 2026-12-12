@@ -37,6 +37,16 @@ and gives the reason.
 - `visualizer [action=open|close] [mode=analyzer|sample|party]
   [fullscreen=true|false] [preset=0..33]`: opens, closes, or configures the
   separate **Visualizer** window and selects preset `0` through `33`.
+- `ui window=Visualizer` lists the controls in that window. Use `click` or
+  `set` with `window=Visualizer`. In Party or Sample mode, turn on
+  `Auto-advance` to show `Advance timing` and `Voyage`. To select a preset
+  outside the visible part of the list, use
+  `set window=Visualizer target=Preset value="Shadow Ruins"`.
+  Restore a minimized window before you use its controls. Raw keyboard and
+  pointer requests and the reported keyboard focus refer to the main window.
+- `click window=Visualizer target="Export MP4…"` opens the **Export MP4**
+  dialog in the main window. You can also open it from **All commands**
+  (`Ctrl+K`). Use `ui window="Export MP4"` to inspect the dialog.
 - `export_video path=FILE.mp4 [audio=FILE.wav] [width=2560] [height=1440]
   [fps=N] [preset=0..33] [exclude=[...]]` renders a Party Visualizer MP4.
   Give full paths.

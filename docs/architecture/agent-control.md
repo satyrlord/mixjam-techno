@@ -45,13 +45,20 @@ input of that frame:
 - For a named control, it sends an accessibility action.
 - For a position, it sends pointer and keyboard events.
 
+The main window takes requests from the queue. The driver keeps a separate
+tree for the current Visualizer window. A named click or value change runs in
+the target window. A pointer click uses the visible part of the control in
+that window. The main window applies Visualizer edits before the reply.
+A Visualizer request fails if the window closes, a modal blocks input, or
+the window cannot finish the input steps within ten seconds.
+
 An accessibility `Click` does not move the keyboard focus, and a pointer click
 does. Thus the driver runs `Step::Defocus` before it. `Step::Defocus` takes the
 focus from the focused control, unless that control is the target. Without it,
 the keys that follow a `click` go to the control that had focus earlier. For
 example, the routing of Ctrl+Z between the Step synth board and the song
-follows the focus. `state.focus` and `ui.focus` name the focused control, so an
-agent can check the focus without a screenshot.
+follows the focus. `state.focus` and `ui.focus` name the focused control in
+the main window, which receives the `key` and `type` requests.
 
 A request replies after the frames that show its result. Arrangement requests
 call the same `Session` operations as the lane gestures. The lanes are one

@@ -109,6 +109,7 @@ impl MixJamApp {
             steps: vec![Step::Idle],
             clips: vec![id],
             control: None,
+            viewport: egui::ViewportId::ROOT,
         })
     }
 
@@ -132,6 +133,7 @@ impl MixJamApp {
             steps: vec![Step::Idle],
             clips,
             control: None,
+            viewport: egui::ViewportId::ROOT,
         })
     }
 
@@ -174,6 +176,7 @@ impl MixJamApp {
             steps: vec![Step::Idle],
             clips: vec![id],
             control: None,
+            viewport: egui::ViewportId::ROOT,
         })
     }
 

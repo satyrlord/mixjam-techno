@@ -27,6 +27,7 @@ pub(super) enum Command {
     Stretch,
     AlbumReview,
     Visualizer,
+    ExportVideo,
     Options,
     Help,
     PlayPause,
@@ -118,6 +119,7 @@ const DESCRIPTIONS: &[(Command, &str)] = &[
         Command::Visualizer,
         "Live spectrum analyzer, beat-synced view, and music visualizer",
     ),
+    (Command::ExportVideo, "Export Party Visualizer video as MP4"),
     (Command::Options, "Audio, theme, workspace and folders"),
     (Command::Help, "Manual and shortcuts"),
     (Command::PlayPause, "Play or pause the song"),
@@ -202,6 +204,12 @@ impl Command {
             .position(|command| *command == Self::Open)
             .map_or(all.len(), |at| at + 1);
         all.insert(after_open, Self::RecentFiles);
+        // Export MP4… lives on the Visualizer toolbar and in View after Visualizer.
+        let after_visualizer = all
+            .iter()
+            .position(|command| *command == Self::Visualizer)
+            .map_or(all.len(), |at| at + 1);
+        all.insert(after_visualizer, Self::ExportVideo);
         all.extend([
             Self::Options,
             Self::Help,
@@ -252,6 +260,7 @@ impl Command {
     ];
 
     const PANEL_NAMES: &'static [(Self, &'static str)] = &[
+        (Self::ExportVideo, "Export MP4…"),
         (Self::PlayPause, "Play or pause"),
         (Self::StepSynthListen, "Listen to the Step synth pattern"),
         (Self::Duplicate, "Duplicate selection"),
@@ -305,6 +314,7 @@ impl Command {
     fn non_rail_group(self) -> &'static str {
         const GROUPS: &[(Command, &str)] = &[
             (Command::RecentFiles, "File"),
+            (Command::ExportVideo, "View"),
             (Command::Options, "Application"),
             (Command::Help, "Application"),
             (Command::PlayPause, "Transport"),
@@ -474,7 +484,15 @@ impl MixJamApp {
             Command::Edit => self.toggle_sample_edit_command(),
             Command::Stretch => self.toggle_stretch_command(),
             Command::AlbumReview => self.album_review.open = !self.album_review.open,
+            _ => return self.run_window_command(command, ctx),
+        }
+        true
+    }
+
+    fn run_window_command(&mut self, command: Command, ctx: &egui::Context) -> bool {
+        match command {
             Command::Visualizer => self.toggle_visualizer_window(ctx),
+            Command::ExportVideo => self.open_video_export_dialog(ctx),
             Command::Options => self.open_options(ctx),
             Command::Help => self.help.main = true,
             _ => return false,
@@ -656,6 +674,7 @@ impl MixJamApp {
             Command::Stretch => self.stretch.open,
             Command::AlbumReview => self.album_review.open,
             Command::Visualizer => self.visualizer.open,
+            Command::ExportVideo => self.visualizer.export_dialog.open,
             Command::Options => self.options.is_some(),
             _ => return None,
         })

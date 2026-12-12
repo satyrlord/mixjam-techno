@@ -1033,12 +1033,12 @@ pub(super) fn show_toolbar_panel(
             .frame(
                 egui::Frame::new()
                     .fill(roles().canvas)
-                    .inner_margin(egui::Margin::symmetric(12, 8)),
+                    .inner_margin(egui::Margin::symmetric(8, 8)),
             )
             .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
                 ui.spacing_mut().interact_size.y = 22.0;
-                let bar = ui.max_rect().expand2(Vec2::new(12.0, 8.0));
+                let bar = ui.max_rect().expand2(Vec2::new(8.0, 8.0));
                 hardware::panel::panel(ui.painter(), bar, 0.0);
                 hardware::panel::groove_h(
                     ui.painter(),
@@ -1053,15 +1053,19 @@ pub(super) fn show_toolbar_panel(
         .frame(
             egui::Frame::new()
                 .fill(roles().panel)
-                .inner_margin(egui::Margin::symmetric(12, 8))
+                .inner_margin(egui::Margin::symmetric(8, 8))
                 .stroke(Stroke::new(1.0_f32, roles().line)),
         )
-        .show(ctx, add_contents);
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().button_padding.x = 5.0;
+            add_contents(ui);
+        });
 }
 
 pub(super) fn toolbar_divider(ui: &mut egui::Ui) {
     if theme::hardware() {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(6.0, 22.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(4.0, 22.0), Sense::hover());
         hardware::panel::groove_v(
             ui.painter(),
             rect.center().x,
@@ -1083,7 +1087,7 @@ fn toolbar_key_size(ui: &egui::Ui, label: &str) -> Vec2 {
             .size()
             .x
     });
-    Vec2::new((text_w.ceil() + 18.0).max(26.0), 22.0)
+    Vec2::new((text_w.ceil() + 12.0).max(24.0), 22.0)
 }
 
 fn toolbar_key(

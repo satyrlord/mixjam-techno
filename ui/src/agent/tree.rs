@@ -209,7 +209,29 @@ impl MixJamApp {
     /// The controls on screen. A modal takes all input, but the toolkit
     /// still reports the controls behind it as enabled.
     pub(super) fn agent_nodes(&self, ctx: &egui::Context) -> Vec<UiNode> {
-        let mut nodes = self.agent.as_ref().map(Driver::nodes).unwrap_or_default();
+        let mut nodes = self.viewport_nodes(ctx, egui::ViewportId::ROOT);
+        if let Some(viewport) = self.active_visualizer_viewport() {
+            nodes.extend(self.viewport_nodes(ctx, viewport));
+        }
+        nodes
+    }
+
+    pub(super) fn viewport_nodes(
+        &self,
+        ctx: &egui::Context,
+        viewport: egui::ViewportId,
+    ) -> Vec<UiNode> {
+        let mut nodes = ctx
+            .with_plugin(|tap: &mut TreeTap| {
+                if viewport == egui::ViewportId::ROOT {
+                    tap.root.clone()
+                } else if tap.visualizer_id == Some(viewport) {
+                    tap.visualizer.clone()
+                } else {
+                    Vec::new()
+                }
+            })
+            .unwrap_or_default();
         if let Some(modal) = self.blocking_modal(ctx) {
             for node in &mut nodes {
                 node.enabled &= node.window.as_deref() == Some(modal);
@@ -217,4 +239,14 @@ impl MixJamApp {
         }
         nodes
     }
+}
+
+pub(super) fn scoped_nodes(update: &accesskit::TreeUpdate, window: &str) -> Vec<UiNode> {
+    let mut scoped = nodes(update);
+    for node in &mut scoped {
+        if node.window.is_none() {
+            node.window = Some(window.to_owned());
+        }
+    }
+    scoped
 }

@@ -94,7 +94,10 @@ impl MixJamApp {
                         held: modifiers(held),
                     });
                 self.agent_target(ctx, target, window.clone(), role.clone(), *index)
-                    .and_then(|node| agent_click(ctx, node, pointer))
+                    .and_then(|node| {
+                        let viewport = self.target_viewport(&node);
+                        agent_click(ctx, node, viewport, pointer)
+                    })
             }
             Request::Set {
                 target,
@@ -117,11 +120,13 @@ impl MixJamApp {
         value: &Value,
     ) -> Result<Start, String> {
         let node = self.agent_target(ctx, target, window, role, index)?;
-        let steps = self.set_steps(ctx, &node, value)?;
+        let viewport = self.target_viewport(&node);
+        let steps = self.set_steps(ctx, &node, viewport, value)?;
         Ok(Start::Run {
             steps: settled(steps),
             clips: Vec::new(),
             control: Some(node.id),
+            viewport,
         })
     }
 
@@ -247,80 +252,102 @@ impl MixJamApp {
         &self,
         ctx: &egui::Context,
         node: &UiNode,
+        viewport: egui::ViewportId,
         value: &Value,
     ) -> Result<Vec<Step>, String> {
-        Ok(match node.role {
-            "slider" | "number" => {
-                let number = match value {
-                    Value::Number(number) => Some(*number),
-                    Value::Text(text) => text.parse().ok(),
-                    Value::Bool(_) => None,
-                }
-                .filter(|number: &f64| number.is_finite())
-                .ok_or("This control needs a number.")?;
-                vec![action(
-                    node,
-                    accesskit::Action::SetValue,
-                    Some(accesskit::ActionData::NumericValue(number)),
-                )]
-            }
-            "text_input" => {
-                let text = value.text();
-                let mut steps = vec![action(node, accesskit::Action::Focus, None)];
-                steps.extend(key_steps(egui::Key::A, modifiers(&[Modifier::Ctrl])));
-                if text.is_empty() {
-                    steps.extend(key_steps(egui::Key::Backspace, egui::Modifiers::NONE));
-                } else {
-                    steps.push(Step::Input(
-                        vec![egui::Event::Text(text)],
-                        egui::Modifiers::NONE,
-                    ));
-                }
-                steps
-            }
+        match node.role {
+            "slider" | "number" => set_number_steps(node, value),
+            "text_input" => Ok(set_text_steps(node, value)),
             "checkbox" | "radio" | "button" if node.checked.is_some() => {
-                let checked = truth(value)?;
-                if node.checked == Some(checked) {
-                    Vec::new()
-                } else if node.role == "radio" && !checked {
-                    return Err("Choose another radio button instead.".into());
-                } else {
-                    vec![action(node, accesskit::Action::Click, None)]
-                }
+                set_toggle_steps(node, value)
             }
             // A mixed checkbox has no single checked value. Send the requested state.
-            "checkbox" => {
-                let value = if truth(value)? { 1.0 } else { 0.0 };
-                vec![action(
-                    node,
-                    accesskit::Action::SetValue,
-                    Some(accesskit::ActionData::NumericValue(value)),
-                )]
-            }
-            "combo_box" if node.text.as_deref() == Some(value.text().as_str()) => Vec::new(),
-            "combo_box" => vec![
-                action(node, accesskit::Action::Click, None),
-                Step::Idle,
-                Step::Idle,
-                Step::Pick {
-                    value: value.text(),
-                    known: self
-                        .agent_nodes(ctx)
-                        .into_iter()
-                        .map(|node| node.id)
-                        .collect(),
-                },
-                Step::Idle,
-                Step::ClosePopups,
-            ],
-            _ => {
-                return Err(format!(
-                    "\"{}\" is a {} and has no value to set. Use click.",
-                    node.label, node.role
-                ));
-            }
-        })
+            "checkbox" => set_mixed_checkbox_steps(node, value),
+            "combo_box" => Ok(self.set_combo_steps(ctx, node, viewport, value)),
+            _ => Err(format!(
+                "\"{}\" is a {} and has no value to set. Use click.",
+                node.label, node.role
+            )),
+        }
     }
+
+    fn set_combo_steps(
+        &self,
+        ctx: &egui::Context,
+        node: &UiNode,
+        viewport: egui::ViewportId,
+        value: &Value,
+    ) -> Vec<Step> {
+        let text = value.text();
+        if node.text.as_deref() == Some(text.as_str()) {
+            return Vec::new();
+        }
+        vec![
+            action(node, accesskit::Action::Click, None),
+            Step::Idle,
+            Step::Idle,
+            Step::Pick {
+                value: text,
+                known: self
+                    .viewport_nodes(ctx, viewport)
+                    .into_iter()
+                    .map(|node| node.id)
+                    .collect(),
+            },
+            Step::Idle,
+            Step::ClosePopups,
+        ]
+    }
+}
+
+fn set_number_steps(node: &UiNode, value: &Value) -> Result<Vec<Step>, String> {
+    let number = match value {
+        Value::Number(number) => Some(*number),
+        Value::Text(text) => text.parse().ok(),
+        Value::Bool(_) => None,
+    }
+    .filter(|number: &f64| number.is_finite())
+    .ok_or("This control needs a number.")?;
+    Ok(vec![action(
+        node,
+        accesskit::Action::SetValue,
+        Some(accesskit::ActionData::NumericValue(number)),
+    )])
+}
+
+fn set_text_steps(node: &UiNode, value: &Value) -> Vec<Step> {
+    let text = value.text();
+    let mut steps = vec![action(node, accesskit::Action::Focus, None)];
+    steps.extend(key_steps(egui::Key::A, modifiers(&[Modifier::Ctrl])));
+    if text.is_empty() {
+        steps.extend(key_steps(egui::Key::Backspace, egui::Modifiers::NONE));
+    } else {
+        steps.push(Step::Input(
+            vec![egui::Event::Text(text)],
+            egui::Modifiers::NONE,
+        ));
+    }
+    steps
+}
+
+fn set_toggle_steps(node: &UiNode, value: &Value) -> Result<Vec<Step>, String> {
+    let checked = truth(value)?;
+    if node.checked == Some(checked) {
+        Ok(Vec::new())
+    } else if node.role == "radio" && !checked {
+        Err("Choose another radio button instead.".into())
+    } else {
+        Ok(vec![action(node, accesskit::Action::Click, None)])
+    }
+}
+
+fn set_mixed_checkbox_steps(node: &UiNode, value: &Value) -> Result<Vec<Step>, String> {
+    let numeric = if truth(value)? { 1.0 } else { 0.0 };
+    Ok(vec![action(
+        node,
+        accesskit::Action::SetValue,
+        Some(accesskit::ActionData::NumericValue(numeric)),
+    )])
 }
 
 /// The moment a wait of `wait_ms` milliseconds from `now` ends. A wait that
@@ -334,7 +361,11 @@ fn wait_deadline(now: Instant, wait_ms: u64) -> Result<Instant, String> {
 /// the pointer. A scroll area clips its controls, but their accessibility
 /// bounds are not clipped, so the middle of the bounds can be on another
 /// control.
-fn pointer_target(ctx: &egui::Context, node: &UiNode) -> Result<Pos2, String> {
+fn pointer_target(
+    ctx: &egui::Context,
+    node: &UiNode,
+    viewport: egui::ViewportId,
+) -> Result<Pos2, String> {
     let [x, y, width, height] = node.rect;
     let middle = Pos2::new(x + width / 2.0, y + height / 2.0);
     let Some(value) = node
@@ -344,7 +375,7 @@ fn pointer_target(ctx: &egui::Context, node: &UiNode) -> Result<Pos2, String> {
     else {
         return Ok(middle);
     };
-    let interact = ctx.viewport(|viewport| {
+    let interact = ctx.viewport_for(viewport, |viewport| {
         viewport
             .prev_pass
             .widgets
@@ -353,13 +384,17 @@ fn pointer_target(ctx: &egui::Context, node: &UiNode) -> Result<Pos2, String> {
             .find(|widget| widget.id.value() == value)
             .map(|widget| widget.interact_rect)
     });
-    match interact {
-        Some(rect) if !rect.is_positive() => Err(format!(
+    let bounds = ctx.input_for(viewport, |input| input.viewport_rect());
+    let target =
+        interact.unwrap_or_else(|| Rect::from_center_size(middle, Vec2::new(width, height)));
+    let hit = target.intersect(bounds);
+    if hit.is_positive() {
+        Ok(hit.center())
+    } else {
+        Err(format!(
             "\"{}\" is out of view. Scroll it into view first.",
             node.label
-        )),
-        Some(rect) => Ok(rect.center()),
-        None => Ok(middle),
+        ))
     }
 }
 
@@ -473,10 +508,11 @@ struct PointerClick {
 fn agent_click(
     ctx: &egui::Context,
     node: UiNode,
+    viewport: egui::ViewportId,
     pointer: Option<PointerClick>,
 ) -> Result<Start, String> {
     let steps = if let Some(click) = pointer {
-        let pos = visible(ctx, pointer_target(ctx, &node)?)?;
+        let pos = pointer_target(ctx, &node, viewport)?;
         click_steps(pos, click.right, click.double, click.held)
     } else if node.clickable {
         // A click of a person takes focus from the control that
@@ -495,6 +531,7 @@ fn agent_click(
         steps: settled(steps),
         clips: Vec::new(),
         control: Some(node.id),
+        viewport,
     })
 }
 
