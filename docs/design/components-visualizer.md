@@ -50,7 +50,7 @@ plot.
 
 ## Sample mode
 
-Sample mode shares the OpenGL stage, 34 scenes, Stargate auto-advance, and
+Sample mode shares the OpenGL stage, 54 scenes, Stargate auto-advance, and
 toolbar controls of Party mode. It adds only live floating sample labels:
 
 - Left and right slots show a compact white two-letter category chip beside the
@@ -65,23 +65,27 @@ toolbar controls of Party mode. It adds only live floating sample labels:
 
 ## Party mode
 
-Party mode renders 34 original audio-reactive scenes on the GPU. The scene
+Party mode renders 54 original audio-reactive scenes on the GPU. The scene
 list, the arrow keys, and `[` and `]` use the order of these groups:
 
 - **Tunnels & Abstract** (`0`–`5`, `10`–`13`): five trail shaders (`Event
   Horizon`, `Mandala Engine`, `Ink Flow`, `Harmonograph`, `Faceted Crystal`)
   plus five Stargate wormhole shaders (`Celestial Vortex`, `Stargate Wormhole`,
   `Astral Conduit`, `Chromatic Slipstream`, `Quantum Aperture`).
-- **Wild Earth**: `Emerald Falls`, `Azure Cliffs`, `Red Mesa`, `Storm Crag`,
-  `Sunset Drive`, and `Starlit Cove`.
-- **Ancient Realms**: `Zen Village`, `Cloud Citadel`, `Harbor Keep`, `Citadel`,
-  `Moonlit Abbey`, and `Shadow Ruins`.
-- **Arctic**: `Glacier Peak`, `Glacier Vault`, `Old Town`, `Arctic Fjord`,
-  `Aurora Canyon`, and `Aurora`.
-- **Neon Future**: `New Town`, `Neon Grove`, `Prism Bridge`, `Hyperway`,
-  `Cyber Canyon`, and `Spire Horizon`.
+- **Wild Earth**: `Emerald Falls`, `Canyon Falls`, `Mossy Creek`,
+  `Prairie Wind`, `Salt Mirror`, `Azure Cliffs`, `Basalt Surf`, `Red Mesa`,
+  `Storm Crag`, `Sunset Drive`, and `Starlit Cove`.
+- **Ancient Realms**: `Zen Village`, `Mist Terraces`, `Cloud Citadel`,
+  `Stone Cloister`, `Stone Aqueduct`, `Harbor Keep`, `Citadel`,
+  `Moonlit Abbey`, `Lantern Court`, `Torchlit Temple`, and `Shadow Ruins`.
+- **Arctic**: `Glacier Peak`, `Snow Pines`, `Crescent Fjord`, `Old Town`,
+  `Arctic Fjord`, `Drift Ice`, `Polar Dawn`, `Aurora Canyon`, `Frost Viaduct`,
+  `Polar Outpost`, and `Aurora`.
+- **Neon Future**: `New Town`, `Neon Grove`, `Metro Viaduct`, `Prism Bridge`,
+  `Hyperway`, `Night Port`, `Cyber Canyon`, `Spire Horizon`, `Glass Atrium`,
+  `Metro Escalator`, and `Dawn Skyline`.
 
-All 24 landscapes keep their 4K backgrounds sharp while they animate
+All 44 landscapes keep their 4K backgrounds sharp while they animate
 skies, water, stars, auroras, portals, lightning, weather, and embers with
 the music. Each landscape has a measured **Realm Gate**. The **Voyage**
 control beside Auto-advance selects all scenes, **Semantic** matching, or one
@@ -89,8 +93,8 @@ landscape group.
 
 - At rest, the painting fills the stage. The camera keeps the gate in view
   when the window crops the landscape.
-- The camera and Sample labels use the screen bounds of the tilted Prism
-  Bridge gate.
+- The camera and Sample labels use the rotated bounds of tilted gates in
+  Prism Bridge, Glass Atrium and Torchlit Temple.
 - Before auto-advance leaves a landscape, its gate shimmers on downbeats,
   ignites with one burst and shock ring, and the camera pushes into it.
 - The tunnel shows inside the opening, which grows past the frame. It takes

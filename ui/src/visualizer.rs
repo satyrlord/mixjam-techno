@@ -15,6 +15,8 @@ pub(super) mod analyzer;
 mod backdrop_loader;
 #[path = "visualizer/drivers.rs"]
 mod drivers;
+#[path = "visualizer/expansion_shaders.rs"]
+mod expansion_shaders;
 #[path = "visualizer/export_dialog.rs"]
 pub(super) mod export_dialog;
 #[path = "visualizer/fps.rs"]

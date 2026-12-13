@@ -35,7 +35,7 @@ and gives the reason.
 ## Visualizer
 
 - `visualizer [action=open|close] [mode=analyzer|sample|party]
-  [fullscreen=true|false] [preset=0..33]`: opens, closes, or configures the
+  [fullscreen=true|false] [preset=0..53]`: opens, closes, or configures the
   separate **Visualizer** window. `preset` selects a scene.
 - `ui window=Visualizer` lists the controls in that window. Use `click` or
   `set` with `window=Visualizer`. In Party or Sample mode, turn on
@@ -48,7 +48,7 @@ and gives the reason.
   dialog in the main window. You can also open it from **All commands**
   (`Ctrl+K`). Use `ui window="Export MP4"` to inspect the dialog.
 - `export_video path=FILE.mp4 [audio=FILE.wav] [width=2560] [height=1440]
-  [fps=N] [preset=0..33] [exclude=[...]]` renders a Party Visualizer MP4.
+  [fps=N] [preset=0..53] [exclude=[...]]` renders a Party Visualizer MP4.
   Give full paths.
   The export uses the current project mix unless you supply a WAV. It uses
   the Visualizer picture settings and frame rate unless you override the rate

@@ -626,7 +626,7 @@ pub(super) const VISUALIZER: &[Block] = &[
         ),
         (
             "Party",
-            "Thirty-four scenes that move with the music: landscapes, tunnels, and abstract scenes.",
+            "Fifty-four scenes that move with the music: landscapes, tunnels, and abstract scenes.",
         ),
     ]),
     Heading("Keys"),

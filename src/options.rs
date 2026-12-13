@@ -146,7 +146,7 @@ impl ScreenCorner {
 }
 
 /// The shaders that Sample and Party modes can show.
-pub const VISUALIZER_PRESETS: usize = 34;
+pub const VISUALIZER_PRESETS: usize = 54;
 /// Auto-advance timing choices shared by the Visualizer toolbar and Options page.
 pub const PARTY_AUTO_ADVANCE_CHOICES: [(Option<u32>, &str); 4] = [
     (None, "Each section"),

@@ -7,6 +7,46 @@ fn sources() -> impl Iterator<Item = (&'static str, String)> {
 }
 
 #[test]
+fn expansion_feedback_uses_scene_coordinates_and_includes_realm_dependencies() {
+    for (index, preset) in PRESETS.iter().enumerate().skip(34) {
+        let name = preset.name;
+        for pass in [Pass::Scene, Pass::Comp] {
+            let source = preset_fragment_source(index, pass);
+            let (before, body) = source.split_once(expansion_shaders::HELPERS).expect(name);
+            assert!(before.ends_with(realm_shaders::REALM_HELPERS), "{name}");
+            // prev_at converts centered scene coordinates to UV internally.
+            assert!(body.contains("prev_at(c.p,"), "{name}");
+            assert!(!body.contains("prev_at(c.uv,"), "{name}");
+        }
+    }
+}
+
+#[test]
+fn wide_sweeps_fade_at_both_ends_of_the_cycle() {
+    let sweep = expansion_shaders::HELPERS
+        .split_once("float exp_sweep(")
+        .unwrap()
+        .1
+        .split('}')
+        .next()
+        .unwrap();
+    assert!(sweep.contains("min(cycle, 1.0 - cycle)"));
+    assert!(sweep.contains("mask_w * envelope"));
+}
+
+#[test]
+fn river_ripples_respect_both_banks_and_reflect_the_live_gate() {
+    let helpers = expansion_shaders::HELPERS;
+    let river = helpers.split_once("vec3 exp_river(").unwrap().1;
+    assert!(river.contains("textureLod(u_scene_mask, uv, 0.0).g"));
+    assert!(river.contains("wet * c.m.g"));
+    assert!(river.contains("portal_water_reflection"));
+    for name in ["Mossy Creek", "Stone Aqueduct", "Canyon Falls"] {
+        assert!(PRESETS[preset_index(name)].body.contains("exp_river("));
+    }
+}
+
+#[test]
 fn smoothstep_literal_edges_are_in_ascending_order() {
     for (name, source) in sources() {
         for call in source.split("smoothstep(").skip(1) {
@@ -206,7 +246,7 @@ fn the_tribal_mask_is_sampled_without_a_branch_and_composited_premultiplied() {
 
 #[test]
 fn winter_scenes_and_morph_transition_are_wired() {
-    assert_eq!(PRESET_COUNT, 34);
+    assert_eq!(PRESET_COUNT, 54);
     for (idx, name) in [
         (6, "Aurora"),
         (7, "Old Town"),
@@ -216,7 +256,7 @@ fn winter_scenes_and_morph_transition_are_wired() {
         (13, "Quantum Aperture"),
         (14, "Citadel"),
         (19, "Cloud Citadel"),
-        (21, "Glacier Vault"),
+        (21, "Crescent Fjord"),
         (23, "Neon Grove"),
         (27, "Prism Bridge"),
         (30, "Shadow Ruins"),
@@ -233,6 +273,8 @@ fn winter_scenes_and_morph_transition_are_wired() {
         }
     }
     assert!(COMPOSE_FRAG.contains("morph_flow"));
+    assert!(!COMPOSE_FRAG.contains("exp(-pow("));
+    assert!(COMPOSE_FRAG.contains("inside * smoothstep(0.0, 0.82, lit)"));
     assert!(COMPOSE_FRAG.contains("uniform float u_time;"));
 }
 
@@ -263,7 +305,7 @@ fn stargate_trip_cycles_cover_all_presets_without_duplicates() {
         assert!(!GATE_CYCLE.contains(&preset_index(name)), "{name}");
     }
 
-    // Thematic voyage slices partition LANDSCAPE_CYCLE cleanly into 6-scene arcs and preserve narrative order.
+    // Each landscape belongs to one voyage, in narrative order.
     let mut voyage_seen = [false; PRESET_COUNT];
     for voyage_slice in [
         WILD_EARTH_CYCLE.as_slice(),
@@ -271,7 +313,11 @@ fn stargate_trip_cycles_cover_all_presets_without_duplicates() {
         ARCTIC_CYCLE.as_slice(),
         NEON_FUTURE_CYCLE.as_slice(),
     ] {
-        assert_eq!(voyage_slice.len(), 6, "each voyage must hold 6 landscapes");
+        assert_eq!(
+            voyage_slice.len(),
+            11,
+            "each voyage must hold 11 landscapes"
+        );
         let mut prev_pos = None;
         for &id in voyage_slice {
             assert!(!voyage_seen[id], "duplicate preset {id} across voyages");
@@ -288,6 +334,44 @@ fn stargate_trip_cycles_cover_all_presets_without_duplicates() {
     }
     for &id in &LANDSCAPE_CYCLE {
         assert!(voyage_seen[id], "missing landscape {id} from voyages");
+    }
+}
+
+#[test]
+fn voyage_masks_include_high_ids_only_in_their_own_voyage() {
+    for (voyage, expected_high) in [
+        (
+            mixjam_techno::application::options::PartyVoyage::WildEarth,
+            50_usize,
+        ),
+        (
+            mixjam_techno::application::options::PartyVoyage::AncientRealms,
+            51_usize,
+        ),
+        (
+            mixjam_techno::application::options::PartyVoyage::Arctic,
+            52_usize,
+        ),
+        (
+            mixjam_techno::application::options::PartyVoyage::NeonFuture,
+            53_usize,
+        ),
+    ] {
+        let mask = voyage_excluded_mask(voyage);
+        assert_eq!(
+            mask & (1_u64 << expected_high),
+            0,
+            "{voyage:?} must include high ID {expected_high}"
+        );
+        for other_high in 50..=53 {
+            if other_high != expected_high {
+                assert_ne!(
+                    mask & (1_u64 << other_high),
+                    0,
+                    "{voyage:?} must exclude other voyage's high ID {other_high}"
+                );
+            }
+        }
     }
 }
 

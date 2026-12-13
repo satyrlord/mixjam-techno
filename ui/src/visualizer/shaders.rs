@@ -5,9 +5,10 @@
 //! frame and draws the new marks over it. `comp()` puts that feedback on the
 //! screen: bloom, color, and lens effects that never go back into it.
 
-use super::{gate_shaders, realm_shaders, winter_shaders};
+use super::{expansion_shaders, gate_shaders, realm_shaders, winter_shaders};
 
 pub(super) const PRESET_COUNT: usize = mixjam_techno::application::options::VISUALIZER_PRESETS;
+const _: () = assert!(PRESET_COUNT <= u64::BITS as usize);
 
 /// Whether a preset renders a still landscape or an animated wormhole/abstract gate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +26,7 @@ pub(super) struct BackdropFiles {
     pub(super) depth: Option<&'static str>,
 }
 
-/// The painted opening that a landscape's camera goes through, measured on
+/// The opening that a landscape's camera goes through, measured on
 /// its backdrop.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct RealmGate {
@@ -57,25 +58,22 @@ pub(super) struct PartyPreset {
 /// other abstract presets are still picked by hand.
 pub(super) const GATE_CYCLE: [usize; 6] = [10, 0, 11, 3, 12, 13];
 
-/// Narrative 4-act landscape journey touring all 24 scenes without mood whiplash:
+/// Narrative 4-act landscape journey touring all 44 scenes without mood whiplash:
 /// daylight nature & ancient realms -> storm, sunset & nocturnal ruins ->
 /// frozen north & aurora -> neon future metropolis. Every thematic voyage is an
-/// order-preserving 6-scene subsequence.
-pub(super) const LANDSCAPE_CYCLE: [usize; 24] = [
-    15, 28, 9, 19, 26, 14, 20, 29, 24, 25, 30, 18, 16, 21, 7, 22, 17, 6, 8, 23, 27, 31, 32, 33,
+/// order-preserving 11-scene subsequence.
+pub(super) const LANDSCAPE_CYCLE: [usize; 44] = [
+    15, 50, 42, 38, 46, 28, 34, 9, 47, 19, 39, 43, 26, 14, 20, 29, 24, 25, 35, 51, 30, 18, 16, 48,
+    21, 7, 22, 40, 44, 17, 36, 52, 6, 8, 23, 37, 27, 31, 41, 32, 33, 45, 49, 53,
 ];
 
-/// Wild Earth voyage (6 scenes): waterfall canyon, turquoise coast, red mesas, storm peak, sunset highway, and starlit bay.
-pub(super) const WILD_EARTH_CYCLE: [usize; 6] = [15, 28, 20, 29, 24, 18];
+pub(super) const WILD_EARTH_CYCLE: [usize; 11] = [15, 50, 42, 38, 46, 28, 34, 20, 29, 24, 18];
 
-/// Ancient Realms voyage (6 scenes): zen garden, Andean ruins, coastal keep, hilltop citadel, abbey, and mist ruins.
-pub(super) const ANCIENT_REALMS_CYCLE: [usize; 6] = [9, 19, 26, 14, 25, 30];
+pub(super) const ANCIENT_REALMS_CYCLE: [usize; 11] = [9, 47, 19, 39, 43, 26, 14, 25, 35, 51, 30];
 
-/// Arctic voyage (6 scenes): glacier peaks, sapphire ice cave, Alpine winter town, fjord, waterfall canyon, and aurora.
-pub(super) const ARCTIC_CYCLE: [usize; 6] = [16, 21, 7, 22, 17, 6];
+pub(super) const ARCTIC_CYCLE: [usize; 11] = [16, 48, 21, 7, 22, 40, 44, 17, 36, 52, 6];
 
-/// Neon Future voyage (6 scenes): harbor skyline, Supertree grove, tilted neon bridge, monolith expressway, megacity canyon, and spire horizon.
-pub(super) const NEON_FUTURE_CYCLE: [usize; 6] = [8, 23, 27, 31, 32, 33];
+pub(super) const NEON_FUTURE_CYCLE: [usize; 11] = [8, 23, 37, 27, 31, 41, 32, 33, 45, 49, 53];
 
 pub(super) fn voyage_landscapes(
     voyage: mixjam_techno::application::options::PartyVoyage,
@@ -118,10 +116,16 @@ pub(super) fn preset_fragment_source(index: usize, pass: Pass) -> String {
         Pass::Scene => SCENE_MAIN,
         Pass::Comp => COMP_MAIN,
     };
+    let realm = if preset.helpers == expansion_shaders::HELPERS {
+        realm_shaders::REALM_HELPERS
+    } else {
+        ""
+    };
     [
         SCENE_HEADER,
         HASH_U,
         SCENE_HELPERS,
+        realm,
         preset.helpers,
         preset.body,
         main,
@@ -221,7 +225,7 @@ vec3 shot(sampler2D tex, vec2 uv, vec2 center, float blur) {
     return sum / 8.0;
 }
 
-// The light of a gate: the portal inside the painted opening, its rim, the
+// The light of a gate: the portal inside the opening, its rim, the
 // burst of its ignition and the faint shimmer before it.
 vec3 gate_portal_glow(vec2 uv, Gate gate, out float vig_mul) {
     vig_mul = 1.0;
@@ -234,19 +238,26 @@ vec3 gate_portal_glow(vec2 uv, Gate gate, out float vig_mul) {
     float size = max(gate.span.x, 0.004);
     float sd = aperture_sd(uv, gate.center, gate.span, gate.corners);
     vec2 d = gate_local((uv - gate.center) * vec2(max(u_aspect, 0.5), 1.0), gate.corners.z);
-    float ang = atan(d.y, (abs(d.x) < 1e-5 && abs(d.y) < 1e-5) ? 1e-5 : d.x);
-    // Elliptic rings, cut by the opening: a surface, not the arch repeated.
-    float rn = length(d / max(gate.span, vec2(0.004)));
+    vec2 local = d / max(gate.span, vec2(0.004));
+    float rn = length(local);
+    float ang = atan(local.y, rn < 1e-5 ? 1e-5 : local.x);
     float inside = 1.0 - smoothstep(-0.10 * size, 0.06 * size, sd);
     float ripple = 0.5 + 0.5 * sin(rn * 14.0 - u_time * 4.5 + sin(ang * 3.0 + u_time * 1.4));
-    float swirl = 0.5 + 0.5 * sin(ang * 4.0 - u_time * 2.8 + rn * 6.0);
-    float puddle = inside * (0.42 + 0.36 * ripple + 0.22 * swirl);
-    float edge = sd / (0.12 * size);
-    float ring = exp(-edge * edge) * (0.75 + 0.45 * ripple);
-    float aura = exp(-max(sd, 0.0) / (0.75 * size)) * (1.0 - inside) * 0.24;
+    // Narrow strands spiral into a dark throat. Use whole turns at the angle seam.
+    float twist = rn * 13.0 + ang * 3.0 - u_time * 2.4 + ripple * 1.4;
+    float strand = 0.5 + 0.5 * cos(twist);
+    float filament = strand * strand * strand * strand;
+    float funnel = smoothstep(0.06, 0.56, rn) * inside;
+    float edge = sd / (0.078 * size);
+    float ring = exp(-edge * edge) * (0.92 + 0.45 * ripple);
+    float aura = exp(-max(sd, 0.0) / (0.42 * size)) * (1.0 - inside) * 0.26;
     vig_mul = mix(1.0, 0.82, lit * smoothstep(0.26, 0.95, length(d)));
+    // Let the photograph show through until ignition. Then hold back light
+    // inside the aperture so the swirl stays visible even against snow or sky.
+    vig_mul *= 1.0 - 0.97 * inside * smoothstep(0.0, 0.82, lit);
     vec3 core = mix(gate.tint, vec3(0.92, 0.97, 1.0), 0.45);
-    vec3 fx = (core * (puddle * 0.85 + ring * 0.72) + gate.tint * aura) * lit;
+    vec3 plasma = gate.tint * gate.tint * (0.18 + 0.32 * ripple + 0.48 * filament);
+    vec3 fx = (core * ring + gate.tint * aura + plasma * funnel) * lit;
     float wisp = 0.5 + 0.5 * sin(d.x / size * 5.0 + 2.0 * sin(d.y / size * 2.3 - u_time * 2.1));
     fx += gate.tint * shimmer * inside * inside * wisp;
     if (age >= 0.0) {
@@ -306,7 +317,7 @@ vec3 enter_gate(float raw, Gate ga, Gate gb) {
 
 // Camera passage out of the tunnel A through B's gate: the reverse of
 // `enter_gate`. A shows inside B's opening, which contracts from past the
-// frame onto B's painted gate as the camera pulls back out of it.
+// frame onto B's gate as the camera pulls back out of it.
 vec3 leave_tunnel(float raw, Gate ga, Gate gb) {
     float rev = 1.0 - clamp(raw, 0.0, 1.0);
     float asp = max(u_aspect, 0.5);
@@ -362,7 +373,8 @@ vec3 morph(float raw, Gate ga, Gate gb) {
     vec3 rim_col = (has_a && has_b)
         ? mix(ga.tint, gb.tint, t)
         : (has_a ? ga.tint : (has_b ? gb.tint : vec3(0.08, 0.22, 0.32)));
-    float horizon = exp(-pow((r - (0.10 + 0.42 * t)) * 6.0, 2.0)) * env * env;
+    float offset = (r - (0.10 + 0.42 * t)) * 6.0;
+    float horizon = exp(-offset * offset) * env * env;
     return mix(a, b, w) + rim_col * (horizon * 0.34);
 }
 

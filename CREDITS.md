@@ -1,14 +1,13 @@
 # Image credits
 
 This file lists the photographer, license, native source size, and
-Wikimedia Commons record for each of the 24 static landscape backdrops in
+Wikimedia Commons record for each of the 44 static landscape backdrops in
 `assets/visualizer/`.
 
-Each photograph has a verified CC0 dedication or Public Domain status. Each
-image was cropped or supersampled with Lanczos resampling to `3840x2160` PNG
-and composited with an unlit architectural Realm Gate archway inside a local
-`1024x1024` patch, leaving more than 95% of the original photograph's pixels
-unchanged.
+The source records list a CC0 dedication or public domain status. The
+backdrops are `3840x2160` PNGs. Some contain local edits to remove signs or
+add an arch. Others use the original landscape or architecture as the
+setting for a gate that appears during playback.
 
 ## Landscape scenes
 
@@ -25,7 +24,7 @@ unchanged.
 | Starlit Cove | `realm-starlit-cove` | Quino Al (`quinoal`, Unsplash) | CC0 | `5000x3333` | [File:Playa del Peñón del Cuervo sunset](https://commons.wikimedia.org/wiki/File:Playa_del_Pe%C3%B1%C3%B3n_del_Cuervo_sunset._(Unsplash).jpg) |
 | Cloud Citadel | `realm-cloud-citadel` | Tomas Sobek (`tomas_nz`, Unsplash) | CC0 | `5433x3056` | [File:Ruins of Machu Picchu](https://commons.wikimedia.org/wiki/File:Ruins_of_Machu_Picchu_(Unsplash).jpg) |
 | Red Mesa | `realm-red-mesa` | Robert Murray (`fastturtle`, Unsplash) | CC0 | `5614x3221` | [File:A New Day In Heaven](https://commons.wikimedia.org/wiki/File:A_New_Day_In_Heaven_(Unsplash).jpg) |
-| Glacier Vault | `realm-glacier-vault` | Steve Halama (`steve3p_0`, Unsplash) | CC0 | `5472x3648` | [File:Mendenhall Glacier, Juneau, United States](https://commons.wikimedia.org/wiki/File:Mendenhall_Glacier,_Juneau,_United_States_(Unsplash).jpg) |
+| Crescent Fjord | `realm-crescent-fjord` | Johannes Groll (`followhansi`, Unsplash) | CC0 | `6000x4000` | [File:Lofoten, Norway (Unsplash R5uIfpzGkRI)](https://commons.wikimedia.org/wiki/File:Lofoten,_Norway_(Unsplash_R5uIfpzGkRI).jpg) |
 | Arctic Fjord | `realm-arctic-fjord` | Beardhatcode | CC0 | `4000x2252` | [File:Kirkjufell in winter](https://commons.wikimedia.org/wiki/File:Kirkjufell_in_winter.jpg) |
 | Neon Grove | `realm-neon-grove` | Igor Ovsyannykov (`igorovsyannykov`, Unsplash) | CC0 | `5612x3692` | [File:Supergrove Trees](https://commons.wikimedia.org/wiki/File:Supergrove_Trees_(Unsplash).jpg) |
 | Sunset Drive | `realm-sunset-drive` | Emily Hassell, National Park Service / Joshua Tree National Park | Public domain | `8256x5504` (used `6144x4096`) | [Pinto Basin Road at sunset](https://commons.wikimedia.org/wiki/File:Pinto_Basin_Road_at_sunset_(51144210967).jpg) |
@@ -38,6 +37,26 @@ unchanged.
 | Hyperway | `realm-hyperway` | Alex Wong (`killerfvith`, Unsplash) | CC0 | `5730x3820` | [File:Alex wong 2015-05-14](https://commons.wikimedia.org/wiki/File:Alex_wong_2015-05-14_(Unsplash_mQIMvGzddco).jpg) |
 | Cyber Canyon | `realm-cyber-canyon` | Andre Benz (`trapnation`, Unsplash) | CC0 | `6512x4341` | [File:Tokyo, Japan](https://commons.wikimedia.org/wiki/File:Tokyo,_Japan_(Unsplash_cXU6tNxhub0).jpg) |
 | Spire Horizon | `realm-spire-horizon` | Robert Bock | CC0 | `5760x3840` | [File:Dubai skyline unsplash](https://commons.wikimedia.org/wiki/File:Dubai_skyline_unsplash.jpg) |
+| Basalt Surf | `realm-surf-rocks` | Tim Trad (`timtrad`, Unsplash) | CC0 | `5472x3648` | [File:Winter Waves](https://commons.wikimedia.org/wiki/File:Winter_Waves_(Unsplash).jpg) |
+| Lantern Court | `realm-lantern-court` | Deepak-nsk | CC0 | `4096x3072` | [File:Meridian Gate of the Imperial City of Huế at night, seen from the inside](https://commons.wikimedia.org/wiki/File:Meridian_Gate_of_the_Imperial_City_of_Hu%E1%BA%BF_at_night,_seen_from_the_inside.jpg) |
+| Frost Viaduct | `realm-rail-bridge` | Estormiz | CC0 | `4500x3021` | [File:Torne River railway bridge 20160308 01](https://commons.wikimedia.org/wiki/File:Torne_River_railway_bridge_20160308_01.JPG) |
+| Metro Viaduct | `realm-elevated-transit` | Pierre Blaché | CC0 | `5708x3211` | [File:Bir-Hakeim bridge, Paris 24 June 2021](https://commons.wikimedia.org/wiki/File:Bir-Hakeim_bridge,_Paris_24_June_2021.jpg) |
+| Prairie Wind | `realm-grassland-wind` | USFWSmidwest (U.S. Fish and Wildlife Service) | Public domain | `5184x3456` | [File:Cole Camp Prairie Sunset (26926713720)](https://commons.wikimedia.org/wiki/File:Cole_Camp_Prairie_Sunset_(26926713720).jpg) |
+| Stone Cloister | `realm-courtyard` | Historic American Buildings Survey (HABS) | Public domain | `4956x3571` | [File:ARCHES SURROUNDING COURTYARD - Stanford University Quadrangle](https://commons.wikimedia.org/wiki/File:ARCHES_SURROUNDING_COURTYARD_-_Stanford_University_Quadrangle,_Stanford_University_Campus,_Stanford,_Santa_Clara_County,_CA_HABS_CAL,43-STANF,10-27_(CT).tif) |
+| Drift Ice | `realm-drift-ice` | Andy Mai (`veroz`, Unsplash) | CC0 | `5818x3879` | [File:Ice on black beach](https://commons.wikimedia.org/wiki/File:Ice_on_black_beach_(Unsplash).jpg) |
+| Night Port | `realm-night-port` | Martin Damboldt (Pexels) | CC0 | `4256x2802` | [File:Colombo Express in Altenwerder at night-799096](https://commons.wikimedia.org/wiki/File:Colombo_Express_in_Altenwerder_at_night-799096.jpeg) |
+| Mossy Creek | `realm-forest-creek` | Nicholas_T | CC0 | `5184x3456` | [File:Mountain Stream (Tiadaghton State Forest)](https://commons.wikimedia.org/wiki/File:Mountain_Stream_(Tiadaghton_State_Forest).jpg) |
+| Stone Aqueduct | `realm-aqueduct` | Albinfo | CC0 | `6000x4000` | [File:Roman Aqueduct at Ag Georgios ii3](https://commons.wikimedia.org/wiki/File:Roman_Aqueduct_at_Ag_Georgios_ii3.jpg) |
+| Polar Dawn | `realm-polar-dawn` | Mary Lewandowski, National Park Service | Public domain | `6000x4000` | [File:Sunrise tinging the top of Denali pink with alpenglow around 4 am, as seen from north of Wonder Lake](https://commons.wikimedia.org/wiki/File:Sunrise_tinging_the_top_of_Denali_pink_with_alpenglow_around_4_am,_as_seen_from_north_of_Wonder_Lake._(e885fa3a-6679-4523-858e-9af1ae55d4b5).jpg) |
+| Glass Atrium | `realm-bright-atrium` | Linus Ekenstam (`linusekenstam`, Unsplash) | CC0 | `4787x3191` | [File:City of Arts and Sciences](https://commons.wikimedia.org/wiki/File:City_of_Arts_and_Sciences_(Unsplash).jpg) |
+| Salt Mirror | `realm-salt-flats` | Mx. Granger | CC0 | `4096x3072` | [File:Sunrise at the Bonneville Salt Flats 2](https://commons.wikimedia.org/wiki/File:Sunrise_at_the_Bonneville_Salt_Flats_2.jpg) |
+| Mist Terraces | `realm-hillside-terraces` | ASAKAWA KOHJI | CC0 | `4467x3354` | [File:Rice terraces by ASAKAWA KOHJI](https://commons.wikimedia.org/wiki/File:Rice_terraces_by_ASAKAWA_KOHJI.jpg) |
+| Snow Pines | `realm-snow-forest` | U.S. Forest Service, Pacific Northwest Region | Public domain | `4368x2912` | [File:Snow Covered Trees at Mt Bachelor-Deschutes (23825668942)](https://commons.wikimedia.org/wiki/File:Snow_Covered_Trees_at_Mt_Bachelor-Deschutes_(23825668942).jpg) |
+| Metro Escalator | `realm-escalators` | Wilfredo Rodríguez (`Wilfredor`) | CC0 | `7322x4127` | [File:Escalators at Auber RER station in Paris, recently renovated, with clean and modern underground architecture](https://commons.wikimedia.org/wiki/File:Escalators_at_Auber_RER_station_in_Paris,_recently_renovated,_with_clean_and_modern_underground_architecture.jpg) |
+| Canyon Falls | `realm-canyon-waterfall` | Gordon Williams (`artifactflash`, Unsplash) | CC0 | `4896x3264` | [File:Cutting a path](https://commons.wikimedia.org/wiki/File:Cutting_a_path_(Unsplash).jpg) |
+| Torchlit Temple | `realm-torchlit-temple` | Erik Albers (`Dreirik`) | CC0 | `5619x3746` | [File:Temple of Concordia in Sicilia at night 02](https://commons.wikimedia.org/wiki/File:Temple_of_Concordia_in_Sicilia_at_night_02.jpg) |
+| Polar Outpost | `realm-research-station` | NOAA Photo Library | Public domain | `4272x2830` | [File:Aurora australis and Milky Way seen over NOAA Atmospheric Research Observatory at South Pole Station (19771223522)](https://commons.wikimedia.org/wiki/File:Aurora_australis_and_Milky_Way_seen_over_NOAA_Atmospheric_Research_Observatory_at_South_Pole_Station_(19771223522).jpg) |
+| Dawn Skyline | `realm-dawn-rooftops` | ben o'bro (`benobro`, Unsplash) | CC0 | `5472x3648` | [File:53rd St Sunrise](https://commons.wikimedia.org/wiki/File:53rd_St_Sunrise_(Unsplash).jpg) |
 
-The `RealmGate` archways composited over the base photographs use the uniform
-visual pipeline described in [assets/visualizer/README.md](assets/visualizer/README.md).
+The [backdrop guide](assets/visualizer/README.md) describes the runtime
+effects and the maps that control them.

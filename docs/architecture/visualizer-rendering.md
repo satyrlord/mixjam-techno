@@ -75,6 +75,11 @@ own band. Tunnel noise wraps around each turn so the two ends of the angle
 range meet smoothly. Opening fade-ins, closing fade-outs, and explicit `Fade`
 sections fade from or to black while mid-song quiet breaks stay visible.
 
+Each landscape defines a gate center, size, corner radii and rotation. An
+opening can follow a photographed doorway or form in open space. At ignition
+the compose pass attenuates the photograph inside the opening so the gate
+stays visible against bright water, snow and sky.
+
 Before the swap that leaves a landscape:
 
 1. From the middle of the hold, the Realm Gate shimmers faintly on downbeats.
@@ -133,7 +138,8 @@ Visualizer leaves out one frame (`main_window_waits`).
   `ui/src/visualizer/party/render.rs`, `ui/src/visualizer/shaders.rs`,
   `ui/src/visualizer/shaders/glsl.rs`, `ui/src/visualizer/shaders/presets.rs`,
   `ui/src/visualizer/gate_shaders.rs`, `ui/src/visualizer/winter_shaders.rs`,
-  `ui/src/visualizer/realm_shaders.rs`): renders 34 `#version 330 core` presets
+  `ui/src/visualizer/realm_shaders.rs`, `ui/src/visualizer/expansion_shaders.rs`):
+  renders 54 `#version 330 core` presets
   through `egui_glow::CallbackFn`, with the passes above, a `64x1` spectrum
   texture, the bundled `1024x1024` tribal mask texture (`u_mask`), and runtime
   PNGs from `assets/visualizer/`: backdrop color (`u_backdrop`), RGBA semantic

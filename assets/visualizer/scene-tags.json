@@ -248,8 +248,8 @@
       "energy": "mid",
       "brightness": "bright"
     },
-    "realm-glacier-vault": {
-      "tags": ["ice", "cosmos", "mist", "calm"],
+    "realm-crescent-fjord": {
+      "tags": ["ice", "cosmos", "water", "mist", "night"],
       "energy": "mid",
       "brightness": "dark"
     },
@@ -312,6 +312,106 @@
       "tags": ["urban", "neon", "water", "night", "cosmos"],
       "energy": "mid",
       "brightness": "dark"
+    },
+    "realm-surf-rocks": {
+      "tags": ["ocean", "water", "storm", "mist", "epic"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "realm-lantern-court": {
+      "tags": ["ancient", "night", "water", "fire", "mist"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "realm-rail-bridge": {
+      "tags": ["ice", "calm", "melancholy", "mist", "night"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "realm-elevated-transit": {
+      "tags": ["urban", "neon", "water", "night", "drive"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "realm-grassland-wind": {
+      "tags": ["nature", "calm", "fire", "epic"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-courtyard": {
+      "tags": ["ancient", "desert", "calm", "fire"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-drift-ice": {
+      "tags": ["ice", "ocean", "water", "mist", "melancholy"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-night-port": {
+      "tags": ["industrial", "urban", "water", "night", "drive"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "realm-forest-creek": {
+      "tags": ["nature", "water", "calm", "mist"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-aqueduct": {
+      "tags": ["ancient", "water", "nature", "epic"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-polar-dawn": {
+      "tags": ["ice", "water", "night", "calm", "melancholy"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "realm-bright-atrium": {
+      "tags": ["urban", "neon", "epic", "drive"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "realm-salt-flats": {
+      "tags": ["nature", "water", "fire", "calm", "epic"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-hillside-terraces": {
+      "tags": ["ancient", "nature", "water", "calm", "mist"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-snow-forest": {
+      "tags": ["ice", "nature", "calm", "melancholy"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-escalators": {
+      "tags": ["urban", "neon", "industrial", "drive"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "realm-canyon-waterfall": {
+      "tags": ["nature", "water", "mist", "epic", "drive"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "realm-torchlit-temple": {
+      "tags": ["ancient", "fire", "night", "mist", "melancholy"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "realm-research-station": {
+      "tags": ["ice", "night", "cosmos", "industrial", "calm"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "realm-dawn-rooftops": {
+      "tags": ["urban", "fire", "epic", "drive"],
+      "energy": "peak",
+      "brightness": "bright"
     }
   }
 }

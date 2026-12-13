@@ -638,7 +638,7 @@ mod tests {
         let catalog = read_visualizer_scene_tags().unwrap();
         assert_eq!(catalog.schema, 1);
         assert!(!catalog.tags.is_empty());
-        assert_eq!(catalog.scenes.len(), 24);
+        assert_eq!(catalog.scenes.len(), 44);
     }
 
     #[test]

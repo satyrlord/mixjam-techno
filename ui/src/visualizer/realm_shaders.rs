@@ -1,6 +1,6 @@
 //! 20 legal 4K nature, ancient, arctic, and neon-future realm Visualizer shaders
 //! (`Citadel`, `Emerald Falls`, `Glacier Peak`, `Aurora Canyon`, `Starlit Cove`,
-//! `Cloud Citadel`, `Red Mesa`, `Glacier Vault`, `Arctic Fjord`, `Neon Grove`,
+//! `Cloud Citadel`, `Red Mesa`, `Crescent Fjord`, `Arctic Fjord`, `Neon Grove`,
 //! `Sunset Drive`, `Moonlit Abbey`, `Harbor Keep`, `Prism Bridge`,
 //! `Azure Cliffs`, `Storm Crag`, `Shadow Ruins`, `Hyperway`, `Cyber Canyon`,
 //! `Spire Horizon`).
@@ -149,6 +149,12 @@ vec3 realm_calm_water_pass(
     float drive = shimmer * (0.36 + 0.54 * e + 0.28 * u_slow.z + 0.26 * u_slow.w);
     return glint_col * (crest * 0.24 + sparkle * 0.42) * drive * water_mask
         + portal_water_reflection(b_uv, water_mask, wn, t, e);
+}
+
+// The fjord scenes share a reflected gate and wave-displaced photograph.
+vec3 fjord_water(RealmCtx c, vec3 tint, float shimmer, out vec3 base) {
+    base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
+    return realm_calm_water_pass(c.b_uv, c.m.g, c.t, c.e, tint, shimmer, base);
 }
 
 // Shared dual-phase downward UV advection on liquid channels (`m.g`),
@@ -490,29 +496,31 @@ vec3 comp() {
 }
 "#;
 
-/// Glacier Vault: luminous sapphire ice cave, refracted vault caustics, cold cavern mist, and 3-tier diamond frost.
-pub(super) const GLACIER_VAULT_BODY: &str = r#"
+/// Crescent Fjord: starry polar twilight bay, glowing amber horizon, silky fjord ripples, coastal mist, and snowfall.
+pub(super) const CRESCENT_FJORD_BODY: &str = r#"
 vec3 scene() {
     RealmCtx c = realm_ctx();
-    float caust = 0.5 + 0.5 * sin(c.b_uv.x * 26.0 + c.b_uv.y * 18.0 - c.t * 1.45)
-        * cos(c.b_uv.x * 19.0 - c.b_uv.y * 23.0 + c.t * 1.05);
-    float vault_pulse = c.m.b * (0.34 + 0.66 * pow(caust, 1.8)) * (0.36 + 0.48 * c.e + 0.34 * u_slow.z);
-    vec3 crystal = depth_motes_far_mid(c.p, c.d, c.t, c.e, vec3(0.26, 0.88, 1.0), vec3(0.84, 0.96, 1.0), 61.1) * 0.56;
-    vec3 fresh = vec3(0.18, 0.84, 1.0) * vault_pulse * 0.58 + crystal;
-    return realm_trail(fresh, prev_at(c.p - vec2(0.0, 0.0005) * u_frame_scale, 0.80), 0.44);
+    vec2 p_sky = depth_plane_pos(c.p, -0.88);
+    float stars = realm_sky_stars(p_sky, c.m.r, c.t, 0.55 * u_slow.w + 0.45 * u_fast.w, vec2(59.3, 27.1));
+    float horizon = c.m.b * (0.24 + 0.46 * clamp(u_slow.y + u_punch.y * 0.35, 0.0, 1.0));
+    float glint = realm_rim_shimmer(c, 1.9, 16.0);
+    vec3 fresh = vec3(0.84, 0.92, 1.0) * (stars * 0.56 + glint * 0.34)
+        + vec3(1.0, 0.66, 0.28) * (horizon * 0.34);
+    return realm_trail(fresh, prev_at(c.p - vec2(0.0, 0.0006) * u_frame_scale, 0.80), 0.44);
 }
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
+    vec3 base;
+    vec3 fjord = fjord_water(c, vec3(0.92, 0.78, 0.62), 0.56, base);
     vec3 mist = depth_sliced_mist(
         c.p, c.b_uv, c.d, c.m.a, c.t, c.e,
-        vec3(0.24, 0.68, 0.92), vec3(0.46, 0.84, 1.0), 0.22, 0.18, 0.20
+        vec3(0.32, 0.54, 0.82), vec3(0.74, 0.62, 0.52), 0.14, 0.14, 0.16
     );
-    vec3 snow_t = depth_snow_layers(c.p, c.d, c.t, c.e * 0.65, u_parallax.w, 0.20, 0.14, vec2(61.9, 29.3));
-    vec3 frost = vec3(0.68, 0.94, 1.0) * (snow_t.x * 0.26 + snow_t.y * 0.44 + snow_t.z * 0.42);
-    vec3 ice_glow = vec3(0.20, 0.82, 1.0) * (c.m.b * 0.38 * (0.30 + 0.46 * c.e + 0.30 * u_slow.w));
-    return realm_compose(c, base, mist + frost + ice_glow, vec3(0.18, 0.66, 0.96), 0.24, 0.0, 0.46, 0.18);
+    vec3 snow_t = depth_snow_layers(c.p, c.d, c.t, c.e * 0.60, u_parallax.w, 0.20, 0.14, vec2(61.9, 29.3));
+    vec3 snow = vec3(0.78, 0.90, 1.0) * (snow_t.x * 0.22 + snow_t.y * 0.36 + snow_t.z * 0.28);
+    vec3 glow = vec3(1.0, 0.64, 0.28) * (c.m.b * (0.14 + 0.22 * c.e + 0.12 * u_slow.z));
+    return realm_compose(c, base, fjord + mist + snow + glow, vec3(0.34, 0.56, 0.84), 0.18, 0.0, 0.40, 0.22);
 }
 "#;
 
@@ -533,8 +541,8 @@ vec3 scene() {
 
 vec3 comp() {
     RealmCtx c = realm_ctx();
-    vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
-    vec3 fjord = realm_calm_water_pass(c.b_uv, c.m.g, c.t, c.e, vec3(0.72, 0.88, 1.0), 0.40, base);
+    vec3 base;
+    vec3 fjord = fjord_water(c, vec3(0.72, 0.88, 1.0), 0.40, base);
     vec3 atmo = realm_depth_clouds_mist(c.p, c.b_uv, c.d, c.m.r, c.m.a, c.t, c.e, vec3(0.86, 0.92, 0.98), vec3(0.78, 0.86, 0.94), 0.16, 0.16);
     vec3 snow_t = depth_snow_layers(c.p, c.d, c.t, c.e * 0.75, u_parallax.w, 0.24, 0.18, vec2(91.3, 47.7));
     vec3 snow = vec3(0.82, 0.90, 0.98) * (snow_t.x * 0.30 + snow_t.y * 0.48 + snow_t.z * 0.44);

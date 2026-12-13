@@ -12,21 +12,23 @@ To change the mode, use the top bar or press `1`, `2`, or `3`:
   filled **Average**, a **Max hold** trace, and a reference line (**Ref**). You
   can choose `Mid` or `Side`, the smoothing (`1/3`, `1/6`, or `1/12` octave),
   and the display tilt (`0`, `+3`, or `+4.5 dB/oct`).
-- **2 Sample**: the 34 scenes and controls of Party, with the names of the
+- **2 Sample**: the 54 scenes and controls of Party, with the names of the
   sounds. A name fades in when its track outputs sound, and fades out when
   the track is silent. A muted track shows no name.
-- **3 Party**: 34 scenes that move with the music. There are ten tunnels and
+- **3 Party**: 54 scenes that move with the music. There are ten tunnels and
   abstract scenes (`Event Horizon` to `Faceted Crystal`, plus
   `Stargate Wormhole`, `Astral Conduit`, `Chromatic Slipstream`, and
-  `Quantum Aperture`), and 24 landscapes grouped into four 6-scene **Voyages**
+  `Quantum Aperture`), and 44 landscapes grouped into four 11-scene **Voyages**
   (`Wild Earth`, `Ancient Realms`, `Arctic`, and `Neon Future`).
 
 In **Wild Earth**, **Sunset Drive** follows a desert road at dusk. The bass
 drives the red taillights. The treble drives the approaching headlights.
 
-Each landscape has a **Realm Gate**. With **Auto-advance** on, choose a
+Each landscape has a **Realm Gate**. Some gates follow a doorway or a cave.
+Others appear in the landscape as the transition starts. With
+**Auto-advance** on, choose a
 **Voyage** (`All scenes`, `Semantic`, `Wild Earth`, `Ancient Realms`, `Arctic`,
-or `Neon Future`) to focus the journey's theme. **Semantic** ranks the 24
+or `Neon Future`) to focus the journey's theme. **Semantic** ranks the 44
 landscapes for each upcoming window from section bookmarks, unmuted sample
 names, library and pack names, the song title, and the window's mood,
 starting directly on a matching scene at bar 0. The timing **Each section**

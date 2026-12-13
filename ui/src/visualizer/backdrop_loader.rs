@@ -139,11 +139,7 @@ mod tests {
                 "{}",
                 preset.name
             );
-            assert!(
-                color.width >= 1024 && color.height >= 576,
-                "{}",
-                preset.name
-            );
+            assert_eq!((color.width, color.height), (3840, 2160), "{}", preset.name);
             let texels = (color.width * color.height * 4) as usize;
             assert_eq!(color.rgba.len(), texels);
             assert_eq!(mask.rgba.len(), texels);
@@ -153,8 +149,19 @@ mod tests {
                 preset.name
             );
             let depth = depth.expect("every landscape preset has a surface map");
+            assert_eq!((depth.width, depth.height), (1920, 1080), "{}", preset.name);
             assert_eq!(depth.rgba.len(), (depth.width * depth.height * 4) as usize);
             let pixels = depth.rgba.as_chunks::<4>().0;
+            // The camera, particles and gate light must agree on the portal plane.
+            let [u, v] = preset.gate.expect(preset.name).uv;
+            let x = (u * depth.width as f32) as usize;
+            let y = (v * depth.height as f32) as usize;
+            let center = pixels[y * depth.width as usize + x][0];
+            assert!(
+                matches!(center, 127 | 128),
+                "{}: depth {center}",
+                preset.name
+            );
             let n = pixels.len() as u64;
             let (mut min_r, mut max_r) = (u8::MAX, 0_u8);
             let (mut min_g, mut max_g) = (u8::MAX, 0_u8);
@@ -197,6 +204,26 @@ mod tests {
                 "{} AO channel out of range: [{min_a}, {max_a}]",
                 preset.name
             );
+        }
+    }
+
+    #[test]
+    fn river_and_harbor_motion_stops_at_the_bank() {
+        // Pixel positions on the original photos, before the loader flips the rows.
+        for (id, dry, water) in [
+            (37, (2270, 1520), (2640, 1670)),
+            (41, (1750, 1210), (1750, 1490)),
+            (42, (3550, 1440), (2350, 1460)),
+        ] {
+            let preset = &PRESETS[id];
+            let files = preset.backdrop.unwrap();
+            let mask = load_texels(files.mask).unwrap();
+            let green = |(x, y): (usize, usize)| {
+                let row = mask.height as usize - 1 - y;
+                mask.rgba[(row * mask.width as usize + x) * 4 + 1]
+            };
+            assert_eq!(green(dry), 0, "{} moved dry land", preset.name);
+            assert!(green(water) > 128, "{} lost water", preset.name);
         }
     }
 

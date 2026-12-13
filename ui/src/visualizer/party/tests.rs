@@ -2,32 +2,19 @@ use super::render::*;
 use super::*;
 
 #[test]
-fn preset_menus_group_all_thirty_four_presets_into_five_thematic_groups() {
+fn preset_menus_group_all_presets_into_five_thematic_groups() {
     let groups = preset_groups();
+    let per_voyage = (PRESET_COUNT - 10) / 4;
     assert_eq!(groups[0].0, "Tunnels & Abstract");
     assert_eq!(groups[0].1.len(), 10);
     assert_eq!(groups[1].0, "Wild Earth");
-    assert_eq!(groups[1].1.len(), 6);
+    assert_eq!(groups[1].1.len(), per_voyage);
     assert_eq!(groups[2].0, "Ancient Realms");
-    assert_eq!(groups[2].1.len(), 6);
+    assert_eq!(groups[2].1.len(), per_voyage);
     assert_eq!(groups[3].0, "Arctic");
-    assert_eq!(groups[3].1.len(), 6);
+    assert_eq!(groups[3].1.len(), per_voyage);
     assert_eq!(groups[4].0, "Neon Future");
-    assert_eq!(
-        groups[4]
-            .1
-            .iter()
-            .map(|&id| PRESETS[id].name)
-            .collect::<Vec<_>>(),
-        [
-            "New Town",
-            "Neon Grove",
-            "Prism Bridge",
-            "Hyperway",
-            "Cyber Canyon",
-            "Spire Horizon",
-        ]
-    );
+    assert_eq!(groups[4].1, NEON_FUTURE_CYCLE);
     let mut covered = [false; PRESET_COUNT];
     for (_, indices) in groups {
         for id in indices {

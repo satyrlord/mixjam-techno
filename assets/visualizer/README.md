@@ -3,8 +3,8 @@
 Runtime 4K PNG artwork (`3840×2160`), matching RGBA semantic masks, and 1080p
 `RGBA8` surface maps (`*-depth.png`: `R` = self-guided occlusion depth,
 `G`/`B` = tangent-space surface normal XY, `A` = cavity ambient occlusion)
-for the 24 landscape Visualizer presets (`Aurora`, `Old Town`, `New Town`,
-`Zen Village`, and the 20 landscape realms). Backdrops stay strictly rigid so
+for the 44 landscape Visualizer presets (`Aurora`, `Old Town`, `New Town`,
+`Zen Village`, and the 40 landscape realms). Backdrops stay strictly rigid so
 architecture and hairlines never smudge; dynamic elements (2D normal-mapped
 portal and sky relighting, drifting cloud shadows, single-pass depth-occluded
 god rays, 3-slice rolling atmospheric mist, aurora curtains, 3-tier Z-depth
@@ -12,8 +12,11 @@ particles, noise-driven window glow, skyline searchlights, water/waterfall
 flow, light trails, lightning, and embers) are synthesized in GLSL.
 
 `tools/assets/generate-surface-maps.py` builds the surface maps from each
-color backdrop, its mask, and its calibrated gate; the `visualizer-backdrop`
-skill documents the procedure.
+color backdrop, its mask, and its calibrated gate. The `visualizer-backdrop`
+skill documents the procedure. Place the gate on an existing opening when
+possible. On open ground or water the shader can form the gate at ignition.
+Keep the photograph and the motion masks intact at those locations. Rebuild
+the surface map after a change to the opening or the photograph.
 
 `src/application/visualizer.rs` reads these files at run time from
 `assets/visualizer` through `runtime_data::find("visualizer")`, so they are not
@@ -33,7 +36,7 @@ or edit scene profiles without recompiling:
   `cosmos`, `mist`, `calm`, `melancholy`, `epic`, `drive`) to whole-word and
   multi-word trigger phrases matched against section bookmarks, unmuted sample
   names, library groups, pack folder names, and song titles.
-- `scenes`: maps each of the 24 landscape file stems to its `tags`, `energy`
+- `scenes`: maps each of the 44 landscape file stems to its `tags`, `energy`
   (`calm`, `mid`, or `peak`), and `brightness` (`dark` or `bright`).
 
 ## Winter scenes
@@ -47,11 +50,11 @@ or edit scene profiles without recompiling:
 
 ## Landscape realms
 
-All 20 landscape realm backdrops (`realm-<name>.png`, paired with
-`realm-<name>-mask.png`) share a uniform RGBA semantic contract: `R` = open sky
-or glacier vault, `G` = water, waterfalls or headlights, `B` = portal rim
-highlights, illuminated architecture or glowing accents, and `A` = atmospheric
-mist, haze or valley depth.
+The 40 landscape realm backdrops (`realm-<name>.png`, paired with
+`realm-<name>-mask.png`) use `R` for open sky or the Metro Escalator ceiling,
+`G` for water or moving details such as grass, headlights or stairs,
+`B` for portal rim highlights, illuminated architecture or glowing accents,
+and `A` for atmospheric mist, haze or valley depth.
 
 Sunset Drive uses `G` for approaching headlights and `B` for receding taillights
 and the bronze arch. The source is Emily Hassell's public domain photograph
@@ -67,7 +70,7 @@ for the National Park Service.
 | Starlit Cove | `realm-starlit-cove` | Starry twilight sky, coastal surf waves, horizon glow |
 | Cloud Citadel | `realm-cloud-citadel` | Andean clouds, sunbeams, rolling mist, condors |
 | Red Mesa | `realm-red-mesa` | Sunset canyon beams, glowing desert clouds, drifting dust |
-| Glacier Vault | `realm-glacier-vault` | Sapphire ice caustics, subterranean frost mist, diamond snow |
+| Crescent Fjord | `realm-crescent-fjord` | Polar twilight stars, amber horizon pulse, mirror fjord ripples, snowfall |
 | Arctic Fjord | `realm-arctic-fjord` | Arctic sky stars and aurora band, fjord waves, snowfall |
 | Neon Grove | `realm-neon-grove` | Midnight stars, glowing violet-cyan canopies, cyber spores |
 | Sunset Drive | `realm-sunset-drive` | Sunset behind the ridge, valley haze, two lanes of light trails |
@@ -80,3 +83,23 @@ for the National Park Service.
 | Hyperway | `realm-hyperway` | Midnight stars, monolith glow, laser-trail shimmer, cyber sparks |
 | Cyber Canyon | `realm-cyber-canyon` | Flickering window grids, crimson traffic pulse, neon canyon smog |
 | Spire Horizon | `realm-spire-horizon` | Starry cobalt sky, mirror bay ripples, portal water reflection |
+| Basalt Surf | `realm-surf-rocks` | Surging basalt surf foam, coastal sunbeams, sea spray mist |
+| Lantern Court | `realm-lantern-court` | Breathing palace lanterns, wet stone ripples, gentle night mist |
+| Frost Viaduct | `realm-rail-bridge` | Blue-hour snow drift, sweeping truss shimmer, snow flurries |
+| Metro Viaduct | `realm-elevated-transit` | Pulsing metro light trail, river ripples, evening drizzle |
+| Prairie Wind | `realm-grassland-wind` | Swaying tallgrass wind gusts, golden sun shafts, warm seed motes |
+| Stone Cloister | `realm-courtyard` | Slanting arcade sunbeams, warm sandstone shimmer, floating courtyard dust |
+| Drift Ice | `realm-drift-ice` | Glacial ice prism glints, polar surf mist, drifting frost spindrift |
+| Night Port | `realm-night-port` | Pulsing crane beacons, harbor searchlight sweep, dark water ripples |
+| Mossy Creek | `realm-forest-creek` | Rippling woodland brook, dappled canopy sunbeams, glowing forest motes |
+| Stone Aqueduct | `realm-aqueduct` | Sunlit Roman arches, river shimmer, slanting valley rays, warm dust motes |
+| Polar Dawn | `realm-polar-dawn` | Rose-gold mountain alpenglow, calm twilight lake shimmer, high-latitude snow |
+| Glass Atrium | `realm-bright-atrium` | Sunlit glass pavilion prism sweeps, turquoise mirror pool ripples, sky rays |
+| Salt Mirror | `realm-salt-flats` | Flooded sunrise salt-flat reflection, golden horizon rays, drifting sheen |
+| Mist Terraces | `realm-hillside-terraces` | Stepped emerald rice paddies, wind-rippled terrace pools, valley mist |
+| Snow Pines | `realm-snow-forest` | Sparkling sun-dusted alpine snow, sunlit winter rays, three-layer snowfall |
+| Metro Escalator | `realm-escalators` | Ascending LED stair pulses, metallic reflections, vaulted station energy |
+| Canyon Falls | `realm-canyon-waterfall` | Plunging cliff waterfall foam, churning gorge rapids, rising spray mist |
+| Torchlit Temple | `realm-torchlit-temple` | Flickering golden torchlight on Doric columns, cobalt twilight clouds, embers |
+| Polar Outpost | `realm-research-station` | Swaying southern aurora ribbons, crimson lab beacons, polar snow |
+| Dawn Skyline | `realm-dawn-rooftops` | Blazing sunrise canyon shafts, shimmering glass towers, rooftop haze |

@@ -1,7 +1,8 @@
 use super::*;
 use crate::visualizer::sequencer::{AutoAdvanceConfig, PartySequencer, Passage};
 use crate::visualizer::shaders::{
-    ARCTIC_CYCLE, LANDSCAPE_CYCLE, PRESETS, PresetKind, WILD_EARTH_CYCLE, voyage_excluded_mask,
+    ARCTIC_CYCLE, LANDSCAPE_CYCLE, NEON_FUTURE_CYCLE, PRESETS, PresetKind, WILD_EARTH_CYCLE,
+    voyage_excluded_mask,
 };
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
 use mixjam_techno::application::options::PartyVoyage;
@@ -41,7 +42,7 @@ fn scene_tags(catalog: &SceneTagCatalog, preset: usize) -> Vec<usize> {
 }
 
 #[test]
-fn runtime_scene_tags_json_parses_and_covers_all_24_landscapes() {
+fn runtime_scene_tags_json_parses_and_covers_all_landscapes() {
     let catalog = SceneTagCatalog::load_runtime();
     assert!(!catalog.tag_scales.is_empty(), "catalog failed to load");
     for &id in &LANDSCAPE_CYCLE {
@@ -407,15 +408,7 @@ fn sequencer_semantic_lookahead_locks_upcoming_tint_and_exit() {
     assert_eq!(exits.len(), 2);
     let neon_name = PRESETS[exits[0]].name;
     assert!(
-        matches!(
-            neon_name,
-            "Hyperway"
-                | "Cyber Canyon"
-                | "New Town"
-                | "Neon Grove"
-                | "Prism Bridge"
-                | "Spire Horizon"
-        ),
+        NEON_FUTURE_CYCLE.contains(&exits[0]),
         "expected a Neon Future landscape for 'Cyberpunk Neon Highway', got {neon_name}"
     );
     assert_eq!(PRESETS[exits[1]].name, "Sunset Drive");

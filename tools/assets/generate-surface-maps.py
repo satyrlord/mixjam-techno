@@ -41,13 +41,13 @@ OUT_W, OUT_H = 1920, 1080
 
 # Scenes whose mask `R` channel is not open sky (Old Town: mountain mist, Zen
 # Village: pond), or where pinning `R` to the far plane flattened real terrain
-# (cavern ceiling, canopy, cliff and crag skylines). All other scenes pin the
-# confident sky of mask `R` to depth 0.
+# (canopy, cliff and crag skylines). Metro Escalator uses R for its ceiling.
+# All other scenes pin confident sky pixels in mask `R` to depth 0.
 NO_SKY_PIN = {
     "old-town",
     "zen-village",
+    "realm-escalators",
     "realm-aurora-canyon",
-    "realm-glacier-vault",
     "realm-azure-cliffs",
     "realm-storm-crag",
     "realm-cyber-canyon",
