@@ -7,7 +7,7 @@ pub mod effects {
     };
 }
 pub use crate::{
-    APP_VERSION, agent, album_review, analysis,
+    APP_VERSION, TEST_SUPPORT, agent, album_review, analysis,
     audio::Pcm,
     categories::categories,
     compat::rejected_import_path,
@@ -29,7 +29,7 @@ pub use crate::{
         sample_saturation_curve,
     },
     peaks::{PeakState, Peaks},
-    products::Product,
+    products::{LibraryBinding, Product},
     synth::{Step, StepSynthState, Trig, pattern_beside},
     video_export::{VideoAudioPlan, VideoEncoder, VideoExportConfig, VideoExportPrep},
 };
@@ -124,6 +124,7 @@ mod tests;
 mod transport;
 mod visualizer;
 mod wave_scan;
+pub mod workspace;
 pub use edit::{ClipSound, EditCommand, TrackSwitch};
 pub use files::LoadingState;
 use files::{Export, OpenJob};

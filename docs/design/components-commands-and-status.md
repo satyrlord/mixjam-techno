@@ -125,8 +125,9 @@ that opens what it reports. Its hover fill has the theme corner:
 
 The status has the first claim on the width. When a message needs the room, the
 notices shorten in steps. They show "1 missing", then the count without "Import
-details", then "Conflicts" and "Reduced". The idle text does not make the
-notices shorten.
+details", then "Conflicts" and "Reduced". If the shortest notices still crowd
+the message, the gaps after the notices drop to 2 points. The notices keep
+their button sizes. The idle text does not make the notices shorten.
 
 A spinner beside the status shows when a song opens, a library scan runs,
 audio is being prepared, or an export is in progress. The loading dialog

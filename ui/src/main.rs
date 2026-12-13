@@ -1,14 +1,9 @@
-//! The executable: command-line commands and the native window. This file is
-//! the composition root, so it may name backend modules beside the
-//! application API; the frontend views in this crate may not.
-
-use mixjam_techno::{
-    agent, audio,
-    engine::Project,
-    legacy_mix,
-    library::{Library, MAX_LIBRARY_FOLDERS},
-    products::{LibraryBinding, Product},
-    project_io,
+//! Command-line parsing, presentation, exit codes, and native window wiring.
+//! All backend operations go through the application API.
+use mixjam_techno::application::{
+    LibraryBinding, MAX_LIBRARY_FOLDERS, MIX_SAMPLE_RATE, Product, SUPPORTED_BPMS, TEST_SUPPORT,
+    TRACK_COUNT, agent,
+    workspace::{Inspection, RenderError, RenderTarget, Sources, Startup, Workspace},
 };
 use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
@@ -32,11 +27,12 @@ impl From<&str> for RunError {
     }
 }
 
-fn map_stems_error(error: String) -> RunError {
-    if error == audio::NO_TRACK_SOUNDS {
-        RunError::NoTrackSounds(error)
-    } else {
-        RunError::Message(error)
+impl From<RenderError> for RunError {
+    fn from(error: RenderError) -> Self {
+        match error {
+            RenderError::Failed(message) => Self::Message(message),
+            RenderError::NoTrackSounds(message) => Self::NoTrackSounds(message),
+        }
     }
 }
 
@@ -61,20 +57,6 @@ fn exit_for(result: Result<(), RunError>) -> ExitCode {
 
 fn main() -> ExitCode {
     exit_for(run())
-}
-
-fn replace_provider(library: &mut Library, binding: &LibraryBinding) -> Result<(), String> {
-    let mut candidate = library.clone();
-    if candidate.source_root(binding.product).is_some() {
-        candidate.remove_product(binding.product);
-    }
-    candidate.register(
-        binding.product,
-        &binding.root,
-        &project_io::reference_samples_root(),
-    )?;
-    *library = candidate;
-    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -104,15 +86,6 @@ struct CliArgs {
     additional_libraries: Vec<LibraryBinding>,
     agent_port: Option<u16>,
     agent_request: Option<Vec<String>>,
-}
-
-struct LoadedWorkspace {
-    library: Library,
-    startup_messages: Vec<String>,
-    explicit_providers: Vec<Product>,
-    samples: Vec<PathBuf>,
-    source_bpm: f64,
-    background_scan: bool,
 }
 
 fn os_text(value: std::ffi::OsString) -> Result<String, RunError> {
@@ -318,258 +291,102 @@ fn push_startup_issue(is_gui: bool, startup_messages: &mut Vec<String>, message:
     }
 }
 
-fn load_saved_wave_config(
-    samples: &mut Vec<PathBuf>,
-    source_bpm: &mut Option<f64>,
-    startup_messages: &mut Vec<String>,
-) {
-    if !samples.is_empty() {
-        return;
-    }
-    match project_io::load_wave_config() {
-        Ok(Some(config)) => {
-            *samples = config.roots;
-            // A tempo given on the command line overrides the saved one.
-            *source_bpm = source_bpm.or(Some(config.source_bpm));
-        }
-        Ok(None) => {}
-        Err(error) => startup_messages.push(error),
-    }
-}
-
-fn load_persisted_providers(library: &mut Library, startup_messages: &mut Vec<String>) {
-    // Libraries added in the Libraries panel persist in libraries.json. The
-    // selected WAV folder already identifies its own products and wins.
-    match project_io::load_library_config(&project_io::data_root()) {
-        Ok(bindings) => {
-            for binding in bindings {
-                if library.source_root(binding.product).is_some()
-                    && !library.is_sparse_wav_product(binding.product)
-                {
-                    continue;
-                }
-                if let Err(error) = replace_provider(library, &binding) {
-                    startup_messages.push(error);
-                }
-            }
-        }
-        Err(error) => startup_messages.push(error),
-    }
-}
-
-fn collect_catalog_problems(is_gui: bool) -> Vec<String> {
-    let mut startup_messages = Vec::new();
-    for (file, error) in mixjam_techno::catalog::catalogs().problems() {
-        push_startup_issue(
-            is_gui,
-            &mut startup_messages,
-            format!("The application did not load sample catalog {file}: {error}"),
-        );
-    }
-    startup_messages
-}
-
-fn resolve_wave_inputs(
-    cli: &CliArgs,
-    is_gui: bool,
-    startup_messages: &mut Vec<String>,
-) -> (Vec<PathBuf>, f64) {
-    let mut samples = cli.samples.clone();
-    let mut source_bpm = cli.source_bpm;
-    if is_gui {
-        load_saved_wave_config(&mut samples, &mut source_bpm, startup_messages);
-    }
-    (samples, source_bpm.unwrap_or(140.0))
-}
-
-fn should_scan_in_background(is_gui: bool, samples: &[PathBuf]) -> bool {
-    // The window opens at once and scans its sample folder in the background.
-    // Interface captures keep the synchronous scan so that they are complete.
-    is_gui && !samples.is_empty() && std::env::var_os("MIXJAM_TECHNO_CAPTURE_TO").is_none()
-}
-
-fn load_initial_library(
-    is_gui: bool,
-    samples: &[PathBuf],
-    source_bpm: f64,
-    background_scan: bool,
-    startup_messages: &mut Vec<String>,
-) -> Result<Library, RunError> {
-    if samples.is_empty() || background_scan {
-        return Ok(Library::empty());
-    }
-    match project_io::open_wav_folders_cached(&project_io::data_root(), samples, source_bpm, None) {
-        Ok(loaded) => {
-            // The other library folders load without the one that cannot.
-            for (root, error) in loaded.unloaded_roots() {
-                push_startup_issue(
-                    is_gui,
-                    startup_messages,
-                    format!(
-                        "The application did not load library {}: {error}",
-                        root.display()
-                    ),
-                );
-            }
-            Ok(loaded)
-        }
-        Err(error) if is_gui => {
-            startup_messages.push(error);
-            Ok(Library::empty())
-        }
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn apply_cli_providers(cli: &CliArgs, library: &mut Library) -> Result<Vec<Product>, RunError> {
-    // Providers named on the command line replace the same products in the WAV folder.
-    let mut explicit_providers: Vec<Product> = cli
-        .additional_libraries
-        .iter()
-        .map(|binding| binding.product)
-        .collect();
-    if let Some(root) = &cli.app {
-        explicit_providers.push(Product::T2);
-        // An explicit provider replaces a T2 binding derived from the WAV folder.
-        replace_provider(
-            library,
-            &LibraryBinding {
-                product: Product::T2,
-                root: root.clone(),
-            },
-        )?;
-    }
-    for binding in &cli.additional_libraries {
-        replace_provider(library, binding)?;
-    }
-    Ok(explicit_providers)
-}
-
-fn load_workspace(cli: &CliArgs) -> Result<LoadedWorkspace, RunError> {
+fn load_workspace(cli: &CliArgs, messages: &mut Vec<String>) -> Result<Workspace, RunError> {
     let is_gui = cli.command.is_gui();
-    let mut startup_messages = collect_catalog_problems(is_gui);
-    let (samples, source_bpm) = resolve_wave_inputs(cli, is_gui, &mut startup_messages);
-    let background_scan = should_scan_in_background(is_gui, &samples);
-    let mut library = load_initial_library(
-        is_gui,
-        &samples,
-        source_bpm,
-        background_scan,
-        &mut startup_messages,
-    )?;
-    if is_gui {
-        load_persisted_providers(&mut library, &mut startup_messages);
-    }
-    let explicit_providers = apply_cli_providers(cli, &mut library)?;
-    Ok(LoadedWorkspace {
-        library,
-        startup_messages,
-        explicit_providers,
-        samples,
-        source_bpm,
-        background_scan,
+    let startup = if is_gui {
+        // Captures need the complete sample list before the first frame.
+        Startup::Window {
+            defer_scan: std::env::var_os("MIXJAM_TECHNO_CAPTURE_TO").is_none(),
+        }
+    } else {
+        Startup::Headless
+    };
+    let sources = Sources {
+        samples: &cli.samples,
+        source_bpm: cli.source_bpm,
+        development_root: cli.app.as_deref(),
+        providers: &cli.additional_libraries,
+    };
+    Workspace::load(sources, startup, |message| {
+        push_startup_issue(is_gui, messages, message);
     })
+    .map_err(RunError::from)
 }
 
-fn run_inspect(library: &Library) {
-    let catalogs = mixjam_techno::catalog::catalogs();
-    let mapped = library
-        .samples
-        .iter()
-        .filter(|s| s.wav_path.is_some())
-        .count();
-    println!(
-        "{}",
-        serde_json::json!({"samples":library.samples.len(),"name_and_frame_matched_wavs":mapped,"unresolved_wav_mappings":library.samples.len()-mapped,"archive":library.archive_path,"sample_folders":library.wav_roots(),
-            "unloaded_sample_folders":library.unloaded_roots().iter().map(|(folder,error)| serde_json::json!({"folder":folder,"error":error})).collect::<Vec<_>>(),
-            "audio_verified_identities":library.verified_count(),
-            "folder_tempos":library.folder_tempos().iter().map(|(folder,bpm,count)| serde_json::json!({"folder":folder,"bpm":bpm,"wavs":count})).collect::<Vec<_>>(),
-            "wavs_with_different_audio":library.unverified_waves().map(|(id,path)| serde_json::json!({"id":id,"path":path})).collect::<Vec<_>>(),
-            "skipped_wavs":library.skipped_waves().iter().map(|(path,error)| serde_json::json!({"path":path,"error":error})).collect::<Vec<_>>(),
-            "duplicate_copies":library.duplicate_copies().len(),"duplicate_copy_examples":library.duplicate_copies().iter().take(5).collect::<Vec<_>>(),
-            "catalogs":{"folder":catalogs.folder(),"releases":catalogs.releases(),
-                "unloaded_files":catalogs.problems().iter().map(|(file,error)| serde_json::json!({"file":file,"error":error})).collect::<Vec<_>>()},
-            "tracks":mixjam_techno::engine::TRACK_COUNT,"supported_bpms":mixjam_techno::engine::SUPPORTED_BPMS,
-            "libraries":library.bindings().iter().map(|binding| serde_json::json!({"product":binding.product.slug(),
-                "samples":library.samples.iter().filter(|sample| Product::sample_key(sample.id).is_some_and(|(product,_)|product==binding.product)).count()})).collect::<Vec<_>>()})
-    );
+fn print_inspection(report: Inspection<'_>) {
+    let result = serde_json::json!({
+        "samples": report.samples,
+        "name_and_frame_matched_wavs": report.mapped,
+        "unresolved_wav_mappings": report.samples - report.mapped,
+        "archive": report.archive,
+        "sample_folders": report.folders,
+        "unloaded_sample_folders": report.unloaded.iter()
+            .map(|(folder, error)| serde_json::json!({"folder": folder, "error": error}))
+            .collect::<Vec<_>>(),
+        "audio_verified_identities": report.verified,
+        "folder_tempos": report.tempos.iter()
+            .map(|(folder, bpm, count)| serde_json::json!({"folder": folder, "bpm": bpm, "wavs": count}))
+            .collect::<Vec<_>>(),
+        "wavs_with_different_audio": report.unverified.iter()
+            .map(|(id, path)| serde_json::json!({"id": id, "path": path}))
+            .collect::<Vec<_>>(),
+        "skipped_wavs": report.skipped.iter()
+            .map(|(path, error)| serde_json::json!({"path": path, "error": error}))
+            .collect::<Vec<_>>(),
+        "duplicate_copies": report.duplicates.len(),
+        "duplicate_copy_examples": report.duplicates.iter().take(5).collect::<Vec<_>>(),
+        "catalogs": {
+            "folder": report.catalog_folder,
+            "releases": report.releases,
+            "unloaded_files": report.catalog_problems.iter()
+                .map(|(file, error)| serde_json::json!({"file": file, "error": error}))
+                .collect::<Vec<_>>(),
+        },
+        "tracks": TRACK_COUNT,
+        "supported_bpms": SUPPORTED_BPMS,
+        "libraries": report.providers.iter()
+            .map(|(product, count)| serde_json::json!({"product": product.slug(), "samples": count}))
+            .collect::<Vec<_>>(),
+    });
+    println!("{result}");
 }
 
-fn read_sorted_mix_paths(folder: &std::path::Path) -> Result<Vec<PathBuf>, RunError> {
-    let entries = std::fs::read_dir(folder).map_err(|e| RunError::Message(e.to_string()))?;
-    let mut paths = Vec::new();
-    for entry in entries {
-        let path = entry.map_err(|e| RunError::Message(e.to_string()))?.path();
-        if is_mix_file(&path) {
-            paths.push(path);
-        }
-    }
-    paths.sort();
-    Ok(paths)
-}
-
-fn is_mix_file(path: &std::path::Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("mix"))
-}
-
-fn count_unmapped_clips(project: &Project, library: &Library) -> usize {
-    let mut missing = 0;
-    for clip in &project.clips {
-        if library
-            .sample_by_id(clip.sample_id)
-            .is_none_or(|sample| sample.wav_path.is_none())
-        {
-            missing += 1;
-        }
-    }
-    missing
-}
-
-fn run_verify_fixtures(cli: &CliArgs, library: &Library) -> Result<(), RunError> {
+fn run_verify_fixtures(cli: &CliArgs, workspace: &Workspace) -> Result<(), RunError> {
     let root = cli
         .app
-        .as_ref()
+        .as_deref()
         .ok_or("verify-fixtures requires --app PATH to the development fixtures.")?;
-    let folder = root.join("\x65Jay").join("mix");
-    let paths = read_sorted_mix_paths(&folder)?;
-    if paths.is_empty() {
-        return Err("Found no demo mixes.".into());
-    }
-    for path in &paths {
-        let p = legacy_mix::load(path, library)?;
-        let missing = count_unmapped_clips(&p, library);
+    let count = workspace.verify_fixtures(root, |fixture| {
         println!(
-            "{}: {} clips, {} ticks, {} clip references without name/frame WAV associations (original archive remains available)",
-            path.file_name().unwrap().to_string_lossy(),
-            p.clips.len(),
-            p.end_tick(),
-            missing
+            "{}: {} clips, {} ticks, {} clip references without name/frame WAV associations \
+             (original archive remains available)",
+            fixture.name.to_string_lossy(),
+            fixture.clips,
+            fixture.ticks,
+            fixture.unmapped
         );
-    }
-    println!("Parsed and validated {} original demo mixes.", paths.len());
+    })?;
+    println!("Parsed and validated {count} original demo mixes.");
     Ok(())
 }
 
-fn run_convert(cli: &CliArgs, library: &Library) -> Result<(), RunError> {
-    let path = cli.mix.as_ref().ok_or("convert requires --mix PATH.")?;
+fn run_convert(cli: &CliArgs, workspace: &Workspace) -> Result<(), RunError> {
+    let path = cli.mix.as_deref().ok_or("convert requires --mix PATH.")?;
     let target = cli
         .output
-        .as_ref()
+        .as_deref()
         .ok_or("convert requires --output FILE.mixjam.")?;
-    let (project, resolved_library) = project_io::open(path, library)?;
-    project_io::save_with_library(&project, &resolved_library, target)?;
-    println!(
-        "{}",
-        serde_json::json!({"tracks":project.tracks.len(),"bpm":project.bpm,"clips":project.clips.len(),"import_notices":project.import_notices,"source_notices":project.source_notices,"output":target})
-    );
+    let report = workspace.convert(path, target)?;
+    let result = serde_json::json!({
+        "tracks": report.tracks,
+        "bpm": report.bpm,
+        "clips": report.clips,
+        "import_notices": report.import_notices,
+        "source_notices": report.source_notices,
+        "output": target,
+    });
+    println!("{result}");
     Ok(())
-}
-
-/// Where `render` writes: one mix, or each track and FX return.
-enum RenderTarget<'a> {
-    Mix(&'a PathBuf),
-    Stems(&'a PathBuf),
 }
 
 fn resolve_render_target(cli: &CliArgs) -> Result<RenderTarget<'_>, RunError> {
@@ -580,43 +397,21 @@ fn resolve_render_target(cli: &CliArgs) -> Result<RenderTarget<'_>, RunError> {
     }
 }
 
-fn write_render_target(
-    session: &mixjam_techno::application::Session,
-    target: RenderTarget<'_>,
-) -> Result<(), RunError> {
-    match target {
-        RenderTarget::Mix(wav) => {
-            session.export(wav)?;
-            println!(
-                "Wrote stereo audio at {} Hz to {}",
-                audio::Mix::SAMPLE_RATE,
-                wav.display()
-            );
-        }
-        RenderTarget::Stems(folder) => {
-            let written = session.export_tracks(folder).map_err(map_stems_error)?;
-            println!(
-                "Wrote {written} as stereo audio at {} Hz to {}",
-                audio::Mix::SAMPLE_RATE,
-                folder.display()
-            );
-        }
-    }
-    Ok(())
-}
-
-fn run_render(cli: &CliArgs, library: &Library) -> Result<(), RunError> {
-    let path = cli.mix.as_ref().ok_or("render requires --mix PATH.")?;
+fn run_render(cli: &CliArgs, workspace: &Workspace) -> Result<(), RunError> {
+    let path = cli.mix.as_deref().ok_or("render requires --mix PATH.")?;
     let target = resolve_render_target(cli)?;
-    let (p, resolved_library) = project_io::open(path, library)?;
-    for notice in &p.import_notices {
+    let written = workspace.render(path, target, |notice| {
         println!(
             "Imported tempo: {} -> {} BPM.",
             notice.source_bpm, notice.target_bpm
         );
+    })?;
+    let path = written.path.display();
+    match written.stems {
+        None => println!("Wrote stereo audio at {MIX_SAMPLE_RATE} Hz to {path}"),
+        Some(stems) => println!("Wrote {stems} as stereo audio at {MIX_SAMPLE_RATE} Hz to {path}"),
     }
-    let session = mixjam_techno::application::Session::headless(Arc::new(resolved_library), p)?;
-    write_render_target(&session, target)
+    Ok(())
 }
 
 fn parse_window_size() -> [f32; 2] {
@@ -632,8 +427,8 @@ fn parse_window_size() -> [f32; 2] {
 }
 
 struct GuiStartup {
-    workspace: LoadedWorkspace,
-    project: Project,
+    workspace: Workspace,
+    messages: Vec<String>,
     mix: Option<PathBuf>,
     agent_server: Option<agent::Server>,
     capture_error: Arc<std::sync::Mutex<Option<String>>>,
@@ -652,7 +447,7 @@ fn start_optional_agent(port: Option<u16>) -> Result<Option<agent::Server>, RunE
     let Some(port) = port else {
         return Ok(None);
     };
-    let server = agent::Server::start(port, &project_io::data_root())?;
+    let server = agent::Server::start_local(port)?;
     println!("Agent control: 127.0.0.1:{}", server.port());
     Ok(Some(server))
 }
@@ -674,20 +469,11 @@ fn build_gui_app(
     cc: &eframe::CreationContext<'_>,
     startup: GuiStartup,
 ) -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
-    let LoadedWorkspace {
-        library,
-        mut startup_messages,
-        explicit_providers,
-        samples,
-        source_bpm,
-        background_scan,
-    } = startup.workspace;
-    let mut session = mixjam_techno::application::Session::new(Arc::new(library), startup.project)?;
-    session.prefer_providers(&explicit_providers);
-    startup_messages.extend(session.start_up(
-        background_scan.then_some((samples.as_slice(), source_bpm)),
-        startup.mix.as_deref(),
-    ));
+    let source_bpm = startup.workspace.source_bpm();
+    let mut startup_messages = startup.messages;
+    let session = startup
+        .workspace
+        .start_session(startup.mix.as_deref(), &mut startup_messages)?;
     let mut app = mixjam_ui::MixJamApp::new(cc, session)?;
     app.set_capture_error_slot(startup.capture_error);
     if let Some(server) = startup.agent_server {
@@ -709,14 +495,7 @@ fn take_capture_error(slot: &std::sync::Mutex<Option<String>>) -> Result<(), Run
     Ok(())
 }
 
-fn run_gui(cli: &CliArgs, workspace: LoadedWorkspace) -> Result<(), RunError> {
-    // The session opens `--mix` itself, so that Save replaces the song
-    // and an open error shows in the window.
-    let project = Project {
-        libraries: workspace.library.bindings().to_vec(),
-        imported_samples: workspace.library.imported_samples().into(),
-        ..Project::default()
-    };
+fn run_gui(cli: &CliArgs, workspace: Workspace, messages: Vec<String>) -> Result<(), RunError> {
     // The window saves the song in place, so it keeps a full path.
     let mix = resolve_gui_mix_path(cli.mix.as_ref())?;
     // Claim the port before the window opens, so that a port in
@@ -726,7 +505,7 @@ fn run_gui(cli: &CliArgs, workspace: LoadedWorkspace) -> Result<(), RunError> {
     let capture_error = Arc::new(std::sync::Mutex::new(None));
     let startup = GuiStartup {
         workspace,
-        project,
+        messages,
         mix,
         agent_server,
         capture_error: Arc::clone(&capture_error),
@@ -754,22 +533,24 @@ fn print_help() {
     );
 }
 
-fn dispatch_command(cli: &CliArgs, workspace: LoadedWorkspace) -> Result<(), RunError> {
+fn dispatch_command(cli: &CliArgs) -> Result<(), RunError> {
+    let mut messages = Vec::new();
+    let workspace = load_workspace(cli, &mut messages)?;
     match cli.command {
         Command::Inspect => {
-            run_inspect(&workspace.library);
+            print_inspection(workspace.inspect());
             Ok(())
         }
-        Command::VerifyFixtures => run_verify_fixtures(cli, &workspace.library),
-        Command::Convert => run_convert(cli, &workspace.library),
-        Command::Render => run_render(cli, &workspace.library),
-        Command::Gui => run_gui(cli, workspace),
+        Command::VerifyFixtures => run_verify_fixtures(cli, &workspace),
+        Command::Convert => run_convert(cli, &workspace),
+        Command::Render => run_render(cli, &workspace),
+        Command::Gui => run_gui(cli, workspace, messages),
         Command::Help => Ok(()),
     }
 }
 
 fn run() -> Result<(), RunError> {
-    ensure_production_storage(cfg!(debug_assertions), mixjam_techno::TEST_SUPPORT)?;
+    ensure_production_storage(cfg!(debug_assertions), TEST_SUPPORT)?;
     let cli = parse_args(std::env::args_os().skip(1))?;
     if let Some(request) = &cli.agent_request {
         return run_agent_subcommand(cli.agent_port, request);
@@ -778,75 +559,16 @@ fn run() -> Result<(), RunError> {
         print_help();
         return Ok(());
     }
-    let workspace = load_workspace(&cli)?;
-    dispatch_command(&cli, workspace)
+    dispatch_command(&cli)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mixjam_techno::test_folder::TestFolder;
-
-    #[test]
-    fn failed_provider_replacement_keeps_scanned_samples() {
-        let root = TestFolder::new("mixjam-provider");
-        audio::Pcm {
-            sample_rate: 44_100,
-            channels: 1,
-            samples: vec![0.25; 32],
-        }
-        .write_wav(&root.join("sample.wav"))
-        .unwrap();
-        let mut library = Library::empty();
-        library.import_wav_folder(&root, 140.0).unwrap();
-        library
-            .register_wav_product(
-                Product::T2,
-                &root,
-                &[mixjam_techno::catalog::WaveMetadata {
-                    native_id: 174,
-                    code: "sample".into(),
-                    label_key: mixjam_techno::catalog::label_key("Sample"),
-                    group_name: "Wave".into(),
-                    bars: 1,
-                    source_bpm: 140.0,
-                    frame_count: 32,
-                    pcm_digest: None,
-                }],
-            )
-            .unwrap();
-        let before = library.bindings().to_vec();
-        assert!(
-            replace_provider(
-                &mut library,
-                &LibraryBinding {
-                    product: Product::T2,
-                    root: root.join("missing")
-                }
-            )
-            .is_err()
-        );
-        assert_eq!(library.bindings(), before);
-        assert!(library.sample_by_id(174).is_some());
-    }
 
     #[test]
     fn silent_stems_export_maps_to_exit_code_three() {
-        let root = TestFolder::new("mixjam-silent-stems");
-        let dir = root.join("stems");
-        let session = mixjam_techno::application::Session::headless(
-            Arc::new(Library::empty()),
-            Project::default(),
-        )
-        .unwrap();
-        let error = session
-            .export_tracks(&dir)
-            .map(|_| ())
-            .map_err(map_stems_error);
-        assert_eq!(
-            error,
-            Err(RunError::NoTrackSounds(audio::NO_TRACK_SOUNDS.into()))
-        );
+        let error = Err(RenderError::NoTrackSounds("No track sounds".into()).into());
         assert_eq!(exit_for(error), ExitCode::from(EXIT_NO_TRACK_SOUNDS));
         assert_eq!(
             exit_for(Err(RunError::Message("other error".into()))),

@@ -82,16 +82,19 @@ Run the commands in [Checks](../DEVELOPMENT.md#checks):
 
 The source guard is the test
 `frontend_source_can_only_reach_the_application_boundary` in
-`ui/src/boundary_tests.rs`. It reads each non-test file under `ui/src/`.
-Thus the guard covers a new frontend file immediately. `ui/src/main.rs` is
-exempt: it is the composition root, which wires the backend services, the
-agent server, and the window. The guard rejects these items:
+`ui/src/boundary_tests.rs`. It reads each non-test file under `ui/src/`,
+which covers `ui/src/main.rs` and any new frontend file. Only `ui/src/main.rs`
+can use `application::workspace` for the
+[startup and headless operations](startup-and-data.md#composition-root).
+The guard rejects these items:
 
 - Frontend imports and inline paths that name an implementation module, also
   in `ui/src/capture.rs`, and any alias of the backend crate.
-- Selected mutation and I/O patterns, including spaced paths and grouped
-  file-system imports. `ui/src/capture.rs` is the exception,
-  because it writes its own image.
+- `application::workspace` outside `ui/src/main.rs`.
+- Selected mutation and I/O patterns, such as spaced paths, `Path` queries,
+  and grouped file-system imports. `ui/src/capture.rs` is exempt from this
+  rule because it writes its own image. `ui/src/main.rs` can use
+  `serde_json::json!` to print command results.
 
 The test `the_backend_package_has_no_gui_dependency` checks that the backend
 manifest names no GUI crate. Private session state and read-only accessors

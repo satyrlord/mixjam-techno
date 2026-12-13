@@ -8,18 +8,44 @@ catalogs, the data folders, and the Album Review.
 
 ## Composition root
 
-`ui/src/main.rs` is the composition root. It resolves the command-line options and
-builds the initial library and an empty project before it makes a session. For
-the window, it makes `--mix` absolute, so Save replaces that song.
+`ui/src/main.rs` does these tasks:
+
+- It parses command-line arguments and maps exit codes.
+- It formats text and JSON output.
+- It connects the agent server and the native window.
+- It sends typed source and startup settings to
+  `application::workspace::Workspace`.
+
+`src/application/workspace.rs` validates the source tempo and the folder count,
+and builds the initial library. Headless commands load only the requested
+sources. Window startup reads saved folders if the caller supplies none, and
+restores saved optional providers from `libraries.json`. An explicit source
+tempo overrides the saved value. The window defers the scan until it has a
+session. Captures and headless commands scan immediately. A scan failure stops
+a headless command. The window reports it and remains available.
+
+An explicit provider replaces an earlier provider only after registration
+succeeds. The development root from `--app` applies before `--library`.
+The session keeps the explicit providers when it adopts a deferred scan.
+
+For the window, the executable makes `--mix` absolute so Save replaces that
+song. `Workspace::start_session` and New mix use the same empty project
+with the current library bindings and imported WAVs.
 `Session::start_up` starts the library folder scan and opens `--mix` after it,
 or at once when no scan runs. A queued song opens only if no project change or
 unsaved take in the meantime makes a cancellation necessary. An open error shows
 in the window and does not stop startup. A successful folder adoption tells the
-frontend to clear the selections and the active drags. The `render` command uses
-`Session::headless` and `Session::export` or `Session::export_tracks`. Other
-headless CLI commands can use the library services directly. The `mixjam-ui`
-package builds the executable from the frontend library. The backend library
-does not contain the GUI modules.
+frontend to clear the selections and the active drags.
+
+`src/application/workspace/operations.rs` runs the headless commands:
+
+- `inspect` collects library, audio-verification, and catalog counts.
+- `verify-fixtures` checks the demo mixes and reports each completed song in
+  path order.
+- `convert` saves with the library that the song opener resolved.
+- `render` reports tempo changes before it creates a headless session, then
+  calls `Session::export` or `Session::export_tracks`. The executable maps a
+  silent stem export to exit code 3.
 
 ## Library folder scans
 

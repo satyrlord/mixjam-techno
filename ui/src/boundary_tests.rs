@@ -84,11 +84,32 @@ fn check_backend_paths(name: &str, source: &str) -> Result<(), String> {
                     "{name} must reach the backend through mixjam_techno::application"
                 ));
             }
+            ["application", ":", ":", "workspace", ..] | ["workspace", ":", ":", ..]
+                if name != "main.rs" =>
+            {
+                return Err(format!(
+                    "{name} cannot use application::workspace outside main.rs"
+                ));
+            }
+            ["use", ..]
+                if name != "main.rs"
+                    && tail
+                        .iter()
+                        .take_while(|&&part| part != ";")
+                        .any(|&part| part == "workspace") =>
+            {
+                return Err(format!(
+                    "{name} cannot import application::workspace outside main.rs"
+                ));
+            }
             _ if name == "capture.rs" => {}
+            // The executable prints command results as JSON. It must still
+            // use the application API for file access and project operations.
+            ["serde_json", ":", ":", "json", "!", ..] if name == "main.rs" => {}
             [".", "editor", ..]
             | [".", "transact", "(", ..]
             | [
-                ".",
+                "." | ":",
                 "metadata" | "symlink_metadata" | "read_dir" | "read_link" | "canonicalize",
                 "(",
                 ..,
@@ -120,12 +141,8 @@ fn check_backend_paths(name: &str, source: &str) -> Result<(), String> {
 fn frontend_source_can_only_reach_the_application_boundary() {
     // Every frontend file is checked, including files that later splits add.
     // Test modules are exempt: they drive the backend to set up fixtures.
-    // `main.rs` is the composition root: it wires the backend services, the
-    // agent server, and the window, so it may name backend modules.
-    let frontend: Vec<_> = frontend_sources()
-        .into_iter()
-        .filter(|(name, _)| name != "main.rs")
-        .collect();
+    let frontend = frontend_sources();
+    assert!(frontend.iter().any(|(name, _)| name == "main.rs"));
     assert!(frontend.len() > 60, "{} frontend files", frontend.len());
     for (name, source) in &frontend {
         if let Err(reason) = check_backend_paths(name, source) {
@@ -177,6 +194,36 @@ fn file_access_and_mutation_checks_use_code_tokens() {
     assert!(check_backend_paths("capture.rs", "use std::fs;").is_ok());
     assert!(check_backend_paths("capture.rs", "use mixjam_techno::engine;").is_err());
     assert!(check_backend_paths("ok.rs", r#"let s = "std::fs::read"; // .editor"#).is_ok());
+}
+
+#[test]
+fn executable_can_format_reports_but_cannot_open_projects_directly() {
+    let report = "let output = serde_json::json!({ \"clips\": count });";
+    assert!(check_backend_paths("main.rs", report).is_ok());
+    assert!(check_backend_paths("view.rs", report).is_err());
+    assert!(check_backend_paths("main.rs", "use mixjam_techno::application::workspace;").is_ok());
+    assert!(check_backend_paths("view.rs", "fn workspace() { let _ = Page::Workspace; }").is_ok());
+    for source in [
+        "use mixjam_techno::application::workspace::Workspace;",
+        "use mixjam_techno::application::{Session, workspace};",
+        "let _ = mixjam_techno::application::workspace::Startup::Headless;",
+    ] {
+        assert!(check_backend_paths("view.rs", source).is_err(), "{source}");
+        assert!(
+            check_backend_paths("capture.rs", source).is_err(),
+            "{source}"
+        );
+    }
+    for source in [
+        "use mixjam_techno::project_io;",
+        "use mixjam_techno::engine::Project;",
+        "use mixjam_techno::library::Library;",
+        "let entries = std::fs::read_dir(folder);",
+        "let entries = std::path::Path::read_dir(folder);",
+        "let song = serde_json::from_slice(bytes);",
+    ] {
+        assert!(check_backend_paths("main.rs", source).is_err(), "{source}");
+    }
 }
 
 #[test]

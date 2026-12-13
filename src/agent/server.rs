@@ -96,6 +96,11 @@ impl Drop for Server {
 }
 
 impl Server {
+    /// Use the same application data folder as the command-line client.
+    pub fn start_local(port: u16) -> Result<Self, String> {
+        Self::start(port, &crate::project_io::data_root())
+    }
+
     /// Listen on `port` and write the session key to `folder`. A client must
     /// send the key first. The file uses default file system permissions.
     pub fn start(port: u16, folder: &Path) -> Result<Self, String> {

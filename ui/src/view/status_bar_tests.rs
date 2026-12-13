@@ -260,6 +260,63 @@ fn status_paths_drop_the_long_path_prefix_without_changing_the_filename() {
 }
 
 #[test]
+fn crowded_messages_tighten_only_the_gaps_after_the_shortest_notices() {
+    let ctx = egui::Context::default();
+    configure_style(&ctx);
+    let all = Notices {
+        conflicts: true,
+        details: true,
+        missing: 1,
+        reduced: true,
+    };
+    let message = "Cannot load the pattern broken.json. It is not a Step synth pattern.";
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let gap = ui.spacing().item_spacing.x;
+            assert!(gap > 2.0);
+            let (full_parts, short_idle, roomy_gap) = all.fit(ui, message, 1_000.0);
+            assert!(!short_idle);
+            assert_eq!(roomy_gap, gap);
+            assert_eq!(full_parts[0].1[0].0, "Sample conflicts");
+
+            let (idle_parts, short_idle, idle_gap) = all.fit(ui, DEFAULT_STATUS, 420.0);
+            assert!(short_idle);
+            assert_eq!(idle_parts[0].1[0].0, "Sample conflicts");
+            assert_eq!(idle_gap, gap, "The idle text never tightens notice gaps.");
+
+            let (short_parts, _, tight_gap) = all.fit(ui, message, 260.0);
+            assert_eq!(tight_gap, 2.0);
+            let labels: Vec<&str> = short_parts
+                .iter()
+                .map(|(_, parts)| parts[0].0.as_str())
+                .collect();
+            assert_eq!(labels, ["Conflicts", "1 missing", "Reduced"]);
+
+            let expected_widths: Vec<f32> = short_parts
+                .iter()
+                .map(|(_, parts)| notice_width(ui, parts))
+                .collect();
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = tight_gap;
+                let first = notice_chip(ui, &short_parts[0].1, "Sample conflicts", None).rect;
+                let second = notice_chip(ui, &short_parts[1].1, "Import details", None).rect;
+                let third = notice_chip(ui, &short_parts[2].1, "Reduced quality", None).rect;
+                ui.spacing_mut().item_spacing.x = gap;
+                let after = ui
+                    .allocate_exact_size(Vec2::new(20.0, 24.0), Sense::click())
+                    .0;
+                assert_eq!(first.size(), Vec2::new(expected_widths[0], 26.0));
+                assert_eq!(second.size(), Vec2::new(expected_widths[1], 26.0));
+                assert_eq!(third.size(), Vec2::new(expected_widths[2], 26.0));
+                assert!((second.left() - first.right() - 2.0).abs() < 0.01);
+                assert!((third.left() - second.right() - 2.0).abs() < 0.01);
+                assert!((after.left() - third.right() - 2.0).abs() < 0.01);
+            });
+        });
+    });
+}
+
+#[test]
 fn ages_read_in_their_largest_whole_unit() {
     assert_eq!(age_text(Duration::from_secs(2)), "Just now");
     assert_eq!(age_text(Duration::from_secs(42)), "42 s ago");

@@ -129,8 +129,9 @@ struct Notices {
 type NoticeParts = Vec<(Notice, Vec<(String, Color32)>)>;
 
 impl Notices {
-    /// Shorten the notice chips first, then the idle hint if space is still tight.
-    fn fit(&self, ui: &egui::Ui, status: &str, room: f32) -> (NoticeParts, bool) {
+    /// Shorten the notices, tighten the gaps after them if a message still
+    /// needs room, or shorten the idle hint.
+    fn fit(&self, ui: &egui::Ui, status: &str, room: f32) -> (NoticeParts, bool, f32) {
         let gap = ui.spacing().item_spacing.x;
         let wanted = if !status.is_empty() && status != DEFAULT_STATUS {
             text_width(ui, status).min(STATUS_MESSAGE_ROOM)
@@ -153,7 +154,14 @@ impl Notices {
         };
         // The idle text takes its short form where the whole does not fit.
         let short_idle = status == DEFAULT_STATUS && text_width(ui, status) > room - shown_notices;
-        (parts, short_idle)
+        // Wider version digits can still crowd a long message. Keep the
+        // notice hit areas intact and tighten only the gaps after them.
+        let notice_gap = if shown_notices + wanted > room {
+            gap.min(2.0)
+        } else {
+            gap
+        };
+        (parts, short_idle, notice_gap)
     }
 
     /// The text parts of each shown notice at `level`: 0 is the full form,
@@ -295,7 +303,7 @@ impl MixJamApp {
         let logged = !self.status_log.entries.is_empty();
         // The clock, or in its place the count of unread errors.
         let room = status_message_room(left.width(), busy_spinner, logged, gap);
-        let (parts, short_idle) = notices.fit(ui, status, room);
+        let (parts, short_idle, notice_gap) = notices.fit(ui, status, room);
 
         ui.scope_builder(
             egui::UiBuilder::new()
@@ -303,7 +311,9 @@ impl MixJamApp {
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| {
                 self.status_icons(ui, ctx);
+                ui.spacing_mut().item_spacing.x = notice_gap;
                 self.notice_chips(ui, ctx, parts, missing);
+                ui.spacing_mut().item_spacing.x = gap;
                 if busy_spinner {
                     controls::spinner(ui, 5.5);
                 }

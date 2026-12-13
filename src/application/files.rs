@@ -6,6 +6,15 @@ use std::{
     sync::{Arc, mpsc},
 };
 
+/// Startup and New mix keep the selected providers and loose WAVs.
+pub(super) fn empty_project(library: &crate::library::Library) -> Project {
+    Project {
+        libraries: library.bindings().to_vec(),
+        imported_samples: library.imported_samples().into(),
+        ..Project::default()
+    }
+}
+
 /// Active loading work shown with an animated indicator until the app or song is ready.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoadingState {
@@ -435,11 +444,7 @@ impl Session {
         self.require_idle_recording()?;
         self.stop();
         self.cancel_stretch();
-        self.replace_project(Project {
-            libraries: self.library.bindings().to_vec(),
-            imported_samples: self.library.imported_samples().into(),
-            ..Project::default()
-        });
+        self.replace_project(empty_project(&self.library));
         self.file = None;
         self.unsaved = false;
         Ok(())
