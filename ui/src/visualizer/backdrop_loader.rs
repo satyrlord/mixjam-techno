@@ -22,15 +22,12 @@ type Decoded = Result<DecodedBackdrop, String>;
 
 /// Decode a runtime Visualizer scene PNG flipped vertically so `uv.y = 0` is
 /// the bottom edge and `uv.y = 1` is the top edge in OpenGL texture space.
-fn load_flipped_image(name: &str) -> Result<image::DynamicImage, String> {
-    let bytes = mixjam_techno::application::read_visualizer_asset(name)?;
-    image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
-        .map_err(|error| format!("Cannot decode visualizer asset {name}: {error}"))
-        .map(|image| image.flipv())
-}
-
 fn load_texels(name: &str) -> Result<Texels, String> {
-    let image = load_flipped_image(name)?.into_rgba8();
+    let bytes = mixjam_techno::application::read_visualizer_asset(name)?;
+    let mut image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+        .map_err(|error| format!("Cannot decode visualizer asset {name}: {error}"))?
+        .into_rgba8();
+    image::imageops::flip_vertical_in_place(&mut image);
     Ok(Texels {
         width: image.width(),
         height: image.height(),
@@ -75,46 +72,51 @@ pub(super) struct BackdropLoader {
 }
 
 impl BackdropLoader {
-    /// Decode `files` on a thread, unless that job already runs. A job for
-    /// other files is dropped. Without a thread, `wait` decodes later.
-    pub(super) fn request(&mut self, files: BackdropFiles) {
-        if self.job.as_ref().is_some_and(|(have, _)| *have == files) {
-            return;
+    /// A switch to a cached scene may leave no further requests to drain a
+    /// completed job. Release its texels as soon as the worker finishes.
+    pub(super) fn keep_only(&mut self, wanted: impl FnOnce(BackdropFiles) -> bool) {
+        if let Some((files, receive)) = &self.job
+            && !wanted(*files)
+            && !matches!(receive.try_recv(), Err(TryRecvError::Empty))
+        {
+            self.job = None;
+        }
+    }
+
+    /// Reconsider the latest request each frame. Keep one decoder running,
+    /// even if the user picks several scenes while a PNG is being read.
+    pub(super) fn poll(&mut self, files: BackdropFiles) -> Option<Decoded> {
+        if let Some((have, receive)) = &self.job {
+            let result = match receive.try_recv() {
+                Ok(result) => result,
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => Err("The backdrop decoder stopped.".into()),
+            };
+            let wanted = *have == files;
+            self.job = None;
+            if wanted {
+                return Some(result);
+            }
         }
         let (send, receive) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("visualizer-backdrop".to_owned())
             .spawn(move || {
-                // The window may be gone, which drops the receiver.
                 let _ = send.send(decode(files));
             });
-        self.job = spawned.is_ok().then_some((files, receive));
-    }
-
-    /// The decoded `files`, once their job is done.
-    pub(super) fn ready(&mut self, files: BackdropFiles) -> Option<Decoded> {
-        let (have, receive) = self.job.as_ref()?;
-        if *have != files {
-            return None;
+        if let Err(error) = spawned {
+            return Some(Err(format!("Cannot start the backdrop decoder. {error}")));
         }
-        let result = match receive.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => decode(files),
-        };
-        self.job = None;
-        Some(result)
+        self.job = Some((files, receive));
+        None
     }
 
-    /// The decoded `files` now: from their job, or decoded here.
+    /// Offline export cannot skip a scene while it loads.
     pub(super) fn wait(&mut self, files: BackdropFiles) -> Decoded {
-        if let Some((have, receive)) = &self.job
-            && *have == files
-        {
+        if let Some((have, receive)) = self.job.take() {
             let result = receive.recv();
-            self.job = None;
-            if let Ok(result) = result {
-                return result;
+            if have == files {
+                return result.map_err(|_| "The backdrop decoder stopped.")?;
             }
         }
         decode(files)
@@ -269,20 +271,68 @@ mod tests {
     }
 
     #[test]
+    fn a_replaced_request_waits_for_the_running_decoder_and_skips_stale_results() {
+        let current = PRESETS[14].backdrop.unwrap();
+        let skipped = PRESETS[15].backdrop.unwrap();
+        let newest = PRESETS[16].backdrop.unwrap();
+        let (send, receive) = mpsc::channel();
+        let mut loader = BackdropLoader {
+            job: Some((current, receive)),
+        };
+        assert!(loader.poll(skipped).is_none());
+        assert!(loader.poll(newest).is_none());
+        assert_eq!(loader.job.as_ref().unwrap().0, current);
+        send.send(Err("obsolete".into())).unwrap();
+        assert!(loader.poll(newest).is_none());
+        assert_eq!(loader.job.as_ref().unwrap().0, newest);
+        assert_eq!(loader.wait(newest).unwrap().color.width, 3840);
+    }
+
+    #[test]
+    fn a_completed_backdrop_is_released_if_the_stage_no_longer_needs_it() {
+        let files = PRESETS[14].backdrop.unwrap();
+        let (send, receive) = mpsc::channel();
+        let mut loader = BackdropLoader {
+            job: Some((files, receive)),
+        };
+        loader.keep_only(|_| false);
+        assert!(loader.job.is_some(), "keep the running decoder bounded");
+        send.send(Err("unused".into())).unwrap();
+        loader.keep_only(|requested| requested == files);
+        assert!(loader.job.is_some());
+        loader.keep_only(|_| false);
+        assert!(loader.job.is_none());
+    }
+
+    #[test]
+    fn failed_decoder_reports_an_error_without_decoding_on_the_ui_thread() {
+        let files = PRESETS[14].backdrop.unwrap();
+        let mut loader = BackdropLoader {
+            job: Some((files, mpsc::channel().1)),
+        };
+        let failure = loader.poll(files).unwrap().err().unwrap();
+        assert!(failure.contains("stopped"));
+        assert!(loader.job.is_none());
+    }
+
+    #[test]
     fn a_requested_backdrop_arrives_from_its_thread() {
         let files = PRESETS[14].backdrop.unwrap();
         let other = PRESETS[15].backdrop.unwrap();
         let mut loader = BackdropLoader::default();
-        assert!(loader.ready(files).is_none(), "nothing was asked for");
-        loader.request(files);
-        assert!(loader.ready(other).is_none());
+        assert!(loader.poll(files).is_none());
         let loaded = loader.wait(files).unwrap();
-        assert_eq!(loaded.color.rgba, decode(files).unwrap().color.rgba);
+        let bytes = mixjam_techno::application::read_visualizer_asset(files.color).unwrap();
+        let expected = image::load_from_memory(&bytes)
+            .unwrap()
+            .flipv()
+            .into_rgba8();
+        assert_eq!(loaded.color.rgba, expected.into_raw());
         assert!(loader.job.is_none());
 
-        loader.request(other);
+        assert!(loader.poll(other).is_none());
         while loader.job.is_some() {
-            if let Some(result) = loader.ready(other) {
+            if let Some(result) = loader.poll(other) {
                 assert!(result.unwrap().color.width >= 1024);
             }
             std::thread::yield_now();

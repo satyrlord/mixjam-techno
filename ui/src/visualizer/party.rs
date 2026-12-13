@@ -9,9 +9,8 @@ use super::sequencer::{
     smoothstep,
 };
 use super::shaders::{
-    ANCIENT_REALMS_CYCLE, ARCTIC_CYCLE, BackdropFiles, COMPOSE_FRAG, FULLSCREEN_VERT,
-    NEON_FUTURE_CYCLE, PRESET_COUNT, PRESETS, Pass, PresetKind, WILD_EARTH_CYCLE,
-    present_fragment_source, preset_fragment_source, voyage_excluded_mask,
+    BackdropFiles, COMPOSE_FRAG, FULLSCREEN_VERT, PRESET_COUNT, PRESETS, Pass, PresetKind,
+    present_fragment_source, preset_fragment_source, preset_groups, voyage_excluded_mask,
 };
 use super::{VisualizerAction, draw_mode_tabs, draw_transport_group, toolbar};
 use eframe::egui::{self, Color32, Rect, Sense, Vec2};
@@ -648,9 +647,9 @@ fn draw_scene_controls(ui: &mut egui::Ui, scene: &mut usize, opts_changed: &mut 
 }
 
 fn draw_scene_menu(ui: &mut egui::Ui, current: usize, opened: bool, chosen: &mut usize) {
-    for (group, (heading, scenes)) in preset_groups().into_iter().enumerate() {
+    for (group, (heading, scenes)) in preset_groups().enumerate() {
         toolbar::menu_heading(ui, heading, group == 0);
-        for scene in scenes {
+        for &scene in scenes {
             if toolbar::menu_row(ui, PRESETS[scene].name, current == scene, opened) {
                 *chosen = scene;
             }
@@ -661,30 +660,12 @@ fn draw_scene_menu(ui: &mut egui::Ui, current: usize, opened: bool, chosen: &mut
 /// The scene `step` places from `current` in the order of the scene list,
 /// which starts again after its last scene.
 pub(super) fn step_scene(current: usize, step: isize) -> usize {
-    let order: Vec<usize> = preset_groups()
-        .into_iter()
-        .flat_map(|(_, scenes)| scenes)
-        .collect();
-    let at = order
-        .iter()
-        .position(|&scene| scene == current)
-        .unwrap_or(0);
-    order[(at as isize + step).rem_euclid(order.len() as isize) as usize]
-}
-
-pub(super) fn preset_groups() -> [(&'static str, Vec<usize>); 5] {
-    let gate_travel = PRESETS
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, preset)| (preset.kind == PresetKind::Gate).then_some(idx))
-        .collect();
-    [
-        ("Tunnels & Abstract", gate_travel),
-        ("Wild Earth", WILD_EARTH_CYCLE.to_vec()),
-        ("Ancient Realms", ANCIENT_REALMS_CYCLE.to_vec()),
-        ("Arctic", ARCTIC_CYCLE.to_vec()),
-        ("Neon Future", NEON_FUTURE_CYCLE.to_vec()),
-    ]
+    let scenes = || preset_groups().flat_map(|(_, scenes)| scenes).copied();
+    let at = scenes().position(|scene| scene == current).unwrap_or(0);
+    let next = (at as isize + step).rem_euclid(PRESET_COUNT as isize);
+    scenes()
+        .nth(next as usize)
+        .expect("the menu contains every preset")
 }
 
 fn draw_auto_advance_controls(
@@ -736,6 +717,8 @@ fn draw_auto_advance_controls(
     );
 }
 
+#[path = "party/gl_objects.rs"]
+mod gl_objects;
 #[path = "party/gl_state.rs"]
 mod gl_state;
 use gl_state::*;

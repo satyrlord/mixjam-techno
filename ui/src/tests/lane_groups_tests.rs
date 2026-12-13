@@ -19,6 +19,46 @@ fn seed_two_bass_and_drum(app: &mut MixJamApp) {
 }
 
 #[test]
+fn arrangement_and_inspector_group_menus_share_one_assignment_history() {
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    seed_two_bass_and_drum(&mut app);
+    let menu = |app: &mut MixJamApp, action: &str| {
+        let output = frame(&ctx, app, vec![], egui::Modifiers::NONE);
+        let pos = screen(&output)
+            .node("Show track 1 in the Inspector")
+            .rect()
+            .center();
+        for pressed in [true, false] {
+            button_at(&ctx, app, pos, egui::PointerButton::Secondary, pressed);
+        }
+        click_named(&ctx, app, action);
+    };
+    menu(&mut app, "Move to Drums (Drum)");
+    assert_eq!(app.session.project().lane_groups[1].tracks, [4, 0]);
+    menu(&mut app, "Remove from group");
+    assert_eq!(app.session.project().track_group_index(0), None);
+    menu(&mut app, "New Loop group from track");
+    assert_eq!(app.session.project().lane_groups[2].tracks, [0]);
+    app.open_inspector();
+    app.select_track(0);
+    choose(&ctx, &mut app, "Inspector track lane group", "Bass (Bass)");
+    assert_eq!(app.session.project().lane_groups[0].tracks, [2, 0]);
+    assert_eq!(app.session.project().lane_groups.len(), 2);
+    app.history_step(false);
+    assert_eq!(app.session.project().lane_groups[2].tracks, [0]);
+    choose(&ctx, &mut app, "Inspector track lane group", "None");
+    assert_eq!(app.session.project().track_group_index(0), None);
+    choose(
+        &ctx,
+        &mut app,
+        "Inspector track lane group",
+        "New Loop group",
+    );
+    assert_eq!(app.session.project().track_group_index(0), Some(2));
+}
+
+#[test]
 fn ungrouped_fixture_renders_no_group_headers_or_strips() {
     let (ctx, mut app) = fixture();
     ctx.enable_accesskit();
@@ -136,6 +176,33 @@ fn inspector_commits_group_name_and_keeps_that_group_selected() {
     press(&ctx, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(app.session.project().lane_groups[0].name, "Bass and subs");
     assert_eq!(app.inspector_page(), inspector::Page::Group(0));
+}
+
+#[test]
+fn inspector_escape_cancels_group_name_draft_without_adding_history() {
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    seed_two_bass_and_drum(&mut app);
+    app.open_inspector();
+    app.select_group(0);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    focus_control(&ctx, &mut app, &output, "Inspector group name");
+    frame(
+        &ctx,
+        &mut app,
+        vec![
+            key_event(egui::Key::A, egui::Modifiers::COMMAND),
+            egui::Event::Text("Temporary draft".into()),
+        ],
+        egui::Modifiers::COMMAND,
+    );
+    press(&ctx, &mut app, egui::Key::Escape, egui::Modifiers::NONE);
+    assert_eq!(app.session.project().lane_groups[0].name, "Bass");
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let (_, name) = accessible_node(&output, "Inspector group name");
+    assert_eq!(name.value(), Some("Bass"));
+    app.history_step(false);
+    assert!(app.session.project().lane_groups.is_empty());
 }
 
 #[test]

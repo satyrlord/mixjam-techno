@@ -43,143 +43,74 @@ fn frontend_sources() -> Vec<(String, String)> {
         .collect()
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Token {
-    Ident(String),
-    ColonColon,
-    Other,
-}
-
-/// Tokenizes Rust source outside comments and string/raw-string literals so
-/// multi-line paths, extra whitespace, crate aliases, and `"http://..."`
-/// strings cannot hide a direct backend import.
-fn code_tokens(source: &str) -> Vec<Token> {
-    let bytes = source.as_bytes();
-    let mut i = 0;
-    let mut tokens = Vec::new();
-    while i < bytes.len() {
-        if bytes[i..].starts_with(b"//") {
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
+/// A token boundary must survive comments, literals, raw identifiers, and
+/// nested groups. Keep delimiters so a method call differs from a field.
+fn code_tokens(stream: proc_macro2::TokenStream, tokens: &mut Vec<String>) {
+    use proc_macro2::{Delimiter, TokenTree};
+    for token in stream {
+        match token {
+            TokenTree::Group(group) => {
+                let (open, close) = match group.delimiter() {
+                    Delimiter::Brace => ("{", "}"),
+                    Delimiter::Parenthesis => ("(", ")"),
+                    Delimiter::Bracket => ("[", "]"),
+                    Delimiter::None => ("", ""),
+                };
+                tokens.push(open.into());
+                code_tokens(group.stream(), tokens);
+                tokens.push(close.into());
             }
-        } else if bytes[i..].starts_with(b"/*") {
-            i += 2;
-            let mut depth = 1usize;
-            while i < bytes.len() && depth > 0 {
-                if bytes[i..].starts_with(b"/*") {
-                    depth += 1;
-                    i += 2;
-                } else if bytes[i..].starts_with(b"*/") {
-                    depth -= 1;
-                    i += 2;
-                } else {
-                    i += 1;
-                }
+            TokenTree::Literal(_) => tokens.push(String::new()),
+            TokenTree::Ident(ident) => {
+                tokens.push(ident.to_string().trim_start_matches("r#").into())
             }
-        } else if let Some(end) = skip_raw_string(bytes, i) {
-            tokens.push(Token::Other);
-            i = end;
-        } else if bytes[i] == b'"' {
-            i += 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' {
-                    i = (i + 2).min(bytes.len());
-                } else if bytes[i] == b'"' {
-                    i += 1;
-                    break;
-                } else {
-                    i += 1;
-                }
-            }
-            tokens.push(Token::Other);
-        } else if bytes[i].is_ascii_whitespace() {
-            i += 1;
-        } else if bytes[i..].starts_with(b"::") {
-            tokens.push(Token::ColonColon);
-            i += 2;
-        } else if is_ident_start(bytes[i]) {
-            let start = i;
-            i += 1;
-            while i < bytes.len() && is_ident_continue(bytes[i]) {
-                i += 1;
-            }
-            let ident = &source[start..i];
-            tokens.push(Token::Ident(
-                ident.strip_prefix("r#").unwrap_or(ident).to_owned(),
-            ));
-        } else {
-            tokens.push(Token::Other);
-            i += 1;
+            TokenTree::Punct(punct) => tokens.push(punct.as_char().to_string()),
         }
     }
-    tokens
-}
-
-fn is_ident_start(byte: u8) -> bool {
-    byte.is_ascii_alphabetic() || byte == b'_'
-}
-
-fn is_ident_continue(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'#'
-}
-
-fn skip_raw_string(bytes: &[u8], start: usize) -> Option<usize> {
-    let mut i = start;
-    if bytes.get(i) == Some(&b'b') {
-        i += 1;
-    }
-    if bytes.get(i) != Some(&b'r') {
-        return None;
-    }
-    i += 1;
-    let mut hashes = 0usize;
-    while bytes.get(i) == Some(&b'#') {
-        hashes += 1;
-        i += 1;
-    }
-    if bytes.get(i) != Some(&b'"') {
-        return None;
-    }
-    i += 1;
-    while i < bytes.len() {
-        if bytes[i] == b'"'
-            && bytes
-                .get(i + 1..i + 1 + hashes)
-                .is_some_and(|tail| tail.iter().all(|b| *b == b'#'))
-        {
-            return Some(i + 1 + hashes);
-        }
-        i += 1;
-    }
-    Some(bytes.len())
 }
 
 fn check_backend_paths(name: &str, source: &str) -> Result<(), String> {
-    let tokens = code_tokens(source);
-    for idx in 0..tokens.len() {
-        if matches!(
-            (&tokens[idx], tokens.get(idx + 1)),
-            (Token::Ident(a), Some(Token::Ident(b))) if a == "extern" && b == "crate"
-        ) {
-            return Err(format!("{name} uses extern crate"));
-        }
-        let Token::Ident(ident) = &tokens[idx] else {
-            continue;
-        };
-        if ident != "mixjam_techno" {
-            continue;
-        }
-        // Reject `use mixjam_techno as ...` or bare `use mixjam_techno;`.
-        if matches!(tokens.get(idx + 1), Some(Token::Ident(next)) if next == "as") {
-            return Err(format!("{name} renames the backend crate"));
-        }
-        match (tokens.get(idx + 1), tokens.get(idx + 2)) {
-            (Some(Token::ColonColon), Some(Token::Ident(seg))) if seg == "application" => {}
-            _ => {
+    let stream = source.parse().map_err(|error| format!("{name}: {error}"))?;
+    let mut tokens = Vec::new();
+    code_tokens(stream, &mut tokens);
+    let tokens: Vec<_> = tokens.iter().map(String::as_str).collect();
+    for index in 0..tokens.len() {
+        let tail = &tokens[index..];
+        match tail {
+            ["extern", "crate", ..] => return Err(format!("{name} uses extern crate")),
+            ["mixjam_techno", ":", ":", "application", ..] => {}
+            ["mixjam_techno", ..] => {
                 return Err(format!(
-                    "{name} reaches a backend implementation directly instead of mixjam_techno::application"
+                    "{name} must reach the backend through mixjam_techno::application"
                 ));
             }
+            _ if name == "capture.rs" => {}
+            [".", "editor", ..]
+            | [".", "transact", "(", ..]
+            | [
+                ".",
+                "metadata" | "symlink_metadata" | "read_dir" | "read_link" | "canonicalize",
+                "(",
+                ..,
+            ]
+            | ["serde_json", ..]
+            | ["render_project" | "read_pcm", "(", ..]
+            | ["Recorder" | "Player" | "fs", ":", ":", ..]
+            | ["std", ":", ":", "fs", ..] => {
+                return Err(format!(
+                    "{name} bypasses the application boundary at {}",
+                    tail[0]
+                ));
+            }
+            ["use", ..]
+                if tail
+                    .iter()
+                    .take_while(|&&part| part != ";")
+                    .any(|&part| part == "fs") =>
+            {
+                return Err(format!("{name} imports file-system operations"));
+            }
+            _ => {}
         }
     }
     Ok(())
@@ -196,27 +127,6 @@ fn frontend_source_can_only_reach_the_application_boundary() {
         .filter(|(name, _)| name != "main.rs")
         .collect();
     assert!(frontend.len() > 60, "{} frontend files", frontend.len());
-    // Screen capture writes its image file itself, so it is exempt from
-    // the I/O patterns but not from the backend path check below.
-    for (name, source) in frontend.iter().filter(|(name, _)| name != "capture.rs") {
-        for forbidden in [
-            ".editor",
-            ".transact(",
-            "std::fs::",
-            "serde_json::",
-            "render_project(",
-            "read_pcm(",
-            "Recorder::",
-            "Player::",
-        ] {
-            assert!(
-                !source.contains(forbidden),
-                "{name} bypasses the application boundary through {forbidden}"
-            );
-        }
-    }
-    // Every backend path, in an import or inline, must go through the
-    // application API. An alias of the backend crate would hide the path.
     for (name, source) in &frontend {
         if let Err(reason) = check_backend_paths(name, source) {
             panic!("{reason}");
@@ -226,6 +136,10 @@ fn frontend_source_can_only_reach_the_application_boundary() {
 
 #[test]
 fn backend_path_scanner_catches_multiline_aliases_and_url_strings() {
+    assert!(
+        check_backend_paths("bad.rs", r#"let quote = '"'; use mixjam_techno::engine;"#).is_err()
+    );
+    assert!(check_backend_paths("bad.rs", "use r#mixjam_techno::audio;").is_err());
     assert!(check_backend_paths("ok.rs", "use mixjam_techno::application::Session;").is_ok());
     assert!(
         check_backend_paths(
@@ -244,6 +158,25 @@ fn backend_path_scanner_catches_multiline_aliases_and_url_strings() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn file_access_and_mutation_checks_use_code_tokens() {
+    for source in [
+        "use std :: fs;",
+        "use std::{path::Path, fs as files};",
+        "std /* gap */ ::fs::read(path);",
+        "project . transact (update);",
+        "sample. read_pcm (id);",
+        "path.symlink_metadata();",
+        "folder.read_dir();",
+        "use serde_json as json;",
+    ] {
+        assert!(check_backend_paths("view.rs", source).is_err(), "{source}");
+    }
+    assert!(check_backend_paths("capture.rs", "use std::fs;").is_ok());
+    assert!(check_backend_paths("capture.rs", "use mixjam_techno::engine;").is_err());
+    assert!(check_backend_paths("ok.rs", r#"let s = "std::fs::read"; // .editor"#).is_ok());
 }
 
 #[test]

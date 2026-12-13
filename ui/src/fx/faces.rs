@@ -5,7 +5,7 @@ use super::*;
 use mixjam_techno::application::KnobRange;
 use mixjam_techno::application::fx::{
     Aetherform, DelayParam, DistortionParam, DistortionShape, Echoform, Emberform, FxBus, Module,
-    Range, ReverbParam, TimeMode,
+    ReverbParam, TimeMode,
 };
 
 /// Hero macro dials displayed on each compact Layer 1 card (`<= 4` knobs).
@@ -212,7 +212,7 @@ fn return_dial(draw: Draw<'_, '_>, level: &mut f32) {
 fn draw_face_dial(
     draw: Draw<'_, '_>,
     face: Face,
-    (range, current): (Range, f32),
+    (range, current): (KnobRange, f32),
     enabled: bool,
 ) -> Option<f32> {
     let mut value = f64::from(current);
@@ -226,7 +226,7 @@ fn draw_face_dial(
             name: &format!("{prefix} {}", face.name),
             label: face.label,
             hint: face.hint,
-            range: knob(range),
+            range,
             format: face.format,
             choices: &[],
             size,
@@ -251,16 +251,6 @@ pub(super) enum Slot {
     Delay(DelayParam),
     Reverb(ReverbParam),
     Drive(DistortionParam),
-}
-
-fn knob(range: Range) -> KnobRange {
-    KnobRange {
-        low: range.low,
-        high: range.high,
-        default: range.default,
-        step: range.step,
-        logarithmic: range.log,
-    }
 }
 
 const fn in_unit(unit: &'static str, decimals: usize) -> Format {

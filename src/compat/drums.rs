@@ -108,27 +108,15 @@ pub(super) struct Kit {
     pub raw_header: Vec<u8>,
 }
 
-struct Reader<'a>(legacy_format::ByteReader<'a>);
+struct DrumRecord;
+
+impl crate::compat::reader::Record for DrumRecord {
+    const TRUNCATED: &'static str = "The native drum record is truncated.";
+}
+
+type Reader<'a> = crate::compat::reader::Reader<'a, DrumRecord>;
+
 impl<'a> Reader<'a> {
-    const fn new(bytes: &'a [u8]) -> Self {
-        Self(legacy_format::ByteReader::new(bytes))
-    }
-    const fn at(bytes: &'a [u8], offset: usize) -> Self {
-        Self(legacy_format::ByteReader::at(bytes, offset))
-    }
-    const fn offset(&self) -> usize {
-        self.0.offset()
-    }
-    fn take(&mut self, length: usize) -> Result<&'a [u8], String> {
-        self.0
-            .take(length)
-            .map_err(|_| "The native drum record is truncated.".into())
-    }
-    fn u16(&mut self) -> Result<u16, String> {
-        self.0
-            .u16()
-            .map_err(|_| "The native drum record is truncated.".into())
-    }
     fn wrapped_text(&mut self) -> Result<String, String> {
         let length = usize::from(self.u16()?);
         if !(2..=260).contains(&length) {

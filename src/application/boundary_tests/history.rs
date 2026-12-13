@@ -2,6 +2,27 @@
 use super::*;
 
 #[test]
+fn fx_edits_and_history_rebuild_only_when_the_sidechain_keys_change() {
+    use crate::fx::{Echoform, Module};
+    let mut session = Session::headless(Arc::new(Library::empty()), Project::default()).unwrap();
+    let mut fx = session.project().fx;
+    for (key, rebuild) in [(0, false), (1, true), (2, true), (0, true)] {
+        fx.buses[0].module = Module::EchoformDelay(Echoform {
+            duck_key: key,
+            ..Default::default()
+        });
+        session.render_dirty = false;
+        session.edit_discrete(EditCommand::SetEffects(fx)).unwrap();
+        assert_eq!(session.render_dirty, rebuild);
+        for redo in [false, true] {
+            session.render_dirty = false;
+            assert!(session.history_step(redo).unwrap());
+            assert_eq!(session.render_dirty, rebuild);
+        }
+    }
+}
+
+#[test]
 fn saving_ends_a_control_gesture_before_the_next_edit() {
     let dir = fixture_dir();
     let mut session = Session::headless(Arc::new(Library::empty()), Project::default()).unwrap();

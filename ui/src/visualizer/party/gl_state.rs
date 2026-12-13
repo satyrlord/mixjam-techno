@@ -1,4 +1,4 @@
-use super::render::GlObjects;
+use super::gl_objects::{GlObjects, create_all};
 use super::*;
 
 pub(super) struct GlStateBackup {
@@ -17,7 +17,6 @@ pub(super) struct GlStateBackup {
     pub(super) blend_src_alpha: u32,
     pub(super) blend_dst_alpha: u32,
     pub(super) blend_color: [f32; 4],
-    pub(super) clear_color: [f32; 4],
     pub(super) active_texture: u32,
     pub(super) texture_2d_bindings: [Option<glow::Texture>; 6],
 }
@@ -27,12 +26,10 @@ impl GlStateBackup {
         let mut viewport = [0_i32; 4];
         let mut scissor_box = [0_i32; 4];
         let mut blend_color = [0.0; 4];
-        let mut clear_color = [0.0; 4];
         unsafe {
             gl.get_parameter_i32_slice(glow::VIEWPORT, &mut viewport);
             gl.get_parameter_i32_slice(glow::SCISSOR_BOX, &mut scissor_box);
             gl.get_parameter_f32_slice(glow::BLEND_COLOR, &mut blend_color);
-            gl.get_parameter_f32_slice(glow::COLOR_CLEAR_VALUE, &mut clear_color);
             let read_fbo_id = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
             let draw_fbo_id = gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING);
             let prog_id = gl.get_parameter_i32(glow::CURRENT_PROGRAM);
@@ -67,7 +64,6 @@ impl GlStateBackup {
                 blend_src_alpha,
                 blend_dst_alpha,
                 blend_color,
-                clear_color,
                 active_texture,
                 texture_2d_bindings,
             }
@@ -94,8 +90,6 @@ impl GlStateBackup {
             );
             let [r, g, b, a] = self.blend_color;
             gl.blend_color(r, g, b, a);
-            let [r, g, b, a] = self.clear_color;
-            gl.clear_color(r, g, b, a);
             gl.viewport(
                 self.viewport[0],
                 self.viewport[1],
@@ -207,7 +201,7 @@ impl PresetSlot {
 
     /// The backdrop files that still have to be loaded.
     pub(super) fn wanted_backdrop(&self) -> Option<BackdropFiles> {
-        (self.backdrop.is_none() && self.backdrop_error.is_none())
+        (self.compile_error.is_none() && self.backdrop.is_none() && self.backdrop_error.is_none())
             .then_some(self.backdrop_files)
             .flatten()
     }
@@ -236,26 +230,32 @@ pub(super) fn compile_preset_slot(
     if slot.compiled.is_some() || slot.compile_error.is_some() {
         return;
     }
-    let name = PRESETS[idx].name;
-    unsafe {
-        let scene = match objects.program(gl, &preset_fragment_source(idx, Pass::Scene)) {
-            Ok(prog) => prog,
-            Err(err) => {
-                slot.compile_error = Some(format!("Preset {name} compile error: {err}"));
-                return;
-            }
-        };
-        let comp = match objects.program(gl, &preset_fragment_source(idx, Pass::Comp)) {
-            Ok(prog) => prog,
-            Err(err) => {
-                slot.compile_error = Some(format!("Preset {name} comp compile error: {err}"));
-                return;
-            }
-        };
-        slot.compiled = Some(CompiledPreset {
-            scene: SceneProgram::new(gl, scene),
-            comp: SceneProgram::new(gl, comp),
-        });
+    // Publish both passes together. A failed comp must release the scene program.
+    let result = unsafe { create_all(gl, |pair| CompiledPreset::create(gl, pair, idx)) };
+    match result {
+        Ok((pair, compiled)) => {
+            objects.programs.extend(pair.programs);
+            slot.compiled = Some(compiled);
+        }
+        Err(error) => slot.compile_error = Some(error),
+    }
+}
+
+impl CompiledPreset {
+    unsafe fn create(gl: &glow::Context, pair: &mut GlObjects, idx: usize) -> Result<Self, String> {
+        let name = PRESETS[idx].name;
+        unsafe {
+            let scene = pair
+                .program(gl, &preset_fragment_source(idx, Pass::Scene))
+                .map_err(|err| format!("Preset {name} compile error: {err}"))?;
+            let comp = pair
+                .program(gl, &preset_fragment_source(idx, Pass::Comp))
+                .map_err(|err| format!("Preset {name} comp compile error: {err}"))?;
+            Ok(Self {
+                scene: SceneProgram::new(gl, scene),
+                comp: SceneProgram::new(gl, comp),
+            })
+        }
     }
 }
 

@@ -1,33 +1,82 @@
 //! Application helpers for lane group role inference, auto-grouping, and
 //! placing samples directly into an existing lane group.
 
-use super::{EditCommand, LaneGroup, LaneRole, MAX_LANE_GROUP_NAME, Project, Session, TRACK_COUNT};
+use super::{LaneGroup, LaneRole, MAX_LANE_GROUP_NAME, Project, Session, TRACK_COUNT};
 use std::collections::{BTreeMap, HashSet};
 
-impl Session {
-    /// Infer the dominant musical role of the clips on `track` from the
-    /// loaded sample library, falling back to `None` when empty or unknown.
-    pub fn infer_track_role(&self, track: usize) -> Option<LaneRole> {
-        let mut counts: BTreeMap<LaneRole, usize> = BTreeMap::new();
-        let mut first_order: Vec<LaneRole> = Vec::new();
-        for clip in &self.project().clips {
-            if clip.track != track {
-                continue;
-            }
-            let Some(sample) = self.library.sample_by_id(clip.sample_id) else {
-                continue;
-            };
-            let Some(role) = sample_role(&sample.group_name) else {
-                continue;
-            };
-            if !counts.contains_key(&role) {
-                first_order.push(role);
-            }
-            *counts.entry(role).or_insert(0) += 1;
+/// Edits to a draft list. Only SetLaneGroups commits a validated draft.
+impl LaneGroup {
+    /// Append to the selected group before pruning empty groups, so a change
+    /// in indices cannot redirect the move. None detaches the track.
+    pub fn move_track(groups: &mut Vec<Self>, track: usize, target: Option<usize>) {
+        if let Some(index) = target
+            && groups
+                .get(index)
+                .is_none_or(|group| group.tracks.contains(&track))
+        {
+            return;
         }
-        first_order
-            .into_iter()
-            .max_by_key(|role| counts.get(role).copied().unwrap_or(0))
+        for group in groups.iter_mut() {
+            group.tracks.retain(|&member| member != track);
+        }
+        if let Some(index) = target {
+            groups[index].tracks.push(track);
+        }
+        groups.retain(|group| !group.tracks.is_empty());
+    }
+
+    /// Start a group using the same name rules as automatic grouping.
+    pub fn start_group(groups: &mut Vec<Self>, track: usize, role: LaneRole) {
+        Self::move_track(groups, track, None);
+        let mut names = groups.iter().map(|g| g.name.to_lowercase()).collect();
+        let name = unique_role_group_name(role, &mut names);
+        groups.push(Self::new(name, role, vec![track]));
+    }
+}
+
+#[derive(Default)]
+struct RoleCounts {
+    counts: [usize; LaneRole::ALL.len()],
+    order: Vec<LaneRole>,
+}
+
+impl RoleCounts {
+    fn add(&mut self, role: LaneRole) {
+        let count = &mut self.counts[role as usize];
+        if *count == 0 {
+            self.order.push(role);
+        }
+        *count += 1;
+    }
+
+    fn dominant(&self) -> Option<LaneRole> {
+        self.order
+            .iter()
+            .copied()
+            .max_by_key(|role| self.counts[*role as usize])
+    }
+}
+
+impl Session {
+    /// Infer one role on demand, or all roles in one pass for auto-grouping.
+    fn track_roles(&self, include: impl Fn(usize) -> bool) -> [RoleCounts; TRACK_COUNT] {
+        let mut roles = std::array::from_fn(|_| RoleCounts::default());
+        for clip in &self.project().clips {
+            if include(clip.track)
+                && let Some(sample) = self.library.sample_by_id(clip.sample_id)
+                && let Some(role) = sample_role(&sample.group_name)
+            {
+                roles[clip.track].add(role);
+            }
+        }
+        roles
+    }
+
+    /// Infer the dominant musical role of the clips on a track.
+    pub fn infer_track_role(&self, track: usize) -> Option<LaneRole> {
+        self.track_roles(|index| index == track)
+            .get(track)?
+            .dominant()
     }
 
     /// Build an updated `lane_groups` list that keeps existing groups intact
@@ -38,11 +87,11 @@ impl Session {
         let occupied = project.occupied_tracks();
         let mut groups = project.lane_groups.clone();
         let mut by_role: BTreeMap<LaneRole, Vec<usize>> = BTreeMap::new();
+        let ungrouped: [bool; TRACK_COUNT] =
+            std::array::from_fn(|track| project.track_group(track).is_none());
+        let roles = self.track_roles(|track| ungrouped[track]);
         for &track in occupied.as_slice() {
-            if project.track_group(track).is_some() {
-                continue;
-            }
-            if let Some(role) = self.infer_track_role(track) {
+            if let Some(role) = roles[track].dominant() {
                 by_role.entry(role).or_default().push(track);
             }
         }
@@ -71,10 +120,13 @@ impl Session {
             .placement_ticks(sample_id)
             .ok_or("The sample is unavailable.")?;
         let target_track = first_free_track(self.project(), group_index)?;
-        let mut clip_id = 0;
+        let clip = self
+            .editor
+            .new_clip(sample_id, target_track, tick, length)?;
+        let clip_id = clip.id;
         self.editor.transact(|project| {
-            clip_id =
-                insert_clip_and_group(project, sample_id, target_track, tick, length, group_index);
+            project.clips.push(clip);
+            project.lane_groups[group_index].tracks.push(target_track);
         })?;
         self.changed();
         Ok((target_track, clip_id))
@@ -98,37 +150,6 @@ fn first_free_track(project: &Project, group_index: usize) -> Result<usize, Stri
         .ok_or_else(|| "All 64 tracks are in use.".into())
 }
 
-fn insert_clip_and_group(
-    project: &mut Project,
-    sample_id: u32,
-    track: usize,
-    start_tick: u32,
-    length_ticks: u32,
-    group_index: usize,
-) -> u64 {
-    let id = project
-        .clips
-        .iter()
-        .map(|clip| clip.id)
-        .max()
-        .unwrap_or(0)
-        .saturating_add(1);
-    project.clips.push(crate::engine::Clip {
-        id,
-        sample_id,
-        track,
-        start_tick,
-        length_ticks,
-        offset_frames: 0,
-        gain: 1.0,
-        fades: Default::default(),
-        pitch_cents: 0,
-        reverse: false,
-    });
-    project.lane_groups[group_index].tracks.push(track);
-    id
-}
-
 fn unique_role_group_name(role: LaneRole, used_names: &mut HashSet<String>) -> String {
     let base = role.name();
     if used_names.insert(base.to_lowercase()) {
@@ -144,12 +165,6 @@ fn unique_role_group_name(role: LaneRole, used_names: &mut HashSet<String>) -> S
         }
     }
     base.to_string()
-}
-
-pub(super) fn group_only_metadata_differs(before: &Project, after: &Project) -> bool {
-    before.lane_groups != after.lane_groups
-        && before.any_solo() == after.any_solo()
-        && group_mix_routing_matches(&before.lane_groups, &after.lane_groups)
 }
 
 pub(super) fn groups_metadata_differs_for_project(project: &Project, after: &[LaneGroup]) -> bool {
@@ -202,6 +217,44 @@ fn group_non_gain_equal(a: &LaneGroup, b: &LaneGroup) -> bool {
         && a.collapsed == b.collapsed
 }
 
-pub(super) fn command_changes_group_gains_only(project: &Project, command: &EditCommand) -> bool {
-    matches!(command, EditCommand::SetLaneGroups(groups) if group_gains_differ_only(&project.lane_groups, groups))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn move_keeps_the_destination_when_the_empty_source_precedes_it() {
+        let mut groups = vec![
+            LaneGroup::new("One", LaneRole::Loop, vec![0]),
+            LaneGroup::new("Bass", LaneRole::Bass, vec![3, 2]),
+        ];
+        LaneGroup::move_track(&mut groups, 0, Some(1));
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].tracks, [3, 2, 0]);
+        LaneGroup::move_track(&mut groups, 3, Some(0));
+        LaneGroup::move_track(&mut groups, 2, Some(99));
+        assert_eq!(groups[0].tracks, [3, 2, 0]);
+        LaneGroup::move_track(&mut groups, 2, None);
+        assert_eq!(groups[0].tracks, [3, 0]);
+        LaneGroup::start_group(&mut groups, 0, LaneRole::Bass);
+        assert_eq!(groups[0].tracks, [3]);
+        assert_eq!(groups[1].name, "Bass 2");
+        assert_eq!(groups[1].tracks, [0]);
+    }
+
+    #[test]
+    fn dominant_role_preserves_the_last_first_seen_role_on_a_tie() {
+        let mut roles = RoleCounts::default();
+        assert_eq!(roles.dominant(), None);
+        for role in [
+            LaneRole::Bass,
+            LaneRole::Keys,
+            LaneRole::Keys,
+            LaneRole::Bass,
+        ] {
+            roles.add(role);
+        }
+        assert_eq!(roles.dominant(), Some(LaneRole::Keys));
+        roles.add(LaneRole::Bass);
+        assert_eq!(roles.dominant(), Some(LaneRole::Bass));
+    }
 }

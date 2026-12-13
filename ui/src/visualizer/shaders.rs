@@ -6,6 +6,8 @@
 //! screen: bloom, color, and lens effects that never go back into it.
 
 use super::{expansion_shaders, gate_shaders, realm_shaders, winter_shaders};
+use mixjam_techno::application::options::PartyVoyage;
+use std::sync::LazyLock;
 
 pub(super) const PRESET_COUNT: usize = mixjam_techno::application::options::VISUALIZER_PRESETS;
 const _: () = assert!(PRESET_COUNT <= u64::BITS as usize);
@@ -75,10 +77,26 @@ pub(super) const ARCTIC_CYCLE: [usize; 11] = [16, 48, 21, 7, 22, 40, 44, 17, 36,
 
 pub(super) const NEON_FUTURE_CYCLE: [usize; 11] = [8, 23, 37, 27, 31, 41, 32, 33, 45, 49, 53];
 
-pub(super) fn voyage_landscapes(
-    voyage: mixjam_techno::application::options::PartyVoyage,
-) -> &'static [usize] {
-    use mixjam_techno::application::options::PartyVoyage;
+/// The manual scene menu includes every gate. Auto-advance uses GATE_CYCLE.
+pub(super) fn preset_groups() -> impl Iterator<Item = (&'static str, &'static [usize])> {
+    static GATES: LazyLock<Vec<usize>> = LazyLock::new(|| {
+        PRESETS
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, preset)| (preset.kind == PresetKind::Gate).then_some(idx))
+            .collect()
+    });
+    std::iter::once(("Tunnels & Abstract", GATES.as_slice())).chain(landscape_groups())
+}
+
+pub(super) fn landscape_groups() -> impl Iterator<Item = (&'static str, &'static [usize])> {
+    PartyVoyage::ALL
+        .into_iter()
+        .filter(|voyage| !matches!(voyage, PartyVoyage::All | PartyVoyage::Semantic))
+        .map(|voyage| (voyage.label(), voyage_landscapes(voyage)))
+}
+
+pub(super) fn voyage_landscapes(voyage: PartyVoyage) -> &'static [usize] {
     match voyage {
         PartyVoyage::All | PartyVoyage::Semantic => &LANDSCAPE_CYCLE,
         PartyVoyage::WildEarth => &WILD_EARTH_CYCLE,
@@ -88,19 +106,23 @@ pub(super) fn voyage_landscapes(
     }
 }
 
-pub(super) fn voyage_excluded_mask(
-    voyage: mixjam_techno::application::options::PartyVoyage,
-) -> u64 {
-    use mixjam_techno::application::options::PartyVoyage;
+const fn scene_mask(scenes: &[usize]) -> u64 {
+    let mut mask = 0;
+    let mut i = 0;
+    while i < scenes.len() {
+        mask |= 1_u64 << scenes[i];
+        i += 1;
+    }
+    mask
+}
+
+pub(super) const LANDSCAPE_MASK: u64 = scene_mask(&LANDSCAPE_CYCLE);
+
+pub(super) fn voyage_excluded_mask(voyage: PartyVoyage) -> u64 {
     if matches!(voyage, PartyVoyage::All | PartyVoyage::Semantic) {
         return 0;
     }
-    let included = voyage_landscapes(voyage);
-    LANDSCAPE_CYCLE
-        .iter()
-        .copied()
-        .filter(|id| !included.contains(id))
-        .fold(0_u64, |mask, id| mask | (1_u64 << id))
+    LANDSCAPE_MASK & !scene_mask(voyage_landscapes(voyage))
 }
 
 /// Which of a preset's two passes a program runs.
@@ -405,6 +427,8 @@ mod glsl;
 use glsl::*;
 #[path = "shaders/presets.rs"]
 mod presets;
+#[path = "shaders/trails.rs"]
+mod trails;
 pub(super) use presets::PRESETS;
 
 #[cfg(test)]

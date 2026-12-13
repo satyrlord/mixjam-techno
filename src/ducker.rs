@@ -14,7 +14,7 @@
 //! (`Keys`): a dynamics pedal or an FX ducker whose key names a track
 //! listens to that track instead of its own input.
 use crate::master::dsp::{fast_db_to_gain, fast_log10, flush, pole_at};
-use crate::master::{KnobRange, range, ratio_range};
+use crate::parameter::{KnobRange, range, ratio_range};
 use serde::{Deserialize, Serialize};
 
 /// One track's ducker settings. The ducker keeps them while it is off.

@@ -12,9 +12,11 @@ These boards have their own pages:
 ## Mixer
 
 `ui/src/mixer.rs`, with its `ui/src/mixer/` modules, owns the compact strip
-presentation of the Mixer in the current theme. Its `gain_keys` and
-`gain_semantics` (`mixer/gain.rs`) give the gain rail of the Mixer and the clip
-fader the same wheel, key, accessibility, and double-click behavior.
+presentation of the Mixer in the current theme. The module
+`mixer/strips/returns.rs` draws the FX return strips.
+The functions `gain_keys` and `gain_semantics` in `mixer/gain.rs` give the
+Mixer gain rail and the clip fader the same wheel, key, accessibility, and
+double-click behavior.
 `mixer/material.rs` selects the strip and fader material. Studio uses coated
 panels and machined hardware caps. Aero uses molded plastic. Vintage uses
 procedural graphite and ivory materials with a ridged fader cap.

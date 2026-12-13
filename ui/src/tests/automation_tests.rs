@@ -3,6 +3,54 @@
 use super::*;
 
 #[test]
+fn primary_release_commits_the_final_motion_for_tracks_and_returns() {
+    for is_return in [false, true] {
+        let (ctx, mut app) = fixture();
+        if is_return {
+            app.score_tools.return_lane = Some(1);
+        } else {
+            app.score_tools.automation_lane = Some(automation::Lane::Volume);
+        }
+        let none = egui::Modifiers::NONE;
+        frame(&ctx, &mut app, vec![], none);
+        frame(&ctx, &mut app, vec![], none);
+        let canvas = app.score.rect.unwrap();
+        let y = if is_return {
+            view::return_row(canvas, app.score.drop_rect.unwrap())
+                .center()
+                .y
+        } else {
+            canvas.top() + app.score.row_height / 2.0
+        };
+        let width = app.score.bar_width;
+        let at = |bar| Pos2::new(canvas.left() + width * bar, y);
+        pointer(&ctx, &mut app, at(1.0), true, none);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(at(1.5))],
+            none,
+        );
+        assert!(app.gestures.automation_drag.is_some());
+        pointer(&ctx, &mut app, at(2.0), false, none);
+        let points = |project: &Project| {
+            if is_return {
+                project.return_automation[1].clone()
+            } else {
+                project.tracks[0].automation.volume.clone()
+            }
+        };
+        let result = points(app.session.project());
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].tick, 2 * TICKS_PER_BAR);
+        app.history_step(false);
+        assert!(points(app.session.project()).is_empty());
+        app.history_step(true);
+        assert_eq!(points(app.session.project()), result);
+    }
+}
+
+#[test]
 fn automation_drag_adds_and_moves_a_point_in_one_undo_step() {
     use mixjam_techno::application::automation::Lane;
     let (ctx, mut app) = fixture();
@@ -31,7 +79,11 @@ fn automation_drag_adds_and_moves_a_point_in_one_undo_step() {
     assert!(app.session.project().tracks[0].automation.volume.is_empty());
     app.history_step(true);
     assert_eq!(app.session.project().tracks[0].automation.volume.len(), 1);
-    app.gestures.automation_drag = Some((0, 0));
+    app.gestures.automation_drag = Some(drag::AutomationDrag::Track {
+        track: 0,
+        lane: Lane::Volume,
+        index: 0,
+    });
     app.clear_selection();
     assert!(app.gestures.automation_drag.is_none());
 }
@@ -564,4 +616,88 @@ fn a_secondary_button_release_does_not_end_an_automation_drag() {
         app.history_step(false);
         assert!(app.session.project().return_automation[1].is_empty());
     }
+}
+
+#[test]
+fn switching_the_shown_lane_or_collapsing_a_group_ends_an_automation_drag() {
+    use mixjam_techno::application::{LaneGroup, LaneRole, automation::Lane};
+    let none = egui::Modifiers::NONE;
+    let (ctx, mut app) = fixture();
+    let sample = app.session.project().clips[0].sample_id;
+    app.session.place(sample, 5, 0).unwrap();
+    app.score_tools.automation_lane = Some(Lane::Volume);
+    frame(&ctx, &mut app, vec![], none);
+    frame(&ctx, &mut app, vec![], none);
+    let canvas = app.score.rect.unwrap();
+    let row = app.score.row_by_track[5].unwrap();
+    let start = Pos2::new(
+        canvas.left() + app.score.bar_width,
+        canvas.top() + (row as f32 + 0.5) * app.score.row_height,
+    );
+    pointer(&ctx, &mut app, start, true, none);
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(start + Vec2::new(12.0, 0.0))],
+        none,
+    );
+    assert_eq!(
+        app.gestures.automation_drag,
+        Some(drag::AutomationDrag::Track {
+            track: 5,
+            lane: Lane::Volume,
+            index: 0,
+        })
+    );
+
+    // Switching directly to an FX return lane mid-drag drops the mismatched track drag cleanly.
+    app.score_tools.automation_lane = None;
+    app.score_tools.return_lane = Some(1);
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(start + Vec2::new(24.0, 0.0))],
+        none,
+    );
+    assert!(app.gestures.automation_drag.is_none());
+    assert!(app.session.project().return_automation[1].is_empty());
+    pointer(&ctx, &mut app, start, false, none);
+
+    // Collapsing the dragged track's lane group hides its row and ends the drag cleanly.
+    app.score_tools.return_lane = None;
+    app.score_tools.automation_lane = Some(Lane::Volume);
+    app.session
+        .edit_discrete(EditCommand::SetLaneGroups(vec![LaneGroup::new(
+            "Bass",
+            LaneRole::Bass,
+            vec![5],
+        )]))
+        .unwrap();
+    frame(&ctx, &mut app, vec![], none);
+    let row = app.score.row_by_track[5].unwrap();
+    let grouped_start = Pos2::new(
+        canvas.left() + app.score.bar_width * 2.0,
+        canvas.top() + (row as f32 + 0.5) * app.score.row_height,
+    );
+    pointer(&ctx, &mut app, grouped_start, true, none);
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(
+            grouped_start + Vec2::new(12.0, 0.0),
+        )],
+        none,
+    );
+    assert!(app.gestures.automation_drag.is_some());
+    app.run_command(commands::Command::CollapseLaneGroups, &ctx);
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(
+            grouped_start + Vec2::new(24.0, 0.0),
+        )],
+        none,
+    );
+    assert!(app.gestures.automation_drag.is_none());
+    pointer(&ctx, &mut app, grouped_start, false, none);
 }

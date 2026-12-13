@@ -781,14 +781,25 @@ unsafe fn create_pbo_pair(gl: &glow::Context, bytes: i32) -> Result<[glow::Buffe
     }
 }
 
+unsafe fn clear_gl_errors(gl: &glow::Context) {
+    for _ in 0..16 {
+        if unsafe { gl.get_error() } == glow::NO_ERROR {
+            break;
+        }
+    }
+}
+
 unsafe fn create_pbo(gl: &glow::Context, bytes: i32) -> Result<glow::Buffer, String> {
     unsafe {
+        clear_gl_errors(gl);
         let buf = gl.create_buffer()?;
         gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(buf));
         gl.buffer_data_size(glow::PIXEL_PACK_BUFFER, bytes, glow::STREAM_READ);
+        let error = gl.get_error();
         let allocated = gl.get_buffer_parameter_i32(glow::PIXEL_PACK_BUFFER, glow::BUFFER_SIZE);
-        if allocated != bytes {
+        if error != glow::NO_ERROR || allocated != bytes {
             gl.delete_buffer(buf);
+            clear_gl_errors(gl);
             return Err(format!(
                 "Cannot allocate video readback buffer ({allocated} of {bytes} bytes)."
             ));
@@ -824,6 +835,10 @@ unsafe fn bound_pack_buffer(gl: &glow::Context) -> Option<glow::Buffer> {
     let id = unsafe { gl.get_parameter_i32(glow::PIXEL_PACK_BUFFER_BINDING) } as u32;
     NonZeroU32::new(id).map(glow::NativeBuffer)
 }
+
+#[cfg(all(test, windows))]
+#[path = "video_export/lifecycle_tests.rs"]
+mod lifecycle_tests;
 
 #[cfg(test)]
 mod tests {

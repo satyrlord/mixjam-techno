@@ -362,7 +362,16 @@ fn d2_external_packed_file_decodes_with_its_saved_identity() {
     let source = d2_source_wave(&text, &[], &[], &Library::empty()).unwrap();
     assert_eq!(source.frames, 6);
     assert_eq!(source.sample_rate, 44100);
-    assert_eq!(source.source_path, text);
+    // Check the identity retained by the importer, not a decoder input copy.
+    let (song_bytes, _) = song(&[source_event(&text, 0, 1, 0)], None);
+    let input = root.join("external.mix");
+    fs::write(&input, song_bytes).unwrap();
+    let project = load(&input, Product::D2, &Library::empty()).unwrap();
+    assert_eq!(project.imported_samples[0].name, "original.pxd");
+    assert_eq!(
+        project.imported_samples[0].path,
+        expected_wave_path(&source.bytes)
+    );
     let mut reader = hound::WavReader::new(Cursor::new(source.bytes)).unwrap();
     let samples: Vec<i16> = reader.samples::<i16>().map(Result::unwrap).collect();
     assert_eq!(samples, vec![774; 6]);
@@ -822,7 +831,6 @@ fn resolved_wave_aliases_retain_one_owned_payload_within_the_asset_budget() {
         let path = format!(r"C:\old-{alias}\take.wav");
         let retained = retain_wave(
             Wave {
-                source_path: path.clone(),
                 bytes: Cow::Owned(bytes.clone()),
                 frames: 4,
                 sample_rate: 44100,
@@ -843,7 +851,6 @@ fn resolved_wave_aliases_retain_one_owned_payload_within_the_asset_budget() {
     assert!(
         retain_wave(
             Wave {
-                source_path: "different.wav".into(),
                 bytes: Cow::Owned(wave(0.1748)),
                 frames: 4,
                 sample_rate: 44100,

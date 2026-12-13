@@ -194,48 +194,29 @@ impl MixJamApp {
         track: usize,
         groups: &mut Option<Vec<LaneGroup>>,
     ) {
-        let project = self.session.project();
-        let current_group = project.track_group_index(track);
-        let existing: Vec<(usize, String, LaneRole)> = project
-            .lane_groups
-            .iter()
-            .enumerate()
-            .map(|(i, g)| (i, g.name.clone(), g.role))
-            .collect();
-        let inferred = self
-            .session
-            .infer_track_role(track)
-            .unwrap_or(LaneRole::Bass);
         response.context_menu(|ui| {
-            self.paint_group_menu_entries(ui, track, current_group, &existing, inferred, groups);
-        });
-    }
-
-    fn paint_group_menu_entries(
-        &self,
-        ui: &mut egui::Ui,
-        track: usize,
-        current_group: Option<usize>,
-        existing: &[(usize, String, LaneRole)],
-        inferred: LaneRole,
-        groups: &mut Option<Vec<LaneGroup>>,
-    ) {
-        for (idx, name, role) in existing {
-            let active = current_group == Some(*idx);
-            let label = if active {
-                format!("✓ {name} ({role})")
-            } else {
-                format!("Move to {name} ({role})")
-            };
-            if ui.button(label).clicked() && !active {
-                assign_track_to_group(&self.session, groups, track, *idx);
-                ui.close();
+            let project = self.session.project();
+            let current = project.track_group_index(track);
+            for (index, group) in project.lane_groups.iter().enumerate() {
+                let name = &group.name;
+                let role = group.role;
+                let active = current == Some(index);
+                let label = if active {
+                    format!("✓ {name} ({role})")
+                } else {
+                    format!("Move to {name} ({role})")
+                };
+                if ui.button(label).clicked() && !active {
+                    let list = groups.get_or_insert_with(|| project.lane_groups.clone());
+                    LaneGroup::move_track(list, track, Some(index));
+                    ui.close();
+                }
             }
-        }
-        if !existing.is_empty() {
-            ui.separator();
-        }
-        self.paint_track_group_actions(ui, track, current_group.is_some(), inferred, groups);
+            if !project.lane_groups.is_empty() {
+                ui.separator();
+            }
+            self.paint_track_group_actions(ui, track, current.is_some(), groups);
+        });
     }
 
     fn paint_track_group_actions(
@@ -243,18 +224,23 @@ impl MixJamApp {
         ui: &mut egui::Ui,
         track: usize,
         has_group: bool,
-        inferred: LaneRole,
         groups: &mut Option<Vec<LaneGroup>>,
     ) {
+        let inferred = self
+            .session
+            .infer_track_role(track)
+            .unwrap_or(LaneRole::Bass);
         if ui
             .button(format!("New {inferred} group from track"))
             .clicked()
         {
-            create_group_from_track(&self.session, groups, track, inferred);
+            let list = groups.get_or_insert_with(|| self.session.project().lane_groups.clone());
+            LaneGroup::start_group(list, track, inferred);
             ui.close();
         }
         if has_group && ui.button("Remove from group").clicked() {
-            remove_track_from_groups(&self.session, groups, track);
+            let list = groups.get_or_insert_with(|| self.session.project().lane_groups.clone());
+            LaneGroup::move_track(list, track, None);
             ui.close();
         }
         if ui.button("Auto-group lanes by role").clicked()
@@ -358,52 +344,6 @@ fn paint_group_connector_rail(painter: &egui::Painter, rect: Rect, status: Group
         1.0,
         color,
     );
-}
-
-fn detach_track_from_groups<'a>(
-    session: &Session,
-    groups: &'a mut Option<Vec<LaneGroup>>,
-    track: usize,
-) -> &'a mut Vec<LaneGroup> {
-    let list = groups.get_or_insert_with(|| session.project().lane_groups.clone());
-    for g in list.iter_mut() {
-        g.tracks.retain(|&t| t != track);
-    }
-    list.retain(|g| !g.tracks.is_empty());
-    list
-}
-
-fn assign_track_to_group(
-    session: &Session,
-    groups: &mut Option<Vec<LaneGroup>>,
-    track: usize,
-    target_group: usize,
-) {
-    let target_name = session
-        .project()
-        .lane_groups
-        .get(target_group)
-        .map(|g| g.name.clone());
-    let list = detach_track_from_groups(session, groups, track);
-    if let Some(name) = target_name
-        && let Some(group) = list.iter_mut().find(|g| g.name == name)
-    {
-        group.tracks.push(track);
-    }
-}
-
-fn remove_track_from_groups(session: &Session, groups: &mut Option<Vec<LaneGroup>>, track: usize) {
-    let _ = detach_track_from_groups(session, groups, track);
-}
-
-fn create_group_from_track(
-    session: &Session,
-    groups: &mut Option<Vec<LaneGroup>>,
-    track: usize,
-    role: LaneRole,
-) {
-    let list = detach_track_from_groups(session, groups, track);
-    lanes::create_unique_role_group(list, track, role);
 }
 
 fn paint_lane_name_text(ui: &egui::Ui, rect: Rect, name: &str, row_height: f32, silenced: bool) {

@@ -142,25 +142,13 @@ fn show_board(
     if metering.playing {
         ui.ctx().request_repaint_after(metering.repaint_delay());
     }
-    let area = ui.available_rect_before_wrap();
-    ui.advance_cursor_after_rect(area);
-    let mut board = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("mastering-board")
-            .max_rect(area),
-    );
-    dialog::hardware_style(&mut board, controls::Palette::Indigo);
-    board.set_clip_rect(area.intersect(ui.clip_rect()));
-    controls::panel(&board, area);
-    named(
-        &board.interact(area, board.id().with("surface"), Sense::hover()),
-        egui::WidgetType::Other,
+    let mut content = controls::rack_content(
+        ui,
+        controls::Palette::Indigo,
+        "mastering-board",
+        "mastering-content",
         "Mastering board",
-    );
-    let mut content = board.new_child(
-        egui::UiBuilder::new()
-            .id_salt("mastering-content")
-            .max_rect(area.shrink(BOARD_INSET)),
+        BOARD_INSET,
     );
     // A bypassed board stays in reach but steps back: the mix skips it.
     if chain.bypass {
@@ -169,7 +157,7 @@ fn show_board(
     // A short section scrolls the board. Every control but the strip's
     // chips lives in the units and the row at its top, so bringing one of
     // them into view returns the board to the top, where all of it shows.
-    let raise = board
+    let raise = content
         .ctx()
         .data_mut(|data| data.remove_temp::<bool>(raise_id()))
         .unwrap_or(false);

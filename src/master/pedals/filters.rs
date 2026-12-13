@@ -25,6 +25,14 @@ fn lift_eq_coefficients(low: f64, air: f64) -> [Coefficients; 2] {
     ]
 }
 
+#[inline]
+fn filter_stereo(filters: &mut [Biquad], left: f32, right: f32) -> (f32, f32) {
+    (
+        cascade(filters, 0, f64::from(left)) as f32,
+        cascade(filters, 1, f64::from(right)) as f32,
+    )
+}
+
 /// Sample the steady-state magnitude response (in dB) of `BoosterEq`, `TrimEq`,
 /// or `LiftEq`
 /// across logarithmically spaced frequencies from 20 Hz to 20 kHz.
@@ -132,10 +140,7 @@ impl TrimEq {
         if self.refresh.due(gliding, self.settled()) {
             self.design();
         }
-        (
-            cascade(&mut self.filters, 0, f64::from(left)) as f32,
-            cascade(&mut self.filters, 1, f64::from(right)) as f32,
-        )
+        filter_stereo(&mut self.filters, left, right)
     }
 }
 
@@ -190,10 +195,7 @@ impl LiftEq {
         {
             self.design();
         }
-        (
-            cascade(&mut self.filters, 0, f64::from(left)) as f32,
-            cascade(&mut self.filters, 1, f64::from(right)) as f32,
-        )
+        filter_stereo(&mut self.filters, left, right)
     }
 }
 

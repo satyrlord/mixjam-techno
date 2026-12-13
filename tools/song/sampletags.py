@@ -123,12 +123,8 @@ def read_audio(path, seconds=SECONDS, tail=False):
 
 
 def decode(raw, tag, channels, bits):
-    if tag == 1 and bits == 16:
-        x = np.frombuffer(raw, '<i2').astype(np.float32) / 32768
-    elif tag == 1 and bits == 24:
-        x = wavio.unpack_pcm24(raw).astype(np.float32) / (1 << 23)
-    elif tag == 1 and bits == 32:
-        x = np.frombuffer(raw, '<i4').astype(np.float32) / (1 << 31)
+    if tag == 1 and bits in (16, 24, 32):
+        x = wavio.signed_pcm(raw, bits // 8).astype(np.float32) / (1 << (bits - 1))
     elif tag == 1 and bits == 8:
         x = (np.frombuffer(raw, np.uint8).astype(np.float32) - 128) / 128
     elif tag == 3 and bits == 32:

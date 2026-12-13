@@ -4,6 +4,8 @@ Put each frontend change in the module that owns it:
 
 - Workspace layout: `ui/src/view/` and `ui/src/inspector/`.
 - Mixer presentation: `ui/src/mixer/`.
+- Track switch labels, accessible names, and hints for the Mixer and the
+  arrangement: `ui/src/track_switch.rs`. The backend owns switch values.
 - The type sizes: `theme::type_size`.
 - The geometry and lifecycle of the tool shell: `ui/src/dialog.rs`.
 - Shared control rendering, surfaces, and grain: `ui/src/controls/` and
@@ -38,12 +40,18 @@ them:
 - Sections: `Project::sections_with_new`, `sections_without`, and
   `sections_renamed` give the list for `EditCommand::SetSections`.
   `Project::song_span` is the whole-song loop.
+- Lane groups: the Inspector and arrangement use the same `LaneGroup`
+  operations to assign a track, detach it, or create a group. Open menus
+  request the inferred role. Drawing closed menus needs no role scan.
 - Clip edges: `Project::clip_room` is the space that a clip can grow into
   before it overlaps a neighbor. `SetClip` checks the same rule.
 - Rows: `Project::occupied_tracks` gives the tracks that the views show.
 - Automation: `Lane::snap` and `automation::snap_return` give the value grid.
   `automation::set_point` and `moved_point` keep one point for each tick, in
   order.
+- Control ranges: `src/parameter.rs` owns the bounds, defaults, steps, and
+  scaling of continuous controls. Mastering, FX, and channel controls use
+  `KnobRange`. The FX range uses the same `logarithmic` field.
 - FX presets: `FxBus::load_preset` and `FxBus::matching_preset`.
 - FX monitoring and Deep Edit scopes: `Session::fx_meters`,
   `Session::fx_solo`, `Session::toggle_fx_solo`, `Session::fx_drive_curve`,
@@ -81,7 +89,8 @@ agent server, and the window. The guard rejects these items:
 
 - Frontend imports and inline paths that name an implementation module, also
   in `ui/src/capture.rs`, and any alias of the backend crate.
-- Selected mutation and I/O patterns. `ui/src/capture.rs` is the exception,
+- Selected mutation and I/O patterns, including spaced paths and grouped
+  file-system imports. `ui/src/capture.rs` is the exception,
   because it writes its own image.
 
 The test `the_backend_package_has_no_gui_dependency` checks that the backend

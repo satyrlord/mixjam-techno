@@ -260,13 +260,19 @@ impl Project {
     /// with an effect listen to, apart from the lanes' duckers, in that order
     /// and without repeats.
     pub fn side_keys(&self) -> Vec<usize> {
-        let buses = self
-            .fx
+        Self::side_keys_for(&self.master, &self.fx)
+    }
+
+    pub(crate) fn side_keys_for(
+        master: &crate::master::MasterChain,
+        fx: &crate::fx::FxBuses,
+    ) -> Vec<usize> {
+        let buses = fx
             .buses
             .iter()
             .filter_map(|bus| usize::from(bus.module.duck_key()).checked_sub(1));
         let mut keys: Vec<usize> = Vec::new();
-        for key in self.master.key_tracks().chain(buses) {
+        for key in master.key_tracks().chain(buses) {
             if !keys.contains(&key) {
                 keys.push(key);
             }

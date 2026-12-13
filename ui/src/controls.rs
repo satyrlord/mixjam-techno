@@ -37,6 +37,7 @@ pub(super) use readouts::{
     value_style,
 };
 pub(super) use sliders::{horizontal_slider_inset, slider, stepped_slider};
+pub(super) use surfaces::{fold_surface, rack_content};
 pub(super) use surfaces::{
     inset, metal_rack_cabinet, panel, rail_panel, rail_separator, readout, section, status_well,
     well,

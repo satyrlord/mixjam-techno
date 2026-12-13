@@ -101,16 +101,6 @@ pub(super) fn first_sounds(project: &Project) -> [Option<u32>; TRACK_COUNT] {
     first.map(|slot| slot.map(|(_, _, sample)| sample))
 }
 
-pub(super) fn create_unique_role_group(list: &mut Vec<LaneGroup>, track: usize, role: LaneRole) {
-    let mut name = role.name().to_string();
-    let mut suffix = 2usize;
-    while list.iter().any(|g| g.name.eq_ignore_ascii_case(&name)) {
-        name = format!("{} {suffix}", role.name());
-        suffix += 1;
-    }
-    list.push(LaneGroup::new(name, role, vec![track]));
-}
-
 /// A lane's name: the sound family of its first clip's sound, else "Track N".
 pub(super) fn lane_name(
     first_sound: Option<u32>,

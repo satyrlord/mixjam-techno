@@ -1,17 +1,12 @@
 //! Typed edit commands and how a session applies them, with undo and redo.
 use super::gesture::Gesture;
-use super::groups::{
-    command_changes_group_gains_only, group_gains_differ_only, group_only_metadata_differs,
-    groups_metadata_differs_for_project,
-};
 use super::{
     Fades, LaneGroup, MasterChain, Product, Project, Section, Session, TICKS_PER_BAR, TRACK_COUNT,
     Track, TrackMix, check_pitch, duration_ticks,
 };
-use std::{
-    collections::{BTreeSet, HashMap},
-    sync::Arc,
-};
+use std::collections::{BTreeSet, HashMap};
+
+mod live;
 
 #[derive(Clone, Debug)]
 pub enum EditCommand {
@@ -134,25 +129,6 @@ pub enum TrackSwitch {
 impl TrackSwitch {
     pub const ALL: [Self; 4] = [Self::Mute, Self::Solo, Self::Left, Self::Right];
 
-    pub fn letter(self) -> &'static str {
-        match self {
-            Self::Left => "L",
-            Self::Right => "R",
-            Self::Mute => "M",
-            Self::Solo => "S",
-        }
-    }
-
-    /// The control's accessible name after its track name, such as "left output".
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Left => "left output",
-            Self::Right => "right output",
-            Self::Mute => "mute",
-            Self::Solo => "solo",
-        }
-    }
-
     pub fn get(self, track: &Track) -> bool {
         match self {
             Self::Left => track.left_enabled,
@@ -170,218 +146,6 @@ impl TrackSwitch {
             Self::Solo => &mut track.solo,
         }
     }
-}
-
-/// Whether `new` differs from `old` only in level, pan, and polarity, which
-/// playback takes live without a new render.
-fn levels_differ_only(old: &Track, new: &Track) -> bool {
-    // Name every field, so that a new one is compared too.
-    let Track {
-        gain: _,
-        polarity_inverted: _,
-        pan: _,
-        left_enabled,
-        right_enabled,
-        muted,
-        solo,
-        sends,
-        automation,
-        eq,
-        drive,
-        compressor,
-        width,
-        mono_below_hz,
-        filter_resonance,
-        filter_slope,
-        ducker,
-    } = old;
-    let same_routing = (*left_enabled, *right_enabled, *muted, *solo, *sends)
-        == (
-            new.left_enabled,
-            new.right_enabled,
-            new.muted,
-            new.solo,
-            new.sends,
-        );
-    let same_processing = (
-        *eq,
-        *drive,
-        *compressor,
-        *ducker,
-        *width,
-        *mono_below_hz,
-        *filter_resonance,
-        *filter_slope,
-    ) == (
-        new.eq,
-        new.drive,
-        new.compressor,
-        new.ducker,
-        new.width,
-        new.mono_below_hz,
-        new.filter_resonance,
-        new.filter_slope,
-    );
-    same_routing && same_processing && automation == &new.automation
-}
-
-/// A part of the song that playback takes live, without a new render.
-#[derive(Clone, Copy, PartialEq)]
-enum LivePart {
-    /// The master pedalboard and the FX buses.
-    MasterAndFx,
-    /// Non-audio arrangement metadata such as sections or group labels/collapse.
-    Metadata,
-    /// The master gain, track level/pan/polarity, or lane group gain.
-    Levels,
-}
-
-/// Whether `a` and `b` are the same song apart from `part`.
-fn same_apart_from(a: &Project, b: &Project, part: LivePart) -> bool {
-    // Name every field, so that a new one is compared too.
-    let Project {
-        schema_version,
-        title,
-        author,
-        bpm,
-        master_gain,
-        pitch_ratio,
-        tracks,
-        clips,
-        loop_region,
-        sections,
-        lane_groups,
-        imported_samples,
-        missing_samples,
-        sample_conflicts,
-        import_notices,
-        source_notices,
-        source_settings,
-        libraries,
-        master,
-        fx,
-        return_automation,
-    } = a;
-    scalar_fields_match(
-        (*schema_version, *bpm, *pitch_ratio, *loop_region),
-        (title, author),
-        b,
-    ) && live_part_fields_match(
-        (*master_gain, master, fx, sections, lane_groups, tracks),
-        b,
-        part,
-    ) && *clips == b.clips
-        && *return_automation == b.return_automation
-        && collections_match(
-            (
-                imported_samples,
-                missing_samples,
-                sample_conflicts,
-                import_notices,
-            ),
-            (source_notices, source_settings, libraries),
-            b,
-        )
-}
-
-fn scalar_fields_match(
-    numbers: (u32, f64, f64, Option<[u32; 2]>),
-    names: (&str, &str),
-    b: &Project,
-) -> bool {
-    numbers.0 == b.schema_version
-        && numbers.1 == b.bpm
-        && numbers.2 == b.pitch_ratio
-        && numbers.3 == b.loop_region
-        && names.0 == b.title
-        && names.1 == b.author
-}
-
-fn live_part_fields_match(
-    fields: (
-        f32,
-        &MasterChain,
-        &crate::fx::FxBuses,
-        &Vec<Section>,
-        &Vec<LaneGroup>,
-        &Vec<Track>,
-    ),
-    b: &Project,
-    part: LivePart,
-) -> bool {
-    let (master_gain, master, fx, sections, lane_groups, tracks) = fields;
-    let level_ok = part == LivePart::Levels || master_gain == b.master_gain;
-    let master_ok = part == LivePart::MasterAndFx || (*master == b.master && *fx == b.fx);
-    let sections_ok = part == LivePart::Metadata || *sections == b.sections;
-    level_ok
-        && master_ok
-        && sections_ok
-        && lane_groups_match_for_part(lane_groups, b, part)
-        && tracks_match_for_part(tracks, b, part)
-}
-
-fn tracks_match_for_part(tracks: &[Track], b: &Project, part: LivePart) -> bool {
-    if part != LivePart::Levels {
-        return tracks == b.tracks;
-    }
-    tracks.len() == b.tracks.len()
-        && tracks
-            .iter()
-            .zip(&b.tracks)
-            .all(|(old, new)| levels_differ_only(old, new))
-}
-
-fn lane_groups_match_for_part(groups: &[LaneGroup], b: &Project, part: LivePart) -> bool {
-    match part {
-        LivePart::Metadata => true,
-        LivePart::Levels => group_gains_differ_only(groups, &b.lane_groups),
-        LivePart::MasterAndFx => groups == b.lane_groups,
-    }
-}
-
-fn collections_match(
-    a_samples: (
-        &crate::engine::ImportedSamples,
-        &Vec<crate::engine::MissingSample>,
-        &Vec<crate::engine::SampleConflict>,
-        &Vec<crate::engine::ImportNotice>,
-    ),
-    a_sources: (
-        &Vec<String>,
-        &std::collections::BTreeMap<String, String>,
-        &Vec<crate::products::LibraryBinding>,
-    ),
-    b: &Project,
-) -> bool {
-    *a_samples.0 == b.imported_samples
-        && *a_samples.1 == b.missing_samples
-        && *a_samples.2 == b.sample_conflicts
-        && *a_samples.3 == b.import_notices
-        && *a_sources.0 == b.source_notices
-        && *a_sources.1 == b.source_settings
-        && *a_sources.2 == b.libraries
-}
-
-/// The one part that a history step from `before` to `after` changed, when
-/// playback can take it live. The pedals and the buses must keep their keys.
-fn live_step(before: &Project, after: &Project) -> Option<LivePart> {
-    if (before.master != after.master || before.fx != after.fx)
-        && before.side_keys() == after.side_keys()
-        && same_apart_from(before, after, LivePart::MasterAndFx)
-    {
-        Some(LivePart::MasterAndFx)
-    } else if is_live_metadata_step(before, after) {
-        Some(LivePart::Metadata)
-    } else if same_apart_from(before, after, LivePart::Levels) {
-        Some(LivePart::Levels)
-    } else {
-        None
-    }
-}
-
-fn is_live_metadata_step(before: &Project, after: &Project) -> bool {
-    same_apart_from(before, after, LivePart::Metadata)
-        && (before.sections != after.sections || group_only_metadata_differs(before, after))
 }
 
 fn removes_group_member_solo(project: &Project, old_tracks: &[Track]) -> bool {
@@ -451,16 +215,18 @@ impl Session {
         let continuing = self.continues_gesture(gesture.as_ref(), explicit, now);
         let generation = self.editor.generation();
         let live = self.edit_live_part(&command);
-        let keys = self.project().side_keys();
         self.apply_edit(command, continuing, clip_index, &sound_indices)?;
         if self.editor.generation() != generation {
-            self.publish_edit(live, &keys);
+            self.publish_change(live);
             self.gesture = gesture.map(|gesture| (gesture, now));
         }
         Ok(())
     }
 
     fn normalize_edit(&self, command: EditCommand) -> Result<EditCommand, String> {
+        if let EditCommand::SetSections(sections) = &command {
+            self.project().check_section_edits(sections)?;
+        }
         // A mix edit is a track edit that keeps the rest of the track.
         Ok(match command {
             EditCommand::SetTrackMix { index, mix } => {
@@ -645,52 +411,6 @@ impl Session {
                 Some(previous) == gesture
                     && (explicit || now.duration_since(*at) < self.gesture_gap)
             })
-    }
-
-    fn edit_live_part(&self, command: &EditCommand) -> Option<LivePart> {
-        match command {
-            EditCommand::SetMaster(_) | EditCommand::SetEffects(_) => Some(LivePart::MasterAndFx),
-            EditCommand::SetSections(_) => Some(LivePart::Metadata),
-            EditCommand::SetLaneGroups(groups)
-                if groups_metadata_differs_for_project(self.project(), groups) =>
-            {
-                Some(LivePart::Metadata)
-            }
-            _ if self.changes_levels_only(command) => Some(LivePart::Levels),
-            _ => None,
-        }
-    }
-
-    fn changes_levels_only(&self, command: &EditCommand) -> bool {
-        match command {
-            EditCommand::SetMixer { tracks, .. } => {
-                tracks.len() == self.project().tracks.len()
-                    && self
-                        .project()
-                        .tracks
-                        .iter()
-                        .zip(tracks)
-                        .all(|(old, new)| levels_differ_only(old, new))
-            }
-            EditCommand::SetTrack { index, track } => {
-                levels_differ_only(&self.project().tracks[*index], track)
-            }
-            EditCommand::SetLaneGroups(_) => {
-                command_changes_group_gains_only(self.project(), command)
-            }
-            _ => false,
-        }
-    }
-
-    fn publish_edit(&mut self, part: Option<LivePart>, keys: &[usize]) {
-        match part {
-            Some(LivePart::MasterAndFx) if self.project().side_keys() == keys => {
-                self.master_changed()
-            }
-            Some(LivePart::Metadata) => self.sections_changed(),
-            Some(LivePart::Levels) => self.levels_changed(),
-            _ => self.changed(),
-        }
     }
 
     fn apply_edit(
@@ -1004,103 +724,5 @@ impl Session {
             self.changed();
         }
         Ok(ids)
-    }
-    /// Whether an undo (`redo == false`) or a redo step is available.
-    pub fn has_history_step(&self, redo: bool) -> bool {
-        if redo {
-            self.editor.can_redo()
-        } else {
-            self.editor.can_undo()
-        }
-    }
-    pub fn history_step(&mut self, redo: bool) -> Result<bool, String> {
-        if self.is_recording() {
-            return Err("Stop recording before you undo or redo.".into());
-        }
-        self.end_automation_gesture();
-        let changed = if redo {
-            self.editor.redo()
-        } else {
-            self.editor.undo()
-        };
-        if !changed {
-            return Ok(false);
-        }
-        if self.apply_live_history(redo) {
-            return Ok(true);
-        }
-        if let Err(error) = self.restore_history_sources() {
-            if redo {
-                self.editor.undo();
-            } else {
-                self.editor.redo();
-            }
-            return Err(error);
-        }
-        self.changed();
-        Ok(true)
-    }
-
-    fn apply_live_history(&mut self, redo: bool) -> bool {
-        // A step of the master pedalboard or the FX buses alone leaves the
-        // mix and playback running. Level history uses the same live path as
-        // the original edit: a render replacement would reset filters, FX
-        // tails, and meters.
-        match self
-            .editor
-            .replaced_by_step(redo)
-            .and_then(|before| live_step(before, self.project()))
-        {
-            Some(LivePart::MasterAndFx) => self.master_changed(),
-            Some(LivePart::Metadata) => self.sections_changed(),
-            Some(LivePart::Levels) => self.levels_changed(),
-            None => return false,
-        }
-        true
-    }
-
-    fn restore_history_sources(&mut self) -> Result<(), String> {
-        // Most steps leave the imported sources as they are. Rebuild the
-        // catalog only for a step that adds, removes, or relinks one.
-        let library = if self.library.has_imports(&self.project().imported_samples) {
-            None
-        } else {
-            let mut library = (*self.library).clone();
-            library.apply_imports(&self.project().imported_samples)?;
-            Some(library)
-        };
-        self.check_history_clips(library.as_ref().unwrap_or(&self.library))?;
-        if let Some(library) = library {
-            self.editor.refresh_restored_rates(|source| {
-                library
-                    .sample_by_id(source.id)
-                    .map(|sample| sample.sample_rate)
-            })?;
-            self.set_library(library);
-        }
-        self.editor.set_libraries(self.library.bindings().to_vec());
-        // Replacing the library discards the render worker's decoded sources.
-        if !self
-            .library
-            .has_reserved_missing_samples(&self.editor.project().missing_samples)
-        {
-            Arc::make_mut(&mut self.library)
-                .reserve_missing_samples(&self.editor.project().missing_samples);
-        }
-        Ok(())
-    }
-
-    fn check_history_clips(&self, library: &crate::library::Library) -> Result<(), String> {
-        if let Some(clip) = self.project().clips.iter().find(|clip| {
-            library.sample_by_id(clip.sample_id).is_none()
-                && self.project().missing_sample(clip.sample_id).is_none()
-        }) {
-            return Err(format!(
-                "Cannot restore this edit because sample {} is unavailable. Add its sample \
-                 library and try again.",
-                clip.sample_id
-            ));
-        }
-        Ok(())
     }
 }

@@ -44,14 +44,11 @@
 //! at `0 dB` output returns the clean track bit for bit in every mode.
 use crate::fx::RenderQuality;
 use crate::fx::oversample::FirOversampler;
-use crate::master::{
-    KnobRange,
-    dsp::{
-        Coefficients, Delay, POWER_FLOOR, PowerDetector, StereoBiquad, StereoDcBlocker, db_to_gain,
-        log_cosh, pole,
-    },
-    range, ratio_range,
+use crate::master::dsp::{
+    Coefficients, Delay, POWER_FLOOR, PowerDetector, StereoBiquad, StereoDcBlocker, db_to_gain,
+    log_cosh, pole,
 };
+use crate::parameter::{KnobRange, range, ratio_range};
 use crate::playback_quality::DriveOversampling;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;

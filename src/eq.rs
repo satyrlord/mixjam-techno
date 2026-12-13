@@ -10,11 +10,8 @@
 //! 20 kHz are off, not filters at those frequencies, and a band at 0 dB is
 //! off too. A track's EQ is off until the user switches it on, and a track
 //! whose EQ is off mixes exactly as it did before the EQ existed.
-use crate::master::{
-    KnobRange,
-    dsp::{Coefficients, StereoBiquad},
-    range, ratio_range,
-};
+use crate::master::dsp::{Coefficients, StereoBiquad};
+use crate::parameter::{KnobRange, range, ratio_range};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::FRAC_1_SQRT_2;
 

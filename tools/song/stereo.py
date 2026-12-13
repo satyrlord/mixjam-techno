@@ -13,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cli import pop_option  # noqa: E402
-from mixjam import read_wav  # noqa: E402
+from wavio import read_wav  # noqa: E402
 
 
 def profile(data, rate):

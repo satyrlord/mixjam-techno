@@ -19,7 +19,9 @@ the tool uses the first `*.meta.json` in the premaster folder's parent. Without
 section metadata, the report has no section table. Tempo comes from --bpm first,
 then from the supplied song. Without a song, the tool uses the metadata tempo,
 or 140 BPM when that value is not available. A supplied song must have a valid
-tempo, even when --bpm overrides it.
+tempo, even when --bpm overrides it. Rendering and --fit require a native
+song tempo. With --no-render alone, the analysis accepts any positive,
+finite tempo from --bpm or the metadata.
 Levels are mono-sum RMS in dB. "Loud" means within 3 dB of the loudest 8-bar
 block. The drum line compares the master with the premaster in the loud blocks.
 It reports how far the board pushes hits under the body, and the attack of the
@@ -52,13 +54,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import env  # noqa: E402
 from cli import option, options  # noqa: E402
 from measure import db  # noqa: E402
-from mixjam import Song, atomic_write_text, read_wav  # noqa: E402
+from mixjam import SUPPORTED_SONG_BPMS, Song, atomic_write_text, read_wav  # noqa: E402
 from render import run as run_render  # noqa: E402
 
 BLOCK_BARS = 8
 DEFAULT_BPM = 140.0
-# Keep this list in step with SUPPORTED_BPMS in src/engine.rs.
-SUPPORTED_SONG_BPMS = (120, 125, 130, 135, 140, 160, 180)
 THIRDS = [31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600,
           2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000]
 KEYS = ['loud_rms', 'loudest', 'peak', 'crest', 'low', 'sub45', 'mid', 'hats', 'box', 'corr', 'spread',
@@ -250,11 +250,14 @@ def song_tempo(path):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise SystemExit(f'The song {path} must contain a numeric song.bpm.')
     bpm = tempo(value, f'The song {path}')
-    if bpm not in SUPPORTED_SONG_BPMS:
-        raise SystemExit(f'The song {path} has an unsupported tempo. '
-                         'Tempo must be 120, 125, 130, 135, 140, 160, or 180 BPM. '
-                         'Convert an imported song before you measure it.')
+    require_native_tempo(bpm, f'The song {path}')
     return bpm
+
+
+def require_native_tempo(bpm, source):
+    if bpm not in SUPPORTED_SONG_BPMS:
+        choices = ', '.join(map(str, SUPPORTED_SONG_BPMS))
+        raise SystemExit(f'{source} has an unsupported tempo. Select a tempo in BPM from {choices}.')
 
 
 def in_range(value, bounds):
@@ -435,6 +438,8 @@ def main():
     else:
         value = (meta or {}).get('bpm')
         bpm = tempo(value, 'The metadata') if value is not None else DEFAULT_BPM
+    if '--no-render' not in args or '--fit' in args:
+        require_native_tempo(bpm, 'The render')
     out.mkdir(parents=True, exist_ok=True)
     profile, _ = load_profile()
     targets = (profile or {}).get('targets', {})

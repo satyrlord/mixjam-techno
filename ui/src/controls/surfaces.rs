@@ -330,3 +330,45 @@ pub(crate) fn readout(ui: &egui::Ui, rect: Rect) {
         Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), 90),
     );
 }
+
+/// The scrolling hardware boards share their panel, clipping, and access
+/// bounds. The caller owns the scroll area and the rack inside it.
+pub(crate) fn rack_content(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    board_id: &str,
+    content_id: &str,
+    name: &str,
+    inset: f32,
+) -> egui::Ui {
+    let area = ui.available_rect_before_wrap();
+    ui.advance_cursor_after_rect(area);
+    let mut board = ui.new_child(egui::UiBuilder::new().id_salt(board_id).max_rect(area));
+    crate::dialog::hardware_style(&mut board, palette);
+    board.set_clip_rect(area.intersect(ui.clip_rect()));
+    panel(&board, area);
+    crate::view::named(
+        &board.interact(area, board.id().with("surface"), Sense::hover()),
+        egui::WidgetType::Other,
+        name,
+    );
+    board.new_child(
+        egui::UiBuilder::new()
+            .id_salt(content_id)
+            .max_rect(area.shrink(inset)),
+    )
+}
+
+/// Background, keyboard focus, and chevron color for panel fold switches.
+pub(crate) fn fold_surface(ui: &egui::Ui, rect: Rect, response: &Response) -> Color32 {
+    if response.hovered() || response.has_focus() {
+        ui.painter()
+            .rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
+    crate::view::focus_outline(ui, response, roles().accent);
+    if response.hovered() {
+        roles().text
+    } else {
+        roles().muted
+    }
+}

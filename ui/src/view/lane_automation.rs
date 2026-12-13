@@ -18,11 +18,7 @@ impl MixJamApp {
     ) {
         painter.rect_filled(rect, 0.0, roles().canvas.gamma_multiply(0.45));
         let row = return_row(rect, visible);
-        let bar_width = self.score.bar_width;
-        let x = |tick: u32| rect.left() + tick as f32 / TICKS_PER_BAR as f32 * bar_width;
-        let project = self.session.project();
-        let points = &project.return_automation[bus];
-        let knob = project.fx.buses[bus].return_level;
+        let lanes = Lanes::Return { bus, row };
         painter.text(
             Pos2::new(visible.left() + 8.0, visible.top() + 4.0),
             Align2::LEFT_TOP,
@@ -38,38 +34,14 @@ impl MixJamApp {
             6.0,
         ));
         let pointer = ui.input(|i| i.pointer.latest_pos());
-        let mut hit = None;
-        if points.is_empty() {
-            // The Return knob, which the bus keeps without points.
-            let y = return_y(knob, row);
-            painter.add(egui::Shape::dashed_line(
-                &[Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-                Stroke::new(1.0_f32, roles().muted.gamma_multiply(0.6)),
-                6.0,
-                5.0,
-            ));
-        } else {
-            let markers: Vec<Pos2> = points
-                .iter()
-                .map(|point| Pos2::new(x(point.tick), return_y(point.value, row)))
-                .collect();
-            let mut line = vec![Pos2::new(rect.left(), markers[0].y)];
-            line.extend(markers.iter().copied());
-            line.push(Pos2::new(rect.right(), markers[markers.len() - 1].y));
-            painter.add(egui::Shape::line(
-                line,
-                Stroke::new(1.6_f32, roles().accent),
-            ));
-            hit = draw_markers(painter, &markers, pointer, |index| {
-                self.gestures.automation_drag == Some((bus, index))
-            });
-        }
-        if let Some(index) = self
+        let hit = self.draw_return_points(painter, rect, row, bus, pointer);
+        let dragged = self
             .gestures
             .automation_drag
-            .map(|(_, index)| index)
-            .or(hit)
-            && let Some(point) = points.get(index)
+            .and_then(|drag| lanes.dragged(drag))
+            .map(|(_, index)| index);
+        if let Some(index) = dragged.or(hit)
+            && let Some(point) = self.session.project().return_automation[bus].get(index)
         {
             response.clone().hover_hint_at_pointer(format!(
                 "{}, bar {:.2}: {}",
@@ -78,97 +50,36 @@ impl MixJamApp {
                 automation::return_label(point.value)
             ));
         }
-        let free = ui.input(|i| i.modifiers.ctrl);
-        let hit_at = |pos: Pos2, points: &[automation::Point]| {
-            points.iter().position(|point| {
-                Pos2::new(x(point.tick), return_y(point.value, row)).distance(pos)
-                    <= AUTOMATION_REACH
-            })
-        };
-        let grabbed =
-            |app: &Self, pos: Pos2| hit_at(pos, &app.session.project().return_automation[bus]);
-        // A click adds a point; a drag from the lane adds one and moves it.
-        let start = controls::primary_drag_start(ui, response);
-        if self.gestures.automation_drag.is_none()
-            && let Some(origin) = start
-        {
-            match self.session.begin_return_gesture(bus) {
-                Ok(()) => {
-                    self.gestures.automation_drag = grabbed(self, origin)
-                        .or_else(|| self.return_add(origin, rect, row, bus, free))
-                        .map(|index| (bus, index));
-                    if self.gestures.automation_drag.is_none() {
-                        self.session.end_automation_gesture();
-                    }
-                }
-                Err(error) => self.error(error),
-            }
-        }
-        if let Some((_, index)) = self.gestures.automation_drag {
-            if ui.input(|i| i.pointer.primary_down())
-                && let Some(pos) = pointer
-            {
-                let mut points = self.session.project().return_automation[bus].clone();
-                if index < points.len() {
-                    let tick = self.automation_tick(pos.x, rect, free);
-                    let point =
-                        automation::moved_point(&points, index, tick, return_value(pos.y, row));
-                    if points[index] != point {
-                        points[index] = point;
-                        let result = self
-                            .session
-                            .edit(EditCommand::SetReturnAutomation { bus, points });
-                        self.apply(result);
-                    }
-                }
-            }
-            if !ui.input(|i| i.pointer.primary_down()) {
-                self.gestures.automation_drag = None;
-                self.session.end_automation_gesture();
-            }
-        }
-        if self.gestures.automation_drag.is_none()
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            let hit = grabbed(self, pos);
-            if response.double_clicked() || response.secondary_clicked() {
-                if let Some(index) = hit {
-                    let mut points = self.session.project().return_automation[bus].clone();
-                    points.remove(index);
-                    let result = self
-                        .session
-                        .edit(EditCommand::SetReturnAutomation { bus, points });
-                    self.apply(result);
-                }
-            } else if response.clicked() && hit.is_none() {
-                self.return_add(pos, rect, row, bus, free);
-            }
-        }
+        self.edit_points(ui, response, rect, lanes);
     }
 
-    /// Add a point to FX bus `bus`'s return lane where `pos` is, or set the
-    /// value of the point already at its tick. Returns the point's index.
-    fn return_add(
-        &mut self,
-        pos: Pos2,
+    fn draw_return_points(
+        &self,
+        painter: &egui::Painter,
         rect: Rect,
         row: Rect,
         bus: usize,
-        free: bool,
+        pointer: Option<Pos2>,
     ) -> Option<usize> {
-        if !row.y_range().contains(pos.y) {
+        let project = self.session.project();
+        let points = &project.return_automation[bus];
+        if points.is_empty() {
+            // The Return knob, which the bus keeps without points.
+            let y = return_y(project.fx.buses[bus].return_level, row);
+            draw_resting_level(painter, rect, y);
             return None;
         }
-        let tick = self.automation_tick(pos.x, rect, free);
-        let value = return_value(pos.y, row);
-        let mut points = self.session.project().return_automation[bus].clone();
-        let index = automation::set_point(&mut points, tick, value);
-        let result = self
-            .session
-            .edit(EditCommand::SetReturnAutomation { bus, points });
-        let added = result.is_ok();
-        self.apply(result);
-        added.then_some(index)
+        let x = |tick: u32| rect.left() + tick as f32 / TICKS_PER_BAR as f32 * self.score.bar_width;
+        let markers: Vec<Pos2> = points
+            .iter()
+            .map(|point| Pos2::new(x(point.tick), return_y(point.value, row)))
+            .collect();
+        let mut line = vec![Pos2::new(rect.left(), markers[0].y)];
+        line.extend(markers.iter().copied());
+        finish_line(painter, rect, line);
+        draw_markers(painter, &markers, pointer, |index| {
+            self.gestures.automation_drag == Some(AutomationDrag::Return { bus, index })
+        })
     }
 
     /// The lane's row rectangle for a track the arrangement shows.
@@ -206,63 +117,18 @@ impl MixJamApp {
         let mut hit = None;
         let pointer = ui.input(|i| i.pointer.latest_pos());
         for &track in tracks {
-            let Some(row) = self.automation_row(track, rect) else {
-                continue;
-            };
-            let points = project.tracks[track].automation.lane(lane);
-            let x =
-                |tick: u32| rect.left() + tick as f32 / TICKS_PER_BAR as f32 * self.score.bar_width;
-            if points.is_empty() {
-                // The value the track keeps without points.
-                let value = match lane {
-                    automation::Lane::Send(bus) => project.tracks[track].sends[bus],
-                    automation::Lane::Pan => project.tracks[track].pan,
-                    _ => lane.before_first(),
-                };
-                let y = automation_y(lane, value, row);
-                painter.add(egui::Shape::dashed_line(
-                    &[Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-                    Stroke::new(1.0_f32, roles().muted.gamma_multiply(0.6)),
-                    6.0,
-                    5.0,
-                ));
-                continue;
-            }
-            let markers: Vec<Pos2> = points
-                .iter()
-                .map(|point| Pos2::new(x(point.tick), automation_y(lane, point.value, row)))
-                .collect();
-            // A stepped lane holds its resting value before its first point
-            // (Repeat off, the gate at 100%) and each value until the next
-            // point; the Pitch lane rests at 0 before its first point and
-            // then moves in straight lines; the others hold their first
-            // value and move in straight lines.
-            let mut line = vec![Pos2::new(
-                rect.left(),
-                if lane.rests_before_first() {
-                    automation_y(lane, lane.before_first(), row)
-                } else {
-                    markers[0].y
-                },
-            )];
-            for (index, marker) in markers.iter().enumerate() {
-                if lane.steps() || (index == 0 && lane.rests_before_first()) {
-                    line.push(Pos2::new(marker.x, line[line.len() - 1].y));
-                }
-                line.push(*marker);
-            }
-            line.push(Pos2::new(rect.right(), markers[markers.len() - 1].y));
-            painter.add(egui::Shape::line(
-                line,
-                Stroke::new(1.6_f32, roles().accent),
-            ));
-            if let Some(index) = draw_markers(painter, &markers, pointer, |index| {
-                self.gestures.automation_drag == Some((track, index))
-            }) {
+            if let Some(row) = self.automation_row(track, rect)
+                && let Some(index) = self.draw_track_points(painter, row, track, lane, pointer)
+            {
                 hit = Some((track, index));
             }
         }
-        if let Some((track, index)) = self.gestures.automation_drag.or(hit)
+        let lanes = Lanes::Tracks { lane, tracks };
+        let dragged = self
+            .gestures
+            .automation_drag
+            .and_then(|drag| lanes.dragged(drag));
+        if let Some((track, index)) = dragged.or(hit)
             && let Some(point) = project.tracks[track].automation.lane(lane).get(index)
         {
             response.clone().hover_hint_at_pointer(format!(
@@ -272,84 +138,178 @@ impl MixJamApp {
                 lane.format(point.value)
             ));
         }
-        let free = ui.input(|i| i.modifiers.ctrl);
-        // A click on a lane adds a point; a drag from a lane adds one and moves it.
-        let start = controls::primary_drag_start(ui, response);
-        if self.gestures.automation_drag.is_none()
-            && let Some(origin) = start
-        {
-            let hit = self.automation_hit(origin, rect, lane, tracks);
-            let track = hit.map(|(track, _)| track).or_else(|| {
-                self.timeline_track_at(origin)
-                    .filter(|track| tracks.contains(track))
-            });
-            if let Some(track) = track {
-                match self.session.begin_automation_gesture(track, lane) {
-                    Ok(()) => {
-                        self.gestures.automation_drag =
-                            hit.or_else(|| self.automation_add(origin, rect, lane, tracks, free));
-                        if self.gestures.automation_drag.is_none() {
-                            self.session.end_automation_gesture();
-                        }
-                    }
-                    Err(error) => self.error(error),
-                }
-            }
+        self.edit_points(ui, response, rect, lanes);
+    }
+
+    fn draw_track_points(
+        &self,
+        painter: &egui::Painter,
+        row: Rect,
+        track: usize,
+        lane: automation::Lane,
+        pointer: Option<Pos2>,
+    ) -> Option<usize> {
+        let project = self.session.project();
+        let points = project.tracks[track].automation.lane(lane);
+        let x = |tick: u32| row.left() + tick as f32 / TICKS_PER_BAR as f32 * self.score.bar_width;
+        if points.is_empty() {
+            // The value the track keeps without points.
+            let value = match lane {
+                automation::Lane::Send(bus) => project.tracks[track].sends[bus],
+                automation::Lane::Pan => project.tracks[track].pan,
+                _ => lane.before_first(),
+            };
+            let y = automation_y(lane, value, row);
+            draw_resting_level(painter, row, y);
+            return None;
         }
-        if let Some((track, index)) = self.gestures.automation_drag {
-            if ui.input(|i| i.pointer.primary_down())
-                && let Some(pos) = pointer
-                && let Some(row) = self.automation_row(track, rect)
-            {
-                let mut points = self.session.project().tracks[track]
-                    .automation
-                    .lane(lane)
-                    .to_vec();
-                if index < points.len() {
-                    let tick = self.automation_tick(pos.x, rect, free);
-                    let point = automation::moved_point(
-                        &points,
-                        index,
-                        tick,
-                        automation_value(lane, pos.y, row),
-                    );
-                    if points[index] != point {
-                        points[index] = point;
-                        let result = self.session.edit(EditCommand::SetAutomation {
-                            track,
-                            lane,
-                            points,
-                        });
-                        self.apply(result);
-                    }
-                }
-            }
-            if !ui.input(|i| i.pointer.primary_down()) {
-                self.gestures.automation_drag = None;
-                self.session.end_automation_gesture();
-            }
-        }
-        if self.gestures.automation_drag.is_none()
-            && let Some(pos) = response.interact_pointer_pos()
+        let markers: Vec<Pos2> = points
+            .iter()
+            .map(|point| Pos2::new(x(point.tick), automation_y(lane, point.value, row)))
+            .collect();
+        draw_track_line(painter, row, lane, &markers);
+        draw_markers(painter, &markers, pointer, |index| {
+            self.gestures.automation_drag == Some(AutomationDrag::Track { track, lane, index })
+        })
+    }
+
+    fn edit_points(&mut self, ui: &egui::Ui, response: &Response, rect: Rect, lanes: Lanes<'_>) {
+        if self
+            .gestures
+            .automation_drag
+            .is_some_and(|drag| lanes.dragged(drag).is_none())
         {
-            let hit = self.automation_hit(pos, rect, lane, tracks);
-            if response.double_clicked() || response.secondary_clicked() {
-                if let Some((track, index)) = hit {
-                    let mut points = self.session.project().tracks[track]
-                        .automation
-                        .lane(lane)
-                        .to_vec();
-                    points.remove(index);
-                    let result = self.session.edit(EditCommand::SetAutomation {
-                        track,
-                        lane,
-                        points,
-                    });
-                    self.apply(result);
-                }
-            } else if response.clicked() && hit.is_none() {
-                self.automation_add(pos, rect, lane, tracks, free);
+            self.gestures.automation_drag = None;
+            self.session.end_automation_gesture();
+        }
+        let free = ui.input(|input| input.modifiers.ctrl);
+        if self.gestures.automation_drag.is_none()
+            && let Some(origin) = controls::primary_drag_start(ui, response)
+        {
+            self.begin_point_drag(lanes, rect, origin, free);
+        }
+        if let Some(point) = self
+            .gestures
+            .automation_drag
+            .and_then(|drag| lanes.dragged(drag))
+        {
+            self.drag_lane_point(ui, response, lanes, rect, point, free);
+        } else if let Some(pos) = response.interact_pointer_pos() {
+            self.click_lane_point(lanes, response, rect, pos, free);
+        }
+    }
+
+    fn drag_lane_point(
+        &mut self,
+        ui: &egui::Ui,
+        response: &Response,
+        lanes: Lanes<'_>,
+        rect: Rect,
+        (slot, index): (usize, usize),
+        free: bool,
+    ) {
+        let (down, released) =
+            ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_released()));
+        if (down || released)
+            && let Some(pos) = controls::drag_position(ui, response)
+        {
+            self.move_lane_point(lanes, rect, slot, index, pos, free);
+        }
+        if !down {
+            self.gestures.automation_drag = None;
+            self.session.end_automation_gesture();
+        }
+    }
+
+    fn begin_point_drag(&mut self, lanes: Lanes<'_>, rect: Rect, origin: Pos2, free: bool) {
+        let hit = lanes.hit(self, origin, rect);
+        let Some(slot) = hit
+            .map(|(slot, _)| slot)
+            .or_else(|| lanes.slot_at(self, origin))
+        else {
+            return;
+        };
+        let result = match lanes {
+            Lanes::Tracks { lane, .. } => self.session.begin_automation_gesture(slot, lane),
+            Lanes::Return { bus, .. } => self.session.begin_return_gesture(bus),
+        };
+        if let Err(error) = result {
+            self.error(error);
+            return;
+        }
+        self.gestures.automation_drag = hit
+            .or_else(|| self.add_lane_point(lanes, slot, rect, origin, free))
+            .map(|(slot, index)| lanes.drag(slot, index));
+        if self.gestures.automation_drag.is_none() {
+            self.session.end_automation_gesture();
+        }
+    }
+
+    fn click_lane_point(
+        &mut self,
+        lanes: Lanes<'_>,
+        response: &Response,
+        rect: Rect,
+        pos: Pos2,
+        free: bool,
+    ) {
+        let hit = lanes.hit(self, pos, rect);
+        if response.double_clicked() || response.secondary_clicked() {
+            if let Some((slot, index)) = hit {
+                let mut points = lanes.points(self.session.project(), slot).to_vec();
+                points.remove(index);
+                let result = self.session.edit(lanes.command(slot, points));
+                self.apply(result);
             }
+        } else if response.clicked()
+            && hit.is_none()
+            && let Some(slot) = lanes.slot_at(self, pos)
+        {
+            self.add_lane_point(lanes, slot, rect, pos, free);
+        }
+    }
+
+    fn add_lane_point(
+        &mut self,
+        lanes: Lanes<'_>,
+        slot: usize,
+        rect: Rect,
+        pos: Pos2,
+        free: bool,
+    ) -> Option<(usize, usize)> {
+        let tick = self.automation_tick(pos.x, rect, free);
+        let value = lanes.value(self, slot, rect, pos.y)?;
+        let mut points = lanes.points(self.session.project(), slot).to_vec();
+        let index = automation::set_point(&mut points, tick, value);
+        let result = self.session.edit(lanes.command(slot, points));
+        let added = result.is_ok();
+        self.apply(result);
+        added.then_some((slot, index))
+    }
+
+    fn move_lane_point(
+        &mut self,
+        lanes: Lanes<'_>,
+        rect: Rect,
+        slot: usize,
+        index: usize,
+        pos: Pos2,
+        free: bool,
+    ) {
+        let Some(value) = lanes.value(self, slot, rect, pos.y) else {
+            return;
+        };
+        let tick = self.automation_tick(pos.x, rect, free);
+        let points = lanes.points(self.session.project(), slot);
+        let Some(current) = points.get(index) else {
+            return;
+        };
+        let moved = automation::moved_point(points, index, tick, value);
+        if *current != moved {
+            let mut updated = points.to_vec();
+            updated[index] = moved;
+            let result = self.session.edit(lanes.command(slot, updated));
+            self.apply(result);
         }
     }
 
@@ -378,37 +338,141 @@ impl MixJamApp {
                 .map(|index| (track, index))
         })
     }
+}
 
-    /// Add a point of `lane` where `pos` is, or set the value of the point
-    /// already at its tick. Returns the point's track and index.
-    fn automation_add(
-        &mut self,
-        pos: Pos2,
-        rect: Rect,
+/// A slot is a track number in the arrangement or the selected return bus.
+#[derive(Clone, Copy)]
+enum Lanes<'a> {
+    Tracks {
         lane: automation::Lane,
-        tracks: &[usize],
-        free: bool,
-    ) -> Option<(usize, usize)> {
-        let track = self
-            .timeline_track_at(pos)
-            .filter(|track| tracks.contains(track))?;
-        let row = self.automation_row(track, rect)?;
-        let tick = self.automation_tick(pos.x, rect, free);
-        let value = automation_value(lane, pos.y, row);
-        let mut points = self.session.project().tracks[track]
-            .automation
-            .lane(lane)
-            .to_vec();
-        let index = automation::set_point(&mut points, tick, value);
-        let result = self.session.edit(EditCommand::SetAutomation {
-            track,
-            lane,
-            points,
-        });
-        let added = result.is_ok();
-        self.apply(result);
-        added.then_some((track, index))
+        tracks: &'a [usize],
+    },
+    Return {
+        bus: usize,
+        row: Rect,
+    },
+}
+
+impl Lanes<'_> {
+    fn slot_at(self, app: &MixJamApp, pos: Pos2) -> Option<usize> {
+        match self {
+            Self::Tracks { tracks, .. } => app
+                .timeline_track_at(pos)
+                .filter(|track| tracks.contains(track)),
+            Self::Return { bus, row } => row.y_range().contains(pos.y).then_some(bus),
+        }
     }
+
+    fn hit(self, app: &MixJamApp, pos: Pos2, rect: Rect) -> Option<(usize, usize)> {
+        match self {
+            Self::Tracks { lane, tracks } => app.automation_hit(pos, rect, lane, tracks),
+            Self::Return { bus, row } => app.session.project().return_automation[bus]
+                .iter()
+                .position(|point| {
+                    let x = rect.left()
+                        + point.tick as f32 / TICKS_PER_BAR as f32 * app.score.bar_width;
+                    Pos2::new(x, return_y(point.value, row)).distance(pos) <= AUTOMATION_REACH
+                })
+                .map(|index| (bus, index)),
+        }
+    }
+
+    fn points(self, project: &Project, slot: usize) -> &[automation::Point] {
+        match self {
+            Self::Tracks { lane, .. } => project.tracks[slot].automation.lane(lane),
+            Self::Return { bus, .. } => &project.return_automation[bus],
+        }
+    }
+
+    fn value(self, app: &MixJamApp, slot: usize, rect: Rect, y: f32) -> Option<f32> {
+        match self {
+            Self::Tracks { lane, .. } => {
+                Some(automation_value(lane, y, app.automation_row(slot, rect)?))
+            }
+            Self::Return { row, .. } => Some(return_value(y, row)),
+        }
+    }
+
+    fn command(self, slot: usize, points: Vec<automation::Point>) -> EditCommand {
+        match self {
+            Self::Tracks { lane, .. } => EditCommand::SetAutomation {
+                track: slot,
+                lane,
+                points,
+            },
+            Self::Return { bus, .. } => EditCommand::SetReturnAutomation { bus, points },
+        }
+    }
+
+    fn drag(self, slot: usize, index: usize) -> AutomationDrag {
+        match self {
+            Self::Tracks { lane, .. } => AutomationDrag::Track {
+                track: slot,
+                lane,
+                index,
+            },
+            Self::Return { bus, .. } => AutomationDrag::Return { bus, index },
+        }
+    }
+
+    fn dragged(self, drag: AutomationDrag) -> Option<(usize, usize)> {
+        match (self, drag) {
+            (
+                Self::Tracks { lane, tracks },
+                AutomationDrag::Track {
+                    track,
+                    lane: active,
+                    index,
+                },
+            ) if lane == active && tracks.contains(&track) => Some((track, index)),
+            (Self::Return { bus, .. }, AutomationDrag::Return { bus: active, index })
+                if bus == active =>
+            {
+                Some((bus, index))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn finish_line(painter: &egui::Painter, rect: Rect, mut line: Vec<Pos2>) {
+    line.push(Pos2::new(rect.right(), line[line.len() - 1].y));
+    painter.add(egui::Shape::line(
+        line,
+        Stroke::new(1.6_f32, roles().accent),
+    ));
+}
+
+fn draw_resting_level(painter: &egui::Painter, rect: Rect, y: f32) {
+    painter.add(egui::Shape::dashed_line(
+        &[Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
+        Stroke::new(1.0_f32, roles().muted.gamma_multiply(0.6)),
+        6.0,
+        5.0,
+    ));
+}
+
+fn draw_track_line(painter: &egui::Painter, row: Rect, lane: automation::Lane, markers: &[Pos2]) {
+    // A stepped lane holds its resting value before its first point
+    // (Repeat off, the gate at 100%) and each value until the next
+    // point; the Pitch lane rests at 0 before its first point and
+    // then moves in straight lines; the others hold their first
+    // value and move in straight lines.
+    let mut line = vec![Pos2::new(
+        row.left(),
+        if lane.rests_before_first() {
+            automation_y(lane, lane.before_first(), row)
+        } else {
+            markers[0].y
+        },
+    )];
+    for (index, marker) in markers.iter().enumerate() {
+        if lane.steps() || (index == 0 && lane.rests_before_first()) {
+            line.push(Pos2::new(marker.x, line[line.len() - 1].y));
+        }
+        line.push(*marker);
+    }
+    finish_line(painter, row, line);
 }
 
 /// How far from a point, in points, the pointer still takes it.

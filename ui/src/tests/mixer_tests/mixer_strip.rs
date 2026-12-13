@@ -749,3 +749,15 @@ fn mixer_preserves_unedited_send_and_return_precision() {
     );
     assert_eq!(app.session.project().fx, project.fx);
 }
+
+#[test]
+fn track_switch_labels_and_accessible_names_match_the_controls() {
+    for (switch, letter, name) in [
+        (TrackSwitch::Left, "L", "left output"),
+        (TrackSwitch::Right, "R", "right output"),
+        (TrackSwitch::Mute, "M", "mute"),
+        (TrackSwitch::Solo, "S", "solo"),
+    ] {
+        assert_eq!((switch.letter(), switch.name()), (letter, name));
+    }
+}

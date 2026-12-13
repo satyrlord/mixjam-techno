@@ -45,6 +45,25 @@ pub fn sections_error(sections: &[Section]) -> Option<String> {
 }
 
 impl super::Project {
+    /// Keep a separator from an older song only in its original section.
+    /// General project validation still accepts that song on load and save.
+    pub(crate) fn check_section_edits(&self, sections: &[Section]) -> Result<(), String> {
+        for section in sections {
+            if !section.name.contains(['\u{2028}', '\u{2029}']) {
+                continue;
+            }
+            let existing = self
+                .sections
+                .binary_search_by_key(&section.start_tick, |s| s.start_tick)
+                .ok()
+                .map(|index| &self.sections[index]);
+            if existing != Some(section) {
+                return Err("Keep the section name on one line.".into());
+            }
+        }
+        Ok(())
+    }
+
     /// The span that `clip` can grow into on its track, as `[start, end]`:
     /// from the end of the clip before it to the start of the clip after it,
     /// or the timeline's ends. An edit within the span covers no neighbor. A

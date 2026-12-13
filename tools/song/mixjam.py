@@ -33,7 +33,6 @@ import json
 import math
 import os
 import sys
-import wave
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -50,11 +49,16 @@ _RUNTIME = str(Path(_HERE).parent / 'runtime')
 if _RUNTIME not in sys.path:
     sys.path.insert(0, _RUNTIME)
 
-import wavio  # noqa: E402
+from fx_presets import delay, drive, reverb  # noqa: E402
+from wavio import read_wav, write_wav  # noqa: E402
 from mixjam_song import FORMAT_VERSION, validate_lane_groups  # noqa: E402
 
+# Keep this list in step with SUPPORTED_BPMS in src/engine.rs.
+SUPPORTED_SONG_BPMS = (120, 125, 130, 135, 140, 160, 180)
 TICKS_PER_BAR = 256
 MAX_BARS = 4096  # MAX_TICKS / TICKS_PER_BAR in src/engine.rs
+MAX_TICKS = MAX_BARS * TICKS_PER_BAR
+MAX_CLIPS = 1_000_000  # src/engine.rs
 MAX_SECTION_NAME = 48  # src/engine.rs
 TICKS_PER_BEAT = 64
 IMPORTED_ID_START = 1_000_000
@@ -91,12 +95,27 @@ def tick(bar, beat=1.0):
 
 def point_tick(bar, value, label):
     """The tick of an automation point at a 1-based `bar`; the bar and the value are checked."""
-    last_bar = MAX_BARS + 1
-    if not 1 <= bar <= last_bar:
-        raise ValueError(f'{label} has a point at bar {bar}. A bar must be a finite number from 1 to {last_bar}.')
-    if not math.isfinite(float(value)):
-        raise ValueError(f'{label} has the value {value} at bar {bar}. A value must be finite.')
+    bar = _number(bar, 1, MAX_BARS + 1, f'{label} bar')
+    _finite(value, label)
     return tick(bar)
+
+
+def _merge_points(previous, points, label, limits):
+    """Validate a batch before publishing it. Only Repeat uses discrete divisions."""
+    entries = list(previous)
+    ticks = {entry['tick'] for entry in entries}
+    for bar, value in points:
+        at = point_tick(bar, value, label)
+        if at in ticks:
+            raise ValueError(f'{label} has more than one point at bar {bar}.')
+        if limits is None:
+            if value not in REPEAT_VALUES:
+                raise ValueError(f'{label} must be 0 (off), 4, 8, 16, 32, or 64.')
+        elif not limits[0] <= value <= limits[1]:
+            raise ValueError(f'{label} must be from {limits[0]:g} to {limits[1]:g}.')
+        ticks.add(at)
+        entries.append(dict(tick=at, value=float(value)))
+    return sorted(entries, key=lambda entry: entry['tick'])
 
 
 def twin_base(name):
@@ -105,8 +124,7 @@ def twin_base(name):
 
 
 def valid_section_name(name):
-    """Whether `name` is a section name as the song reader accepts it (src/engine.rs): one line of
-    1 to MAX_SECTION_NAME characters, trimmed, without control characters or surrogates."""
+    """Check saved names as the native reader does, including older Unicode separators."""
     return (isinstance(name, str) and name == name.strip() and 1 <= len(name) <= MAX_SECTION_NAME
             and not any(ord(c) < 32 or 127 <= ord(c) < 160 or 0xD800 <= ord(c) <= 0xDFFF for c in name))
 
@@ -181,40 +199,61 @@ def gain(decibels):
     return 10 ** (decibels / 20)
 
 
-def write_wav(path, rate, data):
-    """Write float samples (frames, channels) as a 16-bit PCM WAV, held to full scale.
-
-    The file is replaced, not written into: another hard link to the earlier file keeps its audio.
-    """
-    ints = np.clip(np.round(np.asarray(data) * 32768), -32768, 32767).astype('<i2')
-    path = Path(path)
-    with NamedTemporaryFile(dir=path.parent, suffix='.tmp', delete=False) as temporary:
-        part = Path(temporary.name)
+def _finite(value, label):
     try:
-        with wave.open(str(part), 'wb') as w:
-            w.setnchannels(ints.shape[1])
-            w.setsampwidth(2)
-            w.setframerate(rate)
-            w.writeframes(ints.tobytes())
-        os.replace(part, path)
-    finally:
-        part.unlink(missing_ok=True)
+        if isinstance(value, bool) or not isinstance(value, (Real, Decimal)):
+            raise ValueError
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError
+        return number
+    except (ValueError, OverflowError):
+        raise ValueError(f'{label} must be a finite number.') from None
 
 
-def read_wav(path):
-    """Rate and float samples (frames, channels) of a 16/24/32-bit PCM WAV."""
-    with wave.open(str(path), 'rb') as w:
-        rate, channels, width, frames = w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()
-        raw = w.readframes(frames)
-    if width == 2:
-        data = np.frombuffer(raw, '<i2').astype(np.float32) / 32768
-    elif width == 3:
-        data = wavio.unpack_pcm24(raw).astype(np.float32) / (1 << 23)
-    elif width == 4:
-        data = np.frombuffer(raw, '<i4').astype(np.float32) / (1 << 31)
-    else:
-        raise ValueError(f'The sample width {width} in {path} is not supported.')
-    return rate, data.reshape(-1, channels)
+def _boolean(value, label):
+    if not isinstance(value, bool):
+        raise ValueError(f'{label} must be True or False.')
+    return value
+
+
+def _source_tempo(value):
+    bpm = _finite(value, 'Source tempo')
+    if bpm <= 0:
+        raise ValueError('The source tempo must be positive.')
+    return bpm
+
+
+def _number(value, low, high, label):
+    """Check the original number before conversion to a JSON float."""
+    result = _finite(value, label)
+    if not low <= value <= high:
+        raise ValueError(f'{label} must be from {low:g} to {high:g}.')
+    return result
+
+
+def _amplitude(decibels, maximum, label):
+    if decibels == -math.inf:
+        return 0.0
+    level = _finite(decibels, label)
+    if level > db(maximum):
+        raise ValueError(f'{label} must be at most {db(maximum):g}.')
+    return gain(level)
+
+
+def _clip_integer(value, low, high, label):
+    number = _number(value, low, high, label)
+    if int(number) != value:
+        raise ValueError(f'{label} must be a whole number.')
+    return int(number)
+
+
+def _fade_lengths(fade_in, fade_out):
+    """Check both edges before placing the first clip of a run."""
+    limit = MAX_TICKS // TICKS_PER_BEAT
+    start = _number(fade_in, 0, limit, 'Fade-in beats')
+    end = None if fade_out is None else _number(fade_out, 0, limit, 'Fade-out beats')
+    return start, end
 
 
 def playback_bpm(source_bpm, song_bpm):
@@ -247,6 +286,8 @@ class Sound:
     def __init__(self, path, source_bpm, song_bpm=None, *, decoded=None):
         self.path = Path(path)
         rate, data = decoded if decoded is not None else read_wav(self.path)
+        if type(rate) is not int or not 1 <= rate <= 384_000:
+            raise ValueError(f'The sample rate of {self.path} must be from 1 to 384000 Hz.')
         self.rate = rate
         self.frames = len(data)
         if self.frames == 0:
@@ -324,29 +365,29 @@ class Song:
     # Sounds and lanes.
     def tempo(self, path, bpm):
         """Declare a sound's own tempo before it is placed; the engine varispeeds it to the song's."""
-        self.tempos[str(Path(path))] = float(bpm)
+        self.tempos[str(Path(path))] = _source_tempo(bpm)
         return path
 
     def sound(self, path, source_bpm=None):
         """The Sound for `path`, linked once. Its tempo: tempo(), else `source_bpm`, else the song's."""
         path = str(Path(path))
-        source_bpm = self.tempos.get(path, source_bpm or self.bpm)
         if self.palette is not None:
             import palette as palettes  # tools/song/palette.py
             if not palettes.allowed(self.palette, path, self.palette_roots, self.palette_keys):
                 raise ValueError(f'{path} is outside the palette {self.palette_path}.')
         if path not in self.sounds:
-            self.sounds[path] = Sound(path, source_bpm, self.bpm)
+            source_bpm = _source_tempo(self.tempos.get(path, self.bpm if source_bpm is None else source_bpm))
+            sound = Sound(path, source_bpm, self.bpm)
             sample_id = IMPORTED_ID_START + len(self.samples)
             # A file extracted from a product is named by its archive code; show the product's name.
             import palette as palettes
-            sound = self.sounds[path]
             name = palettes.product_file_name(path, sound.frames, sound.rate, sound.pcm_digest) or Path(path).stem
             # The group the application gives a library WAV: its folder's name, which picks
             # the clip's category color.
             self.samples[path] = dict(id=sample_id, name=name, groupName=sample_group(path),
                                       path=path, sourceBpm=source_bpm,
-                                      sourceSampleRate=self.sounds[path].rate, origin=None)
+                                      sourceSampleRate=sound.rate, origin=None)
+            self.sounds[path] = sound
         return self.sounds[path]
 
     def lane(self, track, name, role, gain_db=0.0, pan=0.0, sends=(0, 0, 0, 0)):
@@ -357,7 +398,11 @@ class Song:
         """
         track = _whole_track(track)
         lane = self.lanes[track - 1]
-        lane.update(gain=gain(gain_db), pan=pan, sends=[float(s) for s in sends])
+        sends = [_number(s, 0, 1, f'Track {track} send') for s in sends]
+        if len(sends) != 4:
+            raise ValueError(f'Track {track} must have four sends.')
+        lane.update(gain=_amplitude(gain_db, 4, f'Track {track} gain in dB'),
+                    pan=_number(pan, -1, 1, f'Track {track} pan'), sends=sends)
         self.roles[track] = role
         self.names[track] = name
 
@@ -373,13 +418,13 @@ class Song:
             raise ValueError(f'These EQ settings are not recognized: {sorted(unknown)}.')
         for key, value in settings.items():
             if key == 'on':
-                eq[key] = bool(value)
+                eq[key] = _boolean(value, f'Track {track} eq on')
             elif key == 'cutSlope':
                 if value not in ('12db', '24db'):
                     raise ValueError(f'Track {track} eq cutSlope must be "12db" or "24db", not {value!r}.')
                 eq[key] = value
             else:
-                eq[key] = float(value)
+                eq[key] = _finite(value, f'Track {track} eq {key}')
         for key, (low, high) in EQ_RANGES.items():
             if not low <= eq[key] <= high:
                 raise ValueError(f'The EQ setting {key} on track {track} is {eq[key]:g}. '
@@ -399,14 +444,15 @@ class Song:
         to about twice the lowest note, so the fundamental stays clean and only harmonics are
         added. on=False at the default settings removes the drive, as the application saves it."""
         track = _whole_track(track)
+        on = _boolean(on, f'Track {track} drive on')
         settings = dict(amount=amount, character=character, mix=mix, focus=focus, output=output)
-        settings = {name: float(value) for name, value in settings.items()}
+        settings = {name: _finite(value, f'Track {track} drive {name}') for name, value in settings.items()}
         for name, (low, high) in DRIVE_RANGES.items():
             if not low <= settings[name] <= high:
                 raise ValueError(f'The drive setting {name} on track {track} is {settings[name]:g}. '
                                  f'It must be from {low:g} to {high:g}.')
         lane = self.lanes[track - 1]
-        drive = dict(on=bool(on), **settings)
+        drive = dict(on=on, **settings)
         if drive == DRIVE_DEFAULT:
             lane.pop('drive', None)
         else:
@@ -419,27 +465,28 @@ class Song:
         by `ratio`, with a 6 dB soft knee; attack and release in ms, `makeup` in dB after it,
         and `sc_hpf_hz` sidechain high-pass cutoff in Hz (20 = off)."""
         track = _whole_track(track)
+        on = _boolean(on, f'Track {track} compressor on')
         settings = dict(threshold=threshold, ratio=ratio, attack=attack, release=release,
                         makeup=makeup, scHpfHz=sc_hpf_hz)
-        settings = {name: float(value) for name, value in settings.items()}
+        settings = {name: _finite(value, f'Track {track} compressor {name}') for name, value in settings.items()}
         for name, (low, high) in COMPRESSOR_RANGES.items():
             if not low <= settings[name] <= high:
                 raise ValueError(f'The compressor setting {name} on track {track} is {settings[name]:g}. '
                                  f'It must be from {low:g} to {high:g}.')
         if settings['scHpfHz'] == 20.0:
             del settings['scHpfHz']
-        self.lanes[track - 1]['compressor'] = dict(on=bool(on), **settings)
+        self.lanes[track - 1]['compressor'] = dict(on=on, **settings)
 
     def width(self, track, percent, mono_below=None):
         """Set a lane's stereo width before its pan: 0 is mono, 100 leaves the lane as it is,
         200 doubles its side. It needs both outputs on. 100 removes `width`. `mono_below`
         (20 to 300 Hz; 20 = off) sums bass below that frequency to mono on the side channel."""
         track = _whole_track(track)
-        percent = float(percent)
+        percent = _finite(percent, f'Track {track} width')
         low, high = WIDTH_RANGE
         if not low <= percent <= high:
             raise ValueError(f'The width {percent:g}% of track {track} must be from {low:g} to {high:g}%.')
-        hz = None if mono_below is None else float(mono_below)
+        hz = None if mono_below is None else _finite(mono_below, f'The mono-below frequency on track {track}')
         mlow, mhigh = MONO_BELOW_RANGE
         if hz is not None and not mlow <= hz <= mhigh:
             raise ValueError(f'The mono-below frequency on track {track} must be from {mlow:g} to {mhigh:g} Hz.')
@@ -457,7 +504,7 @@ class Song:
     def filter_settings(self, track, resonance=0.0, slope='12db'):
         """Set per-track automated Filter resonance (0 to 100%) and slope ('12db' or '24db')."""
         track = _whole_track(track)
-        res = float(resonance)
+        res = _finite(resonance, f'Track {track} filter resonance')
         if not 0.0 <= res <= 100.0:
             raise ValueError(f'Track {track} filter resonance must be from 0 to 100%, not {resonance}.')
         if slope not in ('12db', '24db'):
@@ -479,8 +526,8 @@ class Song:
         track, key = _whole_track(track), _whole_track(key, 'key')
         if key == track:
             raise ValueError(f'The ducker on track {track} needs another track as its key.')
-        settings = dict(threshold=float(threshold), depth=float(depth), attack=float(attack),
-                        release=float(release))
+        settings = dict(threshold=threshold, depth=depth, attack=attack, release=release)
+        settings = {name: _finite(value, f'Track {track} ducker {name}') for name, value in settings.items()}
         for name, (low, high) in DUCKER_RANGES.items():
             if not low <= settings[name] <= high:
                 raise ValueError(f'The ducker setting {name} on track {track} is {settings[name]:g}. '
@@ -496,17 +543,29 @@ class Song:
         within the clip, for reversed swells and risers; fades, pitch and gain stay in the
         clip's own time, so the fade in still starts the clip."""
         track = _whole_track(track)
+        if self.next_clip > MAX_CLIPS:
+            raise ValueError(f'A song can have at most {MAX_CLIPS} clips.')
+        start_tick = _clip_integer(start_tick, 0, MAX_TICKS - 1, 'Clip start tick')
+        length_ticks = _clip_integer(length_ticks, 1, MAX_TICKS - start_tick, 'Clip duration in ticks')
+        offset_frames = _clip_integer(offset_frames, 0, 2**32 - 1, 'Clip offset in frames')
+        pitch_cents = _clip_integer(pitch_cents, -2400, 2400, 'Clip pitch in cents')
+        amplitude = _amplitude(gain_db, 2, 'Clip gain in dB')
+        reverse = _boolean(reverse, 'Clip reverse')
+        fade_in = min(_clip_integer(fade_in, 0, MAX_TICKS, 'Fade-in ticks'), length_ticks)
+        fade_out = min(_clip_integer(fade_out, 0, MAX_TICKS, 'Fade-out ticks'), length_ticks - fade_in)
+        if fade_in or fade_out:
+            for curve in (curve_in, curve_out):
+                if curve not in ('linear', 'equal-power', 'exponential'):
+                    raise ValueError('Use a linear, equal-power, or exponential fade.')
         self.sound(path)
-        fade_in = min(int(fade_in), length_ticks)
-        fade_out = min(int(fade_out), length_ticks - fade_in)
         placement = dict(id=self.next_clip, sampleId=self.samples[str(Path(path))]['id'],
-                         startTick=int(start_tick), durationTicks=int(length_ticks),
-                         offsetFrames=int(offset_frames), gain=gain(gain_db))
+                         startTick=start_tick, durationTicks=length_ticks,
+                         offsetFrames=offset_frames, gain=amplitude)
         if fade_in or fade_out:
             placement['fades'] = {'in': {'ticks': fade_in, 'curve': curve_in},
                                   'out': {'ticks': fade_out, 'curve': curve_out}}
         if pitch_cents:
-            placement['pitchCents'] = int(pitch_cents)
+            placement['pitchCents'] = pitch_cents
         if reverse:
             placement['reverse'] = True
         self.lanes[track - 1]['placements'].append(placement)
@@ -524,11 +583,20 @@ class Song:
         not meet its start.
         """
         track = _whole_track(track)
+        first_bar = _finite(first_bar, 'Loop first bar')
+        last_bar = _finite(last_bar, 'Loop last bar')
         start, end = tick(first_bar), tick(last_bar + 1)
-        if start < 0 or end <= start:
-            raise ValueError('A loop needs a nonempty forward range starting at bar 1 or later.')
-        if size is not None and (not math.isfinite(size) or size * TICKS_PER_BAR < 1):
-            raise ValueError('The loop tile size must be finite, positive, and at least one tick long.')
+        if not 0 <= start < end <= MAX_TICKS:
+            raise ValueError(f'A loop needs a nonempty range within bars 1 to {MAX_BARS}.')
+        if size is not None:
+            size = _finite(size, 'Loop tile size')
+            if size * TICKS_PER_BAR < 1:
+                raise ValueError('The loop tile size must be finite, positive, and at least one tick long.')
+        ring = _boolean(ring, 'Loop ring')
+        _amplitude(gain_db, 2, 'Clip gain in dB')
+        pitch_cents = _clip_integer(pitch_cents, -2400, 2400, 'Clip pitch in cents')
+        fade_in_beats, fade_out_beats = _fade_lengths(fade_in_beats, fade_out_beats)
+        join_fade = _number(join_fade, 0, MAX_TICKS, 'Join fade ticks')
         sound = self.sound(path)
         size = sound.loop_bars if size is None else size
         if size is None:
@@ -536,17 +604,18 @@ class Song:
         if size > sound.bars + 0.03:
             raise ValueError(f'{Path(path).name} is {sound.bars:.3f} bars and is shorter than size {size}.')
         tile_ticks = int(round(size * TICKS_PER_BAR))
-        placements = []
-        at = start
-        while at < end:
-            length = min(tile_ticks, end - at)
-            placements.append(self.clip(track, path, at, length, gain_db=gain_db, pitch_cents=pitch_cents))
-            at += length
-        last = placements[-1]
-        cut = last['durationTicks'] < sound.ticks - 4
+        starts = range(start, end, tile_ticks)
+        if self.next_clip + len(starts) - 1 > MAX_CLIPS:
+            raise ValueError(f'A song can have at most {MAX_CLIPS} clips.')
+        last = starts[-1]
+        cut = end - last < sound.ticks - 4
         if ring and cut:
-            last['durationTicks'] = int(sound.ticks)
+            end = last + int(sound.ticks)
+            if end > MAX_TICKS:
+                raise ValueError('The loop tail extends past the end of the timeline.')
             cut = False
+        placements = [self.clip(track, path, at, end - at if at == last else tile_ticks,
+                                gain_db=gain_db, pitch_cents=pitch_cents) for at in starts]
         for before, after in zip(placements, placements[1:]):
             set_fade(before, 'out', join_fade, 'equal-power')
             set_fade(after, 'in', join_fade, 'equal-power')
@@ -557,10 +626,19 @@ class Song:
                fade_out_beats=None, pitch_cents=0, offset_frames=0):
         """Place a sound once, at its own length or cut to `bars`."""
         track = _whole_track(track)
+        bar = _finite(bar, 'Phrase bar')
+        beat = _finite(beat, 'Phrase beat')
+        start_tick = _clip_integer(tick(bar, beat), 0, MAX_TICKS - 1, 'Clip start tick')
+        if bars is not None:
+            bars = _number(bars, 1 / TICKS_PER_BAR, MAX_BARS, 'Phrase bars')
+        offset_frames = _clip_integer(offset_frames, 0, 2**32 - 1, 'Clip offset in frames')
+        _amplitude(gain_db, 2, 'Clip gain in dB')
+        pitch_cents = _clip_integer(pitch_cents, -2400, 2400, 'Clip pitch in cents')
+        fade_in_beats, fade_out_beats = _fade_lengths(fade_in_beats, fade_out_beats)
         sound = self.sound(path)
         full = sound.ticks - ticks_of(offset_frames, sound.rate, sound.play_bpm)
         length = int(round(full)) if bars is None else int(round(bars * TICKS_PER_BAR))
-        placement = self.clip(track, path, tick(bar, beat), length, offset_frames=offset_frames,
+        placement = self.clip(track, path, start_tick, length, offset_frames=offset_frames,
                               gain_db=gain_db, pitch_cents=pitch_cents)
         self._edges(track, sound, [placement], fade_in_beats, fade_out_beats, cut=length < full - 1)
         return placement
@@ -609,50 +687,31 @@ class Song:
         name = lane
         lane = 'repeatGate' if lane == 'repeatgate' else lane
         automation = self.automation[track - 1]
+        label = f'Track {track} {name}'
+        limits = AUTOMATION_RANGES.get(lane)
         if lane.startswith('send'):
-            entries = list(automation.get('sends', [[], [], [], []])[int(lane[4:]) - 1])
+            bus = int(lane[4:]) - 1
+            previous = automation['sends'][bus] if 'sends' in automation else []
+            entries = _merge_points(previous, points, label, limits)
+            automation.setdefault('sends', [[], [], [], []])[bus] = entries
         else:
-            entries = list(automation.get(lane, []))
-        ticks = {entry['tick'] for entry in entries}
-        for bar, value in points:
-            if lane == 'compression':
-                low, high = AUTOMATION_RANGES[lane]
-                if (isinstance(value, bool) or not isinstance(value, (Real, Decimal))
-                        or (isinstance(value, Decimal) and not value.is_finite())
-                        or not low <= value <= high):
-                    raise ValueError(f'Track {track} {name} must be a number from {low:g} to {high:g}.')
-            at = point_tick(bar, value, f'Track {track} {name}')
-            if at in ticks:
-                raise ValueError(f'Track {track} {name} has more than one point at bar {bar}.')
-            number = float(value)
-            if lane == 'repeat':
-                if isinstance(value, bool) or number not in REPEAT_VALUES:
-                    raise ValueError(f'Track {track} repeat must be 0 (off), 4, 8, 16, 32, or 64, not {value}.')
-            elif lane != 'compression':
-                low, high = AUTOMATION_RANGES[lane]
-                if not low <= number <= high or (lane == 'pitch' and isinstance(value, bool)):
-                    units = ' cents' if lane == 'pitch' else ''
-                    raise ValueError(f'Track {track} {name} must be from {low:g} to {high:g}{units}, not {value}.')
-            ticks.add(at)
-            entries.append(dict(tick=at, value=number))
-        entries.sort(key=lambda entry: entry['tick'])
-        if lane.startswith('send'):
-            automation.setdefault('sends', [[], [], [], []])[int(lane[4:]) - 1] = entries
-        else:
-            automation[lane] = entries
+            automation[lane] = _merge_points(automation.get(lane, []), points, label, limits)
 
     def bus(self, index, module, return_level=None, powered=True, limiter=True):
         """index 1-4; module from delay()/reverb()/drive(); return_level 0-1 (default: the preset's).
         A module's `duckKey` (a track from 1 to 64) ducks the effect while that track sounds,
         instead of its own input; 0 is its own input and is not written."""
         index = _whole_index(index, 4, 'FX bus')
+        for name, value in (('powered', powered), ('limiter', limiter)):
+            if not isinstance(value, bool):
+                raise ValueError(f'FX {index} {name} must be True or False.')
         module = dict(module)
         if 'duckKey' in module:
             module['duckKey'] = _key(module['duckKey'], f'FX {index} duckKey')
             if not module['duckKey']:
                 del module['duckKey']
-        level = module.pop('_return', 1.0) if return_level is None else return_level
-        module.pop('_return', None)
+        default = module.pop('_return', 1.0)
+        level = _number(default if return_level is None else return_level, 0, 1, f'FX {index} return level')
         self.fx[index - 1] = dict(module=module, powered=powered, returnLevel=level, limiter=limiter)
 
     def automate_return(self, index, points):
@@ -663,19 +722,7 @@ class Song:
         at 0.3: [(16.75, 0.3), (17, 1.8), (18, 1.8), (18.5, 0.3)] lets the phrase end at bar 17 echo
         out loud. Points add to the lane's earlier points; a second point on a tick is an error."""
         index = _whole_index(index, 4, 'FX bus')
-        entries = list(self.returns[index - 1])
-        ticks = {entry['tick'] for entry in entries}
-        low, high = RETURN_RANGE
-        for bar, value in points:
-            at = point_tick(bar, value, f'FX {index} return')
-            if at in ticks:
-                raise ValueError(f'FX {index} return has more than one point at bar {bar}.')
-            if isinstance(value, bool) or not low <= float(value) <= high:
-                raise ValueError(f'FX {index} return must be from {low:g} to {high:g}, not {value}.')
-            ticks.add(at)
-            entries.append(dict(tick=at, value=float(value)))
-        entries.sort(key=lambda entry: entry['tick'])
-        self.returns[index - 1] = entries
+        self.returns[index - 1] = _merge_points(self.returns[index - 1], points, f'FX {index} return', RETURN_RANGE)
 
     def _held(self, index):
         """Track `index`'s automation for engine playback (see the module rules)."""
@@ -710,6 +757,9 @@ class Song:
 
     # Output.
     def document(self, master=True):
+        if self.bpm not in SUPPORTED_SONG_BPMS:
+            raise ValueError(f'The song tempo in BPM must be one of {SUPPORTED_SONG_BPMS}.')
+        master_gain = _number(self.master_gain, 0, 4, 'Master gain')
         keys = self.key_tracks(master=master)
         if len(keys) > MAX_KEYS:
             raise ValueError(f'The duckers, pedals and FX use {len(keys)} key tracks. '
@@ -723,7 +773,7 @@ class Song:
             lanes.append(lane)
         now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         song_body = dict(title=self.title, author=self.author, bpm=self.bpm,
-                         masterGain=self.master_gain, loopRegion=None)
+                         masterGain=master_gain, loopRegion=None)
         if self.sections:
             song_body['sections'] = self.song_sections()
         if self.lane_groups:
@@ -742,12 +792,13 @@ class Song:
 
     def lane_group(self, name, role, tracks, gain_db=0.0, muted=False, solo=False, collapsed=False):
         """Combine 1-based tracks into a group. Each track needs a clip or Solo at save."""
-        if not isinstance(gain_db, Real) or not -math.inf < gain_db <= db(4.0):
-            raise ValueError('Lane group gain must be finite and at most 20 log10(4) dB.')
-        linear = 0.0 if gain_db <= -60 else gain(gain_db)
+        amplitude = _amplitude(gain_db, 4, 'Lane group gain in dB')
+        linear = 0.0 if gain_db <= -60 else amplitude
         entry = {'name': name, 'role': str(role).strip().lower(),
                  'tracks': [_whole_track(track) for track in tracks], 'gain': linear,
-                 'muted': muted, 'solo': solo, 'collapsed': collapsed}
+                 'muted': _boolean(muted, 'Lane group muted'),
+                 'solo': _boolean(solo, 'Lane group solo'),
+                 'collapsed': _boolean(collapsed, 'Lane group collapsed')}
         validate_lane_groups([*self.lane_groups, entry])
         entry = {key: value for key, value in entry.items()
                  if not (key == 'gain' and value == 1.0 or value is False)}
@@ -760,9 +811,12 @@ class Song:
 
     def section(self, name, first_bar, bars):
         """Name a span of the form. The song shows it as a bookmark, and the reports use it."""
-        if not valid_section_name(name):
+        if not valid_section_name(name) or '\u2028' in name or '\u2029' in name:
             raise ValueError(f'A section name must be 1 to {MAX_SECTION_NAME} characters on one line, '
                              'without leading or trailing spaces.')
+        first_bar = _whole_index(first_bar, MAX_BARS, 'first bar')
+        bars = _number(bars, 1 / TICKS_PER_BAR, MAX_BARS, 'Section bars')
+        bars = int(bars) if int(bars) == bars else bars
         self.sections.append(dict(name=name, first_bar=first_bar, bars=bars))
 
     def song_sections(self):
@@ -781,8 +835,8 @@ class Song:
         metadata = path.with_suffix('.meta.json')
         meta = dict(lanes={str(t): dict(name=self.names[t], role=r) for t, r in self.roles.items()},
                     sections=self.sections, bpm=self.bpm, key=self.key)
-        song_text = json.dumps(self.document(master), indent=1)
-        metadata_text = json.dumps(meta, indent=1)
+        song_text = json.dumps(self.document(master), indent=1, allow_nan=False)
+        metadata_text = json.dumps(meta, indent=1, allow_nan=False)
         path.parent.mkdir(parents=True, exist_ok=True)
         with _staged_file(path, song_text) as song_part, _staged_file(metadata, metadata_text) as metadata_part:
             _publish_song(path, song_part, metadata, metadata_part)
@@ -898,12 +952,17 @@ def board(trim=0.0, **pedals):
     unknown = set(pedals) - set(PEDAL_DEFAULTS)
     if unknown:
         raise ValueError(f'These pedals are not recognized: {sorted(unknown)}.')
-    out = {'trim': float(trim), 'order': list(BOARD_ORDER)}
+    out = {'trim': _number(trim, -24, 24, 'Master board trim'), 'order': list(BOARD_ORDER)}
     for name, defaults in PEDAL_DEFAULTS.items():
         out[name] = dict(on=False, **json.loads(json.dumps(defaults)))
         if name in pedals:
             settings = dict(pedals[name])
             key = settings.pop('key', None)
+            if 'on' in settings:
+                settings['on'] = _boolean(settings['on'], f'{name} on')
+            for field, value in list(settings.items()):
+                if field in defaults and isinstance(defaults[field], (int, float)) and not isinstance(defaults[field], bool):
+                    settings[field] = _finite(value, f'{name} {field}')
             out[name].update({'on': True, **settings})
             if key is not None:
                 pedal_key(out, name, key)
@@ -937,125 +996,5 @@ def load_board(path, trim=None):
     """A board from a JSON file (the `master` object of a .mixjam); `trim` replaces its trim."""
     master = json.loads(Path(path).read_text(encoding='utf-8'))
     if trim is not None:
-        master['trim'] = float(trim)
+        master['trim'] = _number(trim, -24, 24, 'Master board trim')
     return master
-
-
-_DELAY = dict(type='echoform-delay', mode='sync', divisionL='1/4', divisionR='1/8.', timeMsL=420.0,
-              timeMsR=610.0, feedback=68.0, pingPong=True, width=142.0, lowCut=160.0, highCut=7800.0,
-              modRate=0.38, modDepth=5.4, character='tape', drive=0.0, duckAmount=34.0, duckRelease=620.0,
-              duckThresholdDb=-24.0, linkTimes=False, smearPercent=0.0, filterResonance=0.0,
-              outputDb=-1.5, bypass=False)
-_DELAYS = {
-    'Wide Tape Echo': ({}, 0.82),
-    'Clean Slap': (dict(mode='free', divisionL='1/16', divisionR='1/16', timeMsL=96.0, timeMsR=124.0,
-                        feedback=18.0, pingPong=False, width=118.0, lowCut=90.0, highCut=17200.0,
-                        modRate=0.12, modDepth=0.6, character='digital', duckAmount=12.0,
-                        duckRelease=180.0, outputDb=-2.2), 0.72),
-    'Dotted Motion': (dict(divisionL='1/8.', divisionR='1/4T', timeMsL=430.0, timeMsR=350.0, feedback=54.0,
-                           width=168.0, lowCut=240.0, highCut=9600.0, modRate=0.74, modDepth=2.8,
-                           character='analog', smearPercent=12.0, filterResonance=10.0, duckAmount=46.0,
-                           duckRelease=480.0, outputDb=-1.8), 0.78),
-    'Dub Feedback': (dict(divisionL='1/4.', divisionR='1/2T', timeMsL=680.0, timeMsR=870.0, feedback=90.0,
-                          width=136.0, lowCut=180.0, highCut=6000.0, modRate=0.24, modDepth=7.6,
-                          character='tape', drive=32.0, smearPercent=24.0, filterResonance=38.0,
-                          duckAmount=4.0, duckRelease=980.0, outputDb=0.0), 1.0),
-    'Ducked Eighths': (dict(divisionL='1/8', divisionR='1/8.', timeMsL=234.0, timeMsR=351.0, feedback=47.0,
-                            width=152.0, lowCut=190.0, highCut=11200.0, modRate=0.18, modDepth=1.2,
-                            character='digital', duckAmount=72.0, duckRelease=340.0, outputDb=-1.0), 0.86),
-    'Endless Wash': (dict(mode='free', divisionL='1/2', divisionR='1/2.', timeMsL=980.0, timeMsR=1330.0,
-                          feedback=110.0, width=188.0, lowCut=420.0, highCut=5200.0, modRate=0.11,
-                          modDepth=9.8, character='tape', smearPercent=45.0, filterResonance=18.0,
-                          duckAmount=6.0, duckRelease=1900.0, outputDb=-7.5), 0.96),
-}
-_REVERB = dict(type='aetherform-reverb', spaceModel='chamber', preDelayMs=24.0, decaySeconds=2.8,
-               sizePercent=68.0, character='vintage', drivePercent=0.0, widthPercent=148.0,
-               lateBalancePercent=72.0, lowCutHz=180.0, highCutHz=8600.0, diffusionPercent=78.0,
-               densityPercent=84.0, earlyReflectionsEnabled=True, modRateHz=0.32, modDepthPercent=18.0,
-               shimmerEnabled=False, shimmerAmountPercent=24.0, shimmerIntervalSemitones=12,
-               duckAmountPercent=28.0, duckReleaseMs=720.0, duckThresholdDb=-24.0,
-               bassMult=1.0, trebleMult=1.0, outputDb=-1.5, bypass=False)
-_REVERBS = {
-    'Warm Chamber': ({}, 0.88),
-    'Vocal Plate': (dict(spaceModel='plate', character='natural', preDelayMs=56.0, decaySeconds=1.9,
-                         sizePercent=52.0, widthPercent=132.0, lateBalancePercent=62.0, lowCutHz=220.0,
-                         highCutHz=12500.0, diffusionPercent=86.0, densityPercent=90.0, modRateHz=0.18,
-                         modDepthPercent=9.0, shimmerAmountPercent=14.0, bassMult=0.65, trebleMult=1.05,
-                         duckAmountPercent=46.0, duckReleaseMs=420.0, outputDb=-2.0), 0.82),
-    'Dark Hall': (dict(spaceModel='hall', character='vintage', preDelayMs=38.0, decaySeconds=5.6, sizePercent=88.0,
-                       widthPercent=164.0, lateBalancePercent=82.0, lowCutHz=260.0, highCutHz=4800.0,
-                       diffusionPercent=70.0, densityPercent=76.0, modRateHz=0.21, modDepthPercent=24.0,
-                       shimmerAmountPercent=18.0, bassMult=1.25, trebleMult=0.7, shimmerIntervalSemitones=7,
-                       duckAmountPercent=18.0, duckReleaseMs=1100.0, outputDb=-3.5), 0.92),
-    'Small Room': (dict(spaceModel='room', character='natural', preDelayMs=8.0, decaySeconds=0.7,
-                        sizePercent=28.0, widthPercent=110.0, lateBalancePercent=48.0, lowCutHz=120.0,
-                        highCutHz=14800.0, diffusionPercent=58.0, densityPercent=64.0, modRateHz=0.12,
-                        modDepthPercent=4.0, shimmerAmountPercent=0.0, bassMult=0.75, trebleMult=0.85,
-                        duckAmountPercent=12.0, duckReleaseMs=220.0, outputDb=-1.0), 0.74),
-    'Ambient Bloom': (dict(spaceModel='hall', character='bloom', preDelayMs=72.0, decaySeconds=9.5,
-                           sizePercent=96.0, widthPercent=188.0, lateBalancePercent=91.0, lowCutHz=340.0,
-                           highCutHz=7200.0, diffusionPercent=94.0, densityPercent=98.0, modRateHz=0.14,
-                           modDepthPercent=42.0, shimmerEnabled=True, shimmerAmountPercent=38.0,
-                           bassMult=1.15, trebleMult=0.8, duckAmountPercent=8.0, duckReleaseMs=1800.0,
-                           outputDb=-5.2), 0.96),
-    'Shimmer Cloud': (dict(spaceModel='hall', character='bloom', preDelayMs=84.0, decaySeconds=12.4,
-                           sizePercent=100.0, widthPercent=196.0, lateBalancePercent=94.0, lowCutHz=460.0,
-                           highCutHz=9800.0, diffusionPercent=98.0, densityPercent=100.0,
-                           earlyReflectionsEnabled=False, modRateHz=0.1, modDepthPercent=36.0,
-                           shimmerEnabled=True, shimmerAmountPercent=72.0, bassMult=0.6, trebleMult=1.1,
-                           duckAmountPercent=4.0, duckReleaseMs=2200.0, outputDb=-6.0), 0.98),
-    'Endless Cathedral': (dict(spaceModel='hall', character='bloom', preDelayMs=110.0, decaySeconds=30.0,
-                               sizePercent=100.0, widthPercent=200.0, lateBalancePercent=96.0, lowCutHz=420.0,
-                               highCutHz=5600.0, diffusionPercent=100.0, densityPercent=100.0,
-                               earlyReflectionsEnabled=False, modRateHz=0.08, modDepthPercent=55.0,
-                               shimmerEnabled=True, shimmerAmountPercent=84.0, shimmerIntervalSemitones=19,
-                               bassMult=1.35, trebleMult=0.65, duckAmountPercent=0.0, duckReleaseMs=2500.0,
-                               outputDb=-7.0), 1.0),
-}
-
-
-_DRIVE = dict(type='emberform-drive', shape='tube', driveDb=12.0, asymmetryPercent=20.0, lowCutHz=90.0,
-              highCutHz=12000.0, bits=8, crushRateHz=11025.0, widthPercent=100.0, duckAmountPercent=0.0,
-              duckReleaseMs=250.0, duckThresholdDb=-24.0, levelMatch=True, outputDb=0.0, bypass=False)
-_DRIVES = {
-    'Warm Tube': ({}, 0.45),
-    'Tape Glue': (dict(shape='tape', driveDb=9.0, asymmetryPercent=10.0, lowCutHz=30.0, highCutHz=15000.0), 0.35),
-    'Drum Crunch': (dict(shape='overdrive', driveDb=24.0, asymmetryPercent=0.0, lowCutHz=120.0,
-                         highCutHz=9000.0), 0.40),
-    'Bass Grit': (dict(shape='fuzz', driveDb=15.0, asymmetryPercent=30.0, lowCutHz=220.0, highCutHz=5500.0,
-                       widthPercent=0.0), 0.50),
-    'Fuzz Wall': (dict(shape='fuzz', driveDb=30.0, asymmetryPercent=40.0, lowCutHz=160.0, highCutHz=7000.0,
-                       widthPercent=140.0, outputDb=-1.0), 0.50),
-    'Industrial Clip': (dict(shape='hard-clip', driveDb=30.0, asymmetryPercent=0.0, lowCutHz=200.0,
-                             highCutHz=11000.0, outputDb=-1.5), 0.45),
-    'Telephone': (dict(shape='overdrive', driveDb=18.0, asymmetryPercent=15.0, lowCutHz=600.0,
-                       highCutHz=3200.0, widthPercent=0.0), 0.55),
-    'Octave Up': (dict(shape='rectifier', driveDb=6.0, asymmetryPercent=0.0, lowCutHz=300.0,
-                       highCutHz=9000.0, widthPercent=120.0), 0.35),
-    'Wavefolder': (dict(shape='foldback', driveDb=15.0, asymmetryPercent=15.0, lowCutHz=180.0,
-                        highCutHz=10000.0, widthPercent=150.0, outputDb=-1.0), 0.40),
-    'Lo-Fi Crush': (dict(shape='bitcrush', driveDb=3.0, asymmetryPercent=0.0, lowCutHz=60.0, highCutHz=8000.0,
-                         bits=10, crushRateHz=16000.0), 0.45),
-    '8-Bit Grit': (dict(shape='bitcrush', driveDb=6.0, asymmetryPercent=0.0, lowCutHz=150.0, highCutHz=14000.0,
-                        bits=5, crushRateHz=6000.0, outputDb=-2.0), 0.40),
-    'Pumping Heat': (dict(driveDb=18.0, asymmetryPercent=35.0, lowCutHz=120.0, highCutHz=10000.0,
-                          widthPercent=130.0, duckAmountPercent=70.0, duckReleaseMs=180.0), 0.55),
-}
-
-
-def delay(preset='Wide Tape Echo', **changes):
-    """An Echoform delay module from one of the application's presets, with changed keys."""
-    settings, level = _DELAYS[preset]
-    return dict(_DELAY, **{**settings, **changes}, _return=level)
-
-
-def reverb(preset='Warm Chamber', **changes):
-    """An Aetherform reverb module from one of the application's presets, with changed keys."""
-    settings, level = _REVERBS[preset]
-    return dict(_REVERB, **{**settings, **changes}, _return=level)
-
-
-def drive(preset='Warm Tube', **changes):
-    """An Emberform drive module from one of the application's presets, with changed keys."""
-    settings, level = _DRIVES[preset]
-    return dict(_DRIVE, **{**settings, **changes}, _return=level)

@@ -11,7 +11,24 @@ as silence.
 
 `song.save(path)` stages the song and its `.meta.json` before it replaces either
 file. If the replacement of the song fails, it restores the earlier metadata.
-Use one writer per song path.
+Use one writer per song path. The writer rejects nonfinite JSON numbers
+before it replaces either file.
+
+Use the [song and lane ranges](../../docs/song-format/song-and-lanes.md) for
+tempo, gain, pan, and the four sends. Use the
+[FX and placement ranges](../../docs/song-format/master-fx-and-placements.md)
+for bus returns, clip gain, pitch, and fades. Give `song.clip` whole numbers
+of ticks, frames, and cents. A clip must have at least one tick. It must end
+within the 4096-bar timeline. Fade lengths must be finite and nonnegative.
+The writer rejects invalid values before it changes the lane, the bus, or
+the clip list. Set `powered` and `limiter` on an FX bus to `True` or `False`.
+
+A new section name must fit on one line. Do not use a Unicode line separator
+or paragraph separator in the name.
+
+Use a positive, finite tempo for each source. The sample rate must be from
+1 to 384000 Hz. A failed sample lookup does not add a partial sample to the
+song. You can try the lookup again.
 
 `song.automate(track, lane, points)` accepts the lanes `volume`, `filter`,
 `pan`, `repeat`, `repeatgate`, `pitch`, `compression`, and `send1` to `send4`.

@@ -187,7 +187,6 @@ fn options_for_capture(session: &Session, view: &str) -> Option<options::Options
 }
 
 impl MixJamApp {
-    #[cfg_attr(test, allow(dead_code))]
     pub fn new(cc: &eframe::CreationContext<'_>, mut session: Session) -> Result<Self, String> {
         theme::adopt(&cc.egui_ctx, session.options().theme);
         let (status, status_error) = startup_status(&mut session);
@@ -201,13 +200,11 @@ impl MixJamApp {
         Ok(app)
     }
 
-    #[cfg_attr(test, allow(dead_code))]
     pub fn set_capture_error_slot(&mut self, slot: Arc<std::sync::Mutex<Option<String>>>) {
         self.capture_error = Some(slot);
     }
 
     /// Show the fallback tempo that the current sample folder was scanned with.
-    #[cfg_attr(test, allow(dead_code))]
     pub fn set_fallback_bpm(&mut self, bpm: f64) {
         self.libraries.fallback_bpm = bpm;
     }

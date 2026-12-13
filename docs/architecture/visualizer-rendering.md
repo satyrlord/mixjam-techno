@@ -66,6 +66,7 @@ cadence and a gate-travel shader for half of it, with each swap midpoint on the
 half-cadence grid. The morph lasts one bar, or half a bar at the 8-bar cadence
 or short sections.
 
+The clocks in `ui/src/visualizer/sequencer/clock.rs` drive animation and fades.
 The shader clock speed follows a smoothed blend of loudness and transient
 activity (`flux` and `punch`) so sustained pads glide slowly and percussive
 drops accelerate. The tunnel shaders also use an integrated travel clock and
@@ -111,8 +112,10 @@ cloud shadows light the picture. Only the particle planes shift with the
 camera sway. Gate travel takes a color grade that goes from the tint of the
 last realm to the tint of the next one.
 
-`ui/src/visualizer/backdrop_loader.rs` decodes the backdrop PNGs of the next
-landscape on its own thread, so the downbeat of the swap does not wait.
+`ui/src/visualizer/backdrop_loader.rs` runs one background decode per loader.
+Each frame checks the current selection. When a decode finishes, the loader
+discards an obsolete result and starts the latest request. A failed worker
+reports an error for that preset.
 
 ## Separate OS window and GL resources
 
@@ -134,11 +137,14 @@ Visualizer leaves out one frame (`main_window_waits`).
   controls of Party through `party::draw_backdrop_stage`. It adds labels that
   `LiveTrackPeaks` and `SampleTrackMap` drive. `StageGate` tells the labels
   where the gate is: they move above or below it, and dim during a passage.
-- **Party** (`ui/src/visualizer/party.rs`, `ui/src/visualizer/party/gl_state.rs`,
-  `ui/src/visualizer/party/render.rs`, `ui/src/visualizer/shaders.rs`,
+- **Party** (`ui/src/visualizer/party.rs`,
+  `ui/src/visualizer/party/gl_state.rs`,
+  `ui/src/visualizer/party/gl_objects.rs`, `ui/src/visualizer/party/render.rs`,
+  `ui/src/visualizer/shaders.rs`, `ui/src/visualizer/shaders/trails.rs`,
   `ui/src/visualizer/shaders/glsl.rs`, `ui/src/visualizer/shaders/presets.rs`,
   `ui/src/visualizer/gate_shaders.rs`, `ui/src/visualizer/winter_shaders.rs`,
-  `ui/src/visualizer/realm_shaders.rs`, `ui/src/visualizer/expansion_shaders.rs`):
+  `ui/src/visualizer/realm_shaders.rs`,
+  `ui/src/visualizer/expansion_shaders.rs`):
   renders 54 `#version 330 core` presets
   through `egui_glow::CallbackFn`, with the passes above, a `64x1` spectrum
   texture, the bundled `1024x1024` tribal mask texture (`u_mask`), and runtime
@@ -165,6 +171,11 @@ Visualizer leaves out one frame (`main_window_waits`).
 - **Placement** (`ui/src/visualizer/placement.rs`): writes the window place to
   the options when the window stops moving. It restores the place only if a
   monitor shows the title bar.
+
+The export controller in `ui/src/visualizer/export_controller.rs` routes dialog
+and agent requests to the same job. Both live and offline frames use the same
+render passes and restore shared GL state. Target creation and frame rendering
+clear the selected color buffer directly to preserve the shared clear color.
 
 When the window closes or switches to Analyzer mode, `MixJamApp` schedules a
 cleanup callback on `ViewportId::ROOT` (and `MixJamApp::on_exit`) to release

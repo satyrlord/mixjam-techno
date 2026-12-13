@@ -34,10 +34,10 @@ mod settings;
 #[cfg(test)]
 mod tests;
 
+pub use crate::parameter::KnobRange;
 pub use chain::MasterChain;
 pub use control::{FxBusMeterReading, MasterControl, TrackMeterReading};
-pub use knobs::{Knob, KnobRange, PedalKind};
-pub(crate) use knobs::{range, ratio_range};
+pub use knobs::{Knob, PedalKind};
 pub use meters::{
     INPUT_PEAK_LAMP_DBFS, MeterReading, OVER_DBTP, VECTORSCOPE_POINTS, VU_REFERENCE_DBFS,
 };

@@ -38,6 +38,13 @@ move clips. A successful edit updates the history and, when necessary, marks
 the render for update. An accepted command that changes nothing is not an
 edit. In that case the history, the saved state, and the render do not change.
 A clip cannot become longer than the gap to the next clip on its track.
+The editor uses the same checks, ID allocation, and clip defaults for normal
+placement and placement in a lane group. Placing a clip in a group adds the
+track and the clip in one history step.
+
+The edit module shares the live playback update path with Undo and Redo.
+Only a change to the master or FX controls needs a comparison of their
+sidechain keys. A change to these keys requires a new prepared mix.
 
 The history groups edits as follows:
 
@@ -51,6 +58,8 @@ The history groups edits as follows:
   edit.
 - An automation point drag has explicit start and end boundaries. A pause in
   a drag does not split its undo step, and separate drags do not merge.
+  Track and FX return lanes apply the final pointer position on primary
+  release before they end the gesture.
 - A clip handle drag keeps a frontend preview and sends one `edit_discrete`
   action on release. This action ends the continuous-control group before and
   after the edit. Thus each drag and each agent `clip` request keeps its own
@@ -58,6 +67,9 @@ The history groups edits as follows:
 
 Project copies share one imported-sample list until an edit changes it. Thus a
 history entry or a render request has the same cost for each palette size.
+After a folder scan, the editor keeps history only if its clips still refer
+to the same sources and no new import ID conflicts with a missing source in
+any history step.
 
 ## Sections
 
@@ -65,6 +77,10 @@ Sections are ordered, named timeline markers. `SetSections` replaces the list
 as one validated history step. A section edit, and its undo or redo, marks the
 song as modified. It keeps the render revision, the prepared mix, and the
 pending playback. The native UI owns the section rename drafts.
+
+New and renamed sections must have single-line names. An older song can
+contain a Unicode line or paragraph separator in a section name. The reader
+and writer preserve that name. A section edit can keep it at the same tick.
 
 `Session` owns the bookmark visibility as an application option. The Sections
 toolbar and the Options window use the same validated preference API. The

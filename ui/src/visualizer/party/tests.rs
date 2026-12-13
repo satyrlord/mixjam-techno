@@ -1,9 +1,24 @@
+use super::gl_objects::{mask_texels, premultiply_alpha};
 use super::render::*;
 use super::*;
 
+#[cfg(windows)]
+#[path = "gpu_tests.rs"]
+mod gpu_tests;
+
 #[test]
 fn preset_menus_group_all_presets_into_five_thematic_groups() {
-    let groups = preset_groups();
+    use crate::visualizer::shaders::NEON_FUTURE_CYCLE;
+    let groups: Vec<_> = preset_groups().collect();
+    assert_eq!(groups.len(), 5);
+    assert_eq!(groups[0].1, &[0, 1, 2, 3, 4, 5, 10, 11, 12, 13]);
+    for (heading, ids) in &groups[1..] {
+        let voyage = PartyVoyage::ALL
+            .into_iter()
+            .find(|voyage| voyage.label() == *heading)
+            .unwrap();
+        assert_eq!(*ids, crate::visualizer::shaders::voyage_landscapes(voyage));
+    }
     let per_voyage = (PRESET_COUNT - 10) / 4;
     assert_eq!(groups[0].0, "Tunnels & Abstract");
     assert_eq!(groups[0].1.len(), 10);
@@ -17,7 +32,7 @@ fn preset_menus_group_all_presets_into_five_thematic_groups() {
     assert_eq!(groups[4].1, NEON_FUTURE_CYCLE);
     let mut covered = [false; PRESET_COUNT];
     for (_, indices) in groups {
-        for id in indices {
+        for &id in indices {
             assert!(!covered[id], "duplicate preset {id} in preset_groups");
             covered[id] = true;
         }
@@ -28,8 +43,8 @@ fn preset_menus_group_all_presets_into_five_thematic_groups() {
 #[test]
 fn the_next_and_previous_scenes_follow_the_list() {
     let order: Vec<usize> = preset_groups()
-        .into_iter()
         .flat_map(|(_, scenes)| scenes)
+        .copied()
         .collect();
     assert_eq!(order.len(), PRESET_COUNT);
     for (place, &scene) in order.iter().enumerate() {
@@ -116,13 +131,20 @@ fn a_stopped_song_lights_nothing_and_the_clock_slows() {
     );
 
     let start = Instant::now();
-    let step = |energy| {
+    let step = |drivers, playing_mix| {
         let mut sequencer = PartySequencer::default();
-        let first = sequencer.advance_time(start, energy);
-        sequencer.advance_time(start + std::time::Duration::from_millis(50), energy) - first
+        let beat = BeatClock {
+            bar_index: 8,
+            ..Default::default()
+        };
+        let mut advance =
+            |at| FrameTiming::Live(at).advance(&mut sequencer, drivers, &beat, playing_mix);
+        let first = advance(start);
+        advance(start + std::time::Duration::from_millis(50)) - first
     };
-    assert!((step(0.0) - 0.01).abs() < 1e-9);
-    assert!((step(1.0) - 0.13).abs() < 1e-9);
+    let idle = step(stopped.drivers, false);
+    assert!((idle - 0.01).abs() < 1e-9, "{idle}");
+    assert!(step(playing.drivers, true) > idle);
 }
 
 /// The shutter's sub-frames lie evenly around the frame's moment, and
@@ -216,6 +238,16 @@ fn a_backdrop_that_failed_is_tried_again_in_the_next_window() {
     };
     assert_eq!(host.failure(3), Some("no memory"));
     assert_eq!(host.failure(4), None);
+}
+
+#[test]
+fn failed_shaders_do_not_use_the_backdrop_decoder() {
+    let mut slots = PresetSlot::unloaded_all();
+    let slot = &mut slots[14];
+    assert!(slot.wanted_backdrop().is_some());
+    slot.compile_error = Some("compile failure".into());
+    assert_eq!(slot.wanted_backdrop(), None);
+    assert_eq!(slot.failure_message().as_deref(), Some("compile failure"));
 }
 
 #[test]

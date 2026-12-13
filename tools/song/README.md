@@ -75,7 +75,10 @@ the sounds of libraries with TEXT in their path. `--limit` caps the results.
 `harmony.py` holds keys, scales, and chords. `lanes.py` reads the lane roles of
 a song and sums lane renders for `render.py`, `audible.py`, and `clash.py`.
 `pitch_clock.py` integrates Pitch automation timing for `measure.py` and
-`phrase.py`. `wavio.py` reads 24-bit PCM. `cli.py` reads the flags of the tools
+`phrase.py`. `fx_presets.py` holds the effect presets for `mixjam.py`.
+`wavio.py` reads and writes PCM. If a WAV file has fewer frames than its
+header specifies, the song writer and `trim.py` stop before they replace
+the output file. `cli.py` reads the flags of the tools
 that parse their own. A flag in the last position, without its value, stops the
 tool with "FLAG needs a value.".
 

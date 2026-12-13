@@ -244,14 +244,7 @@ impl ClipNotes {
         tick_width: f32,
         category: Color32,
     ) {
-        let inner = rect.shrink2(Vec2::new(2.0, 2.0));
-        let band = Rect::from_min_max(Pos2::new(inner.left(), name_bottom), inner.max);
-        let (area, color) = if band.height() >= WAVE_BAND {
-            (band.shrink2(Vec2::new(0.0, 1.0)), tone(category, 0.55))
-        } else {
-            (inner.shrink2(Vec2::new(0.0, 1.0)), tone(category, 0.82))
-        };
-        let clipped = painter.with_clip_rect(painter.clip_rect().intersect(inner));
+        let (clipped, area, color) = clip_band(painter, rect, name_bottom, category, 1.0);
         let thick = (area.height() / 6.0).clamp(2.0, 4.0);
         for &(start, end, note) in &self.notes {
             let left = rect.left() + start as f32 * tick_width;
@@ -288,15 +281,31 @@ pub(super) fn paint_clip_wave(
     wave: &ClipWave,
     category: Color32,
 ) {
+    let (clipped, area, color) = clip_band(painter, rect, name_bottom, category, 0.0);
+    wave.paint(&clipped, area, rect.left(), color);
+}
+
+/// Both clip styles share the name clearance and the fallback color.
+/// Notes need a one-point inset when drawn below the name.
+fn clip_band(
+    painter: &egui::Painter,
+    rect: Rect,
+    name_bottom: f32,
+    category: Color32,
+    note_inset: f32,
+) -> (egui::Painter, Rect, Color32) {
     let inner = rect.shrink2(Vec2::new(2.0, 2.0));
     let band = Rect::from_min_max(Pos2::new(inner.left(), name_bottom), inner.max);
     let (area, color) = if band.height() >= WAVE_BAND {
-        (band, tone(category, 0.55))
+        (
+            band.shrink2(Vec2::new(0.0, note_inset)),
+            tone(category, 0.55),
+        )
     } else {
         (inner.shrink2(Vec2::new(0.0, 1.0)), tone(category, 0.82))
     };
     let clipped = painter.with_clip_rect(painter.clip_rect().intersect(inner));
-    wave.paint(&clipped, area, rect.left(), color);
+    (clipped, area, color)
 }
 
 #[cfg(test)]

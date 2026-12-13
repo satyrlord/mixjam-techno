@@ -276,45 +276,16 @@ fn read_wave_extension(reader: &mut Reader<'_>) -> Result<WaveReference, String>
     })
 }
 
-struct Reader<'a>(legacy_format::ByteReader<'a>);
+struct MixRecord;
+
+impl crate::compat::reader::Record for MixRecord {
+    const TRUNCATED: &'static str = "The original mix is truncated.";
+    const OVERFLOW: &'static str = "Invalid mix length.";
+}
+
+type Reader<'a> = crate::compat::reader::Reader<'a, MixRecord>;
 
 impl<'a> Reader<'a> {
-    const fn new(bytes: &'a [u8]) -> Self {
-        Self(legacy_format::ByteReader::new(bytes))
-    }
-    const fn at(bytes: &'a [u8], offset: usize) -> Self {
-        Self(legacy_format::ByteReader::at(bytes, offset))
-    }
-    const fn bytes(&self) -> &'a [u8] {
-        self.0.bytes()
-    }
-    const fn offset(&self) -> usize {
-        self.0.offset()
-    }
-    fn take(&mut self, length: usize) -> Result<&'a [u8], String> {
-        self.0.take(length).map_err(|error| {
-            match error {
-                legacy_format::ReadError::Overflow => "Invalid mix length.",
-                legacy_format::ReadError::Truncated => "The original mix is truncated.",
-            }
-            .into()
-        })
-    }
-    fn u8(&mut self) -> Result<u8, String> {
-        Ok(self.take(1)?[0])
-    }
-    fn u16(&mut self) -> Result<u16, String> {
-        Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))
-    }
-    fn i16(&mut self) -> Result<i16, String> {
-        Ok(i16::from_le_bytes(self.take(2)?.try_into().unwrap()))
-    }
-    fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-    fn i32(&mut self) -> Result<i32, String> {
-        Ok(i32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
     fn string(&mut self) -> Result<String, String> {
         let size = self.u16()? as usize;
         let bytes = self.take(size)?;
@@ -322,5 +293,19 @@ impl<'a> Reader<'a> {
             .strip_suffix(&[0, 1])
             .ok_or("The mix has an unsupported text field.")?;
         Ok(decode_1252(text))
+    }
+}
+
+#[cfg(test)]
+mod reader_tests {
+    use super::Reader;
+
+    #[test]
+    fn mix_distinguishes_overflow_from_a_short_record() {
+        let mut reader = Reader::new(&[1]);
+        assert_eq!(reader.u16().unwrap_err(), "The original mix is truncated.");
+        assert_eq!(reader.offset(), 0);
+        let mut reader = Reader::at(&[], usize::MAX);
+        assert_eq!(reader.u8().unwrap_err(), "Invalid mix length.");
     }
 }

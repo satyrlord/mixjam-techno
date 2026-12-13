@@ -12,6 +12,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'song'))
 import trim  # noqa: E402
+import mixjam  # noqa: E402
 
 
 class TrimTests(unittest.TestCase):
@@ -76,6 +77,19 @@ class TrimTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), original)
             self.assertEqual(list(root.iterdir()), [source])
 
+    def test_missing_whole_frames_cannot_replace_the_delivery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, _, _ = self.source(root)
+            source.write_bytes(source.read_bytes()[:-4])
+            out = root / 'delivery.wav'
+            out.write_bytes(b'keep')
+            with self.assertRaisesRegex(SystemExit, 'incomplete'):
+                self.run_trim(source, out)
+            self.assertEqual(out.read_bytes(), b'keep')
+            with self.assertRaisesRegex(ValueError, 'incomplete'):
+                mixjam.read_wav(source)
+
     def test_invalid_options_do_not_replace_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -86,6 +100,28 @@ class TrimTests(unittest.TestCase):
                     out.write_bytes(b'keep')
                     with self.assertRaises(SystemExit):
                         self.run_trim(source, out, *options)
+                    self.assertEqual(out.read_bytes(), b'keep')
+
+    def test_zero_channels_or_rate_in_header_cannot_replace_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, _, _ = self.source(root)
+            valid = bytearray(source.read_bytes())
+            out = root / 'delivery.wav'
+            out.write_bytes(b'keep')
+            # Offset 22..24 is nchannels (u16 LE); offset 24..28 is framerate (u32 LE).
+            for label, patch in (('zero_rate', (24, b'\x00\x00\x00\x00')),
+                                 ('zero_channels', (22, b'\x00\x00'))):
+                with self.subTest(case=label):
+                    corrupt = bytearray(valid)
+                    start, data = patch
+                    corrupt[start:start + len(data)] = data
+                    bad = root / f'{label}.wav'
+                    bad.write_bytes(corrupt)
+                    with self.assertRaisesRegex(ValueError, 'invalid audio format'):
+                        mixjam.read_wav(bad)
+                    with self.assertRaisesRegex(SystemExit, 'invalid audio format'):
+                        self.run_trim(bad, out)
                     self.assertEqual(out.read_bytes(), b'keep')
 
 

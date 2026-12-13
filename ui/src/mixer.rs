@@ -2,21 +2,15 @@
 //! Each track strip also sends to the four FX buses, whose return strips follow the tracks,
 //! and opens its channel EQ. The Master strip meters the output and can bypass
 //! the master pedalboard.
-use super::view::switch_hint;
 use super::*;
 use mixjam_techno::application::fx::{BUSES, FxBus, FxBuses};
 use mixjam_techno::application::{
     MAX_MIXER_GAIN_DB, Silence, TrackMix, amplitude_to_db, db_to_amplitude,
 };
-#[path = "mixer/buttons.rs"]
 mod buttons;
-#[path = "mixer/gain.rs"]
 mod gain;
-#[path = "mixer/group_strip.rs"]
 mod group_strip;
-#[path = "mixer/material.rs"]
 mod material;
-#[path = "mixer/strips.rs"]
 mod strips;
 pub(super) use self::material::card_surface;
 use self::material::*;

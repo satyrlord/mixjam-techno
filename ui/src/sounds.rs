@@ -783,21 +783,8 @@ pub(super) fn wave_columns(
 /// A panel's fold button: a chevron toward its edge (`direction`).
 pub(super) fn fold_button(ui: &mut egui::Ui, label: &str, direction: Vec2) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
-    if response.hovered() || response.has_focus() {
-        ui.painter()
-            .rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
-    }
-    focus_outline(ui, &response, roles().accent);
-    chevron(
-        ui.painter(),
-        rect.center(),
-        direction,
-        if response.hovered() {
-            roles().text
-        } else {
-            roles().muted
-        },
-    );
+    let color = controls::fold_surface(ui, rect, &response);
+    chevron(ui.painter(), rect.center(), direction, color);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     response.hover_hint(label)
 }

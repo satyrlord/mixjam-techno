@@ -430,29 +430,12 @@ impl MixJamApp {
                 format!("{} ({})", g.name, g.role.badge())
             });
         let mut next_groups: Option<Vec<LaneGroup>> = None;
-        let inferred = self
-            .session
-            .infer_track_role(track)
-            .unwrap_or(LaneRole::Bass);
-        let group_choices: Vec<(usize, String)> = project
-            .lane_groups
-            .iter()
-            .enumerate()
-            .map(|(i, g)| (i, format!("{} ({})", g.name, g.role.name())))
-            .collect();
         let response = egui::ComboBox::from_id_salt(("inspector-track-group", track))
             .selected_text(selected)
             .width(ui.available_width())
             .truncate()
             .show_ui(ui, |ui| {
-                self.track_group_options(
-                    ui,
-                    track,
-                    current,
-                    &group_choices,
-                    inferred,
-                    &mut next_groups,
-                );
+                next_groups = self.track_group_options(ui, track, current);
             })
             .response;
         view::named(
@@ -474,31 +457,38 @@ impl MixJamApp {
         ui: &mut egui::Ui,
         track: usize,
         current: Option<usize>,
-        choices: &[(usize, String)],
-        inferred: LaneRole,
-        next_groups: &mut Option<Vec<LaneGroup>>,
-    ) {
+    ) -> Option<Vec<LaneGroup>> {
+        let project = self.session.project();
+        // egui remembers the popup height. Lay out every row even on the
+        // selection frame so the next opening can reach the last option.
+        let mut next = None;
         if ui.selectable_label(current.is_none(), "None").clicked() && current.is_some() {
-            let mut list = self.session.project().lane_groups.clone();
-            strip_track_from_groups(&mut list, track);
-            *next_groups = Some(list);
+            let mut list = project.lane_groups.clone();
+            LaneGroup::move_track(&mut list, track, None);
+            next = Some(list);
         }
-        for (idx, label) in choices {
-            if ui.selectable_label(current == Some(*idx), label).clicked() && current != Some(*idx)
-            {
-                *next_groups = Some(reassigned_track_groups(self.session.project(), track, *idx));
+        for (index, group) in project.lane_groups.iter().enumerate() {
+            let label = format!("{} ({})", group.name, group.role);
+            let active = current == Some(index);
+            if ui.selectable_label(active, label).clicked() && !active {
+                let mut list = project.lane_groups.clone();
+                LaneGroup::move_track(&mut list, track, Some(index));
+                next = Some(list);
             }
         }
+        let inferred = self
+            .session
+            .infer_track_role(track)
+            .unwrap_or(LaneRole::Bass);
         if ui
             .selectable_label(false, format!("New {inferred} group"))
             .clicked()
         {
-            *next_groups = Some(new_role_track_groups(
-                self.session.project(),
-                track,
-                inferred,
-            ));
+            let mut list = project.lane_groups.clone();
+            LaneGroup::start_group(&mut list, track, inferred);
+            next = Some(list);
         }
+        next
     }
 }
 
@@ -521,25 +511,6 @@ fn inspector_nav_row_chrome(
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     (rect, response)
-}
-
-fn reassigned_track_groups(project: &Project, track: usize, target_idx: usize) -> Vec<LaneGroup> {
-    let mut list = project.lane_groups.clone();
-    let target_name = list.get(target_idx).map(|g| g.name.clone());
-    strip_track_from_groups(&mut list, track);
-    if let Some(name) = target_name
-        && let Some(group) = list.iter_mut().find(|g| g.name == name)
-    {
-        group.tracks.push(track);
-    }
-    list
-}
-
-fn new_role_track_groups(project: &Project, track: usize, role: LaneRole) -> Vec<LaneGroup> {
-    let mut list = project.lane_groups.clone();
-    strip_track_from_groups(&mut list, track);
-    lanes::create_unique_role_group(&mut list, track, role);
-    list
 }
 
 fn tally_clip_categories<'a, 'b>(
@@ -639,13 +610,6 @@ fn paint_row_pair_labels(
         FontId::proportional(right_size),
         roles().muted,
     );
-}
-
-fn strip_track_from_groups(groups: &mut Vec<LaneGroup>, track: usize) {
-    for group in groups.iter_mut() {
-        group.tracks.retain(|&t| t != track);
-    }
-    groups.retain(|group| !group.tracks.is_empty());
 }
 
 /// The page's title in the heading face, at the left, and a muted line

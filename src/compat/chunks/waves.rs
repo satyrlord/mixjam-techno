@@ -189,8 +189,6 @@ fn read_extension_tail(
 }
 
 pub(super) struct Wave<'a> {
-    #[allow(dead_code)]
-    pub(super) source_path: String,
     pub(super) bytes: Cow<'a, [u8]>,
     pub(super) frames: u32,
     pub(super) sample_rate: u32,
@@ -346,7 +344,6 @@ pub(super) fn embedded_waves(bytes: &[u8]) -> Result<Vec<Wave<'_>>, String> {
             let raw = &bytes[source.range];
             let (frames, sample_rate) = wave_info(raw)?;
             Ok(Wave {
-                source_path: source.path,
                 bytes: Cow::Borrowed(raw),
                 frames,
                 sample_rate,
@@ -366,7 +363,7 @@ pub(super) fn source_wave<'a>(
     library: &Library,
 ) -> Result<Wave<'a>, String> {
     if let Some(raw) = embedded_audio(path, song_bytes, embedded)? {
-        return decoded_wave(path, Cow::Borrowed(raw));
+        return decoded_wave(Cow::Borrowed(raw));
     }
     let file = match saved_drive_file(path) {
         Some(file) => file,
@@ -378,7 +375,7 @@ pub(super) fn source_wave<'a>(
             basename(path)
         ));
     }
-    decoded_wave(path, Cow::Owned(read_external_wave(&file)?))
+    decoded_wave(Cow::Owned(read_external_wave(&file)?))
 }
 
 fn embedded_audio<'a>(
@@ -400,10 +397,9 @@ fn embedded_audio<'a>(
     Ok(Some(raw))
 }
 
-fn decoded_wave<'a>(path: &str, bytes: Cow<'a, [u8]>) -> Result<Wave<'a>, String> {
+fn decoded_wave(bytes: Cow<'_, [u8]>) -> Result<Wave<'_>, String> {
     let (frames, sample_rate) = wave_info(&bytes)?;
     Ok(Wave {
-        source_path: path.into(),
         bytes,
         frames,
         sample_rate,
@@ -441,16 +437,16 @@ impl StemIndex {
     }
 }
 
-/// The file name and its stem, when the labels name a Time Stretcher copy:
+/// The file stem when the labels name a Time Stretcher copy:
 /// a WAV file name, and a folder that ends in `[time]`.
-fn time_copy_labels(metadata: &BTreeMap<String, String>) -> Option<(&String, &str)> {
+fn time_copy_stem(metadata: &BTreeMap<String, String>) -> Option<&str> {
     let file = metadata.get("Native label 1")?;
     let folder = metadata.get("Native label 2")?;
     let (stem, extension) = file.rsplit_once('.')?;
     (extension.eq_ignore_ascii_case("wav")
         && !stem.is_empty()
         && folder.to_ascii_lowercase().ends_with("[time]"))
-    .then_some((file, stem))
+    .then_some(stem)
 }
 
 /// The tempo that stretches a sound of `sample_bars` bars to fill its saved
@@ -476,7 +472,7 @@ pub(super) fn stretched_copy(
     song_bpm: f64,
     declared_ticks: Option<u32>,
 ) -> Result<Option<StretchedCopy>, String> {
-    let Some((file, stem)) = time_copy_labels(metadata) else {
+    let Some(stem) = time_copy_stem(metadata) else {
         return Ok(None);
     };
     let index = stem_index.get_or_insert_with(|| StemIndex::build(library));
@@ -496,7 +492,6 @@ pub(super) fn stretched_copy(
     let digest = sha256_bytes(&bytes);
     Ok(Some(StretchedCopy {
         wave: Wave {
-            source_path: file.clone(),
             bytes: Cow::Owned(bytes),
             frames,
             sample_rate: stretched.sample_rate,
@@ -604,7 +599,6 @@ pub(super) fn packed_wave(path: &str, bytes: &[u8]) -> Result<Wave<'static>, Str
         writer.finalize().map_err(|error| error.to_string())?;
     }
     Ok(Wave {
-        source_path: path.into(),
         frames: samples.len() as u32,
         sample_rate: legacy_format::NATIVE_SAMPLE_RATE,
         bytes: Cow::Owned(cursor.into_inner()),
@@ -665,7 +659,6 @@ fn catalog_packed_wave(
     };
     let pcm = library.read_original_pcm(sample.id)?;
     Ok(Wave {
-        source_path: path.into(),
         frames: u32::try_from(pcm.frames()).map_err(|_| "The imported PXD is too long.")?,
         sample_rate: pcm.sample_rate,
         bytes: Cow::Owned(encode_float_wave(&pcm)?),

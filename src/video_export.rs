@@ -58,6 +58,11 @@ impl VideoExportConfig {
     pub fn frame_bytes(&self) -> usize {
         self.width as usize * self.height as usize * 4
     }
+
+    /// Whether an entry already exists at the output path, including a broken link.
+    pub fn output_exists(&self) -> bool {
+        self.output.symlink_metadata().is_ok()
+    }
 }
 
 fn validate_fps(fps: u32) -> Result<(), String> {

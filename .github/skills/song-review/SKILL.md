@@ -58,9 +58,6 @@ Only when its condition is true, read a file below:
    the evaluation rules.
    Completion criterion: Each requested role is in your plan.
 3. If you are a role, read [ROLE-RULES.md](ROLE-RULES.md) and your role file.
-   Completion criterion: Your role file and the role rules are in your context.
-4. If you are a role, stop after your role file.
-   Completion criterion: You run no coordinator steps outside your role.
 
    | Role | Role file |
    | --- | --- |
@@ -72,6 +69,8 @@ Only when its condition is true, read a file below:
    | Mastering engineer | [MASTERING-ENGINEER.md](MASTERING-ENGINEER.md) |
 
    Completion criterion: Your role file and the role rules are in your context.
+4. If you are a role, stop after your role file.
+   Completion criterion: You run no coordinator steps outside your role.
 
 ## 2. Prepare the review
 
@@ -128,8 +127,8 @@ round.
    Completion criterion: The round log records the next step.
 3. If a stop rule applies, keep the reviewed pass and skip step 7.
    Completion criterion: The reviewed pass stays unchanged.
-4. After a stop rule, if the user asked for a master, continue at step 8;
-   otherwise continue at step 9.
+4. If a stop rule applies and the user requested a master, continue at step 8.
+   For other stops, continue at step 9.
    Completion criterion: The round log names step 8 or step 9.
 
 ## 7. Integrate the findings
@@ -167,34 +166,11 @@ Read [MASTER-SONG.md](MASTER-SONG.md). Do its substeps in order.
 Completion criterion: You decided on the mastering engineer's recommendation.
 For Mastering, you saved and measured any fitted master.
 
-## 9. Get the owner's ear
+## 9. Deliver the song for review by ear
 
-1. Copy the completed pass and its final render to `SONG_FOLDER`. The final
-   render is the application render of step 8, or else the last `master.wav`
-   that passed the gate.
-   Completion criterion: `SONG_FOLDER` holds the completed song and final WAV.
-2. If metadata exists, copy it beside the song with the matching `.meta.json`
-   name.
-   Completion criterion: `SONG_FOLDER` holds the available metadata and every
-   other output that the artist profile requires.
-3. If the profile names an A/B listening tool, build a page that compares this
-   pass with the last delivered pass, with one row for each change.
-   Completion criterion: The A/B comparison page exists on disk.
-4. Give the owner the A/B page's path. Do not open or play the page yourself.
-   Completion criterion: The owner has the page's path, or the profile names
-   no tool.
-5. Search the sample and library paths of the delivered song for paths in the
-   review folder.
-   Completion criterion: No path points into the review folder, or you keep
-   those files and your report names the dependency.
-6. If the owner gives notes, record them in the round log before the next
-   round, and put each judgement that outlasts the next version in the
-   standing notes.
-   Completion criterion: Each note is in the round log, the standing notes, or
-   the artist profile.
-7. Apply the owner's keep and reject choices from the A/B page.
-   Completion criterion: Every A/B choice is reflected in the working copy, or
-   your report says that listening is pending.
+Read [DELIVER-SONG.md](DELIVER-SONG.md). Do its substeps in order.
+Completion criterion: The owner has the completed song and final WAV.
+The report names each pending choice and each required temporary file.
 
 ## 10. Report
 

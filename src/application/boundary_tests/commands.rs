@@ -2,6 +2,43 @@
 use super::*;
 
 #[test]
+fn new_section_names_stay_on_one_line_without_blocking_older_songs() {
+    let legacy = Section {
+        start_tick: 0,
+        name: "First\u{2028}part".into(),
+    };
+    let project = Project {
+        sections: vec![legacy.clone()],
+        ..Project::default()
+    };
+    let mut session = Session::headless(Arc::new(Library::empty()), project.clone()).unwrap();
+    let revision = session.revision;
+    for (tick, name) in [(0, "Other\u{2029}part"), (256, "First\u{2028}part")] {
+        let changed = Section {
+            start_tick: tick,
+            name: name.into(),
+        };
+        assert!(
+            session
+                .edit(EditCommand::SetSections(vec![changed]))
+                .is_err()
+        );
+        assert_eq!(session.project(), &project);
+        assert!(!session.unsaved());
+        assert!(!session.has_history_step(false));
+    }
+
+    let sections = project.sections_with_new(256).unwrap();
+    session.edit(EditCommand::SetSections(sections)).unwrap();
+    assert_eq!(session.project().sections[0], legacy);
+    let renamed = session.project().sections_renamed(0, "First part").unwrap();
+    session.edit(EditCommand::SetSections(renamed)).unwrap();
+    assert!(session.history_step(false).unwrap());
+    assert_eq!(session.project().sections[0], legacy);
+    assert_eq!(session.revision, revision);
+}
+
+#[test]
 fn constructors_reject_invalid_projects_before_commands_can_index_them() {
     for project in [
         Project {
@@ -284,13 +321,17 @@ fn group_collapse_gain_and_solo_respect_live_classification_and_sanitization() {
         .edit_discrete(EditCommand::SetLaneGroups(auto))
         .unwrap();
 
-    // Collapse is UI metadata only: must not dirty audio render.
+    // Collapse is UI metadata only: must not dirty audio render across edit, undo, or redo.
     session.render_dirty = false;
     let mut collapsed = session.project().lane_groups.clone();
     collapsed[0].collapsed = true;
     session
         .edit_discrete(EditCommand::SetLaneGroups(collapsed))
         .unwrap();
+    assert!(!session.render_dirty);
+    assert!(session.history_step(false).unwrap());
+    assert!(!session.render_dirty);
+    assert!(session.history_step(true).unwrap());
     assert!(!session.render_dirty);
 
     // Continuous group gain drags coalesce under Gesture::LaneGroupGain without render rebuild.
@@ -313,7 +354,28 @@ fn group_collapse_gain_and_solo_respect_live_classification_and_sanitization() {
     assert!(!session.render_dirty);
     session.hold_gestures();
     assert!(session.history_step(false).unwrap());
+    assert!(!session.render_dirty);
     assert!((session.project().lane_groups[0].gain - 1.0).abs() < 1e-6);
+    assert!(session.history_step(true).unwrap());
+    assert!(!session.render_dirty);
+    assert!((session.project().lane_groups[0].gain - 0.5).abs() < 1e-6);
+    assert!(session.history_step(false).unwrap());
+    assert!(!session.render_dirty);
+
+    // Group mute/solo changes audibility and marks render_dirty on edit, undo, and redo.
+    let mut muted = session.project().lane_groups.clone();
+    muted[0].muted = true;
+    session
+        .edit_discrete(EditCommand::SetLaneGroups(muted))
+        .unwrap();
+    assert!(session.render_dirty);
+    session.render_dirty = false;
+    assert!(session.history_step(false).unwrap());
+    assert!(session.render_dirty);
+    session.render_dirty = false;
+    assert!(session.history_step(true).unwrap());
+    assert!(session.render_dirty);
+    assert!(session.history_step(false).unwrap());
 
     // place_in_group places a new clip into an empty track appended to the group.
     let before_len = session.project().lane_groups[0].tracks.len();

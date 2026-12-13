@@ -454,7 +454,6 @@ impl Meters {
             self.input_peaks[channel] |= sample.abs() >= hot;
         }
     }
-    #[cfg_attr(not(test), allow(dead_code))]
     #[inline]
     pub(super) fn output(&mut self, left: f32, right: f32) {
         self.output_with_phases(left, right, TruePeak::phases());

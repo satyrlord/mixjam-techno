@@ -252,25 +252,13 @@ fn show_board(
     solos: [bool; BUSES],
 ) -> Action {
     let mut action = Action::None;
-    let area = ui.available_rect_before_wrap();
-    ui.advance_cursor_after_rect(area);
-    let mut board = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("effects-board")
-            .max_rect(area),
-    );
-    dialog::hardware_style(&mut board, controls::Palette::Marine);
-    board.set_clip_rect(area.intersect(ui.clip_rect()));
-    controls::panel(&board, area);
-    named(
-        &board.interact(area, board.id().with("surface"), Sense::hover()),
-        egui::WidgetType::Other,
+    let mut content = controls::rack_content(
+        ui,
+        controls::Palette::Marine,
+        "effects-board",
+        "effects-content",
         "FX returns board",
-    );
-    let mut content = board.new_child(
-        egui::UiBuilder::new()
-            .id_salt("effects-content")
-            .max_rect(area.shrink(BOARD_INSET)),
+        BOARD_INSET,
     );
     let card_w = ((content.available_width() - 2.0 * MARGIN - (BUSES - 1) as f32 * GAP)
         / BUSES as f32)

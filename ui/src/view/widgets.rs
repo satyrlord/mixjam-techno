@@ -413,19 +413,3 @@ pub(in super::super) fn sample_details(sample: &Sample, product: Option<Product>
     }
     display_paths(&rows.join("\n"))
 }
-
-/// The tooltip of a track switch; the arrangement and the mixer share it.
-pub(in super::super) fn switch_hint(label: &str, switch: TrackSwitch, on: bool) -> String {
-    let state = if on { "on" } else { "off" };
-    match switch {
-        TrackSwitch::Left | TrackSwitch::Right => format!(
-            "{label}: {state}. With both outputs off this track has no output. Pan stays unchanged."
-        ),
-        TrackSwitch::Mute => {
-            format!("{label}: {state}. A muted track is silent, even when soloed.")
-        }
-        TrackSwitch::Solo => {
-            format!("{label}: {state}. While any track is soloed, only soloed tracks play.")
-        }
-    }
-}

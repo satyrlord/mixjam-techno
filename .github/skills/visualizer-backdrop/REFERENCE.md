@@ -7,7 +7,6 @@
 - [Inpaint prompt contract](#inpaint-prompt-contract)
 - [Composite script](#composite-script)
 - [Coordinate formulas](#coordinate-formulas)
-- [Surface map](#surface-map)
 - [Resolution and VRAM](#resolution-and-vram)
 
 ## External owners
@@ -20,8 +19,8 @@ Read these files for authoritative project rules instead of copying them:
   `PartyPreset`, `BackdropFiles`, `RealmGate`, `PRESETS`, and `LANDSCAPE_CYCLE`.
 - `ui/src/visualizer/backdrop_loader.rs`: vertical flip, matching-size rule,
   and decode tests.
-- `docs/architecture/visualizer.md`: picture pipeline, Realm Gate passages,
-  and GPU cache limits.
+- `docs/architecture/visualizer-rendering.md` for the picture pipeline,
+  Realm Gate passages, and GPU cache limits.
 - `docs/DEVELOPMENT.md`: raster asset check and release build commands.
 
 ## Source query
@@ -63,16 +62,16 @@ for page in data.get("query", {}).get("pages", {}).values():
 
 ## Inpaint prompt contract
 
-Give the `image-generator` subagent only the `1024x1024` crop (`crop_orig.png`)
-with these rules:
+Give the image generator only the `1024x1024` crop (`crop_orig.png`).
 
 - Keep 1:1 framing, camera angle, color grade, exposure, and lens grain
   identical to `crop_orig.png`.
 - Keep the outer 20% border along all four edges completely unchanged.
-- Place the archway near the center of the crop, grounded on natural terrain,
-  with height around 35% to 45% of the crop.
-- Match the scene's light direction, shadow color, snow or moss cover, and
-  weathered local material (granite, basalt, ruins, timber, or sci-fi frame).
+- Place the archway on natural terrain near the crop center.
+  Use 35% to 45% of the crop height.
+- Match the light direction, shadow color, and snow or moss cover.
+  Use local materials such as weathered granite, basalt, ruins, timber, or
+  a frame that matches a futuristic scene.
 - Keep the archway interior **unlit** (dark shadow, empty stone frame, or
   natural distant background through the opening). Do not bake in a glow swirl
   or vortex. The live GLSL shader renders the portal glow and wormhole inside
@@ -80,9 +79,8 @@ with these rules:
 
 ## Composite script
 
-Use this pattern to align the edited patch, isolate only the archway and
-shadow with a smoothed difference mask, and keep untouched 4K pixels
-bit-identical:
+Use this script to align the patch and isolate the archway and shadow.
+The mask keeps all other 4K pixels identical.
 
 ```python
 import numpy as np
@@ -188,82 +186,13 @@ Confirm that `every_gate_fills_most_of_the_frame_at_the_swap` passes for the
 measured `half.y`. Gates with `half.y` between `0.030` and `0.100` zoom
 cleanly inside the `FILL_ZOOM` bounds (`2.0` to `12.0`).
 
-## Surface map
-
-`tools/assets/generate-surface-maps.py` writes `<stem>-depth.png`: a
-`1920x1080` RGBA8 PNG that the shaders sample as linear data on
-`u_depth_map`. The tool reads every preset that has `depth: Some(..)` and a
-`gate` from `ui/src/visualizer/shaders/presets.rs`, so it needs no scene table
-of its own.
-
-### Setup
-
-- A Python environment with numpy, pillow, scipy, torch, and transformers.
-  Keep it out of the repository, for example in a gitignored folder under
-  `local-data/`.
-- A monocular depth-estimation model in the Hugging Face format that outputs
-  relative inverse depth (near is large). Download it once; the tool loads it
-  offline. Set its id or folder in `VISUALIZER_DEPTH_MODEL` in `.env.local`,
-  or pass `--model`. Check that the model license allows its output in the
-  public repository.
-- CUDA is optional. On the CPU one scene takes about a minute.
-
-Useful options: `--scenes <stem> ...` limits the run, `--out-dir` writes
-somewhere other than `assets/visualizer/` (for a comparison run), and
-`--sheets` writes contact sheets of color, depth, normal, and AO to
-`tmp/visualizer-backdrop/surface-sheets/`.
-
-### Channel recipe
-
-All work happens at `1920x1080`, in backdrop UV with `y` up.
-
-1. **Depth estimate.** Run the model on the color backdrop scaled to
-   `1920x1080` and resize the prediction bicubically. Normalize it between
-   the 1st and 99.5th percentiles of the pixels outside a normalized gate
-   radius of `1.35`.
-2. **`R`, occlusion depth.** Smooth the normalized depth with a self-guided
-   filter (radius 5, epsilon `0.0025`) so silhouettes stay sharp and photo
-   texture never leaks in. Unless the stem is in `NO_SKY_PIN`, pull pixels
-   that mask `R` marks as sky and the model sees as far down to depth 0. Then
-   remap with a gamma curve that puts the median depth of the gate rim ring
-   (normalized gate radius `1.35` to `2.15`) at `0.5`, and blend the gate and
-   its surround (radius below `1.10` to `1.90`) to exactly `0.5`. The gate
-   then sits on the middle particle tier.
-3. **`G`/`B`, tangent normal X/Y.** Take Sobel slopes of the depth blurred
-   with sigma `4.5` (gain 18), add Sobel slopes of the luminance blurred with
-   sigma `1.3` (gain `2.2`), normalize with `z = 1`, flatten sky to neutral,
-   and encode as `n * 0.5 + 0.5`. `+X` is right and `+Y` is up.
-4. **`A`, ambient occlusion.** Multiply a depth cavity term (depth below its
-   sigma-18 blur, gain `2.4`, at most `0.55`) by a luminance cavity term
-   (luminance below its sigma-10 blur, gain `0.65`, at most `0.25`). Clamp to
-   `0.25`–`1.0` and set sky to `1.0`.
-
-### Sky pin
-
-`NO_SKY_PIN` lists scenes whose mask `R` is not open sky (Old Town, Zen
-Village) and scenes where the pin flattened real terrain on the skyline
-(cavern ceilings, canopies, cliffs, crags). For a new scene, start without an
-entry. Add one when the contact sheet shows a ridge, roof, or canopy pressed
-flat into the sky.
-
-### Review the contact sheet
-
-- Depth: sky dark, foreground bright, crisp silhouettes, no windows, bricks,
-  or timber visible in depth, and a flat mid-gray gate area.
-- Normals: neutral lavender-blue on sky, with slopes that follow the terrain.
-- AO: white on sky and open ground, darker only in creases and contact
-  shadows.
-
-`backdrop_loader.rs` tests that every surface map decodes, and that its
-channels have plausible ranges.
-
 ## Resolution and VRAM
 
-The standard backdrop target is lossless `3840x2160` (4K, 16:9). Repository
-size is not a constraint when you replace low-resolution scenes. Do not
-downscale a 4K source to 1440p or 1080p.
+Keep the lossless `3840x2160` (4K, 16:9) resolution. Do not reduce a 4K
+source to 1440p or 1080p to save repository space.
 
-The GPU LRU cache holds at most four resident backdrop pairs
-(`MAX_RESIDENT_BACKDROPS = 4` in `ui/src/visualizer/party.rs`). At `3840x2160`
-RGBA8, four resident pairs use about 265 MB of GPU VRAM. Use `optimize=True`
-or `oxipng` to compress final PNG files without a pixel change.
+`MAX_RESIDENT_BACKDROPS` in `ui/src/visualizer/party.rs` limits the GPU cache
+to four sets. Four RGBA8 color and mask pairs use about 265 MB. The four
+`1920x1080` RGBA8 surface maps add 33 MB. Color mipmaps add about 44 MB.
+These estimates exclude driver overhead and other textures.
+Use `optimize=True` or `oxipng` for lossless PNG compression.

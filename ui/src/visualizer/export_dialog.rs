@@ -2,11 +2,10 @@
 
 use super::super::theme::{Material, roles};
 use super::super::{HoverHints, controls, dialog, form, name_control};
-use super::party::preset_groups;
 use super::sequencer::is_excluded;
 use super::shaders::{
-    ANCIENT_REALMS_CYCLE, ARCTIC_CYCLE, GATE_CYCLE, LANDSCAPE_CYCLE, NEON_FUTURE_CYCLE,
-    PRESET_COUNT, PRESETS, PresetKind, WILD_EARTH_CYCLE, voyage_excluded_mask,
+    GATE_CYCLE, LANDSCAPE_CYCLE, LANDSCAPE_MASK, PRESET_COUNT, PRESETS, PresetKind,
+    landscape_groups, preset_groups, voyage_excluded_mask,
 };
 use super::video_export::VideoExportProgress;
 use eframe::egui::{self, Align, Layout};
@@ -159,19 +158,13 @@ impl VideoExportDialog {
     }
 
     fn apply_voyage(&mut self, voyage: PartyVoyage) {
-        let landscape_mask = LANDSCAPE_CYCLE
-            .iter()
-            .fold(0_u64, |mask, id| mask | (1_u64 << id));
-        self.excluded_mask = (self.excluded_mask & !landscape_mask) | voyage_excluded_mask(voyage);
+        self.excluded_mask = (self.excluded_mask & !LANDSCAPE_MASK) | voyage_excluded_mask(voyage);
         self.scenes_edited = true;
         self.reconcile_start_preset();
     }
 
     fn matches_voyage(&self, voyage: PartyVoyage) -> bool {
-        let landscape_mask = LANDSCAPE_CYCLE
-            .iter()
-            .fold(0_u64, |mask, id| mask | (1_u64 << id));
-        self.excluded_mask & landscape_mask == voyage_excluded_mask(voyage)
+        self.excluded_mask & LANDSCAPE_MASK == voyage_excluded_mask(voyage)
     }
 
     pub(in super::super) fn can_exclude(&self, preset: usize) -> bool {
@@ -438,7 +431,7 @@ fn draw_start_preset_menu(
     for (heading, indices) in preset_groups() {
         ui.add_space(4.0);
         ui.colored_label(roles().legend, heading);
-        for idx in indices {
+        for &idx in indices {
             let label = if state.is_excluded(idx) {
                 format!("{} (excluded)", PRESETS[idx].name)
             } else {
@@ -479,13 +472,7 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog, auto_adva
     }
     ui.add_space(4.0);
     draw_voyage_filter_buttons(ui, state);
-    for (heading, indices) in [
-        ("Wild Earth", WILD_EARTH_CYCLE.as_slice()),
-        ("Ancient Realms", ANCIENT_REALMS_CYCLE.as_slice()),
-        ("Arctic", ARCTIC_CYCLE.as_slice()),
-        ("Neon Future", NEON_FUTURE_CYCLE.as_slice()),
-        ("Tunnels", GATE_CYCLE.as_slice()),
-    ] {
+    for (heading, indices) in landscape_groups().chain([("Tunnels", GATE_CYCLE.as_slice())]) {
         ui.add_space(4.0);
         draw_exclusion_group(ui, state, heading, indices);
     }
@@ -688,6 +675,7 @@ fn parse_path_input(raw: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::visualizer::shaders::ARCTIC_CYCLE;
 
     #[test]
     fn export_defaults_follow_live_voyage_on_reopen_until_edited() {

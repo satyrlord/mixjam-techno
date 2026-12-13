@@ -8,14 +8,10 @@
 //! follows. It works before the track's width, automation, fader, pan, and
 //! ducker, so the fader does not change how hard it compresses. A track whose
 //! compressor is off mixes exactly as it did before the compressor existed.
-use crate::master::{
-    KnobRange,
-    dsp::{
-        Biquad, Coefficients, DETECTOR, KNEE_DB, fast_db_to_gain, fast_log10, flush, pole,
-        reduction,
-    },
-    range, ratio_range,
+use crate::master::dsp::{
+    Biquad, Coefficients, DETECTOR, KNEE_DB, fast_db_to_gain, fast_log10, flush, pole, reduction,
 };
+use crate::parameter::{KnobRange, range, ratio_range};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::FRAC_1_SQRT_2;
 

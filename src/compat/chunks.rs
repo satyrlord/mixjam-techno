@@ -41,54 +41,15 @@ pub fn load(path: &Path, product: Product, library: &Library) -> Result<Project,
     build_project(path, &bytes, product, library, header, raw)
 }
 
-struct Reader<'a>(legacy_format::ByteReader<'a>);
+struct SongRecord;
+
+impl crate::compat::reader::Record for SongRecord {
+    const TRUNCATED: &'static str = "The native song record is truncated.";
+}
+
+type Reader<'a> = crate::compat::reader::Reader<'a, SongRecord>;
 
 impl<'a> Reader<'a> {
-    const fn new(bytes: &'a [u8]) -> Self {
-        Self(legacy_format::ByteReader::new(bytes))
-    }
-    const fn at(bytes: &'a [u8], offset: usize) -> Self {
-        Self(legacy_format::ByteReader::at(bytes, offset))
-    }
-    const fn bytes(&self) -> &'a [u8] {
-        self.0.bytes()
-    }
-    const fn offset(&self) -> usize {
-        self.0.offset()
-    }
-    fn set_offset(&mut self, offset: usize) {
-        self.0.set_offset(offset);
-    }
-    fn take(&mut self, length: usize) -> Result<&'a [u8], String> {
-        self.0
-            .take(length)
-            .map_err(|_| "The native song record is truncated.".into())
-    }
-    fn u8(&mut self) -> Result<u8, String> {
-        self.0
-            .u8()
-            .map_err(|_| "The native song record is truncated.".into())
-    }
-    fn u16(&mut self) -> Result<u16, String> {
-        self.0
-            .u16()
-            .map_err(|_| "The native song record is truncated.".into())
-    }
-    fn u32(&mut self) -> Result<u32, String> {
-        self.0
-            .u32()
-            .map_err(|_| "The native song record is truncated.".into())
-    }
-    fn i16(&mut self) -> Result<i16, String> {
-        self.0
-            .i16()
-            .map_err(|_| "The native song record is truncated.".into())
-    }
-    fn i32(&mut self) -> Result<i32, String> {
-        self.0
-            .i32()
-            .map_err(|_| "The native song record is truncated.".into())
-    }
     fn block(&mut self) -> Result<&'a [u8], String> {
         let length = self.u16()? as usize;
         self.take(length)

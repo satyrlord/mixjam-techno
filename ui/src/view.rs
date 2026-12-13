@@ -6,7 +6,6 @@ mod boards;
 pub(super) const LOWER_PANEL_ID: &str = "sounds";
 /// Only the library's UI tests use it.
 #[cfg(test)]
-#[allow(unused_imports)]
 pub(super) use boards::MeterDisplay;
 pub(super) use boards::{BoardsState, StepSynthBoard};
 #[path = "view/clip_edit.rs"]

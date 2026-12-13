@@ -123,13 +123,7 @@ impl MixJamApp {
         for (pos, (track, name)) in members.into_iter().enumerate() {
             self.member_lane_row(ui, (index, pos, total, track), &name, groups, discrete);
         }
-        add_member_track_picker(
-            ui,
-            self.session.project(),
-            index,
-            &mut groups[index],
-            discrete,
-        );
+        add_member_track_picker(ui, self.session.project(), index, groups, discrete);
         ui.add_space(6.0);
         let ungroup = ui.button("Ungroup");
         view::named(
@@ -270,7 +264,11 @@ fn edit_group_name(ui: &mut egui::Ui, index: usize, group: &mut LaneGroup, discr
     }
     if draft.editing && response.lost_focus() {
         draft.editing = false;
-        commit_group_name_draft(&mut draft.text, group, discrete);
+        if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            draft.text = group.name.clone();
+        } else {
+            commit_group_name_draft(&mut draft.text, group, discrete);
+        }
     }
     ui.data_mut(|data| data.insert_temp(draft_id, draft));
 }
@@ -325,7 +323,7 @@ fn add_member_track_picker(
     ui: &mut egui::Ui,
     project: &Project,
     group_index: usize,
-    group: &mut LaneGroup,
+    groups: &mut Vec<LaneGroup>,
     discrete: &mut bool,
 ) {
     let occupied = project.occupied_tracks();
@@ -346,7 +344,7 @@ fn add_member_track_picker(
                     .selectable_label(false, format!("Track {}", track + 1))
                     .clicked()
                 {
-                    group.tracks.push(track);
+                    LaneGroup::move_track(groups, track, Some(group_index));
                     *discrete = true;
                 }
             }

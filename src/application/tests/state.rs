@@ -4,6 +4,53 @@ use crate::application::render_worker::{RenderRequest, RenderResult};
 use std::sync::mpsc;
 
 #[test]
+fn group_placement_uses_the_same_clip_and_validation_as_normal_placement() {
+    let mut session = fixture();
+    let mut project = session.project().clone();
+    project
+        .lane_groups
+        .push(LaneGroup::new("Loops", LaneRole::Loop, vec![0]));
+    session.replace_project(project.clone());
+    let plain_id = session.place(1, 2, 128).unwrap();
+    let plain = session.project().clips.last().unwrap().clone();
+    assert!(session.history_step(false).unwrap());
+    assert_eq!(session.place_in_group(1, 0, 128).unwrap(), (2, plain_id));
+    assert_eq!(session.project().clips.last(), Some(&plain));
+    assert_eq!(session.project().lane_groups[0].tracks, [0, 2]);
+    assert!(session.history_step(false).unwrap());
+    assert_eq!(session.project(), &project);
+    assert!(!session.has_history_step(false));
+
+    for (tick, id) in [(MAX_TICKS, 1), (0, u64::MAX)] {
+        project.clips[0].id = id;
+        session.replace_project(project.clone());
+        let error = session.place(1, 2, tick).unwrap_err();
+        assert_eq!(session.place_in_group(1, 0, tick).unwrap_err(), error);
+        assert_eq!(session.project(), &project);
+        assert!(!session.has_history_step(false));
+    }
+}
+
+#[test]
+fn a_section_change_cannot_hide_group_routing_in_a_history_step() {
+    let mut session = fixture();
+    session
+        .editor
+        .transact(|p| {
+            p.sections = p.sections_with_new(0).unwrap();
+            let mut group = LaneGroup::new("Loops", LaneRole::Loop, vec![0]);
+            group.muted = true;
+            p.lane_groups.push(group);
+        })
+        .unwrap();
+    for redo in [false, true] {
+        session.render_dirty = false;
+        assert!(session.history_step(redo).unwrap());
+        assert!(session.render_dirty);
+    }
+}
+
+#[test]
 fn fx_meters_are_idle_without_mix_playback() {
     let app = fixture();
     app.master.publish_fx_meter(

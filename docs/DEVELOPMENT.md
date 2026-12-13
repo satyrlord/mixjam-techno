@@ -26,6 +26,10 @@ The checks also need Python and Node.js with npm. The application does not use
 Node.js. Run `npm ci` once to install the pinned Markdown linter and the
 duplication tool in the gitignored `node_modules/` folder.
 
+The Windows frontend tests use an OpenGL 3.3 core context and `ffmpeg` on
+PATH for [Visualizer verification](development/verification.md#visualizer-tests).
+The headless test command below needs neither tool.
+
 For a shallow clone, run `git fetch --unshallow` before the build.
 `tools/runtime/install-rust.ps1` installs Rust in `local-data/toolchain/`, and
 does not change the user PATH. `tools/runtime/cargo.ps1` runs that toolchain.

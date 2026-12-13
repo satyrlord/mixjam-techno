@@ -1,0 +1,260 @@
+//! Route dialog and agent export requests through the same job and lifecycle.
+
+use super::{export_dialog, sequencer, shaders, video_export};
+use crate::{FileRequest, MixJamApp, dialog, paths};
+use eframe::egui;
+use mixjam_techno::application::{VideoExportConfig, options::PartyVoyage};
+use std::path::{Path, PathBuf};
+
+impl MixJamApp {
+    pub(crate) fn is_video_exporting(&self) -> bool {
+        self.visualizer.video_export.is_active()
+    }
+
+    pub(crate) fn start_video_export_with_exclusions(
+        &mut self,
+        ctx: &egui::Context,
+        config: VideoExportConfig,
+        preset: Option<usize>,
+        excluded_mask: u64,
+    ) -> Result<(), String> {
+        let opts = &self.session.options().visualizer;
+        let semantic = opts.party_auto_advance && opts.party_voyage == PartyVoyage::Semantic;
+        self.start_video_export_job(ctx, config, preset, excluded_mask, semantic, true)
+    }
+
+    fn start_video_export_job(
+        &mut self,
+        ctx: &egui::Context,
+        config: VideoExportConfig,
+        preset: Option<usize>,
+        excluded_mask: u64,
+        semantic: bool,
+        replace_existing: bool,
+    ) -> Result<(), String> {
+        if self.visualizer.video_export.is_active() {
+            return Err("Wait for the current video export to finish.".into());
+        }
+        let mut options = self.session.options().visualizer.clone();
+        options.fps_counter = false;
+        let start_preset =
+            resolve_export_start_preset(preset, options.party_preset, excluded_mask)?;
+        let auto_pick_start = preset.is_none();
+        let semantic = semantic && options.party_auto_advance;
+        let sample_map =
+            (semantic && config.audio.is_none()).then(|| self.session.sample_track_map());
+        let output = config.output.clone();
+        let prep = self
+            .session
+            .prepare_video_export_with_replacement(config, replace_existing)?;
+        let request = video_export::VideoExportRequest {
+            options,
+            start_preset,
+            excluded_mask,
+            semantic,
+            auto_pick_start,
+            sample_map,
+        };
+        self.visualizer.video_export.start(prep, request, output)?;
+        self.message("Preparing video export…");
+        ctx.request_repaint();
+        Ok(())
+    }
+
+    pub(crate) fn poll_video_export(&mut self, ctx: &egui::Context) {
+        match self.visualizer.video_export.poll(ctx) {
+            video_export::VideoExportEvent::None => {}
+            video_export::VideoExportEvent::Status(text) => self.message(text),
+            video_export::VideoExportEvent::Finished(Ok(text)) => {
+                self.visualizer
+                    .export_dialog
+                    .set_feedback(text.clone(), false);
+                self.message(text);
+            }
+            video_export::VideoExportEvent::Finished(Err(error)) => {
+                self.visualizer
+                    .export_dialog
+                    .set_feedback(error.clone(), true);
+                self.error(error);
+            }
+        }
+    }
+
+    pub(crate) fn open_video_export_dialog(&mut self, ctx: &egui::Context) {
+        let suggested = self.suggested_video_output_path();
+        let opts = self.session.options().visualizer.clone();
+        self.visualizer
+            .export_dialog
+            .open_with_defaults(&opts, suggested);
+        dialog::expand(ctx, export_dialog::WINDOW_TITLE);
+        ctx.move_to_top(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new(export_dialog::WINDOW_TITLE),
+        ));
+        // The Visualizer asked for it, so the main window comes to the front.
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
+
+    pub(crate) fn video_export_dialog(&mut self, ctx: &egui::Context) {
+        if !self.visualizer.export_dialog.open {
+            return;
+        }
+        let opts = self.session.options().visualizer.clone();
+        let progress = self.visualizer.video_export.progress();
+        let cmd = export_dialog::draw(
+            ctx,
+            &mut self.visualizer.export_dialog,
+            &opts,
+            progress.as_ref(),
+        );
+        match cmd {
+            export_dialog::ExportDialogCommand::None
+            | export_dialog::ExportDialogCommand::Close => {}
+            export_dialog::ExportDialogCommand::BrowseOutput => {
+                self.ask_path(FileRequest::ExportVideo(paths::VideoFile::Output));
+            }
+            export_dialog::ExportDialogCommand::BrowseAudio => {
+                self.ask_path(FileRequest::ExportVideo(paths::VideoFile::Audio));
+            }
+            export_dialog::ExportDialogCommand::StartExport => {
+                self.run_video_export_from_dialog(ctx, false);
+            }
+            export_dialog::ExportDialogCommand::ReplaceOutput => {
+                self.run_video_export_from_dialog(ctx, true);
+            }
+            export_dialog::ExportDialogCommand::CancelExport => {
+                if self.visualizer.video_export.cancel(ctx) {
+                    self.message("Cancelling video export…");
+                }
+            }
+        }
+    }
+
+    fn run_video_export_from_dialog(&mut self, ctx: &egui::Context, confirm: bool) {
+        if let Err(error) = self.submit_video_export(ctx, confirm) {
+            self.visualizer
+                .export_dialog
+                .set_feedback(error.clone(), true);
+            self.error(error);
+        }
+    }
+
+    fn submit_video_export(&mut self, ctx: &egui::Context, confirm: bool) -> Result<(), String> {
+        self.commit_visualizer_edits();
+        let config = match self.visualizer.export_dialog.build_config() {
+            Ok(config) => config,
+            Err(error) => {
+                self.visualizer.export_dialog.replacement = None;
+                return Err(error);
+            }
+        };
+        let draft = &mut self.visualizer.export_dialog;
+        let approved = draft.replacement.take();
+        let replace_existing = confirm && approved.as_ref() == Some(&config.output);
+        if !replace_existing && config.output_exists() {
+            draft.replacement = Some(config.output);
+            ctx.request_repaint();
+            return Ok(());
+        }
+        let semantic = draft.semantic;
+        let auto_start = draft.uses_semantic_start(&self.session.options().visualizer);
+        let preset = (!auto_start).then_some(draft.start_preset);
+        let excluded_mask = draft.excluded_mask;
+        self.start_video_export_job(
+            ctx,
+            config,
+            preset,
+            excluded_mask,
+            semantic,
+            replace_existing,
+        )?;
+        self.visualizer.export_dialog.feedback = None;
+        Ok(())
+    }
+
+    fn suggested_video_output_path(&self) -> Option<PathBuf> {
+        Some(
+            self.video_export_folder()?
+                .join(self.video_export_filename()),
+        )
+    }
+
+    pub(crate) fn reset_video_export_song_paths(&mut self) {
+        let suggested = self.suggested_video_output_path();
+        self.visualizer.export_dialog.reset_song_paths(suggested);
+        if let Ok(mut host) = self.visualizer.party.lock() {
+            host.reset_semantic_trip();
+        }
+    }
+
+    pub(crate) fn video_export_folder(&self) -> Option<PathBuf> {
+        self.session
+            .file()
+            .and_then(Path::parent)
+            .filter(|folder| folder.is_absolute() && folder.is_dir())
+            .map(Path::to_path_buf)
+            .or_else(|| self.session.song_folder())
+    }
+
+    pub(crate) fn video_export_filename(&self) -> String {
+        let title = self.session.project().title.trim();
+        if title.is_empty() {
+            return "Visualizer.mp4".into();
+        }
+        let title = title.replace(|c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c), "_");
+        format!("Visualizer - {title}.mp4")
+    }
+}
+
+fn resolve_export_start_preset(
+    requested: Option<usize>,
+    default: usize,
+    excluded_mask: u64,
+) -> Result<usize, String> {
+    for (cycle, label) in [
+        (shaders::LANDSCAPE_CYCLE.as_slice(), "landscape"),
+        (shaders::GATE_CYCLE.as_slice(), "tunnel"),
+    ] {
+        if cycle
+            .iter()
+            .all(|&id| sequencer::is_excluded(excluded_mask, id))
+        {
+            return Err(format!("Keep at least one {label} scene in the export."));
+        }
+    }
+    let Some(preset) = requested else {
+        return Ok(if sequencer::is_excluded(excluded_mask, default) {
+            export_dialog::first_included_scene(excluded_mask)
+                .expect("an export with a valid filter has an included scene")
+        } else {
+            default
+        });
+    };
+    if preset >= shaders::PRESET_COUNT {
+        let last = shaders::PRESET_COUNT - 1;
+        return Err(format!("Unknown scene \"{preset}\". Use 0 through {last}."));
+    }
+    if sequencer::is_excluded(excluded_mask, preset) {
+        return Err(format!(
+            "Starting preset {preset} is excluded. Select an included preset."
+        ));
+    }
+    Ok(preset)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_uses_an_included_scene_when_the_saved_start_is_excluded() {
+        assert_eq!(resolve_export_start_preset(None, 8, 0), Ok(8));
+        assert_eq!(
+            resolve_export_start_preset(None, 8, 1 << 8),
+            Ok(shaders::LANDSCAPE_CYCLE[0])
+        );
+        assert_eq!(resolve_export_start_preset(Some(14), 8, 1 << 8), Ok(14));
+    }
+}

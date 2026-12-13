@@ -62,6 +62,24 @@ estimate thread CPU time from a calibrated cycle counter.
 .\tools\runtime\cargo.ps1 -CargoArguments @('test','--release','--locked','--lib','full_13_pedal_live_block_cpu_p99','--','--ignored','--nocapture')
 ~~~
 
+## Visualizer tests
+
+The Windows workspace tests create hidden WGL windows. They render into
+offscreen framebuffers. The tests compare the row order of live and exported
+frames, check the fade to black, and exercise transitions, resizing, failed
+allocation, and cleanup. The context must support OpenGL 3.3 core.
+
+Put `ffmpeg` with H.264 and AAC encoding on PATH. The export tests use a
+temporary folder and a synthetic WAV. They run the egui paint callbacks,
+cancel a job during readback, and verify that a failed export preserves an
+existing destination. They play no audio.
+
+For component coverage, sum the covered lines and the measured lines in the
+LLVM workspace file summaries for `ui/src/visualizer.rs` and every measured
+file under `ui/src/visualizer/`. Divide the two sums. Compare the unrounded
+fraction with the 80% target. Follow the
+[coverage procedure](../DEVELOPMENT.md#change-measurements).
+
 ## UI verification
 
 `tools/verify-ui.ps1` captures the built native executable at the three
@@ -88,7 +106,6 @@ Each case runs in its own process, with its own data folder. Each Aero and
 Vintage case starts from an options file with that theme. Studio cases start
 without an options file, which checks the default of a fresh start. Captures
 have the name `theme-view-size`. Captures run at a display scale of 100% only.
-Display scaling of 150% and 200% is out of scope.
 
 The capture cases include these views:
 

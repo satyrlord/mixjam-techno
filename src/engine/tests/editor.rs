@@ -1,6 +1,42 @@
 use super::*;
 
 #[test]
+fn a_new_palette_cannot_take_a_missing_id_from_an_unplaced_history_source() {
+    let sample = ImportedSample {
+        id: 1_000_000,
+        name: "Lead".into(),
+        group_name: "Wave".into(),
+        path: "lead.wav".into(),
+        source_bpm: 140.0,
+        source_sample_rate: None,
+        origin: None,
+    };
+    for redo in [false, true] {
+        let mut editor = Editor::new(Project::default());
+        editor
+            .transact(|p| {
+                p.missing_samples
+                    .push(MissingSample::external(&sample, 256, "Offline".into()));
+            })
+            .unwrap();
+        if redo {
+            assert!(editor.undo());
+        } else {
+            editor.transact(|p| p.missing_samples.clear()).unwrap();
+        }
+        let mut rebound = editor.project.clone();
+        rebound.imported_samples.push(sample.clone());
+        rebound.validate().unwrap();
+        let generation = editor.generation();
+        assert!(editor.rebind_sources(rebound).is_err());
+        assert_eq!(editor.generation(), generation);
+        assert!(editor.project.imported_samples.is_empty());
+        assert!(if redo { editor.redo() } else { editor.undo() });
+        editor.project.validate().unwrap();
+    }
+}
+
+#[test]
 fn last_of_sixty_four_tracks_supports_edit_undo_and_redo() {
     let mut editor = Editor::new(Project::default());
     assert_eq!(editor.project.tracks.len(), 64);

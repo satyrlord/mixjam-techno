@@ -53,15 +53,28 @@ pub(super) struct HandleDrag {
     pub(super) preview: Clip,
 }
 
+/// The lane and point of an active automation drag on the arrangement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AutomationDrag {
+    Track {
+        track: usize,
+        lane: automation::Lane,
+        index: usize,
+    },
+    Return {
+        bus: usize,
+        index: usize,
+    },
+}
+
 /// The pointer drags on the score: a sound or clip, a clip handle, an
 /// automation point, and the marquee.
 #[derive(Default)]
 pub(super) struct Gestures {
     pub(super) drag: Option<DragItem>,
     pub(super) handle_drag: Option<HandleDrag>,
-    /// The track (or, on a return lane, the bus) and index of the
-    /// automation point being dragged.
-    pub(super) automation_drag: Option<(usize, usize)>,
+    /// The lane and index of the automation point being dragged.
+    pub(super) automation_drag: Option<AutomationDrag>,
     /// Where the marquee started, and the selection it adds to.
     pub(super) marquee_origin: Option<Pos2>,
     pub(super) marquee_base: BTreeSet<u64>,

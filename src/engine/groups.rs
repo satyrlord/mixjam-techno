@@ -66,11 +66,7 @@ impl LaneRole {
 
     /// Look up a role by case-insensitive display or kebab-case name.
     pub fn parse(raw: &str) -> Result<Self, String> {
-        let trimmed = raw.trim();
-        Self::ALL
-            .into_iter()
-            .find(|role| role.name().eq_ignore_ascii_case(trimmed))
-            .ok_or_else(|| format!("Unknown lane role `{trimmed}`."))
+        Self::from_category(raw).ok_or_else(|| format!("Unknown lane role `{}`.", raw.trim()))
     }
 
     /// Match a sample category group name into its corresponding lane role.

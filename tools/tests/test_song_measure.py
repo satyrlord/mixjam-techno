@@ -99,6 +99,7 @@ class MeasureTests(unittest.TestCase):
                 ('song-partial-meta', ['--song', str(song)], {'bpm': 130}, 160),
                 ('explicit-over-song', ['--song', str(song), '--bpm', '125'],
                  {'bpm': 130, 'sections': sections}, 125),
+                ('analysis-only', ['--bpm', '128'], None, 128),
                 ('metadata-no-song', [], {'bpm': 130, 'sections': sections}, 130),
                 ('partial-meta-no-song', [], {'bpm': 130}, 130),
                 ('no-source', [], None, 140),
@@ -171,6 +172,21 @@ class MeasureTests(unittest.TestCase):
                     argv = ['master.py', str(root / 'premaster.wav'), str(board), str(out),
                             '--song', str(song), '--bpm', '125']
                     with mock.patch.object(sys, 'argv', argv), self.assertRaises(SystemExit):
+                        master.main()
+                    self.assertFalse(out.exists())
+
+    def test_render_and_fit_reject_unsupported_tempo_before_creating_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            board = root / 'board.json'
+            board.write_text(json.dumps(mixjam.board()), encoding='utf-8')
+            (root / 'song.meta.json').write_text('{"bpm": 128}', encoding='utf-8')
+            source = root / 'renders' / 'premaster.wav'
+            out = root / 'out'
+            for args in ([], ['--bpm', '128'], ['--fit', '-10'], ['--fit', '-10', '--no-render']):
+                argv = ['master.py', str(source), str(board), str(out), *args]
+                with self.subTest(args=args), mock.patch.object(sys, 'argv', argv):
+                    with self.assertRaisesRegex(SystemExit, 'tempo'):
                         master.main()
                     self.assertFalse(out.exists())
 

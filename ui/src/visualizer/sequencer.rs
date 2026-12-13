@@ -529,6 +529,8 @@ fn pushed(shot: Shot, push: f32, dt: f32) -> Shot {
     }
 }
 
+#[path = "sequencer/clock.rs"]
+mod clock;
 #[path = "sequencer/motion.rs"]
 mod motion;
 
@@ -687,6 +689,9 @@ pub(super) fn screen_gate(
     }
 }
 
+#[cfg(test)]
+#[path = "sequencer/clock_tests.rs"]
+mod clock_tests;
 #[cfg(test)]
 #[path = "sequencer_tests.rs"]
 mod tests;

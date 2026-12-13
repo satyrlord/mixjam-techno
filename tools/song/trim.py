@@ -12,30 +12,21 @@ their original audio.
 """
 import argparse
 import math
-import os
 import sys
 from pathlib import Path
-from tempfile import NamedTemporaryFile
-import wave
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from wavio import unpack_pcm24  # noqa: E402
+from wavio import read_pcm, write_pcm  # noqa: E402
 
 
 def read(path):
-    with wave.open(str(path), 'rb') as w:
-        params = w.getparams()
-        raw = w.readframes(params.nframes)
-    width, channels = params.sampwidth, params.nchannels
-    if width == 3:
-        ints = unpack_pcm24(raw)
-    elif width in (2, 4):
-        ints = np.frombuffer(raw, '<i2' if width == 2 else '<i4')
-    else:
-        raise SystemExit(f'The sample width {width} in {path} is not supported.')
-    return params, ints.reshape(-1, channels).astype(np.float64), float(1 << (8 * width - 1))
+    try:
+        params, ints = read_pcm(path)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    return params, ints.astype(np.float64), float(1 << (8 * params.sampwidth - 1))
 
 
 def write(path, params, data):
@@ -45,16 +36,7 @@ def write(path, params, data):
         raw = np.stack([ints & 0xFF, (ints >> 8) & 0xFF, (ints >> 16) & 0xFF], axis=1).astype(np.uint8).tobytes()
     else:
         raw = ints.astype('<i2' if params.sampwidth == 2 else '<i4').tobytes()
-    path = Path(path)
-    with NamedTemporaryFile(dir=path.parent, suffix='.tmp', delete=False) as temporary:
-        staged = Path(temporary.name)
-    try:
-        with wave.open(str(staged), 'wb') as w:
-            w.setparams(params)
-            w.writeframes(raw)
-        os.replace(staged, path)
-    finally:
-        staged.unlink(missing_ok=True)
+    write_pcm(path, params.nchannels, params.sampwidth, params.framerate, raw)
 
 
 def main():

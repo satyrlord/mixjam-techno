@@ -21,6 +21,7 @@ pub mod library;
 pub mod master;
 pub mod mixjam;
 pub mod options;
+mod parameter;
 mod peaks;
 pub mod playback_quality;
 pub mod products;

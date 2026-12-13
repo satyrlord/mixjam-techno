@@ -17,7 +17,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import env  # noqa: E402
-from mixjam import read_wav  # noqa: E402
+from wavio import read_wav  # noqa: E402
 
 
 def expand(pattern):

@@ -148,7 +148,7 @@ impl Editor {
     }
     /// Take new sample sources: library bindings and the Sounds palette. They
     /// are not an edit, so undo and redo keep their steps when every step's
-    /// clips name the same sounds in the new palette. Otherwise, and when
+    /// clips name the same sounds and its missing IDs stay free. Otherwise, and when
     /// `project` differs in more than its sources, nothing changes and the
     /// project comes back.
     pub fn rebind_sources(&mut self, project: Project) -> Result<(), Box<Project>> {
@@ -163,17 +163,12 @@ impl Editor {
             .iter()
             .map(|sample| (sample.id, sample))
             .collect();
-        let same_sounds = |step: &Project| {
-            let before: HashMap<u32, &ImportedSample> = step
-                .imported_samples
-                .iter()
-                .map(|sample| (sample.id, sample))
-                .collect();
-            step.clips
-                .iter()
-                .all(|clip| before.get(&clip.sample_id) == palette.get(&clip.sample_id))
-        };
-        if !self.undo.iter().chain(&self.redo).all(same_sounds) {
+        if !self
+            .undo
+            .iter()
+            .chain(&self.redo)
+            .all(|step| history_fits_palette(step, &project, &palette))
+        {
             return Err(Box::new(project));
         }
         for step in self.undo.iter_mut().chain(&mut self.redo) {
@@ -232,6 +227,20 @@ impl Editor {
         start_tick: u32,
         length_ticks: u32,
     ) -> Result<u64, String> {
+        let clip = self.new_clip(sample_id, track, start_tick, length_ticks)?;
+        let id = clip.id;
+        self.transact(|p| p.clips.push(clip))?;
+        Ok(id)
+    }
+
+    /// Prepare a placement so a caller can include it in a larger transaction.
+    pub(crate) fn new_clip(
+        &self,
+        sample_id: u32,
+        track: usize,
+        start_tick: u32,
+        length_ticks: u32,
+    ) -> Result<Clip, String> {
         ensure_space(&self.project, None, track, start_tick, length_ticks)?;
         let id = self
             .project
@@ -242,21 +251,18 @@ impl Editor {
             .unwrap_or(0)
             .checked_add(1)
             .ok_or("Clip ID limit reached.")?;
-        self.transact(|p| {
-            p.clips.push(Clip {
-                id,
-                sample_id,
-                track,
-                start_tick,
-                length_ticks,
-                offset_frames: 0,
-                gain: 1.0,
-                fades: Default::default(),
-                pitch_cents: 0,
-                reverse: false,
-            })
-        })?;
-        Ok(id)
+        Ok(Clip {
+            id,
+            sample_id,
+            track,
+            start_tick,
+            length_ticks,
+            offset_frames: 0,
+            gain: 1.0,
+            fades: Default::default(),
+            pitch_cents: 0,
+            reverse: false,
+        })
     }
     pub fn move_clips(
         &mut self,
@@ -319,6 +325,31 @@ impl Editor {
         self.transact(|p| *p = proposed)?;
         Ok(result)
     }
+}
+
+fn history_fits_palette(
+    step: &Project,
+    project: &Project,
+    palette: &HashMap<u32, &ImportedSample>,
+) -> bool {
+    if step
+        .missing_samples
+        .iter()
+        .any(|sample| palette.contains_key(&sample.id))
+    {
+        return false;
+    }
+    if step.imported_samples == project.imported_samples {
+        return true;
+    }
+    let before: HashMap<u32, &ImportedSample> = step
+        .imported_samples
+        .iter()
+        .map(|sample| (sample.id, sample))
+        .collect();
+    step.clips
+        .iter()
+        .all(|clip| before.get(&clip.sample_id) == palette.get(&clip.sample_id))
 }
 
 fn shift_clip(clip: &Clip, track_delta: i32, tick_delta: i64) -> Result<Clip, String> {

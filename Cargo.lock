@@ -1860,7 +1860,7 @@ dependencies = [
 
 [[package]]
 name = "mixjam-techno"
-version = "1.197.0"
+version = "1.199.0"
 dependencies = [
  "cpal",
  "deunicode",
@@ -1876,13 +1876,16 @@ dependencies = [
 
 [[package]]
 name = "mixjam-ui"
-version = "1.197.0"
+version = "1.199.0"
 dependencies = [
  "deunicode",
  "eframe",
  "embed-resource",
+ "glutin",
  "image",
  "mixjam-techno",
+ "proc-macro2",
+ "raw-window-handle",
  "rfd",
  "serde_json",
  "windows 0.54.0",

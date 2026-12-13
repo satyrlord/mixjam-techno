@@ -3,6 +3,7 @@
 //! chain.
 use super::{EQ_BAND_MAX, KNOB_MAX, MasterChain, pedals};
 use crate::fx::RenderQuality;
+use crate::parameter::{KnobRange, range, ratio_range};
 use serde::{Deserialize, Serialize};
 
 /// One pedal of the board.
@@ -158,46 +159,6 @@ pub enum Knob {
     CompressorKey,
     MultibandKey,
     LimiterKey,
-}
-
-/// A knob's range in its unit, its default, and the step it moves in.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct KnobRange {
-    pub low: f32,
-    pub high: f32,
-    pub default: f32,
-    pub step: f32,
-    /// The dial spreads the range by ratio rather than by difference.
-    pub logarithmic: bool,
-}
-pub(crate) const fn range(low: f32, high: f32, default: f32, step: f32) -> KnobRange {
-    KnobRange {
-        low,
-        high,
-        default,
-        step,
-        logarithmic: false,
-    }
-}
-pub(crate) const fn ratio_range(low: f32, high: f32, default: f32, step: f32) -> KnobRange {
-    KnobRange {
-        logarithmic: true,
-        ..range(low, high, default, step)
-    }
-}
-impl KnobRange {
-    /// A value held to the range. A value that is not a number gives the default.
-    pub(crate) fn hold(self, value: f32) -> f32 {
-        if value.is_nan() {
-            self.default
-        } else {
-            value.clamp(self.low, self.high)
-        }
-    }
-    /// Whether a value is a finite number in the range.
-    pub(crate) fn contains(self, value: f32) -> bool {
-        value.is_finite() && (self.low..=self.high).contains(&value)
-    }
 }
 
 impl Knob {

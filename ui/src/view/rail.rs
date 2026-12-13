@@ -314,18 +314,8 @@ pub(in super::super) fn rail_names_switch(ui: &mut egui::Ui, rect: Rect, names: 
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
-    if response.hovered() || response.has_focus() {
-        ui.painter()
-            .rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
-    }
-    focus_outline(ui, &response, roles().accent);
-    // A chevron that points where the rail goes: left to shrink, right to widen.
+    let color = controls::fold_surface(ui, rect, &response);
     let direction = if names { -1.0 } else { 1.0 };
-    let color = if response.hovered() {
-        roles().text
-    } else {
-        roles().muted
-    };
     // Two chevrons, together 9 points wide and centred in `rect`.
     let stroke = Stroke::new(1.5_f32, color);
     for offset in [-2.5, 2.5] {
