@@ -31,12 +31,12 @@ impl Recorder {
         &self,
         bars: [f32; 2],
         recent: &[usize],
-        mask: u64,
+        mask: u128,
         id: usize,
         narrative: usize,
     ) {
         self.rows.lock().unwrap().push(json!({
-            "bars": bars, "recent": recent, "excluded": mask, "inputs": [],
+            "bars": bars, "recent": recent, "excluded": mask.to_string(), "inputs": [],
             "narrative": narrative,
             "evidence": "no choice", "candidates": {}, "winner": PRESETS[id].name,
         }));
@@ -54,7 +54,7 @@ pub(super) fn begin<'a>(
     bars: [f32; 2],
     mut scores: WindowScores,
     recent: &[usize],
-    mask: u64,
+    mask: u128,
     narrative: usize,
 ) -> (WindowScores, Trace<'a>) {
     let Some(recorder) = ctx.catalog.replay.as_deref() else {
@@ -72,7 +72,8 @@ pub(super) fn begin<'a>(
         "applied"
     };
     let row = json!({
-        "bars": bars, "recent": recent, "excluded": mask, "inputs": inputs, "narrative": narrative,
+        "bars": bars, "recent": recent, "excluded": mask.to_string(),
+        "inputs": inputs, "narrative": narrative,
         "evidence": reason, "text": scores.tag_weights, "delta": delta,
         "mood": [scores.mood.energy, scores.mood.brightness], "candidates": {}
     });
@@ -316,6 +317,20 @@ fn replay_zero_preserves_openings_short_sections_tunnels_and_holds() {
             assert_eq!(rows[2]["bars"], json!([20.0, 96.0]));
         } else {
             assert_eq!(rows[1]["bars"][0], f64::from(bars) * 1.5);
+        }
+    }
+}
+
+#[test]
+fn replay_preserves_exclusions_above_scene_63() {
+    let song = fixture();
+    let mut auto = timing(0);
+    for landscapes in [0, super::super::shaders::LANDSCAPE_MASK & !(1 << 8)] {
+        auto.excluded_mask = landscapes | (1 << 75);
+        let (_, rows) = record(&song, Metadata::Project, auto, vec![]);
+        let fixed = fusion::fixed_history(&song, Metadata::Project, &rows, vec![]);
+        for row in [&rows[0], &fixed[0]] {
+            assert_eq!(row["excluded"], auto.excluded_mask.to_string());
         }
     }
 }

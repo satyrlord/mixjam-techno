@@ -148,12 +148,12 @@ Stored fields:
   of Options edits the picture, Party and Sample, and Analyzer choices in the
   draft. The Visualizer window changes its own choices at once. The window
   place and the mode change only in the window. A file without a value loads
-  its default: `frameRate` `60fps`, `filmGrain`, `shutterBlur`, and
-  `frameBlend` off, `grainOpacity` `0.35`, `fpsCounter` off, and
-  `fpsCounterCorner` `topRight`. `partyVoyage` defaults to `all` and also
-  accepts `semantic`, `wildEarth`, `ancientRealms`, `arctic`, and `neonFuture`.
-  A `partyPreset` past the last preset, from a build with more presets, loads
-  as `0`. The `flashLimit` of older builds is ignored.
+  its default: `frameRate` `60fps`, `filmGrain` and `frameBlend` off,
+  `grainOpacity` `0.35`, `fpsCounter` off, and `fpsCounterCorner` `topRight`.
+  `partyVoyage` defaults to `all` and also accepts `semantic`, `abstract3d`,
+  `wildEarth`, `ancientRealms`, `arctic`, and `neonFuture`. A `partyPreset`
+  past the last preset loads as `0`. The `flashLimit` and
+  `shutterBlur` fields of older builds are ignored.
 
 Do not store transient drafts or the current playback state. Before a later
 change to this schema, add migration tests.

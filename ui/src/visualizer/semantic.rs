@@ -303,7 +303,7 @@ pub(super) struct SemanticContext<'a> {
 pub(super) struct SemanticPlan {
     pub(super) preset: usize,
     pub(super) window: [f32; 2],
-    pub(super) mask: u64,
+    pub(super) mask: u128,
     pub(super) sample_map: Option<Arc<SampleTrackMap>>,
 }
 
@@ -311,7 +311,7 @@ impl SemanticPlan {
     pub(super) fn matches(
         &self,
         window: [f32; 2],
-        mask: u64,
+        mask: u128,
         sample_map: Option<&Arc<SampleTrackMap>>,
         on_landscape: bool,
     ) -> bool {
@@ -342,7 +342,7 @@ impl<'a> SemanticContext<'a> {
     pub(super) fn pick_opening_landscape(
         &self,
         end_bar: f32,
-        excluded_mask: u64,
+        excluded_mask: u128,
         narrative_first: usize,
     ) -> usize {
         self.pick_landscape(0.0, end_bar, excluded_mask, None, &[], narrative_first)
@@ -353,7 +353,7 @@ impl<'a> SemanticContext<'a> {
         &self,
         start_bar: f32,
         end_bar: f32,
-        excluded_mask: u64,
+        excluded_mask: u128,
         last_landscape: Option<usize>,
         recent: &[usize],
         narrative_next: usize,

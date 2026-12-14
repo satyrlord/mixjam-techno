@@ -46,6 +46,8 @@ pub(super) mod semantic;
 mod sequencer;
 #[path = "visualizer/shaders.rs"]
 mod shaders;
+#[path = "visualizer/three_d_shaders.rs"]
+mod three_d_shaders;
 #[path = "visualizer/toolbar.rs"]
 mod toolbar;
 #[path = "visualizer/video_export.rs"]

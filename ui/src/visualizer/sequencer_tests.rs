@@ -525,7 +525,7 @@ fn a_single_realm_stays_on_screen_across_a_short_section() {
         .iter()
         .copied()
         .filter(|&id| id != 8)
-        .fold(0_u64, |mask, id| mask | (1_u64 << id));
+        .fold(0_u128, |mask, id| mask | (1_u128 << id));
     for step in 0..=8 * 32 {
         let bar = step as f32 / 32.0;
         let beat =
@@ -548,7 +548,7 @@ fn a_single_realm_stays_on_screen_across_a_short_section() {
 #[test]
 fn excluded_mask_skips_new_town_and_updates_upcoming_and_tunnel_tint() {
     // Aurora (6) sits right before New Town (8), which leads into Neon Grove (23).
-    let mask = 1_u64 << 8;
+    let mask = 1_u128 << 8;
     let mut rig = Rig::new(6, 8);
     rig.auto.excluded_mask = mask;
     let mut visited = Vec::new();
@@ -585,17 +585,22 @@ fn excluded_mask_skips_new_town_and_updates_upcoming_and_tunnel_tint() {
 
 #[test]
 fn excluded_mask_skips_excluded_tunnel_and_falls_back_when_all_excluded() {
-    let tunnel_skip = 1_u64 << GATE_CYCLE[0];
+    let tunnel_skip = 1_u128 << GATE_CYCLE[0];
     assert_eq!(next_in_cycle(&GATE_CYCLE, None, tunnel_skip), GATE_CYCLE[1]);
-    assert_eq!(next_in_cycle(&LANDSCAPE_CYCLE, Some(6), 1_u64 << 8), 23);
+    assert_eq!(next_in_cycle(&LANDSCAPE_CYCLE, Some(6), 1_u128 << 8), 23);
 
     let all_landscapes = LANDSCAPE_CYCLE
         .iter()
-        .fold(0_u64, |acc, &id| acc | (1_u64 << id));
+        .fold(0_u128, |acc, &id| acc | (1_u128 << id));
     assert_eq!(
         next_in_cycle(&LANDSCAPE_CYCLE, Some(LANDSCAPE_CYCLE[0]), all_landscapes),
         LANDSCAPE_CYCLE[1]
     );
+
+    let high_mask = 1_u128 << 80 | (1_u128 << 100);
+    assert!(is_excluded(high_mask, 80));
+    assert!(is_excluded(high_mask, 100));
+    assert!(!is_excluded(high_mask, 79));
 }
 
 #[test]
@@ -605,6 +610,9 @@ fn each_voyage_tours_only_its_own_landscapes_in_narrative_order() {
 
     for voyage in PartyVoyage::ALL {
         let expected = voyage_landscapes(voyage);
+        if expected.is_empty() {
+            continue;
+        }
         let mask = voyage_excluded_mask(voyage);
         let mut rig = Rig::new(expected[0], 8);
         rig.auto.excluded_mask = mask;
@@ -626,6 +634,59 @@ fn each_voyage_tours_only_its_own_landscapes_in_narrative_order() {
             "voyage {voyage:?}: expected prefix {expected:?}, got {seen_landscapes:?}"
         );
     }
+}
+
+#[test]
+fn abstract_voyage_starts_without_a_saved_landscape_even_in_the_last_section() {
+    let mut rig = Rig::new(27, 8);
+    rig.auto.excluded_mask = super::super::shaders::LANDSCAPE_MASK;
+    rig.auto.sections = true;
+    let beat = BeatClock {
+        has_sections: true,
+        section_start_bar: Some(0.0),
+        ..Default::default()
+    };
+    for playing in [false, true] {
+        rig.seq.update_beat(
+            &mut rig.preset,
+            rig.auto,
+            &mut rig.changed,
+            &beat,
+            playing,
+            None,
+        );
+        assert_eq!(rig.preset, if playing { ABSTRACT_3D_CYCLE[0] } else { 27 });
+        assert_eq!(rig.seq.current, rig.preset);
+        assert!(rig.seq.outgoing.is_none());
+    }
+    assert!(rig.changed);
+}
+
+#[test]
+fn abstract_3d_voyage_tours_all_pure_shaders_without_landscapes() {
+    use super::super::shaders::{ABSTRACT_3D_CYCLE, voyage_excluded_mask};
+    use mixjam_techno::application::options::PartyVoyage;
+
+    let mask = voyage_excluded_mask(PartyVoyage::Abstract3d);
+    let mut rig = Rig::new(ABSTRACT_3D_CYCLE[0], 8);
+    rig.auto.excluded_mask = mask;
+    let mut seen = Vec::new();
+    let bars = (ABSTRACT_3D_CYCLE.len() as f32 + 1.0) * 8.0;
+    rig.play(0.0, bars, |_, seq| {
+        let cur = seq.current;
+        assert_eq!(
+            kind_of(cur),
+            PresetKind::Gate,
+            "Abstract3d leaked landscape {cur}"
+        );
+        if seen.last().copied() != Some(cur) {
+            seen.push(cur);
+        }
+    });
+    assert!(
+        seen.starts_with(&ABSTRACT_3D_CYCLE),
+        "expected prefix {ABSTRACT_3D_CYCLE:?}, got {seen:?}"
+    );
 }
 
 #[test]

@@ -22,6 +22,15 @@ uniform uint u_seed;
 uniform int u_flip_y;
 "#;
 
+pub(super) const DITHER: &str = r#"
+// One LSB of interleaved gradient noise before quantization. Preserve black.
+// Adapted from octopus7/rustlab, spellstage/src/finish.wgsl, MIT License.
+float screen_dither(float luminance) {
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+    return noise / 255.0 * smoothstep(0.0, 0.02, luminance);
+}
+"#;
+
 pub(super) const PRESENT_BODY: &str = r#"
 float uniform01(uvec2 cell, uint salt) {
     uint h = hash_u(cell.x ^ hash_u(cell.y ^ hash_u(u_seed ^ salt)));
@@ -41,8 +50,12 @@ void main() {
     // Grain is strongest in the midtones, as on film. Black stays black.
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float weight = smoothstep(0.0, 0.12, luma) * (0.35 + 2.6 * luma * (1.0 - luma));
-    uvec2 cell = uvec2(gl_FragCoord.xy / max(u_grain_px, 1.0));
-    col += vec3(gaussian(cell) * u_grain * weight);
+    if (u_grain > 0.0001) {
+        uvec2 cell = uvec2(gl_FragCoord.xy / max(u_grain_px, 1.0));
+        col += vec3(gaussian(cell) * u_grain * weight);
+    } else if (u_fade < 1.0) {
+        col += vec3(screen_dither(luma));
+    }
     frag_color = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 "#;
@@ -77,6 +90,7 @@ uniform sampler2D u_mask;
 uniform sampler2D u_backdrop;
 uniform sampler2D u_scene_mask;
 uniform sampler2D u_depth_map;
+uniform sampler3D u_volume_noise;
 // The camera on the backdrop: its centre in backdrop UV and its zoom.
 uniform vec3 u_cam;
 // The gate in backdrop UV.
@@ -735,12 +749,16 @@ void main() {
 "#;
 
 pub(super) const COMP_MAIN: &str = r#"
+uniform bool u_dither;
 void main() {
     vec3 c = comp();
     bool bad = any(isnan(c)) || any(isinf(c));
     c = bad ? vec3(0.0) : clamp(c, 0.0, 1.0);
     vec3 graded = luma(c) * u_tint.rgb / max(luma(u_tint.rgb), 0.05);
     c = mix(c, clamp(mix(c, graded, 0.12), 0.0, 1.0), u_tint.a);
+    if (u_dither) {
+        c += vec3(screen_dither(luma(c)));
+    }
     frag_color = vec4(c, 1.0);
 }
 "#;

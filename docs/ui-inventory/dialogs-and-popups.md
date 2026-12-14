@@ -176,11 +176,12 @@ screen.
 
 #### V1.3: Party
 
-- **Holds**: the 54 scenes (tunnels, abstract scenes, and the four 11-scene
+- **Holds**: the 76 scenes (tunnels, abstract/3D scenes, and the four 11-scene
   Voyages), the grouped scene selector, Auto-advance (each section, or every
   8, 16, or 32 bars), and the optional FPS counter.
 - **Code**: `ui/src/visualizer/party.rs`, `ui/src/visualizer/shaders.rs`,
   `ui/src/visualizer/gate_shaders.rs`, `ui/src/visualizer/winter_shaders.rs`,
   `ui/src/visualizer/realm_shaders.rs`,
-  `ui/src/visualizer/expansion_shaders.rs`, `ui/src/visualizer/drivers.rs`,
+  `ui/src/visualizer/expansion_shaders.rs`,
+  `ui/src/visualizer/three_d_shaders.rs`, `ui/src/visualizer/drivers.rs`,
   `ui/src/visualizer/fps.rs`.

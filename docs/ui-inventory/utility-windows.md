@@ -43,8 +43,8 @@ Options has four pages. Each page is a separate screen.
 #### U1.4: Options: Visualizer
 
 - **Holds**: the Picture section (Frame rate, Film grain, Grain opacity,
-  Shutter motion blur, Frame blending, FPS counter, FPS counter position),
-  the Party and Sample section (Auto-advance and its bars), and the Analyzer
+  Frame blending, FPS counter, FPS counter position), the Party and Sample
+  section (Auto-advance, Advance timing, and Voyage), and the Analyzer
   section (Reset on Play).
 - **Captures**: `options-visualizer`.
 

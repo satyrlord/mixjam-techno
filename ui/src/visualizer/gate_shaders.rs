@@ -141,6 +141,29 @@ vec3 scene() {
 
     // Controlled sapphire-white portal eye breathing softly with bass.
     col += vec3(0.56, 0.86, 1.00) * fade_out(0.0, 0.072 + 0.018 * bass_pulse, r) * (0.26 + 0.48 * b.x);
+
+    // 3D perspective receding 9-chevron portal rings and volumetric kawoosh depth.
+    vec3 ro;
+    vec3 rd;
+    td_camera(p, 0.10 * sin(bp.y * 0.32), 0.05 * cos(bp.z * 0.28), 1.24, 1.70, ro, rd);
+    vec3 eye = ro - TD_CENTER;
+    for (int i = 0; i < 6; i++) {
+        float h = fract(float(i) / 6.0 + tr * 0.26);
+        float z_plane = mix(-0.48, 0.42, h);
+        float hit = td_plane(eye, rd, vec3(0.0, 0.0, 1.0), z_plane);
+        if (hit > 0.0) {
+            vec2 plane = (eye + rd * hit).xy;
+            float pr = length(plane);
+            vec3 seg = td_fold(rot(bp.y * 0.42 - h * 1.2) * plane, 9.0);
+            float chev_lock = 1.0 - smoothstep(0.016, 0.044, abs(seg.y));
+            float ring_r = 0.27 + 0.04 * sin(h * PI) + 0.014 * b.x;
+            float fade = sin(PI * h) * smoothstep(0.08, 0.45, abs(rd.z));
+            float kawoosh = td_fbm3(vec3(plane * 5.2, z_plane * 3.5 - tr * 1.1));
+            vec3 ring_col = mix(vec3(0.08, 0.86, 1.00), vec3(1.00, 0.62, 0.18), chev_lock * (0.45 + 0.55 * b.z));
+            col += ring_col * td_glow(pr - ring_r, 0.0042) * (0.14 + 0.48 * chev_lock) * fade * (0.26 + 0.68 * b.y);
+            col += vec3(0.14, 0.62, 1.00) * kawoosh * exp(-abs(pr - ring_r) * 14.0) * fade * (0.10 + 0.26 * bass_pulse);
+        }
+    }
     return mix(col, max(col, trail), keep(0.45));
 }
 
@@ -192,6 +215,34 @@ vec3 scene() {
     float stars = gate_star_streaks(p, u_travel, 2.9, b.w, 0.81);
     col += vec3(1.00, 0.92, 0.80) * stars * (0.14 + 1.05 * b.w);
     col += vec3(0.76, 0.58, 1.00) * fade_out(0.0, 0.065 + 0.015 * b.x, r) * (0.24 + 0.48 * b.x);
+
+    // Twin 3D helical depth ribbons and star-nodes winding through the astral tunnel.
+    vec3 ro;
+    vec3 rd;
+    td_camera(p, 0.11 * cos(bp.y * 0.28), 0.06 * sin(bp.z * 0.24), 1.24, 1.72, ro, rd);
+    vec3 eye = ro - TD_CENTER;
+    for (int strand = 0; strand < 2; strand++) {
+        float offset_a = float(strand) * PI;
+        vec3 rib_tint = (strand == 0) ? vec3(0.92, 0.36, 1.00) : vec3(1.00, 0.80, 0.34);
+        float band_drive = (strand == 0) ? b.y : b.z;
+        vec3 prev_pt = vec3(0.0);
+        for (int s = 0; s <= 10; s++) {
+            float u = float(s) / 10.0;
+            float z_pos = mix(-0.46, 0.44, u);
+            float ang = offset_a + u * 6.4 - u_travel * 1.35 + 0.35 * sin(bp.y * 0.5);
+            float rad = 0.20 + 0.055 * sin(u * PI + bp.z * 0.35);
+            vec3 pt = vec3(td_polar(ang) * rad, z_pos);
+            if (s > 0) {
+                vec3 seg = td_trail(eye, rd, prev_pt, pt);
+                float env = sin(u * PI);
+                col += rib_tint * td_glow(seg.x, 0.0032) * env * (0.18 + 0.58 * band_drive);
+            }
+            if (s == 3 || s == 7) {
+                col += vec3(1.00, 0.94, 0.86) * td_star(pt - eye, rd, 0.0046) * (0.18 + 0.65 * b.w);
+            }
+            prev_pt = pt;
+        }
+    }
 
     return mix(col, max(col, trail), keep(0.46));
 }
@@ -251,6 +302,34 @@ vec3 scene() {
 
     float stars = gate_star_streaks(p, tr, 3.8, b.w, 0.79);
     col += vec3(0.95, 0.98, 1.00) * stars * (0.14 + 1.05 * b.w);
+
+    // 3D perspective receding hexagonal frames and corner rail beams.
+    vec3 ro;
+    vec3 rd;
+    td_camera(p, 0.09 * sin(bp.y * 0.36), 0.05 * sin(bp.z * 0.32), 1.22, 1.70, ro, rd);
+    vec3 eye = ro - TD_CENTER;
+    for (int i = 0; i < 5; i++) {
+        float h = fract(float(i) / 5.0 + tr * 0.34);
+        float z_plane = mix(-0.46, 0.44, h);
+        float hit = td_plane(eye, rd, vec3(0.0, 0.0, 1.0), z_plane);
+        if (hit > 0.0) {
+            vec2 plane = (eye + rd * hit).xy;
+            vec3 fold = td_fold(rot(bp.y * 0.32 + float(i) * 0.25) * plane, 6.0);
+            float hex_edge = abs(fold.x - (0.24 + 0.03 * b.x));
+            float fade = sin(PI * h) * smoothstep(0.08, 0.45, abs(rd.z));
+            vec3 hex_hue = mix(vec3(0.12, 0.86, 1.00), vec3(1.00, 0.42, 0.76), h);
+            col += hex_hue * td_glow(hex_edge, 0.0034) * fade * (0.16 + 0.52 * mix(b.y, b.z, h));
+        }
+    }
+    for (int r_idx = 0; r_idx < 6; r_idx++) {
+        float ang = float(r_idx) * (TAU / 6.0) + bp.y * 0.32;
+        vec2 rail_xy = td_polar(ang) * 0.28;
+        vec3 rail = td_trail(eye, rd, vec3(rail_xy, -0.44), vec3(rail_xy, 0.42));
+        float pulse = fract(tr * 0.75 + float(r_idx) * 0.1667);
+        float bead = td_glow(length(vec2(rail.x, (rail.y - pulse) * 0.28)), 0.0055);
+        col += vec3(0.24, 0.92, 1.00) * td_glow(rail.x, 0.0020) * (0.10 + 0.30 * b.y)
+            + vec3(1.00, 0.88, 0.52) * bead * (0.24 + 0.70 * b.w);
+    }
     return mix(col, max(col, trail), keep(0.46));
 }
 
@@ -298,6 +377,30 @@ vec3 scene() {
     float stars = gate_star_streaks(p, u_travel, 3.3, b.w, 0.80);
     col += vec3(0.90, 0.96, 1.00) * stars * (0.16 + 1.05 * b.w);
     col += vec3(0.45, 0.88, 1.00) * fade_out(0.0, 0.055 + 0.018 * b.x, r) * (0.35 + 0.55 * b.x);
+
+    // 3D quantum discharge arcs and glinting nodes leaping across receding aperture rings.
+    vec3 ro;
+    vec3 rd;
+    td_camera(p, 0.08 * sin(bp.z * 0.34), 0.06 * cos(bp.y * 0.30), 1.24, 1.72, ro, rd);
+    vec3 eye = ro - TD_CENTER;
+    for (int a_idx = 0; a_idx < 4; a_idx++) {
+        float fa = float(a_idx);
+        float h = fract(fa * 0.25 + u_travel * 0.32);
+        float z_arc = mix(-0.40, 0.38, h);
+        float theta0 = fa * 1.570796 + bp.y * 0.65;
+        float theta1 = theta0 + 0.95 + 0.35 * sin(bp.z * 0.7 + fa);
+        vec3 p0 = vec3(td_polar(theta0) * 0.24, z_arc);
+        vec3 p1 = vec3(td_polar(theta1) * 0.24, z_arc + 0.05 * sin(bp.w * 1.2 + fa));
+        vec3 mid = mix(p0, p1, 0.5) + vec3(
+            td_noise3(vec3(fa * 5.3, u_time * 1.8, z_arc * 6.0)) - 0.5,
+            td_noise3(vec3(fa * 5.3 + 9.1, u_time * 1.8, z_arc * 6.0)) - 0.5,
+            0.0
+        ) * 0.10;
+        float env = sin(PI * h);
+        float d_arc = min(td_trail(eye, rd, p0, mid).x, td_trail(eye, rd, mid, p1).x);
+        col += vec3(0.32, 0.96, 1.00) * td_glow(d_arc, 0.0028) * env * (0.24 + 0.85 * b.w + 0.40 * u_punch.w);
+        col += vec3(1.00, 0.82, 0.38) * td_star(p0 - eye, rd, 0.0044) * env * (0.16 + 0.62 * b.z);
+    }
     return mix(col, max(col, trail), keep(0.56));
 }
 
@@ -382,6 +485,35 @@ vec3 scene() {
     float corona = fade_out(0.0, 0.082 + 0.020 * b.x, r);
     col += mix(vec3(0.32, 0.78, 1.00), vec3(0.96, 0.98, 1.00), fade_out(0.0, 0.036, r))
         * corona * (0.22 + 0.48 * b.x);
+
+    // 3D tilted astrolabe ring planes, volumetric plasma sheen, and diffraction star-nodes.
+    vec3 ro;
+    vec3 rd;
+    td_camera(pc, 0.14 * sin(bp.y * 0.30), 0.09 * cos(bp.z * 0.26), 1.24, 1.72, ro, rd);
+    vec3 eye = ro - TD_CENTER;
+    for (int i = 0; i < 4; i++) {
+        float fi = float(i);
+        float h = fract(fi * 0.25 + tr * 0.28);
+        vec3 n_plane = normalize(vec3(0.22 * sin(bp.y * 0.45 + fi), 0.18 * cos(bp.z * 0.40 - fi), 1.0));
+        float z_off = mix(-0.38, 0.36, h);
+        float hit = td_plane(eye - vec3(0.0, 0.0, z_off), rd, n_plane, 0.0);
+        if (hit > 0.0) {
+            vec3 hp = eye + rd * hit - vec3(0.0, 0.0, z_off);
+            float hr = length(hp.xy);
+            float ring_r = 0.22 + 0.06 * sin(h * PI);
+            float fog = td_fbm3(vec3(hp.xy * 6.0, z_off * 4.0 - tr * 0.85));
+            float fade = sin(PI * h) * smoothstep(0.08, 0.45, abs(dot(rd, n_plane)));
+            vec3 tint = mix(vec3(0.14, 0.92, 1.00), vec3(1.00, 0.48, 0.84), h);
+            col += tint * td_glow(hr - ring_r, 0.0036) * fade * (0.18 + 0.56 * mix(b.y, b.z, h)) * vel;
+            col += vec3(0.46, 0.22, 0.96) * fog * exp(-abs(hr - ring_r) * 16.0) * fade * (0.10 + 0.24 * b.x);
+        }
+    }
+    for (int j = 0; j < 4; j++) {
+        float fj = float(j);
+        float oa = fj * (TAU / 4.0) + bp.w * 0.72;
+        vec3 orb = vec3(td_polar(oa) * 0.26, 0.18 * sin(oa * 2.0 - tr * 1.2));
+        col += vec3(1.00, 0.92, 0.58) * td_star(orb - eye, rd, 0.0048) * (0.18 + 0.68 * b.w);
+    }
     return mix(col, max(col, trail), keep(0.42));
 }
 

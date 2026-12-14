@@ -5,12 +5,12 @@
 //! frame and draws the new marks over it. `comp()` puts that feedback on the
 //! screen: bloom, color, and lens effects that never go back into it.
 
-use super::{expansion_shaders, gate_shaders, realm_shaders, winter_shaders};
+use super::{expansion_shaders, gate_shaders, realm_shaders, three_d_shaders, winter_shaders};
 use mixjam_techno::application::options::PartyVoyage;
 use std::sync::LazyLock;
 
 pub(super) const PRESET_COUNT: usize = mixjam_techno::application::options::VISUALIZER_PRESETS;
-const _: () = assert!(PRESET_COUNT <= u64::BITS as usize);
+const _: () = assert!(PRESET_COUNT <= u128::BITS as usize);
 
 /// Whether a preset renders a still landscape or an animated wormhole/abstract gate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,9 +56,19 @@ pub(super) struct PartyPreset {
     pub(super) gate: Option<RealmGate>,
 }
 
-/// Gate-travel sequence of the presets that move forward like a tunnel. The
-/// other abstract presets are still picked by hand.
-pub(super) const GATE_CYCLE: [usize; 6] = [10, 0, 11, 3, 12, 13];
+/// Gate-travel sequence of the presets that move forward like a tunnel, 3D
+/// space passage, volumetric light field, or storm sky. The remaining focal
+/// ornaments and 3D sculptures are toured in `Abstract & 3D` or picked by hand.
+pub(super) const GATE_CYCLE: [usize; 17] = [
+    10, 65, 54, 0, 67, 57, 11, 71, 59, 3, 73, 55, 12, 75, 56, 13, 58,
+];
+
+/// Pure-shader sequence toured by the `Abstract & 3D` voyage (all 32 non-landscape
+/// presets, leading with the 22 3D/volumetric showcase scenes).
+pub(super) const ABSTRACT_3D_CYCLE: [usize; 32] = [
+    54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 10, 0,
+    11, 3, 12, 13, 1, 2, 4, 5,
+];
 
 /// Narrative 4-act landscape journey touring all 44 scenes without mood whiplash:
 /// daylight nature & ancient realms -> storm, sunset & nocturnal ruins ->
@@ -77,7 +87,8 @@ pub(super) const ARCTIC_CYCLE: [usize; 11] = [16, 48, 21, 7, 22, 40, 44, 17, 36,
 
 pub(super) const NEON_FUTURE_CYCLE: [usize; 11] = [8, 23, 37, 27, 31, 41, 32, 33, 45, 49, 53];
 
-/// The manual scene menu includes every gate. Auto-advance uses GATE_CYCLE.
+/// The manual scene menu includes every gate. Auto-advance uses GATE_CYCLE
+/// (or ABSTRACT_3D_CYCLE when all landscapes are excluded).
 pub(super) fn preset_groups() -> impl Iterator<Item = (&'static str, &'static [usize])> {
     static GATES: LazyLock<Vec<usize>> = LazyLock::new(|| {
         PRESETS
@@ -92,13 +103,19 @@ pub(super) fn preset_groups() -> impl Iterator<Item = (&'static str, &'static [u
 pub(super) fn landscape_groups() -> impl Iterator<Item = (&'static str, &'static [usize])> {
     PartyVoyage::ALL
         .into_iter()
-        .filter(|voyage| !matches!(voyage, PartyVoyage::All | PartyVoyage::Semantic))
+        .filter(|voyage| {
+            !matches!(
+                voyage,
+                PartyVoyage::All | PartyVoyage::Semantic | PartyVoyage::Abstract3d
+            )
+        })
         .map(|voyage| (voyage.label(), voyage_landscapes(voyage)))
 }
 
 pub(super) fn voyage_landscapes(voyage: PartyVoyage) -> &'static [usize] {
     match voyage {
         PartyVoyage::All | PartyVoyage::Semantic => &LANDSCAPE_CYCLE,
+        PartyVoyage::Abstract3d => &[],
         PartyVoyage::WildEarth => &WILD_EARTH_CYCLE,
         PartyVoyage::AncientRealms => &ANCIENT_REALMS_CYCLE,
         PartyVoyage::Arctic => &ARCTIC_CYCLE,
@@ -106,19 +123,23 @@ pub(super) fn voyage_landscapes(voyage: PartyVoyage) -> &'static [usize] {
     }
 }
 
-const fn scene_mask(scenes: &[usize]) -> u64 {
+const fn scene_mask(scenes: &[usize]) -> u128 {
     let mut mask = 0;
     let mut i = 0;
     while i < scenes.len() {
-        mask |= 1_u64 << scenes[i];
+        mask |= 1_u128 << scenes[i];
         i += 1;
     }
     mask
 }
 
-pub(super) const LANDSCAPE_MASK: u64 = scene_mask(&LANDSCAPE_CYCLE);
+pub(super) const LANDSCAPE_MASK: u128 = scene_mask(&LANDSCAPE_CYCLE);
 
-pub(super) fn voyage_excluded_mask(voyage: PartyVoyage) -> u64 {
+pub(super) fn all_landscapes_excluded(excluded_mask: u128) -> bool {
+    excluded_mask & LANDSCAPE_MASK == LANDSCAPE_MASK
+}
+
+pub(super) fn voyage_excluded_mask(voyage: PartyVoyage) -> u128 {
     if matches!(voyage, PartyVoyage::All | PartyVoyage::Semantic) {
         return 0;
     }
@@ -134,12 +155,19 @@ pub(super) enum Pass {
 
 pub(super) fn preset_fragment_source(index: usize, pass: Pass) -> String {
     let preset = &PRESETS[index % PRESET_COUNT];
-    let main = match pass {
-        Pass::Scene => SCENE_MAIN,
-        Pass::Comp => COMP_MAIN,
+    let (dither, main) = match pass {
+        Pass::Scene => ("", SCENE_MAIN),
+        Pass::Comp => (DITHER, COMP_MAIN),
     };
     let realm = if preset.helpers == expansion_shaders::HELPERS {
         realm_shaders::REALM_HELPERS
+    } else {
+        ""
+    };
+    let three_d = if preset.helpers != three_d_shaders::HELPERS
+        && three_d_shaders::needs_helpers(preset.body)
+    {
+        three_d_shaders::HELPERS
     } else {
         ""
     };
@@ -148,15 +176,17 @@ pub(super) fn preset_fragment_source(index: usize, pass: Pass) -> String {
         HASH_U,
         SCENE_HELPERS,
         realm,
+        three_d,
         preset.helpers,
         preset.body,
+        dither,
         main,
     ]
     .concat()
 }
 
 pub(super) fn present_fragment_source() -> String {
-    [PRESENT_HEADER, HASH_U, PRESENT_BODY].concat()
+    [PRESENT_HEADER, HASH_U, DITHER, PRESENT_BODY].concat()
 }
 
 pub(super) const FULLSCREEN_VERT: &str = r#"#version 330 core
@@ -190,20 +220,20 @@ uniform vec2 u_gate_a_half;
 uniform vec3 u_gate_a_round;
 uniform vec3 u_gate_a_col;
 // x: how lit the portal is, y: beats since it ignited (below zero: never),
-// z: faint shimmer, w: radial motion blur toward the gate.
-uniform vec4 u_gate_a;
+// z: faint shimmer.
+uniform vec3 u_gate_a;
 uniform vec2 u_gate_b_center;
 uniform vec2 u_gate_b_half;
 uniform vec3 u_gate_b_round;
 uniform vec3 u_gate_b_col;
-uniform vec4 u_gate_b;
+uniform vec3 u_gate_b;
 
 struct Gate {
     vec2 center;
     vec2 span;
     vec3 corners;
     vec3 tint;
-    vec4 state;
+    vec3 state;
 };
 
 float smoother(float x) {
@@ -234,17 +264,39 @@ float aperture_sd(vec2 uv, vec2 center, vec2 span, vec3 corners) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
 
-// A picture, smeared along the rays from `center` while the camera pushes.
-vec3 shot(sampler2D tex, vec2 uv, vec2 center, float blur) {
-    if (blur <= 0.0005) {
-        return texture(tex, clamp(uv, 0.0, 1.0)).rgb;
+vec3 sample_clamped(sampler2D tex, vec2 uv) {
+    return texture(tex, clamp(uv, 0.0, 1.0)).rgb;
+}
+
+float gate_hash21(vec2 p) {
+    vec3 v = fract(p.xyx * 0.1031);
+    v += vec3(dot(v, v.yzx + vec3(33.33)));
+    return fract((v.x + v.y) * v.z);
+}
+
+// 3D ray-direction parallax constellation throat inside an ignited Realm Gate.
+vec3 gate_portal_depth(vec2 local, float rn, vec3 tint) {
+    vec2 distort = local * (0.42 + 0.34 * rn * rn);
+    vec3 ray = normalize(vec3(distort, -1.0));
+    vec2 q = ray.xy / max(0.36, abs(ray.z));
+    vec3 stars = vec3(0.0);
+    for (int layer = 0; layer < 2; layer++) {
+        float scale = 9.0 + 7.5 * float(layer);
+        float drift = (0.14 + 0.09 * float(layer)) * u_time;
+        vec2 v = q * scale + vec2(drift, -drift * 0.65 + 4.3 * float(layer));
+        vec2 cell = floor(v);
+        vec2 f = fract(v) - 0.25 - 0.5 * vec2(
+            gate_hash21(cell + vec2(3.1, 7.7)),
+            gate_hash21(cell + vec2(19.4, 2.3))
+        );
+        float seed = gate_hash21(cell + vec2(11.2, 5.8));
+        float twinkle = 0.68 + 0.32 * cos(seed * 19.0 + u_time * 3.1);
+        float pin = exp(-dot(f, f) * 145.0) + 0.22 * exp(-dot(f, f) * 28.0);
+        stars += mix(tint, vec3(0.92, 0.97, 1.0), 0.62)
+            * pin * twinkle * smoothstep(0.56, 0.96, seed);
     }
-    vec3 sum = vec3(0.0);
-    for (int i = 0; i < 8; i++) {
-        float s = 1.0 - blur * (float(i) / 7.0 - 0.5);
-        sum += texture(tex, clamp(center + (uv - center) * s, 0.0, 1.0)).rgb;
-    }
-    return sum / 8.0;
+    float depth_fade = 1.0 - smoothstep(0.18, 0.95, rn);
+    return stars * (0.45 + 0.55 * depth_fade);
 }
 
 // The light of a gate: the portal inside the opening, its rim, the
@@ -279,7 +331,8 @@ vec3 gate_portal_glow(vec2 uv, Gate gate, out float vig_mul) {
     vig_mul *= 1.0 - 0.97 * inside * smoothstep(0.0, 0.82, lit);
     vec3 core = mix(gate.tint, vec3(0.92, 0.97, 1.0), 0.45);
     vec3 plasma = gate.tint * gate.tint * (0.18 + 0.32 * ripple + 0.48 * filament);
-    vec3 fx = (core * ring + gate.tint * aura + plasma * funnel) * lit;
+    vec3 throat = gate_portal_depth(local, rn, gate.tint) * inside * smoothstep(0.15, 0.95, lit);
+    vec3 fx = (core * ring + gate.tint * aura + plasma * funnel + throat) * lit;
     float wisp = 0.5 + 0.5 * sin(d.x / size * 5.0 + 2.0 * sin(d.y / size * 2.3 - u_time * 2.1));
     fx += gate.tint * shimmer * inside * inside * wisp;
     if (age >= 0.0) {
@@ -330,8 +383,8 @@ vec3 enter_gate(float raw, Gate ga, Gate gb) {
     float feather = 0.006 + 0.05 * raw;
     float through = (1.0 - smoothstep(-feather, feather, sd)) * smoothstep(0.0, 0.15, raw);
     vec2 beyond = v_uv - (ga.center - 0.5) * (1.0 - open);
-    vec3 a = lit_by(shot(u_tex_a, v_uv, ga.center, ga.state.w), v_uv, ga);
-    vec3 b = shot(u_tex_b, beyond, vec2(0.5), gb.state.w);
+    vec3 a = lit_by(sample_clamped(u_tex_a, v_uv), v_uv, ga);
+    vec3 b = sample_clamped(u_tex_b, beyond);
     float rim = sd / (0.02 + 0.04 * raw);
     float env = sin(3.14159265 * clamp(raw, 0.0, 1.0));
     return mix(a, b, through) + ga.tint * exp(-rim * rim) * env * 0.45;
@@ -348,8 +401,8 @@ vec3 leave_tunnel(float raw, Gate ga, Gate gb) {
     float feather = 0.006 + 0.05 * rev;
     float through = (1.0 - smoothstep(-feather, feather, sd)) * smoothstep(0.0, 0.15, rev);
     vec2 beyond = v_uv - (gb.center - 0.5) * (1.0 - open);
-    vec3 a = shot(u_tex_a, beyond, vec2(0.5), ga.state.w);
-    vec3 b = lit_by(shot(u_tex_b, v_uv, gb.center, gb.state.w), v_uv, gb);
+    vec3 a = sample_clamped(u_tex_a, beyond);
+    vec3 b = lit_by(sample_clamped(u_tex_b, v_uv), v_uv, gb);
     float rim = sd / (0.02 + 0.04 * rev);
     float env = sin(3.14159265 * rev);
     return mix(b, a, through) + gb.tint * exp(-rim * rim) * env * 0.45;
@@ -406,13 +459,13 @@ void main() {
     Gate gb = Gate(u_gate_b_center, u_gate_b_half, u_gate_b_round, u_gate_b_col, u_gate_b);
     vec3 col;
     if (raw >= 0.9999) {
-        col = lit_by(shot(u_tex_b, v_uv, gb.center, gb.state.w), v_uv, gb);
+        col = lit_by(sample_clamped(u_tex_b, v_uv), v_uv, gb);
     } else if (u_passage == 1) {
         col = enter_gate(raw, ga, gb);
     } else if (u_passage == 2) {
         col = leave_tunnel(raw, ga, gb);
     } else if (raw <= 0.0001) {
-        col = lit_by(shot(u_tex_a, v_uv, ga.center, ga.state.w), v_uv, ga);
+        col = lit_by(sample_clamped(u_tex_a, v_uv), v_uv, ga);
     } else {
         col = morph(raw, ga, gb);
     }

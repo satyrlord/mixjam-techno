@@ -16,7 +16,7 @@ impl MixJamApp {
         ctx: &egui::Context,
         config: VideoExportConfig,
         preset: Option<usize>,
-        excluded_mask: u64,
+        excluded_mask: u128,
     ) -> Result<(), String> {
         let opts = &self.session.options().visualizer;
         let semantic = opts.party_auto_advance && opts.party_voyage == PartyVoyage::Semantic;
@@ -28,7 +28,7 @@ impl MixJamApp {
         ctx: &egui::Context,
         config: VideoExportConfig,
         preset: Option<usize>,
-        excluded_mask: u64,
+        excluded_mask: u128,
         semantic: bool,
         replace_existing: bool,
     ) -> Result<(), String> {
@@ -40,7 +40,9 @@ impl MixJamApp {
         let start_preset =
             resolve_export_start_preset(preset, options.party_preset, excluded_mask)?;
         let auto_pick_start = preset.is_none();
-        let semantic = semantic && options.party_auto_advance;
+        let semantic = semantic
+            && options.party_auto_advance
+            && !shaders::all_landscapes_excluded(excluded_mask);
         let sample_map =
             (semantic && config.audio.is_none()).then(|| self.session.sample_track_map());
         let output = config.output.clone();
@@ -211,18 +213,18 @@ impl MixJamApp {
 fn resolve_export_start_preset(
     requested: Option<usize>,
     default: usize,
-    excluded_mask: u64,
+    excluded_mask: u128,
 ) -> Result<usize, String> {
-    for (cycle, label) in [
-        (shaders::LANDSCAPE_CYCLE.as_slice(), "landscape"),
-        (shaders::GATE_CYCLE.as_slice(), "tunnel"),
-    ] {
-        if cycle
-            .iter()
-            .all(|&id| sequencer::is_excluded(excluded_mask, id))
-        {
-            return Err(format!("Keep at least one {label} scene in the export."));
-        }
+    let (cycle, label) = if shaders::all_landscapes_excluded(excluded_mask) {
+        (shaders::ABSTRACT_3D_CYCLE.as_slice(), "Abstract & 3D")
+    } else {
+        (shaders::GATE_CYCLE.as_slice(), "tunnel")
+    };
+    if cycle
+        .iter()
+        .all(|&id| sequencer::is_excluded(excluded_mask, id))
+    {
+        return Err(format!("Keep at least one {label} scene in the export."));
     }
     let Some(preset) = requested else {
         return Ok(if sequencer::is_excluded(excluded_mask, default) {

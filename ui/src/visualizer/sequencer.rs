@@ -9,7 +9,10 @@
 //! glowing Realm Gate as the camera pulls back to the full painting.
 
 use super::semantic::{SemanticContext, SemanticPlan, same_sample_map};
-use super::shaders::{GATE_CYCLE, LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS, PresetKind, RealmGate};
+use super::shaders::{
+    ABSTRACT_3D_CYCLE, GATE_CYCLE, LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS, PresetKind, RealmGate,
+    all_landscapes_excluded,
+};
 use mixjam_techno::application::SampleTrackMap;
 use mixjam_techno::application::analysis::BeatClock;
 use std::sync::Arc;
@@ -62,7 +65,7 @@ pub(super) struct AutoAdvanceConfig {
     pub(super) sections: bool,
     pub(super) bars: u32,
     /// Bit `1 << preset` skips that preset during auto-advance cycles.
-    pub(super) excluded_mask: u64,
+    pub(super) excluded_mask: u128,
     /// Rank eligible landscapes by song section/clip semantic tags and audio mood.
     pub(super) semantic: bool,
 }
@@ -131,8 +134,6 @@ pub(super) struct Shot {
     /// The push into the gate: 0 holds the whole painting, 1 is at the swap,
     /// and it keeps going while the swap's second half plays.
     pub(super) push: f32,
-    /// How fast `push` grows, per second, for the motion blur.
-    pub(super) push_rate: f32,
     /// Bars of forward drift since the camera arrived.
     pub(super) drift_bars: f32,
     /// Ambient 2.5D breathing weight: 0 when stopped, 1 during live playback.
@@ -276,7 +277,7 @@ pub(super) struct PartySequencer {
     auto_playing: bool,
     last_landscape: Option<usize>,
     last_gate: Option<usize>,
-    excluded_mask: u64,
+    excluded_mask: u128,
     recent_landscapes: Vec<usize>,
     semantic_plan: Option<SemanticPlan>,
     semantic_opening: SemanticOpening,
@@ -437,11 +438,11 @@ fn closing_fade_target(beat: &BeatClock, bar: f32, level: f32) -> Option<f32> {
     Some((tail_ramp * quiet_fade).clamp(0.0, 1.0))
 }
 
-pub(super) fn is_excluded(excluded_mask: u64, preset: usize) -> bool {
-    preset < u64::BITS as usize && (excluded_mask & (1_u64 << preset)) != 0
+pub(super) fn is_excluded(excluded_mask: u128, preset: usize) -> bool {
+    preset < u128::BITS as usize && (excluded_mask & (1_u128 << preset)) != 0
 }
 
-fn next_in_cycle(cycle: &[usize], last: Option<usize>, excluded_mask: u64) -> usize {
+fn next_in_cycle(cycle: &[usize], last: Option<usize>, excluded_mask: u128) -> usize {
     let start = last
         .and_then(|prev| cycle.iter().position(|&id| id == prev))
         .map_or(0, |pos| (pos + 1) % cycle.len());
@@ -520,13 +521,9 @@ fn fading(light: GateLight, dt: f32) -> GateLight {
     }
 }
 
-/// `shot` with its push moved to `push`, and the rate of that move.
-fn pushed(shot: Shot, push: f32, dt: f32) -> Shot {
-    Shot {
-        push,
-        push_rate: ((push - shot.push).abs() / dt.max(0.001)).clamp(0.0, 2.0),
-        ..shot
-    }
+/// `shot` with its push moved to `push`.
+fn pushed(shot: Shot, push: f32) -> Shot {
+    Shot { push, ..shot }
 }
 
 #[path = "sequencer/clock.rs"]
@@ -540,8 +537,6 @@ pub(super) struct Camera {
     /// The centre of the view, in backdrop UV.
     pub(super) center: [f32; 2],
     pub(super) zoom: f32,
-    /// How much the zoom's logarithm grows per second.
-    pub(super) zoom_rate: f32,
     /// Signed particle-plane parallax (`xy`), ambient sway weight (`z`), and bass breath (`w`).
     pub(super) parallax: [f32; 4],
 }
@@ -626,7 +621,6 @@ pub(super) fn camera(
         return Camera {
             center: [0.5, 0.5],
             zoom: 1.0,
-            zoom_rate: 0.0,
             parallax: [0.0; 4],
         };
     };
@@ -645,11 +639,6 @@ pub(super) fn camera(
     let push = shot.push.max(0.0);
     let log_zoom = drift.ln() + reach * push * push;
     let zoom = log_zoom.min(MAX_ZOOM.ln()).exp();
-    let zoom_rate = if log_zoom < MAX_ZOOM.ln() {
-        reach * 2.0 * push * shot.push_rate
-    } else {
-        0.0
-    };
     let (sway, parallax) = ambient_parallax(shot, span, zoom);
     let pan = smoothstep(1.0, 2.3, zoom);
     let center = std::array::from_fn(|i| {
@@ -666,7 +655,6 @@ pub(super) fn camera(
     Camera {
         center,
         zoom,
-        zoom_rate,
         parallax,
     }
 }

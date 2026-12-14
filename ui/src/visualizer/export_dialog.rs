@@ -4,8 +4,8 @@ use super::super::theme::{Material, roles};
 use super::super::{HoverHints, controls, dialog, form, name_control};
 use super::sequencer::is_excluded;
 use super::shaders::{
-    GATE_CYCLE, LANDSCAPE_CYCLE, LANDSCAPE_MASK, PRESET_COUNT, PRESETS, PresetKind,
-    landscape_groups, preset_groups, voyage_excluded_mask,
+    ABSTRACT_3D_CYCLE, GATE_CYCLE, LANDSCAPE_CYCLE, LANDSCAPE_MASK, PRESET_COUNT, PRESETS,
+    PresetKind, all_landscapes_excluded, landscape_groups, preset_groups, voyage_excluded_mask,
 };
 use super::video_export::VideoExportProgress;
 use eframe::egui::{self, Align, Layout};
@@ -60,7 +60,7 @@ pub(in super::super) struct VideoExportDialog {
     pub(in super::super) external_wav_path: String,
     pub(in super::super) output_path: String,
     pub(in super::super) start_preset: usize,
-    pub(in super::super) excluded_mask: u64,
+    pub(in super::super) excluded_mask: u128,
     pub(in super::super) semantic: bool,
     start_preset_edited: bool,
     pub(in super::super) feedback: Option<(String, bool)>,
@@ -137,28 +137,38 @@ impl VideoExportDialog {
     }
 
     pub(in super::super) fn uses_semantic_start(&self, opts: &VisualizerOptions) -> bool {
-        opts.party_auto_advance && self.semantic && !self.start_preset_edited
+        self.semantic_enabled(opts.party_auto_advance) && !self.start_preset_edited
+    }
+
+    fn semantic_enabled(&self, auto_advance: bool) -> bool {
+        auto_advance && self.semantic && !all_landscapes_excluded(self.excluded_mask)
     }
 
     pub(in super::super) fn set_excluded(&mut self, preset: usize, excluded: bool) {
         if preset >= PRESET_COUNT {
             return;
         }
-        let bit = 1_u64 << preset;
+        let bit = 1_u128 << preset;
+        if excluded && !self.can_exclude(preset) {
+            return;
+        }
         if excluded {
-            if self.can_exclude(preset) {
-                self.excluded_mask |= bit;
-                self.scenes_edited = true;
-                self.reconcile_start_preset();
-            }
+            self.excluded_mask |= bit;
         } else {
             self.excluded_mask &= !bit;
-            self.scenes_edited = true;
         }
+        self.reconcile_filter();
     }
 
     fn apply_voyage(&mut self, voyage: PartyVoyage) {
         self.excluded_mask = (self.excluded_mask & !LANDSCAPE_MASK) | voyage_excluded_mask(voyage);
+        self.reconcile_filter();
+    }
+
+    fn reconcile_filter(&mut self) {
+        if !all_landscapes_excluded(self.excluded_mask) && self.included_count(&GATE_CYCLE) == 0 {
+            self.excluded_mask &= !(1_u128 << GATE_CYCLE[0]);
+        }
         self.scenes_edited = true;
         self.reconcile_start_preset();
     }
@@ -173,6 +183,7 @@ impl VideoExportDialog {
         }
         let cycle: &[usize] = match PRESETS[preset % PRESET_COUNT].kind {
             PresetKind::Landscape => &LANDSCAPE_CYCLE,
+            PresetKind::Gate if all_landscapes_excluded(self.excluded_mask) => &ABSTRACT_3D_CYCLE,
             PresetKind::Gate => &GATE_CYCLE,
         };
         if !cycle.contains(&preset) {
@@ -239,7 +250,12 @@ impl VideoExportDialog {
     }
 }
 
-pub(super) fn first_included_scene(excluded_mask: u64) -> Option<usize> {
+pub(super) fn first_included_scene(excluded_mask: u128) -> Option<usize> {
+    if all_landscapes_excluded(excluded_mask) {
+        return ABSTRACT_3D_CYCLE
+            .into_iter()
+            .find(|&id| !is_excluded(excluded_mask, id));
+    }
     LANDSCAPE_CYCLE
         .into_iter()
         .chain(GATE_CYCLE)
@@ -394,16 +410,27 @@ fn draw_scenes_section(ui: &mut egui::Ui, state: &mut VideoExportDialog, opts: &
                 super::super::theme::without_hardware(|| draw_start_preset_menu(ui, state, opts));
             });
         form::choice_named(&choice.response, "Starting scene", selected);
-        ui.colored_label(roles().legend, party_summary(opts, state.semantic));
+        ui.colored_label(
+            roles().legend,
+            party_summary(opts, state.semantic_enabled(opts.party_auto_advance)),
+        );
     });
     ui.add_space(6.0);
-    let landscapes_in = state.included_count(&LANDSCAPE_CYCLE);
-    let tunnels_in = state.included_count(&GATE_CYCLE);
-    let header = format!(
-        "Filter auto-advance scenes ({landscapes_in}/{} landscapes, {tunnels_in}/{} tunnels)",
-        LANDSCAPE_CYCLE.len(),
-        GATE_CYCLE.len()
-    );
+    let header = if all_landscapes_excluded(state.excluded_mask) {
+        let abstract_in = state.included_count(&ABSTRACT_3D_CYCLE);
+        format!(
+            "Filter auto-advance scenes ({abstract_in}/{} abstract & 3D)",
+            ABSTRACT_3D_CYCLE.len()
+        )
+    } else {
+        let landscapes_in = state.included_count(&LANDSCAPE_CYCLE);
+        let tunnels_in = state.included_count(&GATE_CYCLE);
+        format!(
+            "Filter auto-advance scenes ({landscapes_in}/{} landscapes, {tunnels_in}/{} tunnels)",
+            LANDSCAPE_CYCLE.len(),
+            GATE_CYCLE.len()
+        )
+    };
     let header = controls::disclosure(header).id_salt("export-mp4-scene-filter");
     form::disclosure(ui, header, |ui| {
         draw_scene_filter(ui, state, opts.party_auto_advance)
@@ -416,7 +443,7 @@ fn draw_start_preset_menu(
     opts: &VisualizerOptions,
 ) {
     ui.spacing_mut().interact_size.y = 24.0;
-    if opts.party_auto_advance && state.semantic {
+    if state.semantic_enabled(opts.party_auto_advance) {
         if ui
             .selectable_label(state.uses_semantic_start(opts), "Auto (Semantic)")
             .clicked()
@@ -462,17 +489,26 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog, auto_adva
         }
     });
     ui.add_space(4.0);
-    let semantic_cb = ui.add_enabled(
-        auto_advance,
-        egui::Checkbox::new(&mut state.semantic, "Semantic matching"),
-    );
+    let mut semantic = state.semantic_enabled(auto_advance);
+    let semantic_cb = ui
+        .add_enabled(
+            auto_advance && !all_landscapes_excluded(state.excluded_mask),
+            egui::Checkbox::new(&mut semantic, "Semantic matching"),
+        )
+        .disabled_hint("Enable Auto-advance and include a landscape to match scenes.");
     form::register(&semantic_cb);
     if semantic_cb.changed() {
+        state.semantic = semantic;
         state.scenes_edited = true;
     }
     ui.add_space(4.0);
     draw_voyage_filter_buttons(ui, state);
-    for (heading, indices) in landscape_groups().chain([("Tunnels", GATE_CYCLE.as_slice())]) {
+    let gate_group = if all_landscapes_excluded(state.excluded_mask) {
+        ("Abstract & 3D", ABSTRACT_3D_CYCLE.as_slice())
+    } else {
+        ("Tunnels & 3D", GATE_CYCLE.as_slice())
+    };
+    for (heading, indices) in landscape_groups().chain([gate_group]) {
         ui.add_space(4.0);
         draw_exclusion_group(ui, state, heading, indices);
     }
@@ -651,11 +687,6 @@ fn party_summary(opts: &VisualizerOptions, semantic: bool) -> String {
     } else {
         ""
     };
-    let blur = if opts.shutter_blur {
-        " · Shutter blur"
-    } else {
-        ""
-    };
     let grain = if opts.film_grain {
         format!(
             " · Film grain {}%",
@@ -664,7 +695,7 @@ fn party_summary(opts: &VisualizerOptions, semantic: bool) -> String {
     } else {
         String::new()
     };
-    format!("{advance}{mode}{blur}{grain}")
+    format!("{advance}{mode}{grain}")
 }
 
 fn parse_path_input(raw: &str) -> Option<PathBuf> {
@@ -729,7 +760,7 @@ mod tests {
         dialog.apply_voyage(PartyVoyage::Arctic);
         assert_eq!(
             dialog.excluded_mask,
-            voyage_excluded_mask(PartyVoyage::Arctic) | (1_u64 << GATE_CYCLE[0])
+            voyage_excluded_mask(PartyVoyage::Arctic) | (1_u128 << GATE_CYCLE[0])
         );
         assert!(dialog.matches_voyage(PartyVoyage::Arctic));
         assert!(!dialog.matches_voyage(PartyVoyage::All));
@@ -779,5 +810,54 @@ mod tests {
         dialog.open_with_defaults(&opts, None);
         assert!(!dialog.uses_semantic_start(&opts));
         assert_eq!(dialog.start_preset, opts.party_preset);
+    }
+
+    #[test]
+    fn abstract_filter_suspends_semantic_matching_until_landscapes_return() {
+        let mut dialog = VideoExportDialog::default();
+        let opts = VisualizerOptions {
+            party_auto_advance: true,
+            party_voyage: PartyVoyage::Semantic,
+            ..VisualizerOptions::default()
+        };
+        dialog.open_with_defaults(&opts, None);
+        dialog.apply_voyage(PartyVoyage::Abstract3d);
+        assert!(!dialog.uses_semantic_start(&opts));
+        dialog.apply_voyage(PartyVoyage::Arctic);
+        assert!(dialog.uses_semantic_start(&opts));
+    }
+
+    #[test]
+    fn restoring_landscapes_keeps_a_usable_tunnel() {
+        for method in 0..3 {
+            let mut dialog = VideoExportDialog::default();
+            dialog.apply_voyage(PartyVoyage::Abstract3d);
+            for id in GATE_CYCLE {
+                dialog.set_excluded(id, true);
+            }
+            assert_eq!(dialog.included_count(&GATE_CYCLE), 0);
+            match method {
+                0 => dialog.apply_voyage(PartyVoyage::Arctic),
+                1 => dialog.set_excluded(27, false),
+                _ => dialog.select_start_preset(27),
+            }
+            assert_eq!(dialog.included_count(&GATE_CYCLE), 1);
+            assert!(!dialog.is_excluded(dialog.start_preset));
+        }
+    }
+
+    #[test]
+    fn abstract_3d_voyage_reconciles_start_scene_and_excludes_landscapes() {
+        let mut dialog = VideoExportDialog::default();
+        let opts = VisualizerOptions {
+            party_auto_advance: true,
+            party_voyage: PartyVoyage::Abstract3d,
+            party_preset: 27,
+            ..VisualizerOptions::default()
+        };
+        dialog.open_with_defaults(&opts, None);
+        assert!(dialog.matches_voyage(PartyVoyage::Abstract3d));
+        assert!(all_landscapes_excluded(dialog.excluded_mask));
+        assert_eq!(dialog.start_preset, ABSTRACT_3D_CYCLE[0]);
     }
 }

@@ -13,7 +13,11 @@ fn input() -> PartyUniformFrame {
 }
 
 fn pixels(gl: &glow::Context, target: &FboTarget) -> Vec<u8> {
-    let [width, height] = SIZE;
+    pixels_of(gl, target, SIZE)
+}
+
+fn pixels_of(gl: &glow::Context, target: &FboTarget, size: [i32; 2]) -> Vec<u8> {
+    let [width, height] = size;
     let mut bytes = vec![0; (width * height * 4) as usize];
     unsafe {
         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(target.fbo));
@@ -53,6 +57,76 @@ fn with_target(run: impl FnOnce(&glow::Context, &mut PartyGlHost, &FboTarget)) {
 }
 
 #[test]
+fn dither_reaches_the_first_eight_bit_target_only_without_grain() {
+    with_target(|gl, host, target| {
+        let mut frame = input();
+        let mut display = |grain| {
+            frame.generation += 1;
+            frame.grain = grain;
+            host.render_offscreen(gl, SIZE, &frame, target.fbo).unwrap();
+            pixels(gl, &host.gl_res.as_ref().unwrap().targets.display[0])
+        };
+        let dithered = display(0.0);
+        let plain = display(0.05);
+        let mut changed = 0;
+        for (a, b) in dithered.into_iter().zip(plain) {
+            assert!(a.abs_diff(b) <= 1);
+            changed += usize::from(a != b);
+        }
+        assert!(changed > 100, "only {changed} dithered channel values");
+    });
+}
+
+#[test]
+fn noise_upload_preserves_the_callers_volume_textures() {
+    with_target(|gl, host, target| {
+        let sentinels = [glow::TEXTURE0, glow::TEXTURE6].map(|unit| unsafe {
+            let texture = gl.create_texture().unwrap();
+            gl.active_texture(unit);
+            gl.bind_texture(glow::TEXTURE_3D, Some(texture));
+            (unit, texture)
+        });
+        host.render_offscreen(gl, SIZE, &input(), target.fbo)
+            .unwrap();
+        for (unit, texture) in sentinels {
+            unsafe {
+                gl.active_texture(unit);
+                let bound = gl.get_parameter_i32(glow::TEXTURE_BINDING_3D);
+                gl.delete_texture(texture);
+                assert_eq!(
+                    bound as u32,
+                    texture.0.get(),
+                    "unit {}",
+                    unit - glow::TEXTURE0
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn thunderclouds_limit_lightning_at_300_bpm() {
+    with_target(|gl, host, target| {
+        let mut frame = input();
+        frame.active_preset = 71;
+        // Hold the cloud field still to isolate beat-driven illumination.
+        let mut brightness = |beat: usize, phase: f32| {
+            frame.beat_index = beat as f32;
+            frame.beat_phase = phase;
+            host.render_offscreen(gl, SIZE, &frame, target.fbo).unwrap();
+            let rgb = pixels(gl, target);
+            let (pixels, _) = rgb.as_chunks::<4>();
+            let sum: usize = pixels.iter().map(|p| usize::from(p[1])).sum();
+            sum as f32 / (SIZE[0] * SIZE[1]) as f32
+        };
+        let pulses = (0..5)
+            .filter(|&beat| brightness(beat, 0.0) - brightness(beat, 0.75) > 5.0)
+            .count();
+        assert!((1..=3).contains(&pulses), "{pulses} pulses in one second");
+    });
+}
+
+#[test]
 fn live_and_export_frames_have_opposite_row_order_and_restore_shared_state() {
     with_target(|gl, host, target| {
         let mut frame = input();
@@ -88,6 +162,7 @@ fn live_and_export_frames_have_opposite_row_order_and_restore_shared_state() {
         assert_eq!(before.blend_color, after.blend_color);
         assert_eq!(before.active_texture, after.active_texture);
         assert_eq!(before.texture_2d_bindings, after.texture_2d_bindings);
+        assert_eq!(before.texture_3d_binding, after.texture_3d_binding);
         assert_eq!(before.draw_fbo, after.draw_fbo);
         assert_eq!(before.read_fbo, after.read_fbo);
         assert_eq!(before.program, after.program);
@@ -142,7 +217,6 @@ fn transitions_keep_history_during_resize_and_delete_retired_targets() {
         frame.passage = Passage::OutOfTunnel;
         frame.outgoing_preset = Some(10);
         frame.active_preset = 6;
-        frame.shutter = 0.0;
         host.render_offscreen(gl, SIZE, &frame, target.fbo).unwrap();
         frame.passage = Passage::Morph;
         frame.outgoing_snapshot_id = Some(9);
@@ -254,5 +328,80 @@ fn partial_shader_creation_releases_the_first_pass_on_compile_failure() {
         });
         assert!(result.is_err());
         assert!(!gl.is_program(first.unwrap()));
+    });
+}
+
+#[test]
+fn all_abstract_and_3d_presets_compile_render_and_animate() {
+    use crate::visualizer::shaders::ABSTRACT_3D_CYCLE;
+    const VIEW_SIZE: [i32; 2] = [320, 180];
+    with_gl(|gl| {
+        let target = unsafe { create_rgba_target(gl, VIEW_SIZE) }.unwrap();
+        let mut host = PartyGlHost::default();
+        // Verify all 32 upgraded 3D, volumetric, tunnel, and abstract presets.
+        for (step, preset) in ABSTRACT_3D_CYCLE.into_iter().enumerate() {
+            let entry = &PRESETS[preset];
+            let mut frame = input();
+            frame.generation = (step as u64) + 1;
+            frame.active_preset = preset;
+            host.render_offscreen(gl, VIEW_SIZE, &frame, target.fbo)
+                .unwrap();
+            let first = pixels_of(gl, &target, VIEW_SIZE);
+            let lit_pixels = lit(&first);
+            assert!(
+                lit_pixels > 200,
+                "preset {preset} ({}) lit only {lit_pixels} pixels",
+                entry.name
+            );
+
+            frame.time += 0.4;
+            frame.travel += 0.35;
+            frame.band_phase = [0.6; 4];
+            host.render_offscreen(gl, VIEW_SIZE, &frame, target.fbo)
+                .unwrap();
+            let second = pixels_of(gl, &target, VIEW_SIZE);
+            assert_ne!(
+                first, second,
+                "preset {preset} ({}) did not animate",
+                entry.name
+            );
+        }
+
+        // Verify IntoGate and OutOfTunnel transitions with 3D Realm Gate portal depth
+        // and both Starlight Rush (54) and Singularity (57).
+        for tunnel in [54, 57] {
+            let mut portal = input();
+            portal.generation = 100 + tunnel as u64;
+            portal.outgoing_preset = Some(27);
+            portal.active_preset = tunnel;
+            portal.passage = Passage::IntoGate;
+            portal.blend = 0.5;
+            portal.side_a.light = GateLight {
+                lit: 1.0,
+                burst_age: 0.25,
+                shimmer: 0.4,
+            };
+            host.render_offscreen(gl, VIEW_SIZE, &portal, target.fbo)
+                .unwrap();
+            assert!(lit(&pixels_of(gl, &target, VIEW_SIZE)) > 200);
+
+            portal.outgoing_preset = Some(tunnel);
+            portal.active_preset = 33;
+            portal.passage = Passage::OutOfTunnel;
+            portal.side_b.light = GateLight {
+                lit: 1.0,
+                burst_age: 0.25,
+                shimmer: 0.4,
+            };
+            host.render_offscreen(gl, VIEW_SIZE, &portal, target.fbo)
+                .unwrap();
+            assert!(lit(&pixels_of(gl, &target, VIEW_SIZE)) > 200);
+        }
+
+        host.destroy(gl);
+        unsafe {
+            gl.delete_framebuffer(target.fbo);
+            gl.delete_texture(target.tex);
+        }
     });
 }

@@ -12,14 +12,15 @@ To change the mode, use the top bar or press `1`, `2`, or `3`:
   filled **Average**, a **Max hold** trace, and a reference line (**Ref**). You
   can choose `Mid` or `Side`, the smoothing (`1/3`, `1/6`, or `1/12` octave),
   and the display tilt (`0`, `+3`, or `+4.5 dB/oct`).
-- **2 Sample**: the 54 scenes and controls of Party, with the names of the
+- **2 Sample**: the 76 scenes and controls of Party, with the names of the
   sounds. A name fades in when its track outputs sound, and fades out when
   the track is silent. A muted track shows no name.
-- **3 Party**: 54 scenes that move with the music. There are ten tunnels and
-  abstract scenes (`Event Horizon` to `Faceted Crystal`, plus
-  `Stargate Wormhole`, `Astral Conduit`, `Chromatic Slipstream`, and
-  `Quantum Aperture`), and 44 landscapes grouped into four 11-scene **Voyages**
-  (`Wild Earth`, `Ancient Realms`, `Arctic`, and `Neon Future`).
+- **3 Party**: 76 scenes that move with the music. There are 32 tunnels and
+  abstract/3D scenes (`Event Horizon` to `Faceted Crystal`, `Stargate Wormhole`,
+  `Astral Conduit`, `Chromatic Slipstream`, `Quantum Aperture`, plus 22 3D and
+  volumetric presets from `Starlight Rush` through `Supernova Light Echo`), and
+  44 landscapes grouped into four 11-scene **Voyages** (`Wild Earth`,
+  `Ancient Realms`, `Arctic`, and `Neon Future`).
 
 In **Wild Earth**, **Sunset Drive** follows a desert road at dusk. The bass
 drives the red taillights. The treble drives the approaching headlights.
@@ -27,15 +28,18 @@ drives the red taillights. The treble drives the approaching headlights.
 Each landscape has a **Realm Gate**. Some gates follow a doorway or a cave.
 Others appear in the landscape as the transition starts. With
 **Auto-advance** on, choose a
-**Voyage** (`All scenes`, `Semantic`, `Wild Earth`, `Ancient Realms`, `Arctic`,
-or `Neon Future`) to focus the journey's theme. **Semantic** ranks the 44
-landscapes for each upcoming window from section bookmarks, unmuted sample
-names, library and pack names, the song title, and the window's mood,
-starting directly on a matching scene at bar 0. The timing **Each section**
+**Voyage** (`All scenes`, `Semantic`, `Abstract & 3D`, `Wild Earth`,
+`Ancient Realms`, `Arctic`, or `Neon Future`) to focus the journey's theme.
+**Abstract & 3D** tours all 32 tunnel, abstract, and 3D shaders without
+landscapes. Each scene lasts one section or the full bar interval.
+**Semantic** ranks the 44 landscapes for each upcoming window. It uses
+section bookmarks, unmuted sample names, library and pack names, the song
+title, and the window's mood. It starts on a matching scene at bar 0.
+The timing **Each section**
 opens the next landscape on the next section's downbeat. Sections shorter than
 six bars blend directly into the next landscape. Songs without sections use a
 16-bar cadence. With a fixed timing (**Every 8**, **16**, or **32 bars**), a
-tunnel lasts half as long as a landscape.
+tunnel between landscapes lasts half as long as a landscape.
 
 Opening fade-ins, closing fade-outs, and `Fade` sections fade from or to
 black. Sustained sounds move more slowly than percussive drops. A manual
@@ -50,8 +54,8 @@ The scenes show the sound that you hear when each frame is on the screen. The
 Visualizer allows for the delay of the audio device and of the display by
 itself, so you do not set an offset. The **Visualizer** page of
 [Options](options.md#visualizer-page) sets the frame rate (30 or 60 FPS), film
-grain and its opacity, two kinds of motion blur for Sample and Party, and an
-FPS counter for every mode.
+grain and its opacity, frame blending for Sample and Party, and an FPS counter
+for every mode.
 
 ## Export an MP4
 
@@ -65,10 +69,11 @@ shows Analyzer or Sample. Put `ffmpeg` on PATH before you export.
 3. Select the starting scene. With **Auto-advance** and **Semantic matching**
    on, **Auto (Semantic)** matches the opening. When Auto-advance is on, the
    filter starts with the current **Voyage**. You can toggle **Semantic
-   matching** independently, choose a Voyage, or clear individual
-   scenes so semantic matching ranks only the enabled landscapes. Keep one
-   landscape and one gate tunnel available. For an external WAV, the matcher
-   uses the current song's bookmarks and analyzes the WAV for mood.
+   matching** independently, choose a Voyage, or clear individual scenes.
+   With landscapes, keep at least one gate tunnel. **Abstract & 3D** needs
+   only one scene and turns off matching until you include a landscape again.
+   For an external WAV, the matcher uses the current song's bookmarks and
+   analyzes the WAV for mood.
 4. Choose the output path and select **Export MP4**. To replace a file,
    select **Replace existing MP4** when asked.
 

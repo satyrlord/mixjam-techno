@@ -198,10 +198,9 @@ fn agent_video_export_rejects_conflicting_scene_filters_before_preparation() {
     let path = format!("path={}", output.display());
     let count = mixjam_techno::application::options::VISUALIZER_PRESETS;
     let last = count - 1;
-    let all_landscapes = format!(
+    let all_scenes = format!(
         "[{}]",
-        (6..=9)
-            .chain(14..count)
+        (0..count)
             .map(|id| id.to_string())
             .collect::<Vec<_>>()
             .join(",")
@@ -209,8 +208,11 @@ fn agent_video_export_rejects_conflicting_scene_filters_before_preparation() {
     let out_of_range = format!("[{count}]");
     let range_msg = format!("Use 0 through {last}");
     for (exclude, message) in [
-        ("[0,3,10,11,12,13]", "Keep at least one tunnel scene"),
-        (all_landscapes.as_str(), "Keep at least one landscape scene"),
+        (
+            "[0,3,10,11,12,13,54,55,56,57,58,59,65,67,71,73,75]",
+            "Keep at least one tunnel scene",
+        ),
+        (all_scenes.as_str(), "Keep at least one Abstract & 3D scene"),
         ("[8]", "Starting preset 8 is excluded"),
         (out_of_range.as_str(), range_msg.as_str()),
     ] {

@@ -118,21 +118,19 @@ not move.
   film-like motion. The trails of the scenes last the same time at both
   rates. When **Meter display rate** is **Reduced**, the Visualizer draws a
   maximum of 30 frames each second.
-- **Film grain**, **Shutter motion blur**, and **Frame blending** apply to
-  Party and Sample, not to the Analyzer. They are off by default:
+- **Film grain** and **Frame blending** apply to Party and Sample, not to the
+  Analyzer. They are off by default:
   - **Film grain** adds a fine monochrome grain, as on film. **Grain
     opacity** sets its strength, from 0 to 100%. It is 35% by default.
-  - **Shutter motion blur** draws each frame as the motion of half a frame,
-    as a film camera does. It uses about four times more of the graphics
-    card.
   - **Frame blending** mixes each frame with the frame before it, for soft
     trails.
 - **FPS counter** shows the frames drawn each second in a corner of the
   Visualizer, in every mode. **FPS counter position** selects the corner. The
   counter is off by default, and its position is **Top right**.
 - **Auto-advance**, **Advance timing**, **Voyage** (`All scenes`, `Semantic`,
-  `Wild Earth`, `Ancient Realms`, `Arctic`, or `Neon Future`), and **Reset on
-  Play** are the same settings as in the toolbar of the Visualizer window.
+  `Abstract & 3D`, `Wild Earth`, `Ancient Realms`, `Arctic`, or
+  `Neon Future`), and **Reset on Play** are the same settings as in the
+  toolbar of the Visualizer window.
 
 ## Sample libraries window
 

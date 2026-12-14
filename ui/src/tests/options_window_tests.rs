@@ -169,8 +169,8 @@ fn options_selector_and_footer_fit_supported_windows() {
                 && let Some(bar) = screen(&output).find_node("Options page vertical scroll bar")
             {
                 let help = concat!(
-                    "Party and Sample. Draws each frame as the motion of half a frame, as a film ",
-                    "camera does. It costs about four times the GPU time and adds no delay.",
+                    "The most frames a second in every mode. 30 FPS uses less GPU and gives a ",
+                    "filmic motion; the trails last as long at either rate.",
                 );
                 let help_right = screen(&output).label(help).rect().right();
                 assert!(

@@ -28,10 +28,6 @@ use std::time::Instant;
 /// Maximum number of full-resolution scene backdrop+mask GPU texture pairs kept resident.
 const MAX_RESIDENT_BACKDROPS: usize = 4;
 
-/// Sub-frames of one frame with shutter motion blur.
-const SHUTTER_SAMPLES: usize = 4;
-/// The shutter is open for half the frame: a 180 degree shutter.
-const SHUTTER_SHARE: f32 = 0.5;
 /// The grain's standard deviation in the midtones, at full opacity.
 const GRAIN_SIGMA: f32 = 0.05;
 /// What stays of the last composed frame after a 60 FPS frame, with frame
@@ -39,8 +35,6 @@ const GRAIN_SIGMA: f32 = 0.05;
 const FRAME_BLEND_KEEP: f32 = 0.5;
 /// A backdrop's size until its own is known.
 const BACKDROP_SIZE: [f32; 2] = [3840.0, 2160.0];
-/// The longest radial smear of a push, as a share of the way to the gate.
-const MAX_ZOOM_BLUR: f32 = 0.12;
 
 #[derive(Clone, Copy)]
 pub(in super::super) struct PartyStageState<'a> {
@@ -144,18 +138,10 @@ pub(super) struct PartyUniformFrame {
     spectrum_bytes: Vec<u8>,
     /// Frames of 60 FPS since the last frame.
     frame_scale: f32,
-    /// The shader clock's rate and the song's beats, per second, which place
-    /// the shutter's sub-frames in time.
-    time_rate: f32,
     travel: f32,
-    travel_rate: f32,
     travel_speed: f32,
     band_energy: [f32; 4],
     band_phase: [f32; 4],
-    band_phase_rate: [f32; 4],
-    beats_per_second: f32,
-    /// How long the shutter is open, in seconds; zero without shutter blur.
-    shutter: f32,
     frame_blend: bool,
     /// The grain's standard deviation; zero without film grain.
     grain: f32,
@@ -236,7 +222,6 @@ struct Layer {
 /// The picture switches of the Visualizer options.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Picture {
-    pub(super) shutter_blur: bool,
     pub(super) frame_blend: bool,
     pub(super) film_grain: bool,
     pub(super) grain_opacity: f32,
@@ -245,18 +230,10 @@ pub(super) struct Picture {
 impl Picture {
     pub(super) fn of(opts: &VisualizerOptions) -> Self {
         Self {
-            shutter_blur: opts.shutter_blur,
             frame_blend: opts.frame_blend,
             film_grain: opts.film_grain,
             grain_opacity: opts.grain_opacity,
         }
-    }
-
-    fn shutter_sec(self, dt: f32, offline: bool) -> f32 {
-        if !self.shutter_blur {
-            return 0.0;
-        }
-        (if offline { dt } else { dt.min(0.05) }) * SHUTTER_SHARE
     }
 
     fn grain_sigma(self) -> f32 {
@@ -521,11 +498,6 @@ impl PartyGlHost {
             semantic,
         );
         let dt = self.sequencer.last_dt as f32;
-        let beats_per_second = if stage.playing_mix {
-            (stage.beat.bpm / 60.0) as f32
-        } else {
-            0.0
-        };
         let sequencer = &self.sequencer;
         let time = time_sec as f32;
         let tunnel_tint = sequencer.tunnel_tint(|preset| gate_color(preset, time));
@@ -560,15 +532,10 @@ impl PartyGlHost {
             } else {
                 (dt * 60.0).clamp(0.25, 4.0)
             },
-            time_rate: sequencer.last_speed as f32,
             travel: sequencer.travel_sec as f32,
-            travel_rate: sequencer.travel_rate as f32,
             travel_speed: sequencer.smoothed_travel_norm as f32,
             band_energy,
             band_phase: sequencer.band_phase.map(|p| p as f32),
-            band_phase_rate: sequencer.band_phase_rate.map(|r| r as f32),
-            beats_per_second,
-            shutter: picture.shutter_sec(dt, timing.is_offline()),
             frame_blend: picture.frame_blend,
             grain: picture.grain_sigma(),
             seed: sequencer.frames,

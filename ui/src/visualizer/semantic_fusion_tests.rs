@@ -192,7 +192,7 @@ pub(super) fn fixed_history(
         ctx.pick_landscape(
             start,
             end,
-            row["excluded"].as_u64().unwrap(),
+            row["excluded"].as_str().unwrap().parse().unwrap(),
             recent.last().copied(),
             &recent,
             row["narrative"].as_u64().unwrap() as usize,

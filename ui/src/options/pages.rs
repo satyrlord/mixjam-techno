@@ -283,17 +283,10 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
         "Party and Sample. A fine monochrome grain over the picture.",
     );
     grain_opacity(ui, values);
-    switch(ui, SHUTTER_BLUR, &mut values.shutter_blur);
-    help(
-        ui,
-        "Party and Sample. Draws each frame as the motion of half a frame, as a film \
-         camera does. It costs about four times the GPU time and adds no delay.",
-    );
     switch(ui, FRAME_BLEND, &mut values.frame_blend);
     help(
         ui,
-        "Party and Sample. Mixes each frame with the one before it, for soft smears. \
-         Both kinds of blur can be on together.",
+        "Party and Sample. Mixes each frame with the one before it, for soft smears.",
     );
     switch(ui, FPS_COUNTER, &mut values.fps_counter);
     help(ui, "Shows the frames drawn in each second, in every mode.");
@@ -317,10 +310,10 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
     );
     help(
         ui,
-        "Each section changes the scene at the song's section boundaries (every 16 bars if \
-         none). A fixed bar count holds each landscape for that many bars and each tunnel for \
-         half as many. Voyage chooses the landscapes: all of them, the ones that fit your \
-         song's sections, sample names, and mood (Semantic), or one group.",
+        "Each section changes scenes at section boundaries, or every 16 bars without sections. \
+         With fixed timing, tunnels between landscapes last half the interval. Abstract & 3D \
+         skips landscapes and uses the full interval. Semantic matches landscapes to sections, \
+         sample names, and mood.",
     );
     ui.separator();
     section(ui, ANALYZER);

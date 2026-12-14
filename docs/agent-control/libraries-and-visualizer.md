@@ -35,7 +35,7 @@ and gives the reason.
 ## Visualizer
 
 - `visualizer [action=open|close] [mode=analyzer|sample|party]
-  [fullscreen=true|false] [preset=0..53]`: opens, closes, or configures the
+  [fullscreen=true|false] [preset=0..75]`: opens, closes, or configures the
   separate **Visualizer** window. `preset` selects a scene.
 - `ui window=Visualizer` lists the controls in that window. Use `click` or
   `set` with `window=Visualizer`. In Party or Sample mode, turn on
@@ -48,16 +48,18 @@ and gives the reason.
   dialog in the main window. You can also open it from **All commands**
   (`Ctrl+K`). Use `ui window="Export MP4"` to inspect the dialog.
 - `export_video path=FILE.mp4 [audio=FILE.wav] [width=2560] [height=1440]
-  [fps=N] [preset=0..53] [exclude=[...]]` renders a Party Visualizer MP4.
+  [fps=N] [preset=0..75] [exclude=[...]]` renders a Party Visualizer MP4.
   Give full paths.
   The export uses the current project mix unless you supply a WAV. It uses
   the Visualizer picture settings and frame rate unless you override the rate
-  (1 to 120 FPS). Use `exclude=[8,14]` to skip scenes 8 and 14. Keep at least
-  one landscape and one tunnel from the auto-advance cycles. An explicit
-  starting scene must be included. If you omit `preset` and the
-  Visualizer uses **Semantic** with **Auto-advance** on, the export matches
-  the opening window among the included landscapes. For other Voyages it
-  uses the saved scene, or the first included landscape if excluded.
+  (1 to 120 FPS). Use `exclude=[8,14]` to skip scenes 8 and 14. The list
+  sets the export filter independently of the live Voyage. If you include
+  any landscapes, keep at least one gate tunnel. To use **Abstract & 3D**,
+  exclude all landscapes (6 to 9 and 14 to 53) and keep at least one other
+  scene. An explicit starting scene must be included. If you omit `preset`,
+  **Semantic** with **Auto-advance** on matches the opening among included
+  landscapes. Otherwise the export starts with the saved scene or, if
+  excluded, the first available scene in the cycle.
   Put `ffmpeg` on PATH. Use `wait idle=true` and check the returned status
   for the export result.
 - `analyzer`: returns a JSON snapshot (`run`, `frames_analyzed`, `sample_rate`,

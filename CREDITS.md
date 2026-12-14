@@ -60,3 +60,101 @@ setting for a gate that appears during playback.
 
 The [backdrop guide](assets/visualizer/README.md) describes the runtime
 effects and the maps that control them.
+
+## 3D and volumetric shader effects
+
+Seventeen 3D presets (`Starlight Rush`, `Tesseract`, `Kaleidoscope`,
+`Singularity`, `Ball Lightning`, `Night Rift`, `Cymatic Seal`, `Pulsar`,
+`Chronoshatter`, `Flux Gyroscope`, `Mercurial Knot`, `Reverberation`,
+`Solar Eclipse`, `Starbirth Nebula`, `Kilonova`, `Fire Prism`, and
+`Vital Helix`), shared 3D GLSL helpers, the deterministic `64x64x64` 3D noise
+generator, and the 1-LSB screen dither are adapted from
+[`octopus7/rustlab`](https://github.com/octopus7/rustlab) (`sfxlab/effects/*`,
+`sfxlab/src/common.wgsl`, `sfxlab/src/light.wgsl`, `sfxlab/src/screen.wgsl`,
+`sfxlab/src/render.rs`, and `spellstage/src/finish.wgsl`), used under the MIT
+License:
+
+```text
+MIT License
+
+Copyright (c) 2026 octopus7
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Four physical and volumetric presets (`Chladni Plate`,
+`Crossed Volumetric Lasers`, `Mercury Singularity`, and `Supernova Light Echo`)
+are adapted from [`gokayfem/glsl-studies`](https://github.com/gokayfem/glsl-studies)
+(`resonance/lib/03_chladni_plate.glsl`, `volumes/lib/00_common.glsl`,
+`volumes/lib/11_crossed_aerosol_beams.glsl`,
+`vfx_animated/lib/09_morphing_liquid_mercury_singularity.glsl`, and
+`astronomy/lib/09_supernova_light_echo.glsl`), used under the MIT License:
+
+```text
+MIT License
+
+Copyright (c) 2026 Gökay Aydoğan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+One volumetric sky preset (`Volumetric Thunderclouds`) is adapted from
+[`kevinraymond/fosfora`](https://github.com/kevinraymond/fosfora)
+(`assets/shaders/storm.wgsl`, dual-licensed `MIT OR Apache-2.0`), used under
+the MIT License:
+
+```text
+MIT License
+
+Copyright (c) 2025-2026 Kevin Raymond
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

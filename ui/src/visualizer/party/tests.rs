@@ -11,7 +11,13 @@ fn preset_menus_group_all_presets_into_five_thematic_groups() {
     use crate::visualizer::shaders::NEON_FUTURE_CYCLE;
     let groups: Vec<_> = preset_groups().collect();
     assert_eq!(groups.len(), 5);
-    assert_eq!(groups[0].1, &[0, 1, 2, 3, 4, 5, 10, 11, 12, 13]);
+    assert_eq!(
+        groups[0].1,
+        &[
+            0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66,
+            67, 68, 69, 70, 71, 72, 73, 74, 75
+        ]
+    );
     for (heading, ids) in &groups[1..] {
         let voyage = PartyVoyage::ALL
             .into_iter()
@@ -19,9 +25,9 @@ fn preset_menus_group_all_presets_into_five_thematic_groups() {
             .unwrap();
         assert_eq!(*ids, crate::visualizer::shaders::voyage_landscapes(voyage));
     }
-    let per_voyage = (PRESET_COUNT - 10) / 4;
+    let per_voyage = (PRESET_COUNT - 32) / 4;
     assert_eq!(groups[0].0, "Tunnels & Abstract");
-    assert_eq!(groups[0].1.len(), 10);
+    assert_eq!(groups[0].1.len(), 32);
     assert_eq!(groups[1].0, "Wild Earth");
     assert_eq!(groups[1].1.len(), per_voyage);
     assert_eq!(groups[2].0, "Ancient Realms");
@@ -106,10 +112,7 @@ fn frame(host: &Arc<Mutex<PartyGlHost>>, playing_mix: bool) -> Arc<PartyUniformF
         excluded_mask: 0,
         semantic: false,
     };
-    let picture = Picture {
-        shutter_blur: true,
-        ..Picture::default()
-    };
+    let picture = Picture::default();
     prepare_frame_data(host, &stage, &mut 0, auto, picture, &mut false)
 }
 
@@ -147,15 +150,9 @@ fn a_stopped_song_lights_nothing_and_the_clock_slows() {
     assert!(step(playing.drivers, true) > idle);
 }
 
-/// The shutter's sub-frames lie evenly around the frame's moment, and
-/// the feedback's step follows the frame's length.
+/// The feedback's step follows the frame's length.
 #[test]
-fn the_shutter_spreads_its_sub_frames_around_the_frame() {
-    let offsets: Vec<f32> = shutter_offsets(0.008).collect();
-    assert_eq!(offsets.len(), SHUTTER_SAMPLES);
-    assert!((offsets.iter().sum::<f32>()).abs() < 1e-7, "{offsets:?}");
-    assert!((offsets[SHUTTER_SAMPLES - 1] - offsets[0] - 0.006).abs() < 1e-7);
-
+fn feedback_steps_with_the_frame_length() {
     let host = Arc::new(Mutex::new(PartyGlHost::default()));
     let first = frame(&host, true);
     assert!(
@@ -163,14 +160,11 @@ fn the_shutter_spreads_its_sub_frames_around_the_frame() {
         "{}",
         first.frame_scale
     );
-    assert!((first.shutter - 0.008).abs() < 1e-6);
-    assert!(first.beats_per_second > 0.0);
     assert_eq!(frame(&host, false).grain, 0.0);
-    assert_eq!(frame(&host, false).beats_per_second, 0.0);
 }
 
 #[test]
-fn offline_feedback_and_shutter_keep_low_frame_rate_step() {
+fn offline_feedback_keeps_low_frame_rate_step() {
     let bands = BandFeatures::default();
     let beat = BeatClock::default();
     let stage = PartyStageState {
@@ -195,15 +189,11 @@ fn offline_feedback_and_shutter_keep_low_frame_rate_step() {
             excluded_mask: 0,
             semantic: false,
         },
-        Picture {
-            shutter_blur: true,
-            ..Picture::default()
-        },
+        Picture::default(),
         0.1,
     );
 
     assert!((frame.frame_scale - 6.0).abs() < 1e-6);
-    assert!((frame.shutter - 0.05).abs() < 1e-6);
 }
 
 #[test]

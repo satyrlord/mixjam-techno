@@ -146,7 +146,7 @@ impl ScreenCorner {
 }
 
 /// The shaders that Sample and Party modes can show.
-pub const VISUALIZER_PRESETS: usize = 54;
+pub const VISUALIZER_PRESETS: usize = 76;
 /// Auto-advance timing choices shared by the Visualizer toolbar and Options page.
 pub const PARTY_AUTO_ADVANCE_CHOICES: [(Option<u32>, &str); 4] = [
     (None, "Each section"),
@@ -162,6 +162,7 @@ pub enum PartyVoyage {
     #[default]
     All,
     Semantic,
+    Abstract3d,
     WildEarth,
     AncientRealms,
     Arctic,
@@ -169,9 +170,10 @@ pub enum PartyVoyage {
 }
 
 impl PartyVoyage {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::All,
         Self::Semantic,
+        Self::Abstract3d,
         Self::WildEarth,
         Self::AncientRealms,
         Self::Arctic,
@@ -182,6 +184,7 @@ impl PartyVoyage {
         match self {
             Self::All => "All scenes",
             Self::Semantic => "Semantic",
+            Self::Abstract3d => "Abstract & 3D",
             Self::WildEarth => "Wild Earth",
             Self::AncientRealms => "Ancient Realms",
             Self::Arctic => "Arctic",
@@ -191,9 +194,10 @@ impl PartyVoyage {
 }
 
 /// Thematic voyage choices shared by the Visualizer toolbar, Export MP4, and Options page.
-pub const PARTY_VOYAGE_CHOICES: [(PartyVoyage, &str); 6] = [
+pub const PARTY_VOYAGE_CHOICES: [(PartyVoyage, &str); 7] = [
     (PartyVoyage::All, PartyVoyage::All.label()),
     (PartyVoyage::Semantic, PartyVoyage::Semantic.label()),
+    (PartyVoyage::Abstract3d, PartyVoyage::Abstract3d.label()),
     (PartyVoyage::WildEarth, PartyVoyage::WildEarth.label()),
     (
         PartyVoyage::AncientRealms,
@@ -230,7 +234,6 @@ pub struct VisualizerOptions {
     pub film_grain: bool,
     /// How strong the film grain is, from 0 to 1.
     pub grain_opacity: f32,
-    pub shutter_blur: bool,
     pub frame_blend: bool,
     pub fps_counter: bool,
     pub fps_counter_corner: ScreenCorner,
@@ -264,7 +267,6 @@ impl Default for VisualizerOptions {
             frame_rate: VisualizerFrameRate::Fps60,
             film_grain: false,
             grain_opacity: DEFAULT_GRAIN_OPACITY,
-            shutter_blur: false,
             frame_blend: false,
             fps_counter: false,
             fps_counter_corner: ScreenCorner::TopRight,
@@ -296,7 +298,6 @@ impl VisualizerOptions {
             frame_rate: page.frame_rate,
             film_grain: page.film_grain,
             grain_opacity: page.grain_opacity,
-            shutter_blur: page.shutter_blur,
             frame_blend: page.frame_blend,
             fps_counter: page.fps_counter,
             fps_counter_corner: page.fps_counter_corner,
@@ -896,7 +897,6 @@ mod tests {
                 frame_rate: VisualizerFrameRate::Fps30,
                 film_grain: true,
                 grain_opacity: 0.5,
-                shutter_blur: true,
                 frame_blend: true,
                 fps_counter: true,
                 fps_counter_corner: ScreenCorner::BottomLeft,
@@ -958,10 +958,11 @@ mod tests {
         }
 
         // A preset that an older build had, past the last of this one, loads
-        // as the first; the Flash limit of older builds is gone.
+        // as the first; the Flash limit and Shutter blur of older builds are gone.
         let mut older = serde_json::to_value(&custom).unwrap();
         older["visualizer"]["partyPreset"] = serde_json::json!(VISUALIZER_PRESETS + 1);
         older["visualizer"]["flashLimit"] = serde_json::json!(true);
+        older["visualizer"]["shutterBlur"] = serde_json::json!(true);
         fs::write(
             root.join("options.json"),
             serde_json::to_vec(&older).unwrap(),

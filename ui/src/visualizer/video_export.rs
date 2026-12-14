@@ -90,7 +90,7 @@ impl VideoExportProgress {
 pub(super) struct VideoExportRequest {
     pub(super) options: VisualizerOptions,
     pub(super) start_preset: usize,
-    pub(super) excluded_mask: u64,
+    pub(super) excluded_mask: u128,
     pub(super) semantic: bool,
     pub(super) auto_pick_start: bool,
     pub(super) sample_map: Option<Arc<SampleTrackMap>>,
@@ -477,7 +477,7 @@ struct VideoExportGpu {
     encoder: Option<VideoEncoder>,
     options: VisualizerOptions,
     preset: usize,
-    excluded_mask: u64,
+    excluded_mask: u128,
     semantic: bool,
     sample_map: Option<Arc<SampleTrackMap>>,
     audio_bars: Option<Vec<WindowMood>>,

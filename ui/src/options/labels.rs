@@ -129,7 +129,6 @@ pub(crate) const FILM_GRAIN: &str = "Film grain";
 pub(crate) const GRAIN_OPACITY: &str = "Grain opacity";
 pub(crate) const FPS_COUNTER: &str = "FPS counter";
 pub(crate) const FPS_COUNTER_CORNER: &str = "FPS counter position";
-pub(crate) const SHUTTER_BLUR: &str = "Shutter motion blur";
 pub(crate) const FRAME_BLEND: &str = "Frame blending";
 pub(crate) const PARTY_AND_SAMPLE: &str = "Party and Sample";
 pub(crate) const AUTO_ADVANCE: &str = "Auto-advance scenes";

@@ -88,6 +88,61 @@ impl GlObjects {
         }
     }
 
+    /// Deterministic `64x64x64` `R8` seamless 3D lattice noise texture.
+    ///
+    /// Seed and xorshift32 generator adapted from `octopus7/rustlab`
+    /// (`sfxlab/src/render.rs`, MIT License).
+    pub(super) unsafe fn volume_noise_texture(
+        &mut self,
+        gl: &glow::Context,
+    ) -> Result<glow::Texture, String> {
+        const SIDE: i32 = 64;
+        let mut state = 0x12ce_45d7_u32;
+        let bytes: Vec<u8> = (0..SIDE * SIDE * SIDE)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                (state >> 24) as u8
+            })
+            .collect();
+        unsafe {
+            Self::clear_gl_errors(gl);
+            let tex = gl.create_texture()?;
+            self.textures.push(tex);
+            // Only unit 6 has its 3D binding saved by GlStateBackup.
+            gl.active_texture(glow::TEXTURE6);
+            gl.bind_texture(glow::TEXTURE_3D, Some(tex));
+            for (name, value) in [
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                (glow::TEXTURE_WRAP_S, glow::REPEAT),
+                (glow::TEXTURE_WRAP_T, glow::REPEAT),
+                (glow::TEXTURE_WRAP_R, glow::REPEAT),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_3D, name, value as i32);
+            }
+            gl.tex_image_3d(
+                glow::TEXTURE_3D,
+                0,
+                glow::R8 as i32,
+                SIDE,
+                SIDE,
+                SIDE,
+                0,
+                glow::RED,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&bytes)),
+            );
+            gl.active_texture(glow::TEXTURE0);
+            let error = gl.get_error();
+            if error != glow::NO_ERROR {
+                return Err(format!("OpenGL 3D noise upload failed ({error:#06x})."));
+            }
+            Ok(tex)
+        }
+    }
+
     unsafe fn clear_gl_errors(gl: &glow::Context) {
         // GL reports storage and mipmap failures through its error flag.
         // Discard earlier errors before checking a new upload.

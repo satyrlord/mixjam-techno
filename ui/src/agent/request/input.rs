@@ -547,14 +547,14 @@ fn agent_wait(ms: Option<u64>, idle: bool, timeout_ms: Option<u64>) -> Result<St
     }]))
 }
 
-fn exclude_preset_mask(exclude: &[usize]) -> Result<u64, String> {
-    let mut mask = 0_u64;
+fn exclude_preset_mask(exclude: &[usize]) -> Result<u128, String> {
+    let mut mask = 0_u128;
     for &preset in exclude {
         if preset >= VISUALIZER_PRESETS {
             let last = VISUALIZER_PRESETS - 1;
             return Err(format!("Unknown scene \"{preset}\". Use 0 through {last}."));
         }
-        mask |= 1_u64 << preset;
+        mask |= 1_u128 << preset;
     }
     Ok(mask)
 }

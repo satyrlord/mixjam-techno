@@ -558,8 +558,7 @@ impl PartyGlResources {
     }
 
     /// Draw a preset's scene from the last frame into `scene_target`, and
-    /// its comp of that scene into `display`. With shutter blur, the scene's
-    /// sub-frames are summed in the float target.
+    /// its comp of that scene into `display`.
     pub(super) unsafe fn render_preset(
         &self,
         gl: &glow::Context,
@@ -619,37 +618,22 @@ impl PartyGlResources {
             gl.bind_texture(glow::TEXTURE_2D, Some(scene_mask_tex));
             gl.active_texture(glow::TEXTURE5);
             gl.bind_texture(glow::TEXTURE_2D, Some(depth_tex));
+            gl.active_texture(glow::TEXTURE6);
+            gl.bind_texture(glow::TEXTURE_3D, Some(self.scene.volume_noise_tex));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(prev_tex));
 
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(scene_target.fbo));
             gl.use_program(Some(programs.scene.program));
-            if frame.shutter <= 0.0 {
-                let scene = &programs.scene;
-                scene.bind(gl, size, backdrop_size, &view, frame, 0.0);
-                gl.draw_arrays(glow::TRIANGLES, 0, 3);
-            } else {
-                gl.clear_buffer_f32_slice(glow::COLOR, 0, &[0.0; 4]);
-                gl.enable(glow::BLEND);
-                gl.blend_equation(glow::FUNC_ADD);
-                gl.blend_func(glow::CONSTANT_ALPHA, glow::ONE);
-                gl.blend_color(0.0, 0.0, 0.0, 1.0 / SHUTTER_SAMPLES as f32);
-                for offset in shutter_offsets(frame.shutter) {
-                    let scene = &programs.scene;
-                    scene.bind(gl, size, backdrop_size, &view, frame, offset);
-                    gl.draw_arrays(glow::TRIANGLES, 0, 3);
-                }
-                gl.disable(glow::BLEND);
-            }
+            programs.scene.bind(gl, size, backdrop_size, &view, frame);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
 
             // The comp and the next frame's scene blur with the mipmaps.
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(display.fbo));
             gl.bind_texture(glow::TEXTURE_2D, Some(scene_target.tex));
             gl.generate_mipmap(glow::TEXTURE_2D);
             gl.use_program(Some(programs.comp.program));
-            programs
-                .comp
-                .bind(gl, size, backdrop_size, &view, frame, 0.0);
+            programs.comp.bind(gl, size, backdrop_size, &view, frame);
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
     }
@@ -784,11 +768,4 @@ pub(super) fn secondary_preset_to_load(
         return frame.outgoing_preset;
     }
     frame.upcoming
-}
-
-/// The moments of a shutter's sub-frames, in seconds from the frame's own:
-/// spread evenly over the time that the shutter is open, around the frame.
-pub(super) fn shutter_offsets(shutter: f32) -> impl Iterator<Item = f32> {
-    (0..SHUTTER_SAMPLES)
-        .map(move |index| ((index as f32 + 0.5) / SHUTTER_SAMPLES as f32 - 0.5) * shutter)
 }

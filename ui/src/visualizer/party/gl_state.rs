@@ -19,6 +19,7 @@ pub(super) struct GlStateBackup {
     pub(super) blend_color: [f32; 4],
     pub(super) active_texture: u32,
     pub(super) texture_2d_bindings: [Option<glow::Texture>; 6],
+    pub(super) texture_3d_binding: Option<glow::Texture>,
 }
 
 impl GlStateBackup {
@@ -47,6 +48,9 @@ impl GlStateBackup {
                 let texture_id = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
                 *binding = NonZeroU32::new(texture_id as u32).map(glow::NativeTexture);
             }
+            gl.active_texture(glow::TEXTURE6);
+            let texture_3d_id = gl.get_parameter_i32(glow::TEXTURE_BINDING_3D);
+            let texture_3d_binding = NonZeroU32::new(texture_3d_id as u32).map(glow::NativeTexture);
             gl.active_texture(active_texture);
             Self {
                 read_fbo: NonZeroU32::new(read_fbo_id as u32).map(glow::NativeFramebuffer),
@@ -66,6 +70,7 @@ impl GlStateBackup {
                 blend_color,
                 active_texture,
                 texture_2d_bindings,
+                texture_3d_binding,
             }
         }
     }
@@ -80,6 +85,8 @@ impl GlStateBackup {
                 gl.active_texture(glow::TEXTURE0 + unit as u32);
                 gl.bind_texture(glow::TEXTURE_2D, *binding);
             }
+            gl.active_texture(glow::TEXTURE6);
+            gl.bind_texture(glow::TEXTURE_3D, self.texture_3d_binding);
             gl.active_texture(self.active_texture);
             gl.blend_equation_separate(self.blend_eq_rgb, self.blend_eq_alpha);
             gl.blend_func_separate(
@@ -279,6 +286,7 @@ pub(super) struct SceneProgram {
     pub(super) level: Option<glow::UniformLocation>,
     pub(super) flux: Option<glow::UniformLocation>,
     pub(super) frame_scale: Option<glow::UniformLocation>,
+    pub(super) dither: Option<glow::UniformLocation>,
     pub(super) cam: Option<glow::UniformLocation>,
     pub(super) cam_gate: Option<glow::UniformLocation>,
     pub(super) tint: Option<glow::UniformLocation>,
@@ -355,6 +363,7 @@ impl SceneProgram {
                     ("u_backdrop", 3),
                     ("u_scene_mask", 4),
                     ("u_depth_map", 5),
+                    ("u_volume_noise", 6),
                 ],
             );
             let at = |name| gl.get_uniform_location(program, name);
@@ -376,6 +385,7 @@ impl SceneProgram {
                 level: at("u_level"),
                 flux: at("u_flux"),
                 frame_scale: at("u_frame_scale"),
+                dither: at("u_dither"),
                 cam: at("u_cam"),
                 cam_gate: at("u_cam_gate"),
                 tint: at("u_tint"),
@@ -386,8 +396,7 @@ impl SceneProgram {
         }
     }
 
-    /// Set the frame's uniforms for the moment `offset` seconds from the
-    /// frame's own, which a shutter's sub-frame shows.
+    /// Set the frame's uniforms.
     pub(super) unsafe fn bind(
         &self,
         gl: &glow::Context,
@@ -395,43 +404,32 @@ impl SceneProgram {
         backdrop_size: [f32; 2],
         view: &ViewUniforms,
         frame: &PartyUniformFrame,
-        offset: f32,
     ) {
-        let beats = offset * frame.beats_per_second;
-        let phase = frame.beat_phase + beats;
         let v4 = |loc: &Option<glow::UniformLocation>, v: [f32; 4]| unsafe {
             gl.uniform_4_f32(loc.as_ref(), v[0], v[1], v[2], v[3]);
         };
         unsafe {
-            gl.uniform_1_f32(self.time.as_ref(), frame.time + offset * frame.time_rate);
-            gl.uniform_1_f32(
-                self.travel.as_ref(),
-                frame.travel + offset * frame.travel_rate,
-            );
+            gl.uniform_1_f32(self.time.as_ref(), frame.time);
+            gl.uniform_1_f32(self.travel.as_ref(), frame.travel);
             gl.uniform_1_f32(self.travel_speed.as_ref(), frame.travel_speed);
             v4(&self.band_energy, frame.band_energy);
-            v4(
-                &self.band_phase,
-                std::array::from_fn(|i| frame.band_phase[i] + offset * frame.band_phase_rate[i]),
-            );
+            v4(&self.band_phase, frame.band_phase);
             gl.uniform_2_f32(self.resolution.as_ref(), size[0] as f32, size[1] as f32);
             gl.uniform_2_f32(
                 self.backdrop_size.as_ref(),
                 backdrop_size[0],
                 backdrop_size[1],
             );
-            gl.uniform_1_f32(self.beat_phase.as_ref(), phase.rem_euclid(1.0));
-            gl.uniform_1_f32(self.beat_index.as_ref(), frame.beat_index + phase.floor());
-            gl.uniform_1_f32(
-                self.bar_phase.as_ref(),
-                (frame.bar_phase + beats / 4.0).rem_euclid(1.0),
-            );
+            gl.uniform_1_f32(self.beat_phase.as_ref(), frame.beat_phase.rem_euclid(1.0));
+            gl.uniform_1_f32(self.beat_index.as_ref(), frame.beat_index);
+            gl.uniform_1_f32(self.bar_phase.as_ref(), frame.bar_phase.rem_euclid(1.0));
             v4(&self.fast, frame.drivers.fast);
             v4(&self.slow, frame.slow);
             v4(&self.punch, frame.drivers.punch);
             gl.uniform_1_f32(self.level.as_ref(), frame.drivers.level);
             gl.uniform_1_f32(self.flux.as_ref(), frame.drivers.flux);
             gl.uniform_1_f32(self.frame_scale.as_ref(), frame.frame_scale);
+            gl.uniform_1_i32(self.dither.as_ref(), i32::from(frame.grain <= 0.0001));
             gl.uniform_3_f32(self.cam.as_ref(), view.cam[0], view.cam[1], view.cam[2]);
             gl.uniform_2_f32(self.cam_gate.as_ref(), view.cam_gate[0], view.cam_gate[1]);
             v4(&self.tint, view.tint);
@@ -467,7 +465,7 @@ impl GateLocations {
 
     pub(super) unsafe fn bind(&self, gl: &glow::Context, gate: &GateUniforms) {
         let [r, g, b] = gate.color;
-        let [x, y, z, w] = gate.state;
+        let [x, y, z] = gate.state;
         unsafe {
             gl.uniform_2_f32(self.center.as_ref(), gate.center[0], gate.center[1]);
             gl.uniform_2_f32(self.half.as_ref(), gate.half[0], gate.half[1]);
@@ -478,7 +476,7 @@ impl GateLocations {
                 gate.round[2],
             );
             gl.uniform_3_f32(self.color.as_ref(), r, g, b);
-            gl.uniform_4_f32(self.state.as_ref(), x, y, z, w);
+            gl.uniform_3_f32(self.state.as_ref(), x, y, z);
         }
     }
 }
@@ -490,8 +488,8 @@ pub(super) struct GateUniforms {
     pub(super) half: [f32; 2],
     pub(super) round: [f32; 3],
     pub(super) color: [f32; 3],
-    /// Portal light, beats since ignition, shimmer and radial blur.
-    pub(super) state: [f32; 4],
+    /// Portal light, beats since ignition, and shimmer.
+    pub(super) state: [f32; 3],
 }
 
 impl GateUniforms {
@@ -507,7 +505,7 @@ impl GateUniforms {
             half: [0.0, 0.0],
             round: [1.0, 1.0, 0.0],
             color: [0.25, 0.78, 1.0],
-            state: [0.0, -1.0, 0.0, 0.0],
+            state: [0.0, -1.0, 0.0],
         };
         let Some(preset) = preset else {
             return none;
@@ -518,18 +516,12 @@ impl GateUniforms {
         let view = [view[0] as f32, view[1] as f32];
         let cam = camera(Some(gate), view, backdrop_size, side.shot);
         let on_screen = screen_gate(gate, cam, view, backdrop_size);
-        let blur = (cam.zoom_rate * frame.shutter).clamp(0.0, MAX_ZOOM_BLUR);
         Self {
             center: on_screen.center,
             half: on_screen.half,
             round: [gate.round[0], gate.round[1], gate.tilt],
             color: gate_color(preset, frame.time),
-            state: [
-                side.light.lit,
-                side.light.burst_age,
-                side.light.shimmer,
-                blur,
-            ],
+            state: [side.light.lit, side.light.burst_age, side.light.shimmer],
         }
     }
 }
@@ -628,6 +620,7 @@ pub(super) struct Scene {
     pub(super) mask_tex: glow::Texture,
     pub(super) black_tex: glow::Texture,
     pub(super) neutral_depth_tex: glow::Texture,
+    pub(super) volume_noise_tex: glow::Texture,
     pub(super) loader: BackdropLoader,
 }
 
@@ -648,6 +641,7 @@ impl Scene {
                 objects.texture_with_data(gl, [1, 1], glow::LINEAR, Some(&[0, 0, 0, 255]))?;
             let neutral_depth_tex =
                 objects.texture_with_data(gl, [1, 1], glow::LINEAR, Some(&[128, 128, 128, 255]))?;
+            let volume_noise_tex = objects.volume_noise_texture(gl)?;
             Ok(Self {
                 vao,
                 compose,
@@ -657,6 +651,7 @@ impl Scene {
                 mask_tex,
                 black_tex,
                 neutral_depth_tex,
+                volume_noise_tex,
                 loader: BackdropLoader::default(),
             })
         }

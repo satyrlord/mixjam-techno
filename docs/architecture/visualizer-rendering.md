@@ -15,25 +15,21 @@ Each Party and Sample frame goes through these passes:
    `keep(x)` raises each per-frame keep factor to that power. So the trails
    last the same time at 30 and 60 FPS. A NaN or an infinite value is
    written as black, so it cannot stay in the feedback.
-2. **Shutter** (Shutter motion blur): four sub-frames, evenly spread over
-   half the frame time, add into the feedback texture with a constant blend
-   weight of 1/4. The sub-frames move the shader clock, the tunnel travel
-   clock, the four band phases, the beat phase, and the beat index. They use
-   the same audio features for all four samples.
-3. **Comp**: the preset's `comp()` grades the new feedback frame into an
+2. **Comp**: the preset's `comp()` grades the new feedback frame into an
    `RGBA8` display texture: bloom from the mip levels, a filmic tone curve,
-   and a vignette. The comp is never fed back, so its glow does not build up.
-4. **Compose**: joins the outgoing and the incoming picture, and lights the
+   and a vignette. With zero grain, the pass adds one least significant bit
+   of interleaved gradient noise before rounding to 8 bits. The comp is
+   never fed back, so its glow does not build up.
+3. **Compose**: joins the outgoing and the incoming picture, and lights the
    **Realm Gate** of each one. See [The edit](#the-edit) for the three
-   passages. A radial blur follows the speed of the camera push, if Shutter
-   motion blur is on. With Frame blending, half of the previous composed frame
-   stays at 60 FPS. The share follows frame time.
-5. **Present**: applies the song fade after frame blending, so the stored
+   passages. With Frame blending, half of the previous composed frame stays at
+   60 FPS. The share follows frame time.
+4. **Present**: applies the song fade after frame blending, so the stored
    picture retains its brightness. With Film grain, it adds monochrome
-   Gaussian grain (Box-Muller,
-   sigma 0.05 at full Grain opacity). It is strongest in the midtones and
-   zero on black. Its cell follows the height of the window and its seed
-   changes each frame.
+   Gaussian grain (Box-Muller, sigma 0.05 at full Grain opacity). It is
+   strongest in the midtones and zero on black. Its cell follows the height
+   of the window and its seed changes each frame. With zero grain, the pass
+   dithers the song fade and keeps pure black unchanged.
 
 No pass lights the whole screen at once. The kick moves the pictures and the
 slow band energy sets their brightness. Each preset is one GLSL body with a
@@ -48,10 +44,14 @@ program links.
 decide which preset shows, when it changes, and where the camera stands. It has
 no GL calls, so its tests run without a window.
 
-Auto-advance tours the landscapes and the six gate-travel shaders that have a
-vanishing point (`GATE_CYCLE`), in turn. **Voyage** selects the landscapes for
-that tour, or switches to **Semantic** (`ui/src/visualizer/semantic.rs`), which
-loads `assets/visualizer/scene-tags.json` at run time and ranks eligible
+Auto-advance tours the landscapes and the 17 gate-travel and 3D space
+shaders (`GATE_CYCLE`), in turn. **Voyage** selects the landscapes for that
+tour, switches to **Semantic** (`ui/src/visualizer/semantic.rs`), or switches
+to **Abstract & 3D** to tour all 32 non-landscape shaders (`ABSTRACT_3D_CYCLE`)
+through **Morph** transitions without photographs. Each abstract scene holds
+for one section or one full cadence. If the saved starting scene is a
+landscape, playback starts with the first included abstract scene.
+**Semantic** loads `assets/visualizer/scene-tags.json` and ranks eligible
 landscapes for the opening window and each upcoming section or cadence window
 before gate ignition. The ranking uses the scheduled arrival, so a fixed
 cadence window starts after gate travel. Live lookahead estimates mood from
@@ -144,14 +144,16 @@ Visualizer leaves out one frame (`main_window_waits`).
   `ui/src/visualizer/shaders/glsl.rs`, `ui/src/visualizer/shaders/presets.rs`,
   `ui/src/visualizer/gate_shaders.rs`, `ui/src/visualizer/winter_shaders.rs`,
   `ui/src/visualizer/realm_shaders.rs`,
-  `ui/src/visualizer/expansion_shaders.rs`):
-  renders 54 `#version 330 core` presets
+  `ui/src/visualizer/expansion_shaders.rs`,
+  `ui/src/visualizer/three_d_shaders.rs`):
+  renders 76 `#version 330 core` presets
   through `egui_glow::CallbackFn`, with the passes above, a `64x1` spectrum
-  texture, the bundled `1024x1024` tribal mask texture (`u_mask`), and runtime
-  PNGs from `assets/visualizer/`: backdrop color (`u_backdrop`), RGBA semantic
-  mask (`u_scene_mask`), and RGBA surface map (`u_depth_map`: `R` depth,
-  `G`/`B` normal, `A` ambient occlusion). Presets
-  compile lazily on first use, the next one before its swap. An LRU cache
+  texture, the bundled `1024x1024` tribal mask texture (`u_mask`), a shared
+  deterministic `64x64x64` `R8` 3D lattice noise texture (`u_volume_noise`),
+  and runtime PNGs from `assets/visualizer/`: backdrop color (`u_backdrop`),
+  RGBA semantic mask (`u_scene_mask`), and RGBA surface map (`u_depth_map`:
+  `R` depth, `G`/`B` normal, `A` ambient occlusion). Presets compile lazily on
+  first use, the next one before its swap. An LRU cache
   keeps the textures for at most four backdrops on the GPU. It keeps both
   backdrops of a transition and the next backdrop. If a preset cannot compile
   or load, the stage shows the error and the other presets remain available.

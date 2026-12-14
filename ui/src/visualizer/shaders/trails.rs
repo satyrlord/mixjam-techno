@@ -52,6 +52,31 @@ vec3 scene() {
 
     // Deep cobalt-amber gravitational core breathing with compressed bass.
     col += vec3(0.28, 0.54, 1.00) * fade_out(0.0, 0.052 + 0.012 * b.x, r) * (0.20 + 0.48 * b.x);
+
+    // 3D tilted volumetric accretion disk and gravitational lensing star glints.
+    vec3 ro;
+    vec3 rd;
+    td_camera(p, 0.12 * sin(bp.y * 0.30), 0.14 + 0.05 * cos(bp.z * 0.25), 1.32, 1.72, ro, rd);
+    vec3 eye = ro - TD_CENTER;
+    vec3 disk_n = normalize(vec3(0.18 * sin(bp.y * 0.35), 0.86, 0.48));
+    float disk_hit = td_plane(eye, rd, disk_n, 0.0);
+    if (disk_hit > 0.0) {
+        vec3 hp = eye + rd * disk_hit;
+        float dr = length(hp);
+        float shell = smoothstep(0.10, 0.16, dr) * (1.0 - smoothstep(0.28, 0.46, dr));
+        if (shell > 0.001) {
+            vec2 dq = rot(-bp.y * 0.55 - 0.32 / (dr + 0.08)) * hp.xz;
+            float wisp = td_fbm3(vec3(dq * 12.0, tr * 0.65));
+            vec3 acc_col = mix(vec3(0.36, 0.14, 0.98), vec3(1.00, 0.52, 0.18), 1.0 - smoothstep(0.12, 0.34, dr));
+            col += acc_col * shell * (0.16 + 0.84 * wisp * wisp) * (0.24 + 0.62 * b.y + 0.36 * b.z);
+        }
+    }
+    for (int i = 0; i < 5; i++) {
+        float fi = float(i);
+        float oa = fi * (TAU / 5.0) + bp.w * 0.62;
+        vec3 star_pt = vec3(td_polar(oa) * 0.24, 0.14 * sin(oa * 2.0 + tr * 1.1));
+        col += vec3(0.96, 0.88, 1.00) * td_star(star_pt - eye, rd, 0.0046) * (0.16 + 0.68 * b.w);
+    }
     return col;
 }
 
@@ -108,6 +133,27 @@ vec3 scene() {
     vec2 bead = vec2(cos(0.26), sin(0.26)) * bead_r;
     float beads = fade_out(0.0, 0.012, length(fp - bead));
     col += vec3(0.95, 0.92, 1.0) * beads * (0.2 + 1.2 * u_fast.w);
+
+    // 3D perspective sacred brass-neon mandala ring and diffraction vertices.
+    vec3 ro;
+    vec3 rd;
+    td_camera(p, 0.20 * sin(u_time * 0.24), 0.28 + 0.08 * cos(u_time * 0.20), 1.48, 1.75, ro, rd);
+    vec3 eye = ro - TD_CENTER;
+    float hit = td_plane(eye, rd, vec3(0.0, 1.0, 0.0), -0.04);
+    if (hit > 0.0 && hit < 3.5) {
+        vec2 qp = (eye + rd * hit).xz;
+        float qr = length(qp);
+        vec3 f3 = td_fold(rot(u_time * 0.22) * qp, 8.0);
+        float spokes = td_glow(f3.y, 0.0045) * smoothstep(0.08, 0.14, qr) * (1.0 - smoothstep(0.32, 0.40, qr));
+        float rim = td_glow(qr - (0.31 + 0.025 * k), 0.0052);
+        vec3 seal_col = mix(vec3(0.22, 0.88, 1.00), vec3(1.00, 0.68, 0.26), 0.5 + 0.5 * sin(u_time * 0.4 + f3.z));
+        col += seal_col * (rim * 0.45 + spokes * 0.30) * (0.24 + 0.72 * u_slow.y + 0.40 * k);
+    }
+    for (int j = 0; j < 6; j++) {
+        float oa = float(j) * (TAU / 6.0) + u_time * 0.35;
+        vec3 node = vec3(td_polar(oa) * 0.31, 0.06 * sin(oa * 3.0 + u_time * 1.2)).xzy;
+        col += vec3(1.00, 0.94, 0.82) * td_star(node - eye, rd, 0.0044) * (0.16 + 0.64 * u_fast.w);
+    }
     return col;
 }
 
@@ -172,6 +218,13 @@ vec3 scene() {
     );
     float band = sample_spec(0.05 + 0.8 * fract(o1.x * 1.7));
     col += hue * vein * (0.10 + 0.9 * band + 0.6 * k) * 0.12 * u_frame_scale;
+
+    // 3D volumetric marble currents drifting smoothly through Z in u_volume_noise.
+    vec3 vpos = vec3(p * 2.6 + o1 * 1.15, u_time * 0.16);
+    float v_field = td_fbm3(vpos);
+    float v_vein = pow(1.0 - abs(v_field * 2.0 - 1.0), 10.0);
+    vec3 v_tint = mix(hue, vec3(0.45, 0.92, 1.00), 0.38);
+    col += v_tint * v_vein * (0.12 + 0.65 * e + 0.45 * k) * 0.10 * u_frame_scale;
     return col;
 }
 
@@ -231,6 +284,34 @@ vec3 scene() {
     );
     float line = fade_out(0.0, 0.0045, best);
     col += mix(hue, vec3(1.0), 0.35) * line * (0.35 + 0.9 * e + 0.6 * k);
+
+    // 3D orbiting Lissajous ribbon with perspective depth and harmonic star nodes.
+    vec3 ro;
+    vec3 rd;
+    td_camera(p, 0.28 * sin(u_time * 0.22), 0.22 * cos(u_time * 0.19), 1.48, 1.75, ro, rd);
+    vec3 eye = ro - TD_CENTER;
+    vec3 prev3 = vec3(0.0);
+    for (int j = 0; j <= 20; j++) {
+        float u = float(j) / 20.0;
+        float a = u * TAU;
+        vec3 pt3 = vec3(
+            0.27 * sin(3.0 * a + t * 1.2),
+            0.24 * sin(4.0 * a + t * 0.85 + 0.4),
+            0.25 * cos(2.0 * a - t * 0.95)
+        ) * (1.0 + 0.14 * e);
+        if (j > 0) {
+            vec3 seg = td_trail(eye, rd, prev3, pt3);
+            vec3 r_hue = cosine_palette(
+                u + u_time * 0.08,
+                vec3(0.55), vec3(0.45), vec3(1.0), vec3(0.15, 0.45, 0.78)
+            );
+            col += r_hue * td_glow(seg.x, 0.0028) * (0.14 + 0.45 * e + 0.25 * k);
+        }
+        if ((j % 5) == 0 && j > 0) {
+            col += vec3(0.96, 0.94, 1.00) * td_star(pt3 - eye, rd, 0.0042) * (0.14 + 0.55 * u_fast.w);
+        }
+        prev3 = pt3;
+    }
     return col;
 }
 
@@ -378,6 +459,24 @@ vec3 scene() {
 
     vec3 col = faceted_mesh_color(p, t, e, k);
     col += crystal_flares_and_dust(p, t, e);
+
+    // 3D volumetric prism sheen and orbiting crystalline star-glints behind the tribal mask.
+    vec3 ro;
+    vec3 rd;
+    td_camera(p, 0.16 * sin(u_time * 0.22), 0.12 * cos(u_time * 0.18), 1.46, 1.75, ro, rd);
+    vec3 eye = ro - TD_CENTER;
+    float sheen = td_fbm3(vec3(p * 3.8, u_time * 0.22));
+    col += mix(vec3(0.32, 0.12, 0.78), vec3(0.88, 0.22, 0.66), sheen)
+        * pow(sheen, 3.0) * (0.10 + 0.18 * e);
+    for (int i = 0; i < 10; i++) {
+        float fi = float(i);
+        float ang = fi * (TAU / 10.0) + u_time * 0.32;
+        vec2 su = td_polar(ang) * (0.30 + 0.05 * sin(fi * 2.3 + u_time * 0.6));
+        vec3 glint = vec3(su.x, 0.14 * sin(fi * 1.9 - u_time * 0.48), su.y);
+        vec3 tint = mix(vec3(0.24, 0.88, 1.00), vec3(0.96, 0.34, 0.84), 0.5 + 0.5 * sin(fi));
+        col += tint * td_star(glint - eye, rd, 0.0038) * (0.18 + 0.52 * u_fast.w + 0.20 * k);
+    }
+
     float edge_ca = length(p) * 0.025 * k;
     col.r += edge_ca * 0.45;
     col.b += edge_ca * 0.55;

@@ -155,7 +155,6 @@ fn the_camera_exits_through_the_new_town_gate_and_pulls_back() {
         let mut zoom_at_swap = 0.0;
         let mut lit_at_swap = 0.0;
         let mut prev_zoom = f32::INFINITY;
-        let mut max_pull_rate = 0.0_f32;
         let mut zoom_after_pull = 0.0;
         let mut lit_after_cool = 1.0;
 
@@ -174,7 +173,6 @@ fn the_camera_exits_through_the_new_town_gate_and_pulls_back() {
                     "cadence {cadence} bar {bar}: {prev_zoom} -> {zoom}"
                 );
                 prev_zoom = zoom;
-                max_pull_rate = max_pull_rate.max(seq.shot.push_rate);
             }
             if (bar - swap).abs() < 0.001 {
                 zoom_at_swap = zoom;
@@ -194,7 +192,6 @@ fn the_camera_exits_through_the_new_town_gate_and_pulls_back() {
         assert!(saw_passage, "cadence {cadence}");
         assert!(zoom_at_swap > 4.0, "cadence {cadence}: {zoom_at_swap}");
         assert!(lit_at_swap > 0.8, "cadence {cadence}: {lit_at_swap}");
-        assert!(max_pull_rate > 0.1, "cadence {cadence}: {max_pull_rate}");
         assert!(
             (zoom_after_pull - 1.0).abs() < 0.02,
             "cadence {cadence}: {zoom_after_pull}"
@@ -264,7 +261,6 @@ fn ambient_camera_drift_stays_within_overscan_and_centers_during_portal_push() {
         let phase = (step as f32 / 240.0) * period;
         let shot = Shot {
             push: 0.0,
-            push_rate: 0.0,
             drift_bars: 6.0,
             ambient: 1.0,
             drift_phase: phase,
@@ -303,7 +299,6 @@ fn ambient_camera_drift_stays_within_overscan_and_centers_during_portal_push() {
         backdrop,
         Shot {
             push: 0.75,
-            push_rate: 0.5,
             drift_bars: 8.0,
             ambient: 1.0,
             drift_phase: 1.2,

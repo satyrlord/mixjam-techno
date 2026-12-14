@@ -8,7 +8,7 @@ fn sources() -> impl Iterator<Item = (&'static str, String)> {
 
 #[test]
 fn expansion_feedback_uses_scene_coordinates_and_includes_realm_dependencies() {
-    for (index, preset) in PRESETS.iter().enumerate().skip(34) {
+    for (index, preset) in PRESETS.iter().enumerate().skip(34).take(20) {
         let name = preset.name;
         for pass in [Pass::Scene, Pass::Comp] {
             let source = preset_fragment_source(index, pass);
@@ -246,7 +246,7 @@ fn the_tribal_mask_is_sampled_without_a_branch_and_composited_premultiplied() {
 
 #[test]
 fn winter_scenes_and_morph_transition_are_wired() {
-    assert_eq!(PRESET_COUNT, 54);
+    assert_eq!(PRESET_COUNT, 76);
     for (idx, name) in [
         (6, "Aurora"),
         (7, "Old Town"),
@@ -295,14 +295,40 @@ fn stargate_trip_cycles_cover_all_presets_without_duplicates() {
         let toured = preset.kind == PresetKind::Landscape || GATE_CYCLE.contains(&idx);
         assert_eq!(seen[idx], toured, "{}", preset.name);
     }
-    // A trip tunnel travels forward; a still ornament does not.
+    // A trip tunnel travels forward; a still ornament is toured in Abstract & 3D
+    // or picked by hand.
     for name in [
         "Mandala Engine",
         "Ink Flow",
         "Harmonograph",
         "Faceted Crystal",
+        "Cymatic Seal",
+        "Pulsar",
+        "Chronoshatter",
+        "Flux Gyroscope",
+        "Mercurial Knot",
+        "Solar Eclipse",
+        "Kilonova",
+        "Fire Prism",
+        "Vital Helix",
+        "Chladni Plate",
+        "Mercury Singularity",
     ] {
         assert!(!GATE_CYCLE.contains(&preset_index(name)), "{name}");
+    }
+    let mut abstract_seen = [false; PRESET_COUNT];
+    for &id in &ABSTRACT_3D_CYCLE {
+        assert_eq!(PRESETS[id].kind, PresetKind::Gate, "{id}");
+        assert!(!abstract_seen[id], "duplicate abstract preset {id}");
+        abstract_seen[id] = true;
+    }
+    for (idx, preset) in PRESETS.iter().enumerate() {
+        assert_eq!(
+            abstract_seen[idx],
+            preset.kind == PresetKind::Gate,
+            "ABSTRACT_3D_CYCLE mismatch for {}",
+            preset.name
+        );
     }
 
     // Each landscape belongs to one voyage, in narrative order.
@@ -359,14 +385,14 @@ fn voyage_masks_include_high_ids_only_in_their_own_voyage() {
     ] {
         let mask = voyage_excluded_mask(voyage);
         assert_eq!(
-            mask & (1_u64 << expected_high),
+            mask & (1_u128 << expected_high),
             0,
             "{voyage:?} must include high ID {expected_high}"
         );
         for other_high in 50..=53 {
             if other_high != expected_high {
                 assert_ne!(
-                    mask & (1_u64 << other_high),
+                    mask & (1_u128 << other_high),
                     0,
                     "{voyage:?} must exclude other voyage's high ID {other_high}"
                 );
@@ -527,7 +553,7 @@ fn all_twenty_four_landscapes_have_surface_maps_and_2d_living_effects() {
 }
 
 #[test]
-fn all_six_gate_cycle_tunnels_use_energy_scaled_travel_and_split_bands() {
+fn gate_cycle_tunnels_use_energy_scaled_travel_and_split_bands() {
     for sym in [
         "u_travel",
         "u_travel_speed",
@@ -574,4 +600,68 @@ fn all_six_gate_cycle_tunnels_use_energy_scaled_travel_and_split_bands() {
             );
         }
     }
+}
+
+#[test]
+fn three_d_exposure_does_not_pulse_on_every_kick() {
+    for preset in &PRESETS[54..] {
+        let (_, comp) = preset.body.split_once("vec3 comp()").unwrap();
+        assert!(!comp.contains("kick()"), "{}", preset.name);
+    }
+}
+
+#[test]
+fn laser_haze_squares_signed_distances_without_glsl_pow() {
+    let body = PRESETS[preset_index("Crossed Volumetric Lasers")].body;
+    let optics = body.split_once("ClMedium cl_optics(").unwrap().1;
+    assert!(!optics.split_once('}').unwrap().0.contains("pow("));
+}
+
+#[test]
+fn three_d_presets_use_glsl_helpers_and_volume_noise_without_wgsl_leftovers() {
+    assert!(SCENE_HEADER.contains("uniform sampler3D u_volume_noise;"));
+    for name in [
+        "Starlight Rush",
+        "Tesseract",
+        "Kaleidoscope",
+        "Singularity",
+        "Ball Lightning",
+        "Night Rift",
+        "Reverberation",
+        "Starbirth Nebula",
+        "Volumetric Thunderclouds",
+        "Crossed Volumetric Lasers",
+        "Supernova Light Echo",
+    ] {
+        assert!(GATE_CYCLE.contains(&preset_index(name)), "{name}");
+    }
+    for (idx, preset) in PRESETS.iter().enumerate().skip(54) {
+        assert_eq!(preset.kind, PresetKind::Gate, "{}", preset.name);
+        assert!(preset.backdrop.is_none(), "{}", preset.name);
+        let scene = preset_fragment_source(idx, Pass::Scene);
+        assert!(scene.contains("td_"), "{}", preset.name);
+        if idx <= 70 {
+            assert!(scene.contains("td_camera("), "{}", preset.name);
+        }
+        for wgsl in ["vec2f", "vec3f", "vec4f", "mat2x2f", "atan2(", "select("] {
+            assert!(!scene.contains(wgsl), "{}: leftover {wgsl}", preset.name);
+        }
+    }
+    // Every older gate and classic abstract receives td_* helpers.
+    for name in [
+        "Event Horizon",
+        "Mandala Engine",
+        "Ink Flow",
+        "Celestial Vortex",
+        "Harmonograph",
+        "Faceted Crystal",
+        "Stargate Wormhole",
+        "Astral Conduit",
+        "Chromatic Slipstream",
+        "Quantum Aperture",
+    ] {
+        let scene = preset_fragment_source(preset_index(name), Pass::Scene);
+        assert!(scene.contains("td_fbm3("), "{name} missing 3D helpers");
+    }
+    assert!(COMPOSE_FRAG.contains("gate_portal_depth"));
 }
