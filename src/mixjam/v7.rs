@@ -1,7 +1,10 @@
 //! The preserved MixJam JSON v7 format: its records, the validation of a
 //! file before any audio is resolved, and the conversion into a project.
 
-use super::{ReferenceResolver, range, relative_wave, text};
+mod validation;
+pub(super) use validation::validate;
+
+use super::ReferenceResolver;
 use crate::{
     engine::{Clip, Project, Track, normalize_import},
     library::Library,
@@ -10,14 +13,9 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::{Path, PathBuf},
 };
-
-/// Where a placement ends at the latest, in ticks of the earlier song format:
-/// that format's timeline is 999 bars of 32 ticks. It is the format's own
-/// limit, not a choice; the current timeline is far longer.
-const MAX_SOURCE_TICKS: u32 = 999 * 32;
 
 pub(super) const PROCESSORS: [&str; 10] = [
     "clip", "tube", "subeq", "comp", "max", "addeq", "tape", "width", "mbc", "lim",
@@ -144,123 +142,6 @@ struct MasterBus {
     power: HashMap<String, bool>,
     params: HashMap<String, f64>,
     preset: Option<String>,
-}
-
-pub(super) fn validate(document: &Document) -> Result<(), String> {
-    if document.format_version != 7 {
-        return Err("Only MixJam format version 7 is supported.".into());
-    }
-    if !text(&document.app_version) || !text(&document.created_at) || !text(&document.modified_at) {
-        return Err("The MixJam document metadata is invalid.".into());
-    }
-    if !(1..=64).contains(&document.lanes.len())
-        || !range(document.song.bpm, 50.0, 200.0)
-        || !range(f64::from(document.song.master_gain), 0.0, 1.0)
-    {
-        return Err("The MixJam track count, tempo, or master gain is invalid.".into());
-    }
-    let fades = &document.song.clip_edge_micro_fades;
-    if !range(fades.fade_in_ms, 0.0, 20.0) || !range(fades.fade_out_ms, 0.0, 20.0) {
-        return Err("The MixJam clip edge fade settings are invalid.".into());
-    }
-    let master = &document.master_bus;
-    let order: HashSet<_> = master.order.iter().map(String::as_str).collect();
-    if master.order.len() != 10
-        || master.power.len() != 10
-        || PROCESSORS
-            .iter()
-            .any(|id| !order.contains(id) || !master.power.contains_key(*id))
-        || master.params.values().any(|v| !v.is_finite())
-        || master
-            .preset
-            .as_ref()
-            .is_some_and(|v| !["Cheat Sheet", "Gentle", "Loud", "Bypass All"].contains(&v.as_str()))
-    {
-        return Err("The MixJam master bus settings are invalid.".into());
-    }
-    if master
-        .params
-        .get("gain.trim")
-        .is_none_or(|v| !range(*v, -24.0, 24.0))
-    {
-        return Err("The MixJam master gain trim is invalid.".into());
-    }
-    if master.params.iter().any(|(id, value)| match id.as_str() {
-        "tape.ips" => *value != 0.0 && *value != 1.0,
-        // This decimal endpoint is not exact in f32. Validate the source's
-        // f64 value against its own range before conversion to a pedal setting.
-        "comp.att" => !range(*value, 0.1, 30.0),
-        id => PARAMETERS
-            .iter()
-            .find(|(name, _)| *name == id)
-            .is_none_or(|(_, knob)| {
-                let limits = knob.range();
-                !range(*value, f64::from(limits.low), f64::from(limits.high))
-            }),
-    }) {
-        return Err("The MixJam master bus settings are invalid.".into());
-    }
-    if document.fx_buses.len() != 4 {
-        return Err("The MixJam project must contain four return buses.".into());
-    }
-    for (index, bus) in document.fx_buses.iter().enumerate() {
-        if bus.index != index
-            || bus.id != format!("fx-{}", index + 1)
-            || bus.name != format!("FX{}", index + 1)
-            || !range(bus.return_level, 0.0, 1.0)
-            || !bus.module.is_object()
-            || bus.module.get("type").and_then(Value::as_str).is_none()
-        {
-            return Err("The MixJam return bus settings are invalid.".into());
-        }
-    }
-    let mut lane_ids = HashSet::new();
-    let mut placement_ids = HashSet::new();
-    let mut durations = HashMap::new();
-    let mut count = 0usize;
-    for lane in &document.lanes {
-        if !text(&lane.id)
-            || !text(&lane.name)
-            || !lane_ids.insert(&lane.id)
-            || !range(f64::from(lane.gain), 0.0, 1.0)
-            || !range(f64::from(lane.pan), -1.0, 1.0)
-            || lane.sends.iter().any(|v| !range(f64::from(*v), 0.0, 1.0))
-            || lane.stereo_pair_id.as_ref().is_some_and(|v| !text(v))
-        {
-            return Err("The MixJam lane identity or mixer settings are invalid.".into());
-        }
-        for p in &lane.placements {
-            count += 1;
-            if count > crate::engine::MAX_CLIPS {
-                return Err("The MixJam project exceeds the 1,000,000-clip limit.".into());
-            }
-            if !text(&p.id)
-                || !placement_ids.insert(&p.id)
-                || !text(&p.sample_name)
-                || !relative_wave(&p.sample_ref)
-                || p.duration_ticks == 0
-                || p.start_tick
-                    .checked_add(p.duration_ticks)
-                    .is_none_or(|end| end > MAX_SOURCE_TICKS)
-                || p.native_bpm.is_some_and(|v| !v.is_finite() || v <= 0.0)
-                || p.duration_seconds
-                    .is_some_and(|v| !v.is_finite() || v <= 0.0)
-                || p.slot.is_some_and(|v| v > 8)
-            {
-                return Err(
-                    "A MixJam placement has invalid identity, WAV path, timing, or metadata."
-                        .into(),
-                );
-            }
-            if durations
-                .insert(&p.sample_ref, p.duration_ticks)
-                .is_some_and(|old| old != p.duration_ticks)
-            {
-                return Err("MixJam placements for one WAV must use the same source span.".into());
-            }
-        }
-    }
-    Ok(())
 }
 
 /// The master pedalboard for a validated MixJam master bus: the Booster pedals

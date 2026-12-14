@@ -5,6 +5,8 @@ use serde_json::Value;
 use serde_json::json;
 use std::collections::HashMap;
 
+mod v7_validation;
+
 #[test]
 fn unsupported_song_version_lists_all_supported_versions() {
     let folder = crate::test_folder::TestFolder::new("mixjam-unsupported-version");

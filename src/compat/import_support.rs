@@ -104,20 +104,22 @@ pub(super) fn find_file(
     Ok((path, candidates))
 }
 
-/// The longest gap, in rows, between a placement of the source and the next
-/// placement on the same track. The events are `(row, track, source ID)`.
-pub(super) fn inferred_bars(events: &[(usize, usize, u16)], source_id: u16) -> u32 {
-    events
-        .iter()
-        .filter(|&&(_, _, sample)| sample == source_id)
-        .map(|&(row, track, _)| {
-            events
-                .iter()
-                .find(|&&(next_row, next_track, _)| next_track == track && next_row > row)
-                .map_or(1, |(next_row, _, _)| (next_row - row) as u32)
-        })
-        .max()
-        .unwrap_or(1)
+/// Both grids enumerate placements in row order within each track.
+/// For each sample retain its longest gap to the next start on that track.
+/// A final placement with no successor contributes one bar.
+pub(super) fn inferred_lengths(
+    events: impl Iterator<Item = (usize, usize, u16)>,
+) -> std::collections::HashMap<u16, u32> {
+    let mut previous = [None; legacy_format::mix::TRACKS];
+    let mut lengths = std::collections::HashMap::new();
+    for (row, track, sample) in events {
+        if let Some((before, id)) = previous[track].replace((row, sample)) {
+            let gap = (row - before) as u32;
+            let longest = lengths.entry(id).or_insert(1);
+            *longest = gap.max(*longest);
+        }
+    }
+    lengths
 }
 
 #[cfg(test)]
@@ -126,9 +128,10 @@ mod tests {
 
     #[test]
     fn inferred_bars_uses_the_longest_gap_to_the_next_row_of_the_track() {
-        let events = [(0, 0, 5), (3, 0, 6), (1, 1, 5), (10, 0, 5)];
-        assert_eq!(inferred_bars(&events, 5), 3);
-        assert_eq!(inferred_bars(&events, 6), 7);
-        assert_eq!(inferred_bars(&events, 9), 1);
+        let events = [(0, 0, 5), (1, 1, 5), (3, 0, 6), (10, 0, 5), (11, 0, 7)];
+        let lengths = inferred_lengths(events.into_iter());
+        assert_eq!(lengths[&5], 3);
+        assert_eq!(lengths[&6], 7);
+        assert!(!lengths.contains_key(&7));
     }
 }

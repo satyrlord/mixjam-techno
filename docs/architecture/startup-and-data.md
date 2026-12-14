@@ -111,6 +111,27 @@ limit. To keep the creation time, a song save reads the previous document
 header through a bounded stream. The completed serialized song must fit the
 1 GiB limit of the reader before it can replace the destination.
 
+## Legacy song imports
+
+The [MixJam v7 validator](../../src/mixjam/v7/validation.rs) checks the
+document header, song settings, master bus, and return buses first. It then
+checks each lane and its placements before it checks the next lane. Placement
+IDs must be unique across the song. All placements of one WAV reference,
+regardless of letter case, must use the same source span. The reader checks
+the v7 tick limits before it converts positions to the current time scale or
+resolves audio.
+
+The [`d1` reader](../../src/compat/d1.rs) and
+[`t1` reader](../../src/compat/t1.rs) keep their own footer formats, kit
+rules, audio checks, and clock conversions. They use a
+[shared grid](../../src/compat/gen1.rs) for routing and sample identity.
+It assigns IDs to footer imports first. It then resolves each remaining
+sample once, in grid order. The scheduler determines clip order.
+
+For missing sources without a catalog span, the grid uses the longest gap
+from a placement to the next start on that track. A placement at the end of
+a track contributes one bar. The grid computes these gaps in one pass.
+
 ## Packed samples and size limits
 
 `crates/legacy-format/src/packed.rs` owns the one packed-sample decoder,

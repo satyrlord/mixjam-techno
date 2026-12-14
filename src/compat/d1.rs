@@ -1,20 +1,20 @@
 //! D1's observed 0x0a06 grids and its two shipped footer encodings.
 //! The common project uses ticks directly; T1's 180 BPM frame clock is not used.
 use crate::{
-    engine::{
-        Clip, ImportedSample, MissingReference, MissingSample, Project, TICKS_PER_BAR,
-        normalize_import,
-    },
+    engine::{Project, normalize_import},
     library::{Library, decode_1252},
     products::Product,
 };
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
 };
 
+use super::gen1::{Grid, Import, Kit, Wave};
 use legacy_format::mix::{CELLS, TRACKS, TRAILER_OFFSET};
+use legacy_format::timeline::GridEvent;
+const SOURCE_BPM: f64 = 140.0;
 const EDITABLE_ROWS: usize = 350;
 const FACTORY_FIRST: u16 = 731;
 const IMPORT_FIRST: u16 = 2083;
@@ -30,7 +30,7 @@ pub fn load(path: &Path, library: &Library) -> Result<Project, String> {
         let sample = library.sample_by_id(id).ok_or_else(|| {
             library.describe_missing_with(Product::D1, u32::from(native_id), installed)
         })?;
-        if sample.source_bpm != 140.0
+        if sample.source_bpm != SOURCE_BPM
             || (!wav_product && sample.sample_rate != legacy_format::NATIVE_SAMPLE_RATE)
         {
             return Err("The D1 sample library has incompatible source timing.".into());
@@ -39,13 +39,6 @@ pub fn load(path: &Path, library: &Library) -> Result<Project, String> {
     })
 }
 
-#[derive(Clone, Copy)]
-struct Event {
-    row: usize,
-    track: usize,
-    sample: u16,
-    offset: u16,
-}
 struct Footer {
     title: String,
     routes: [u16; TRACKS],
@@ -71,10 +64,32 @@ fn convert_with_catalog<'a>(
     mut resolve: impl FnMut(u16) -> Result<(u32, u32, String), String>,
     identity: impl Fn(u32) -> Option<&'a crate::catalog::WaveMetadata>,
 ) -> Result<Project, String> {
+    let (events, footer) = read_grid(bytes)?;
+    let mut grid = Grid::new(
+        Product::D1,
+        SOURCE_BPM,
+        song_title(footer.title, path),
+        footer.routes,
+        events
+            .iter()
+            .map(|event| (event.row, event.track, event.sample_id)),
+    );
+    let base = path.parent().unwrap_or(Path::new("."));
+    for (source_id, fields) in footer.imports {
+        import_wave(&mut grid, source_id, fields, base, library)?;
+    }
+    grid.resolve_remaining(events.iter().map(|event| event.sample_id), |grid, id| {
+        resolve_source(grid, id, &footer.regions, &mut resolve, &identity)
+    })?;
+    schedule(grid, &events)
+}
+
+fn read_grid(bytes: &[u8]) -> Result<(Vec<GridEvent>, Footer), String> {
     if bytes.len() < TRAILER_OFFSET || bytes.get(..2) != Some(&[6, 10]) {
         return Err("This file does not contain the supported D1 MIX profile.".into());
     }
     let mut events = Vec::new();
+    let mut referenced_ids = BTreeSet::new();
     for cell in 0..CELLS {
         let sample = u16::from_le_bytes(bytes[2 + cell * 2..4 + cell * 2].try_into().unwrap());
         if sample == 0 {
@@ -95,239 +110,147 @@ fn convert_with_catalog<'a>(
                     .into(),
             );
         }
-        events.push(Event {
+        referenced_ids.insert(sample);
+        events.push(GridEvent {
             row,
             track: cell % TRACKS,
-            sample,
-            offset,
+            sample_id: sample,
+            sixteenth_offset: offset,
         });
     }
-    let referenced_ids: BTreeSet<_> = events.iter().map(|event| event.sample).collect();
     let footer = parse_footer(&bytes[TRAILER_OFFSET..], &referenced_ids)?;
-    let fallback_title = path.file_stem().map_or_else(
-        || "Untitled".into(),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    let title = if footer.title.is_empty()
-        || footer.title.contains("\x44ance\x4dachine")
-        || footer.title == "\x44ance \x65Jay 1.01"
+    Ok((events, footer))
+}
+
+fn song_title(title: String, path: &Path) -> String {
+    if title.is_empty() || title.contains("\x44ance\x4dachine") || title == "\x44ance \x65Jay 1.01"
     {
-        fallback_title
+        super::gen1::file_title(path)
     } else {
-        footer.title
-    };
-    let mut project = Project {
-        title,
-        bpm: 140.0,
-        master_gain: 1.0,
-        ..Project::default()
-    };
-    for (track, route) in project.tracks.iter_mut().zip(footer.routes) {
-        track.left_enabled = matches!(route, 0 | 1);
-        track.right_enabled = matches!(route, 0 | 2);
+        title
     }
-    let mut sources = HashMap::new();
-    for (source_id, fields) in footer.imports {
-        let base = path.parent().unwrap_or_else(|| Path::new("."));
-        let saved = reference_path(&fields[2], base);
-        let rejected = saved.is_err();
-        let (saved_path, resolved) = match saved {
-            Ok(saved) => {
-                let resolved =
-                    resolve_path(&saved, &fields[2], library).and_then(|(path, candidates)| {
-                        // The frame count and rate come from a streamed read that
-                        // holds no samples.
-                        let (spec, frames) = crate::audio::visit_wav_samples(&path, |_, _| {})?;
-                        if frames == 0 {
-                            return Err("The D1 imported sample contains no audio.".into());
-                        }
-                        // Only the part inside the grid can contribute to a placement.
-                        let bars = (f64::from(frames) / f64::from(spec.sample_rate) * 140.0 / 240.0)
-                            .ceil()
-                            .min(EDITABLE_ROWS as f64) as u32;
-                        Ok((path, bars, spec.sample_rate, candidates))
-                    });
-                (saved, resolved)
-            }
-            // A bad saved path makes one placeholder, not a failed import.
-            Err(reason) => (PathBuf::from(&fields[2]), Err(reason)),
-        };
-        let id = project.next_import_id()?;
-        let name = format!("{} {}", fields[0], fields[1]).trim().to_owned();
-        let name = if name.is_empty() {
+}
+
+fn import_wave(
+    grid: &mut Grid,
+    source_id: u16,
+    [first, second, raw_path, category]: [String; 4],
+    base: &Path,
+    library: &Library,
+) -> Result<(), String> {
+    let saved = reference_path(&raw_path, base);
+    let name = format!("{first} {second}").trim().to_owned();
+    let record = Import {
+        source_id,
+        name: if name.is_empty() {
             format!("Imported sample {source_id}")
         } else {
             name
-        };
-        let imported = ImportedSample {
-            id,
-            name,
-            group_name: if fields[3].is_empty() {
-                "Wave".into()
-            } else {
-                fields[3].clone()
-            },
-            path: saved_path,
-            source_bpm: 140.0,
-            source_sample_rate: None,
-            origin: Some(Product::D1),
-        };
-        let bars = match resolved {
-            Ok((path, bars, sample_rate, candidates)) => {
-                crate::library::record_wav_conflict(&mut project, &fields[2], id, candidates);
-                project.imported_samples.push(ImportedSample {
-                    path,
-                    source_sample_rate: Some(sample_rate),
-                    ..imported
-                });
-                bars
-            }
-            Err(reason) => {
-                let bars = inferred_bars(&events, source_id);
-                let mut missing = MissingSample::external(&imported, bars * TICKS_PER_BAR, reason);
-                if rejected {
-                    missing.reference = super::import_support::rejected_reference(
-                        Product::D1,
-                        &fields[2],
-                        source_id,
-                    );
-                }
-                for (key, value) in [
-                    ("source_id", source_id.to_string()),
-                    ("label_1", fields[0].clone()),
-                    ("label_2", fields[1].clone()),
-                    ("saved_path", fields[2].clone()),
-                    ("category", fields[3].clone()),
-                ] {
-                    missing.metadata.insert(key.into(), value);
-                }
-                project.missing_samples.push(missing);
-                bars
-            }
-        };
-        sources.insert(source_id, (id, bars, String::new()));
-    }
-    for event in &events {
-        if sources.contains_key(&event.sample) {
-            continue;
-        }
-        let saved_kit = footer
-            .regions
-            .iter()
-            .enumerate()
-            .find(|(_, (first, last, _))| (*first..=*last).contains(&event.sample));
-        let unresolved_kit = saved_kit
-            .filter(|(index, (first, last, name))| {
-                let (known_first, known_last) = KIT_REGIONS[*index];
-                let known_old_last = *index == 1 && footer.regions.len() == 2 && *last == 4500;
-                *first != known_first
-                    || (*last != known_last && !known_old_last)
-                    || !known_saved_kit_name(*index, name)
-            })
-            .map(|(_, region)| region);
-        let resolved = if unresolved_kit.is_some() {
-            Err(
-                "The saved D1 expansion kit name or ID range cannot be matched to the active \
-                 catalog."
-                    .into(),
-            )
+        },
+        group: if category.is_empty() {
+            "Wave".into()
         } else {
-            resolve(event.sample)
-        };
-        let source = match resolved {
-            Ok(source) => source,
-            Err(reason) => {
-                let (mut missing, bars, code) = native_placeholder(
-                    Product::D1,
-                    event.sample,
-                    inferred_bars(&events, event.sample),
-                    reason,
-                    if unresolved_kit.is_some() {
-                        None
-                    } else {
-                        identity(u32::from(event.sample))
-                    },
-                )?;
-                if let Some((_, (first, last, name))) = saved_kit {
-                    missing.metadata.insert("kit_name".into(), name.clone());
-                    missing
-                        .metadata
-                        .insert("source_id".into(), event.sample.to_string());
-                    missing
-                        .metadata
-                        .insert("kit_first_id".into(), first.to_string());
-                    missing
-                        .metadata
-                        .insert("kit_last_id".into(), last.to_string());
-                }
-                if let Some((first, last, name)) = unresolved_kit {
-                    missing.id = project.next_import_id()?;
-                    missing.reference = MissingReference::Generated {
-                        product: Product::D1,
-                        kind: "unresolved-kit".into(),
-                        data: serde_json::json!({"native_id": event.sample, "first_id": first, "last_id": last, "name": name}),
-                    };
-                }
-                let id = missing.id;
-                project.missing_samples.push(missing);
-                (id, bars, code)
-            }
-        };
-        if source.1 == 0 || source.1 > 32766 {
-            return Err("A D1 sample has an invalid native bar length.".into());
+            category.clone()
+        },
+        labels: [first, second],
+        raw_path,
+        category,
+    };
+    grid.import(record, saved, |saved, raw| {
+        let (path, candidates) = resolve_path(saved, raw, library)?;
+        // Read timing without retaining decoded audio. Only rows in the grid contribute.
+        let (spec, frames) = crate::audio::visit_wav_samples(&path, |_, _| {})?;
+        if frames == 0 {
+            return Err("The D1 imported sample contains no audio.".into());
         }
-        if let Some((kit, _)) = saved_kit {
-            let prefix = format!("dmkit{}/", kit + 1);
-            if !source.2.is_empty()
-                && !source
-                    .2
-                    .replace('\\', "/")
-                    .to_ascii_lowercase()
-                    .starts_with(&prefix)
-            {
-                return Err(
-                    "The saved D1 kit region does not match the active sample catalog.".into(),
-                );
-            }
-        }
-        sources.insert(event.sample, source);
-    }
-    let grid_events: Vec<_> = events
-        .iter()
-        .map(|event| legacy_format::timeline::GridEvent {
-            row: event.row,
-            track: event.track,
-            sample_id: event.sample,
-            sixteenth_offset: event.offset,
+        let bars = (f64::from(frames) / f64::from(spec.sample_rate) * SOURCE_BPM / 240.0)
+            .ceil()
+            .min(EDITABLE_ROWS as f64) as u32;
+        Ok(Wave {
+            path,
+            bars,
+            rate: spec.sample_rate,
+            candidates,
         })
-        .collect();
-    let scheduled = legacy_format::timeline::schedule_events(&grid_events, |native_id| {
-        sources.get(&native_id).map(|(_, bars, _)| *bars)
     })
-    .map_err(|error| error.to_string())?;
+}
+
+fn saved_kit(regions: &[(u16, u16, String)], native: u16) -> Option<(usize, Kit)> {
+    let (index, (first, last, name)) = regions
+        .iter()
+        .enumerate()
+        .find(|(_, (first, last, _))| (*first..=*last).contains(&native))?;
+    let (known_first, known_last) = KIT_REGIONS[index];
+    let known_old_last = index == 1 && regions.len() == 2 && *last == 4500;
+    let matched = *first == known_first
+        && (*last == known_last || known_old_last)
+        && known_saved_kit_name(index, name);
+    Some((
+        index,
+        Kit {
+            first: *first,
+            last: *last,
+            name: name.clone(),
+            matched,
+        },
+    ))
+}
+
+fn resolve_source<'a>(
+    grid: &mut Grid,
+    native: u16,
+    regions: &[(u16, u16, String)],
+    resolve: &mut impl FnMut(u16) -> Result<(u32, u32, String), String>,
+    identity: &impl Fn(u32) -> Option<&'a crate::catalog::WaveMetadata>,
+) -> Result<(u32, u32), String> {
+    let (index, kit) = saved_kit(regions, native).unzip();
+    let (id, bars, code) = match kit {
+        Some(kit) if !kit.matched => grid.unresolved_kit(native, kit)?,
+        saved => match resolve(native) {
+            Ok(source) => source,
+            Err(reason) => grid.placeholder(native, reason, identity(u32::from(native)), saved)?,
+        },
+    };
+    check_native(bars, &code, index)?;
+    Ok((id, bars))
+}
+
+fn check_native(bars: u32, code: &str, kit: Option<usize>) -> Result<(), String> {
+    if bars == 0 || bars > 32766 {
+        return Err("A D1 sample has an invalid native bar length.".into());
+    }
+    if let Some(index) = kit {
+        let prefix = format!("dmkit{}/", index + 1);
+        if !code.is_empty()
+            && !code
+                .replace('\\', "/")
+                .to_ascii_lowercase()
+                .starts_with(&prefix)
+        {
+            return Err("The saved D1 kit region does not match the active sample catalog.".into());
+        }
+    }
+    Ok(())
+}
+
+fn schedule(mut grid: Grid, events: &[GridEvent]) -> Result<Project, String> {
+    let scheduled =
+        legacy_format::timeline::schedule_events(events, |native_id| grid.bars(native_id))
+            .map_err(|error| error.to_string())?;
     let frame_step = u64::from(legacy_format::timeline::FRAMES_PER_SIXTEENTH);
     for event in scheduled {
-        let (sample_id, _, _) = &sources[&event.sample_id];
+        let sample_id = grid
+            .sample_id(event.sample_id)
+            .expect("The scheduler checked the source");
         let start_tick = u32::try_from(event.start_frame / frame_step * 16)
             .map_err(|_| "The D1 sample timeline position overflows.".to_string())?;
         let length_ticks = u32::try_from(event.limit_frames / frame_step * 16)
             .ok()
             .filter(|length| *length > 0)
             .ok_or("The D1 sample has no positive scheduled duration.")?;
-        project.clips.push(Clip {
-            id: project.clips.len() as u64 + 1,
-            sample_id: *sample_id,
-            track: event.track,
-            start_tick,
-            length_ticks,
-            offset_frames: 0,
-            gain: 1.0,
-            fades: Default::default(),
-            pitch_cents: 0,
-            reverse: false,
-        });
+        grid.add_clip(sample_id, event.track, start_tick, length_ticks);
     }
-    normalize_import(project)
+    normalize_import(grid.project)
 }
 
 fn known_saved_kit_name(index: usize, name: &str) -> bool {
@@ -347,63 +270,6 @@ fn known_saved_kit_name(index: usize, name: &str) -> bool {
         &["gung -SAMPLE BOX- [Space Sounds]"],
     ];
     name.is_empty() || NAMES.get(index).is_some_and(|names| names.contains(&name))
-}
-
-fn inferred_bars(events: &[Event], source_id: u16) -> u32 {
-    let events: Vec<_> = events
-        .iter()
-        .map(|event| (event.row, event.track, event.sample))
-        .collect();
-    super::import_support::inferred_bars(&events, source_id)
-}
-
-fn insert_catalog_metadata(
-    missing: &mut MissingSample,
-    sample: &crate::catalog::WaveMetadata,
-) -> String {
-    for (key, value) in [
-        ("code", sample.code.clone()),
-        ("category", sample.group_name.clone()),
-        ("catalog_bars", sample.bars.to_string()),
-        ("catalog_frame_count", sample.frame_count.to_string()),
-    ] {
-        missing.metadata.insert(key.into(), value);
-    }
-    if let Some(digest) = &sample.pcm_digest {
-        missing.metadata.insert("pcm_digest".into(), digest.clone());
-    }
-    sample.code.clone()
-}
-
-pub(super) fn native_placeholder(
-    product: Product,
-    native_id: u16,
-    inferred_bars: u32,
-    reason: String,
-    metadata: Option<&crate::catalog::WaveMetadata>,
-) -> Result<(MissingSample, u32, String), String> {
-    let bars = metadata.map_or(inferred_bars, |sample| sample.bars);
-    let name = metadata.map_or_else(
-        || format!("{} sample {native_id}", product.label()),
-        |sample| sample.display_name(product),
-    );
-    let nominal_ticks = bars
-        .checked_mul(TICKS_PER_BAR)
-        .ok_or("The sample bar length is too large.")?;
-    let source_bpm = if product == Product::T1 { 180.0 } else { 140.0 };
-    let mut missing = MissingSample::native(
-        product,
-        u32::from(native_id),
-        name,
-        source_bpm,
-        nominal_ticks,
-        metadata.is_none(),
-        reason,
-    )?;
-    let code = metadata.map_or_else(String::new, |sample| {
-        insert_catalog_metadata(&mut missing, sample)
-    });
-    Ok((missing, bars, code))
 }
 
 fn parse_footer(bytes: &[u8], referenced_ids: &BTreeSet<u16>) -> Result<Footer, String> {

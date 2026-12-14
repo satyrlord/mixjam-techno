@@ -1,6 +1,7 @@
 pub mod chunks;
 pub mod d1;
 pub mod drums;
+mod gen1;
 pub(crate) mod import_support;
 pub(crate) mod reader;
 #[cfg(test)]

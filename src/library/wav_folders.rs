@@ -4,7 +4,7 @@
 
 use super::{
     AudioSource, Library, Sample,
-    naming::{canonical_group, compact_name, in_foreign_product_folder, product_folder_hint},
+    naming::compact_name,
     scan::{
         SCAN_CANCELLED, ScanCache, ScanProgress, check_library_folders, list_wav_folder, probe_all,
     },
@@ -15,6 +15,8 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+mod identification;
 
 impl Library {
     #[cfg(any(test, feature = "test-support"))]
@@ -301,204 +303,10 @@ impl Library {
         supplement: bool,
         aliases: impl Fn(u32) -> &'m [crate::catalog::WaveMetadata],
     ) -> Result<usize, String> {
-        const DIGEST_SCORE: u8 = 3;
-        let root = &index.root;
-        // A copy in another product's folder serves only when this product has none.
-        let foreign = |sample: &Sample| {
-            sample
-                .wav_path
-                .as_ref()
-                .is_some_and(|path| in_foreign_product_folder(path, root, product))
-        };
-        let mut seen_ids = HashSet::new();
-        let mut duplicates = Vec::new();
-        let mut entries = Vec::with_capacity(metadata.len());
-        for entry in metadata {
-            let id = product.global_sample_id(entry.native_id)?;
-            if !seen_ids.insert(id)
-                || entry.bars == 0
-                || entry.frame_count == 0
-                || !entry.source_bpm.is_finite()
-                || entry.source_bpm <= 0.0
-            {
-                return Err(
-                    "The bundled sample identity has invalid or duplicate metadata.".into(),
-                );
-            }
-            // An earlier library folder already serves this identity. A copy
-            // of its verified audio here is an exact duplicate.
-            if supplement && self.by_id.contains_key(&id) {
-                if self.verified.contains(&id)
-                    && let Some(digest) = entry.pcm_identity().filter(|_| entry.frame_count > 2)
-                    && let Some(files) = index.by_digest.get(&(digest, entry.frame_count))
-                {
-                    duplicates.extend(
-                        files
-                            .iter()
-                            .filter_map(|&idx| self.samples[idx].wav_path.clone()),
-                    );
-                }
-                continue;
-            }
-            entries.push((
-                entry,
-                id,
-                entry.pcm_identity().filter(|_| entry.frame_count > 2),
-            ));
-        }
-        // The sound keeps the name that the user's file gives it: catalogs
-        // hold no names.
-        let adopt = |entry: &crate::catalog::WaveMetadata, candidate: &Sample, id: u32| {
-            let mut sample = candidate.clone();
-            sample.id = id;
-            sample.code = entry.code.clone();
-            sample.group_name = entry.group_name.clone();
-            sample.bars = entry.bars;
-            sample.source_bpm = entry.source_bpm;
-            sample
-        };
-        let mut resolved = Vec::new();
-        let mut claimed = HashSet::new();
-        let mut verified = HashSet::new();
-        // Identical audio recorded under several identities serves each of
-        // them: pair identities and files in order, then share the last file.
-        type PcmIdentity = ([u8; 16], u32);
-        let mut by_identity: HashMap<PcmIdentity, Vec<(&crate::catalog::WaveMetadata, u32)>> =
-            HashMap::new();
-        for (entry, id, digest) in &entries {
-            if let Some(digest) = digest
-                && index.by_digest.contains_key(&(*digest, entry.frame_count))
-            {
-                by_identity
-                    .entry((*digest, entry.frame_count))
-                    .or_default()
-                    .push((entry, *id));
-            }
-        }
-        for (digest, identities) in &mut by_identity {
-            identities.sort_by_key(|(_, id)| *id);
-            let mut files: Vec<&Sample> = index.by_digest[digest]
-                .iter()
-                .map(|&idx| &self.samples[idx])
-                .collect();
-            files.sort_by_cached_key(|sample| (foreign(sample), sample.wav_path.clone()));
-            for (file_index, (entry, id)) in identities.iter().enumerate() {
-                let candidate = files[file_index.min(files.len() - 1)];
-                let path = candidate.wav_path.clone().unwrap();
-                resolved.push((adopt(entry, candidate, *id), path.clone(), DIGEST_SCORE));
-                verified.insert(*id);
-                claimed.insert(path);
-            }
-        }
-        let mut unverified = HashMap::new();
-        for (entry, id, expected) in &entries {
-            if verified.contains(id) {
-                continue;
-            }
-            let mut candidates: HashMap<&PathBuf, (&Sample, u8)> = HashMap::new();
-            for name_entry in std::iter::once(*entry).chain(aliases(entry.native_id)) {
-                let code = name_entry.code.replace('\\', "/");
-                let code_name = Path::new(&code)
-                    .file_stem()
-                    .unwrap_or_default()
-                    .to_string_lossy();
-                for (files, score) in [
-                    (index.by_label.get(&name_entry.label_key), 1),
-                    (index.by_name.get(&compact_name(&code_name)), 2),
-                ] {
-                    for &sample_idx in files.into_iter().flatten() {
-                        let sample = &self.samples[sample_idx];
-                        let path = sample.wav_path.as_ref().unwrap();
-                        if claimed.contains(path) {
-                            continue;
-                        }
-                        if score < 2 && in_foreign_product_folder(path, root, product) {
-                            continue;
-                        }
-                        let category_matches = score == 2
-                            || canonical_group(&sample.group_name)
-                                == canonical_group(&name_entry.group_name)
-                            || sample.group_name == "Wave"
-                            || product_folder_hint(&sample.group_name).is_some();
-                        let measured_frames = f64::from(sample.frame_count)
-                            * f64::from(legacy_format::NATIVE_SAMPLE_RATE)
-                            / f64::from(sample.sample_rate);
-                        if !category_matches
-                            || (measured_frames - f64::from(entry.frame_count)).abs() > 4.0
-                        {
-                            continue;
-                        }
-                        if let (Some(expected), Some(actual)) =
-                            (expected, comparable_digest(sample))
-                            && *expected != actual
-                        {
-                            unverified.entry(*id).or_insert_with(|| path.clone());
-                            continue;
-                        }
-                        candidates
-                            .entry(path)
-                            .and_modify(|(_, best)| *best = (*best).max(score))
-                            .or_insert((sample, score));
-                    }
-                }
-            }
-            let best = candidates
-                .values()
-                .map(|(_, score)| *score)
-                .max()
-                .unwrap_or(0);
-            candidates.retain(|_, (_, score)| *score == best);
-            if candidates.len() > 1 {
-                continue;
-            }
-            let Some((path, (candidate, score))) = candidates.into_iter().next() else {
-                continue;
-            };
-            resolved.push((adopt(entry, candidate, *id), path.clone(), score));
-        }
-        let mut path_scores: HashMap<PathBuf, (u8, usize)> = HashMap::new();
-        for (_, path, score) in &resolved {
-            let (best, count) = path_scores.entry(path.clone()).or_default();
-            if score > best {
-                *best = *score;
-                *count = 1;
-            } else if score == best {
-                *count += 1;
-            }
-        }
-        resolved.retain(|(_, path, score)| {
-            *score == DIGEST_SCORE || path_scores.get(path) == Some(&(*score, 1))
-        });
-        if resolved
-            .iter()
-            .any(|(sample, _, _)| self.by_id.contains_key(&sample.id))
-        {
-            return Err("The WAV folder contains a conflicting sample identity.".into());
-        }
-        let count = resolved.len();
-        // Audio matches were grouped in a hash map. Keep the palette in
-        // catalog order, the same on every scan.
-        resolved.sort_by_key(|(sample, _, _)| sample.id);
-        for (sample, path, _) in resolved {
-            unverified.remove(&sample.id);
-            self.sources
-                .insert(sample.id, AudioSource::Wave { path, origin: None });
-            self.by_id.insert(sample.id, self.samples.len());
-            self.samples.push(sample);
-        }
-        self.verified.extend(verified);
-        self.duplicate_copies.extend(duplicates);
-        // The first folder that had a different recording is the one reported.
-        for (id, path) in unverified {
-            self.unverified.entry(id).or_insert(path);
-        }
-        if count > 0 && !supplement {
-            self.bindings.push(LibraryBinding {
-                product,
-                root: root.clone(),
-            });
-        }
-        Ok(count)
+        let plan = identification::Registration::plan(
+            self, product, index, metadata, supplement, aliases,
+        )?;
+        Ok(plan.apply(self))
     }
 
     /// Whether the sample folder supplies under half of this product's

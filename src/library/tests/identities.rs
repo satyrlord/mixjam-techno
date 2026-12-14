@@ -1,6 +1,107 @@
 use super::*;
 
 #[test]
+fn fallback_ranks_paths_then_resolves_each_paths_competing_ids() {
+    let folder = Folder::new();
+    let code = folder.wave("Bass/CODE7.wav", 44_100, 304);
+    folder.wave("Bass/short.wav", 44_100, 295);
+    folder.wave("Bass/first.wav", 44_100, 300);
+    folder.wave("Bass/second.wav", 44_100, 300);
+    let wrong = folder.mono("Bass/CODE10.wav", &waveform(2, 300));
+    let audio = waveform(1, 300);
+    let mut alias = identity(7, "first", "Bass", &audio);
+    alias.code = r"archive\CODE7.pxd".into();
+    let metadata = [
+        identity(8, "CODE7", "Bass", &audio),
+        identity(7, "first", "Bass", &audio),
+        identity(9, "short", "Bass", &audio),
+        identity(10, "second", "Bass", &audio),
+        identity(11, "second", "Bass", &audio),
+    ];
+    let mut library = Library::empty();
+    library.import_wav_folder(&folder.0, 140.0).unwrap();
+    let count = library
+        .identify_wav_product(Product::T2, &folder.0, &metadata, false, |id| {
+            if id == 7 {
+                std::slice::from_ref(&alias)
+            } else {
+                &[]
+            }
+        })
+        .unwrap();
+    // Code wins over label, aliases of the same path count once, the
+    // four-frame tolerance is inclusive, and tied labels stay unresolved.
+    assert_eq!(count, 1);
+    let sample = library.sample_by_id(7).unwrap();
+    assert_eq!(sample.wav_path.as_ref(), Some(&code));
+    assert_eq!(sample.code, "CODE7");
+    assert_eq!(library.verified_count(), 0);
+    assert_eq!(
+        library.unverified_waves().collect::<Vec<_>>(),
+        [(10, wrong.as_path())]
+    );
+}
+
+#[test]
+fn a_digest_claim_beats_a_code_and_prefers_the_local_product_folder() {
+    let folder = Folder::new();
+    let audio = waveform(1, 300);
+    folder.mono("Dance1/first.wav", &audio);
+    let local = folder.mono("Techno2/CODE2.wav", &audio);
+    let mut by_code = identity(2, "other", "Bass", &audio);
+    by_code.pcm_digest = None;
+    let metadata = [by_code, identity(1, "ignored", "Bass", &audio)];
+    let mut library = Library::empty();
+    library.import_wav_folder(&folder.0, 140.0).unwrap();
+    assert_eq!(
+        library
+            .register_wav_product(Product::T2, &folder.0, &metadata)
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        library.sample_by_id(1).unwrap().wav_path.as_ref(),
+        Some(&local)
+    );
+    assert!(library.sample_by_id(2).is_none());
+    assert_eq!(library.verified_count(), 1);
+}
+
+#[test]
+fn invalid_catalog_and_late_id_conflict_leave_the_original_library_intact() {
+    let folder = Folder::new();
+    let audio = waveform(1, 300);
+    folder.mono("match.wav", &audio);
+    folder.mono("CODE3.wav", &waveform(2, 300));
+    let first = identity(1, "match", "Bass", &audio);
+    let second = identity(2, "match", "Bass", &audio);
+    let mismatch = identity(3, "other", "Bass", &waveform(3, 300));
+    let mut library = Library::empty();
+    library.import_wav_folder(&folder.0, 140.0).unwrap();
+    library
+        .register_wav_product(Product::T2, &folder.0, std::slice::from_ref(&first))
+        .unwrap();
+    let before = library.clone();
+    let entries = [second.clone(), first, mismatch, second];
+    for (metadata, expected) in [
+        (&entries[..], "invalid or duplicate metadata"),
+        (&entries[..3], "conflicting sample identity"),
+    ] {
+        let error = library
+            .identify_wav_product(Product::T2, &folder.0, metadata, false, |_| &[])
+            .unwrap_err();
+        assert!(error.contains(expected), "{error}");
+        assert_eq!(library.samples.len(), before.samples.len());
+        assert_eq!(library.by_id, before.by_id);
+        assert_eq!(library.sources, before.sources);
+        assert_eq!(library.bindings, before.bindings);
+        assert_eq!(library.verified, before.verified);
+        assert_eq!(library.unverified, before.unverified);
+        assert_eq!(library.duplicate_copies, before.duplicate_copies);
+    }
+}
+
+#[test]
 fn compatible_release_aliases_identify_wavs_without_comparable_digests() {
     let folder = Folder::new();
     let original = waveform(1, 300);

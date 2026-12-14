@@ -1,4 +1,5 @@
 use super::*;
+use crate::engine::MissingReference;
 use crate::products::IMPORTED_ID_START;
 use crate::test_folder::TestFolder;
 use legacy_format::imports::{ImportedSample as NativeImport, KitRegion};
@@ -19,6 +20,53 @@ fn resolve(native_id: u16) -> Result<(u32, u32), String> {
         731 | 732 | 4400 => Ok((Product::T1.global_sample_id(u32::from(native_id))?, 2)),
         _ => Err(format!("Unknown synthetic T1 sample {native_id}.")),
     }
+}
+
+#[test]
+fn t1_reserves_footer_imports_before_remapped_kit_ids_and_skips_native_lookup() {
+    let mut mix = Mix::default();
+    mix.set_cell(0, 0, 4400, 0).unwrap();
+    mix.set_cell(3, 0, 1880, 0).unwrap();
+    mix.set_cell(7, 1, 4400, 0).unwrap();
+    let mut saved = MixFooter::new(text("Kit"), [0; 8]);
+    saved.imports.push(NativeImport {
+        source_id: 1880,
+        labels: [text("Tape"), text("take")],
+        path: text("nul"),
+        category: text("Voice"),
+    });
+    saved.kit_regions = DEFAULT_KIT_REGIONS
+        .map(|(first_id, last_id)| KitRegion {
+            first_id,
+            last_id,
+            name: text("Custom kit"),
+        })
+        .to_vec();
+    mix.trailer = saved.to_bytes(&mix).unwrap();
+    let project = convert_with_catalog(
+        &mix,
+        Path::new("kit.mix"),
+        &Library::empty(),
+        |_| panic!("The footer owns both sources"),
+        |_| panic!("The saved kit does not match the catalog"),
+    )
+    .unwrap();
+    assert_eq!(project.missing_samples.len(), 2);
+    let imported = &project.missing_samples[0];
+    let kit = &project.missing_samples[1];
+    assert_eq!(imported.name, "Tape take");
+    assert_eq!(imported.metadata["source_id"], "1880");
+    assert_eq!(kit.metadata["kit_name"], "Custom kit");
+    assert_eq!(kit.id, imported.id + 1);
+    assert_eq!(kit.nominal_ticks, 3 * TICKS_PER_BAR);
+    assert_eq!(
+        project
+            .clips
+            .iter()
+            .map(|clip| clip.sample_id)
+            .collect::<Vec<_>>(),
+        [kit.id, imported.id, kit.id]
+    );
 }
 
 #[test]

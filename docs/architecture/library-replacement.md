@@ -34,6 +34,20 @@ binding cannot hold a song that uses a packed original provider and supplemental
 WAVs for the same product. Save rejects this combination before it replaces the
 song.
 
+## Native WAV identity
+
+The [WAV matcher](../../src/library/wav_folders/identification.rs) plans
+each product registration against the folder index. It checks catalog
+metadata and reserves audio matches first. Identical audio can serve several
+IDs. For the remaining IDs, an archive code takes precedence over a display
+label. A comparable audio digest that differs excludes a name match.
+
+The matcher checks for ties twice. Each ID must have a unique best file, and
+each file that matches by code or label must have a unique best ID. Release
+aliases that match the same file do not create a tie. The matcher checks for
+conflicts with the current library before it applies the plan in sample ID
+order.
+
 ## Deferred opens and WAV replacement
 
 A song that waits for a folder scan records the render revision and the editor

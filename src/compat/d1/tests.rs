@@ -1,4 +1,5 @@
 use super::*;
+use crate::engine::{MissingReference, TICKS_PER_BAR};
 use crate::products::IMPORTED_ID_START;
 fn mix() -> Vec<u8> {
     let mut b = vec![0; TRAILER_OFFSET];
@@ -26,6 +27,43 @@ fn wrapped(b: &mut Vec<u8>, text: &[u8]) {
     b.extend(text);
     b.extend([0, 1]);
 }
+#[test]
+fn d1_resolves_once_in_grid_order_then_assigns_clip_ids_in_playback_order() {
+    let mut bytes = mix();
+    place(&mut bytes, 0, 0, 732, 8);
+    place(&mut bytes, 0, 7, 731, 0);
+    place(&mut bytes, 3, 0, 731, 0);
+    place(&mut bytes, 7, 1, 732, 0);
+    let mut calls = Vec::new();
+    let project = convert_with_catalog(
+        &bytes,
+        Path::new("order.mix"),
+        &Library::empty(),
+        |id| {
+            calls.push(id);
+            if id == 732 {
+                Err("Absent".into())
+            } else {
+                resolve(id)
+            }
+        },
+        |_| None,
+    )
+    .unwrap();
+    assert_eq!(calls, [732, 731]);
+    assert_eq!(project.missing_samples.len(), 1);
+    let missing = &project.missing_samples[0];
+    assert_eq!(missing.nominal_ticks, 3 * TICKS_PER_BAR);
+    assert_eq!(project.clips[1].sample_id, missing.id);
+    assert_eq!(project.clips[3].sample_id, missing.id);
+    let times: Vec<_> = project
+        .clips
+        .iter()
+        .map(|c| (c.id, c.track, c.start_tick))
+        .collect();
+    assert_eq!(times, [(1, 7, 0), (2, 0, 128), (3, 0, 768), (4, 1, 1792)]);
+}
+
 #[test]
 fn wav_only_provider_keeps_d1_native_ids_and_nominal_bars() {
     let root = crate::test_folder::TestFolder::new("d1-wav");

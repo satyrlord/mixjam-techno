@@ -1,9 +1,7 @@
 //! Import the recovered T1 profile as editable common-project clips.
+use super::gen1::{Grid, Import, Kit, Wave};
 use crate::{
-    engine::{
-        Clip, ImportedSample, MissingReference, MissingSample, Project, TICKS_PER_BAR,
-        normalize_import,
-    },
+    engine::{Project, TICKS_PER_BAR, normalize_import},
     library::{Library, decode_1252},
     products::Product,
 };
@@ -13,10 +11,7 @@ use legacy_format::{
     playback::FileSample,
     timeline,
 };
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 const PACKED_BYTE_LIMIT: usize = legacy_format::packed::MAX_PACKED_BYTES as usize;
 /// The original loader holds a file's byte length in a signed 32-bit value.
@@ -129,6 +124,32 @@ fn convert_with_catalog<'a>(
     mut resolve_native: impl FnMut(u16) -> Result<(u32, u32), String>,
     identity: impl Fn(u32) -> Option<&'a crate::catalog::WaveMetadata>,
 ) -> Result<Project, String> {
+    let (footer, title) = read_footer(mix, mix_path)?;
+    let mut grid = Grid::new(
+        Product::T1,
+        SOURCE_BPM,
+        title,
+        footer.routes,
+        mix.events()
+            .map(|event| (event.row, event.track, event.sample_id)),
+    );
+    let base = mix_path.parent().unwrap_or(Path::new("."));
+    for record in &footer.imports {
+        import_wave(&mut grid, record, base, library)?;
+    }
+    grid.resolve_remaining(mix.events().map(|event| event.sample_id), |grid, id| {
+        resolve_source(
+            grid,
+            id,
+            &footer.kit_regions,
+            &mut resolve_native,
+            &identity,
+        )
+    })?;
+    schedule(grid, mix)
+}
+
+fn read_footer(mix: &Mix, mix_path: &Path) -> Result<(MixFooter, String), String> {
     if let Some(event) = mix
         .events()
         .find(|event| event.row >= legacy_format::editing::EDITABLE_ROWS)
@@ -142,222 +163,128 @@ fn convert_with_catalog<'a>(
         .map_err(|error| format!("Cannot read the T1 MIX sample references: {error}"))?;
     let title = decode_1252(&footer.title.0);
     let title = if title.is_empty() || title == "\x52ave \x65Jay 1.01" {
-        mix_path.file_stem().map_or_else(
-            || "Untitled".into(),
-            |name| name.to_string_lossy().into_owned(),
-        )
+        super::gen1::file_title(mix_path)
     } else {
         title
     };
-    let mut project = Project {
-        title,
-        bpm: SOURCE_BPM,
-        master_gain: 1.0,
-        ..Project::default()
-    };
-    for (track, route) in project.tracks.iter_mut().zip(footer.routes) {
-        track.left_enabled = matches!(route, 0 | 1);
-        track.right_enabled = matches!(route, 0 | 2);
-    }
+    Ok((footer, title))
+}
 
-    let base = mix_path.parent().unwrap_or_else(|| Path::new("."));
-    let mut sources = HashMap::new();
-    for record in &footer.imports {
-        let saved = import_reference_path(&record.path, base);
-        let rejected = saved.is_err();
-        let (saved_path, resolved) = match saved {
-            Ok(saved) => {
-                let resolved = resolve_import_path(&saved, &record.path, library).and_then(
-                    |(path, candidates)| {
-                        let bytes = read_bounded(&path, WAV_BYTE_LIMIT, "T1 imported WAV")?;
-                        legacy_format::playback::check_wave(Path::new("import.wav"), &bytes)
-                            .map_err(|error| {
-                                format!(
-                                    "Cannot use T1 imported sample {} at {}: {error}",
-                                    record.source_id,
-                                    path.display()
-                                )
-                            })?;
-                        let duration = legacy_format::playback::wave_duration_bytes(&bytes)
-                            .map_err(|error| {
-                                format!("Cannot read T1 imported WAV timing: {error}")
-                            })?;
-                        let bars = imports::imported_nominal_bars(duration)
-                            .map_err(|error| format!("Cannot schedule T1 imported WAV: {error}"))?;
-                        Ok((path, bars, candidates))
-                    },
-                );
-                (saved, resolved)
-            }
-            // A bad saved path makes one placeholder, not a failed import.
-            Err(reason) => (PathBuf::from(decode_1252(&record.path.0)), Err(reason)),
-        };
-        let id = project.next_import_id()?;
-        let name = record
-            .labels
-            .iter()
-            .map(|text| decode_1252(&text.0))
-            .collect::<Vec<_>>()
-            .join(" ")
-            .trim()
-            .to_owned();
-        let name = if name.is_empty() {
-            saved_path
-                .file_stem()
-                .map(|stem| stem.to_string_lossy().trim().to_owned())
-                .filter(|stem| !stem.is_empty() && !stem.chars().any(char::is_control))
-                .unwrap_or_else(|| format!("Sample {}", record.source_id))
-        } else {
-            name
-        };
-        let imported = ImportedSample {
-            id,
-            name,
-            group_name: decode_1252(&record.category.0),
-            path: saved_path,
-            source_bpm: SOURCE_BPM,
-            source_sample_rate: Some(legacy_format::NATIVE_SAMPLE_RATE),
-            origin: Some(Product::T1),
-        };
-        let bars = match resolved {
-            Ok((path, bars, candidates)) => {
-                crate::library::record_wav_conflict(
-                    &mut project,
-                    &decode_1252(&record.path.0),
-                    id,
-                    candidates,
-                );
-                project
-                    .imported_samples
-                    .push(ImportedSample { path, ..imported });
-                bars
-            }
-            Err(reason) => {
-                let bars = inferred_bars(mix, record.source_id);
-                let mut missing = MissingSample::external(&imported, bars * TICKS_PER_BAR, reason);
-                let raw_path = decode_1252(&record.path.0);
-                if rejected {
-                    missing.reference = super::import_support::rejected_reference(
-                        Product::T1,
-                        &raw_path,
-                        record.source_id,
-                    );
-                }
-                for (key, value) in [
-                    ("source_id", record.source_id.to_string()),
-                    ("label_1", decode_1252(&record.labels[0].0)),
-                    ("label_2", decode_1252(&record.labels[1].0)),
-                    ("saved_path", raw_path),
-                    ("category", decode_1252(&record.category.0)),
-                ] {
-                    missing.metadata.insert(key.into(), value);
-                }
-                project.missing_samples.push(missing);
-                bars
-            }
-        };
-        sources.insert(record.source_id, (id, bars));
+fn import_wave(
+    grid: &mut Grid,
+    record: &imports::ImportedSample,
+    base: &Path,
+    library: &Library,
+) -> Result<(), String> {
+    let source_id = record.source_id;
+    let saved = import_reference_path(&record.path, base);
+    let labels = record.labels.each_ref().map(|text| decode_1252(&text.0));
+    let raw_path = decode_1252(&record.path.0);
+    let path = saved.as_deref().unwrap_or_else(|_| Path::new(&raw_path));
+    let category = decode_1252(&record.category.0);
+    let wave = Import {
+        source_id,
+        name: import_name(&labels, path, source_id),
+        group: category.clone(),
+        labels,
+        raw_path,
+        category,
+    };
+    grid.import(wave, saved, |saved, raw| {
+        read_wave(saved, raw, library, source_id)
+    })
+}
+
+fn read_wave(saved: &Path, raw: &str, library: &Library, source_id: u16) -> Result<Wave, String> {
+    let (path, candidates) =
+        super::import_support::find_file(saved, &raw.replace('\\', "/"), library)?;
+    let bytes = read_bounded(&path, WAV_BYTE_LIMIT, "T1 imported WAV")?;
+    legacy_format::playback::check_wave(Path::new("import.wav"), &bytes).map_err(|error| {
+        format!(
+            "Cannot use T1 imported sample {source_id} at {}: {error}",
+            path.display()
+        )
+    })?;
+    let duration = legacy_format::playback::wave_duration_bytes(&bytes)
+        .map_err(|error| format!("Cannot read T1 imported WAV timing: {error}"))?;
+    let bars = imports::imported_nominal_bars(duration)
+        .map_err(|error| format!("Cannot schedule T1 imported WAV: {error}"))?;
+    Ok(Wave {
+        path,
+        bars,
+        rate: legacy_format::NATIVE_SAMPLE_RATE,
+        candidates,
+    })
+}
+
+fn import_name(labels: &[String; 2], path: &Path, source_id: u16) -> String {
+    let name = labels.join(" ");
+    if !name.trim().is_empty() {
+        return name.trim().to_owned();
     }
-    for event in mix.events() {
-        if sources.contains_key(&event.sample_id) {
-            continue;
-        }
-        let unresolved_kit = footer
-            .kit_regions
-            .iter()
-            .enumerate()
-            .find(|(index, region)| {
-                let (first, last) = DEFAULT_KIT_REGIONS[*index];
-                (region.first_id..=region.last_id).contains(&event.sample_id)
-                    && (!region.name.0.is_empty()
-                        || region.first_id != first
-                        || region.last_id != last)
-            })
-            .map(|(_, region)| region);
-        let resolved = if unresolved_kit.is_some() {
-            Err(
-                "The saved T1 expansion kit name or ID range cannot be matched to the active \
-                 catalog."
-                    .into(),
-            )
-        } else {
-            resolve_native(event.sample_id)
-        };
-        let source = match resolved {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().trim().to_owned())
+        .filter(|stem| !stem.is_empty() && !stem.chars().any(char::is_control))
+        .unwrap_or_else(|| format!("Sample {source_id}"))
+}
+
+fn unresolved_kit(regions: &[imports::KitRegion], native: u16) -> Option<Kit> {
+    let (_, region) = regions.iter().enumerate().find(|(index, region)| {
+        let (first, last) = DEFAULT_KIT_REGIONS[*index];
+        (region.first_id..=region.last_id).contains(&native)
+            && (!region.name.0.is_empty() || region.first_id != first || region.last_id != last)
+    })?;
+    Some(Kit {
+        first: region.first_id,
+        last: region.last_id,
+        name: decode_1252(&region.name.0),
+        matched: false,
+    })
+}
+
+fn resolve_source<'a>(
+    grid: &mut Grid,
+    native: u16,
+    regions: &[imports::KitRegion],
+    resolve: &mut impl FnMut(u16) -> Result<(u32, u32), String>,
+    identity: &impl Fn(u32) -> Option<&'a crate::catalog::WaveMetadata>,
+) -> Result<(u32, u32), String> {
+    let source = if let Some(kit) = unresolved_kit(regions, native) {
+        let (id, bars, _) = grid.unresolved_kit(native, kit)?;
+        (id, bars)
+    } else {
+        match resolve(native) {
             Ok(source) => source,
             Err(reason) => {
-                let (mut missing, bars, _) = super::d1::native_placeholder(
-                    Product::T1,
-                    event.sample_id,
-                    inferred_bars(mix, event.sample_id),
-                    reason,
-                    if unresolved_kit.is_some() {
-                        None
-                    } else {
-                        identity(u32::from(event.sample_id))
-                    },
-                )?;
-                if let Some(kit) = unresolved_kit {
-                    missing.id = project.next_import_id()?;
-                    let name = decode_1252(&kit.name.0);
-                    missing.reference = MissingReference::Generated {
-                        product: Product::T1,
-                        kind: "unresolved-kit".into(),
-                        data: serde_json::json!({"native_id": event.sample_id, "first_id": kit.first_id, "last_id": kit.last_id, "name": name}),
-                    };
-                    missing.metadata.insert("kit_name".into(), name);
-                    missing
-                        .metadata
-                        .insert("source_id".into(), event.sample_id.to_string());
-                    missing
-                        .metadata
-                        .insert("kit_first_id".into(), kit.first_id.to_string());
-                    missing
-                        .metadata
-                        .insert("kit_last_id".into(), kit.last_id.to_string());
-                }
-                let id = missing.id;
-                project.missing_samples.push(missing);
+                let (id, bars, _) =
+                    grid.placeholder(native, reason, identity(u32::from(native)), None)?;
                 (id, bars)
             }
-        };
-        sources.insert(event.sample_id, source);
-    }
-    let scheduled = timeline::schedule(mix, |native_id| {
-        sources.get(&native_id).map(|(_, bars)| *bars)
-    })
-    .map_err(|error| format!("Cannot schedule the T1 MIX: {error}"))?;
+        }
+    };
+    Ok(source)
+}
+
+fn schedule(mut grid: Grid, mix: &Mix) -> Result<Project, String> {
+    let scheduled = timeline::schedule(mix, |native_id| grid.bars(native_id))
+        .map_err(|error| format!("Cannot schedule the T1 MIX: {error}"))?;
     if scheduled.len() != mix.events().count() {
         return Err(
             "The T1 MIX contains placements that the recovered scheduler cannot play.".into(),
         );
     }
     for event in scheduled {
-        let (sample_id, _) = sources
-            .get(&event.sample_id)
+        let sample_id = grid
+            .sample_id(event.sample_id)
             .ok_or("A scheduled T1 sample has no resolved source.")?;
-        project.clips.push(Clip {
-            id: project.clips.len() as u64 + 1,
-            sample_id: *sample_id,
-            track: event.track,
-            start_tick: frame_to_tick(event.start_frame)?,
-            length_ticks: frame_to_tick(event.limit_frames)?,
-            offset_frames: 0,
-            gain: 1.0,
-            fades: Default::default(),
-            pitch_cents: 0,
-            reverse: false,
-        });
+        grid.add_clip(
+            sample_id,
+            event.track,
+            frame_to_tick(event.start_frame)?,
+            frame_to_tick(event.limit_frames)?,
+        );
     }
-    normalize_import(project)
-}
-
-fn inferred_bars(mix: &Mix, source_id: u16) -> u32 {
-    let events: Vec<_> = mix
-        .events()
-        .map(|event| (event.row, event.track, event.sample_id))
-        .collect();
-    super::import_support::inferred_bars(&events, source_id)
+    normalize_import(grid.project)
 }
 
 fn frame_to_tick(frame: u64) -> Result<u32, String> {
@@ -381,15 +308,6 @@ fn import_reference_path(raw: &ByteText, base: &Path) -> Result<PathBuf, String>
         "T1",
         "The T1 imported sample needs an absolute drive or a relative project path.",
     )
-}
-
-fn resolve_import_path(
-    path: &Path,
-    raw: &ByteText,
-    library: &Library,
-) -> Result<(PathBuf, Vec<PathBuf>), String> {
-    let reference = decode_1252(&raw.0).replace('\\', "/");
-    super::import_support::find_file(path, &reference, library)
 }
 
 use super::song_file::read_bounded_file as read_bounded;
