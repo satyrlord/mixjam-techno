@@ -151,6 +151,10 @@ of several clips as one step. `SetTrack` replaces one track with its
 processing. The Mixer and arrangement lane controls send `SetTrackMix`, which
 replaces only the mixer settings of one track. Thus a view that edits one
 track copies only that track in each frame, not all tracks.
+In `ui/src/inspector/clip/`, `cards.rs` draws the shared fade, gain, pitch
+and Reverse controls in keyboard order. `sound.rs` compares selected clips
+and applies only the fields the user changed. It has no egui or session
+dependency. `pages.rs` reads the selection and submits one typed command.
 The page and control identities include the selection and the frontend
 generation. Thus pending value entries and held controls cannot edit another
 selection or a replacement project.

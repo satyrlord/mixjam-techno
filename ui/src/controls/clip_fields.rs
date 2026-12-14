@@ -107,6 +107,25 @@ pub(crate) fn inline_number_field<N: egui::emath::Numeric>(
     run_number_field(ui, field, value, None)
 }
 
+fn format_number_field(value: f64, mixed: bool) -> String {
+    if mixed {
+        MIXED.to_owned()
+    } else {
+        egui::emath::format_with_decimals_in_range(value, 0..=3)
+    }
+}
+
+fn parse_number_field(text: &str, typed: bool) -> Option<f64> {
+    if !typed {
+        return None;
+    }
+    text.replace(char::is_whitespace, "")
+        .replace('−', "-")
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
+}
+
 fn run_number_field<N: egui::emath::Numeric>(
     ui: &mut egui::Ui,
     field: NumberField<'_, N>,
@@ -117,37 +136,22 @@ fn run_number_field<N: egui::emath::Numeric>(
         name,
         range,
         speed,
-        affixes: (prefix, suffix),
+        affixes,
         mixed,
         hint,
     } = field;
+    let (prefix, suffix) = if mixed { ("", "") } else { affixes };
     let before = *value;
     let mut edited = false;
     let draft = FieldDraft::new(ui);
-    let format = move |value: f64| {
-        if mixed {
-            MIXED.to_owned()
-        } else {
-            egui::emath::format_with_decimals_in_range(value, 0..=3)
-        }
-    };
-    let drag = field_drag(value, range, &mut edited)
+    let drag = field_drag(ui, value, range, &mut edited)
         .update_while_editing(discrete.is_none())
         .speed(speed)
         .max_decimals(if N::INTEGRAL { 0 } else { 3 })
-        .prefix(if mixed { "" } else { prefix })
-        .suffix(if mixed { "" } else { suffix })
-        .custom_formatter(move |value, _| format(value))
-        .custom_parser(move |text| {
-            if !draft.typed {
-                return None;
-            }
-            text.replace(char::is_whitespace, "")
-                .replace('−', "-")
-                .parse::<f64>()
-                .ok()
-                .filter(|value| value.is_finite())
-        });
+        .prefix(prefix)
+        .suffix(suffix)
+        .custom_formatter(move |value, _| format_number_field(value, mixed))
+        .custom_parser(move |text| parse_number_field(text, draft.typed));
     let response = ui.add(drag);
     edited = draft.finish(ui, &response, edited, discrete);
     let labeled = name_control(response, name);
@@ -155,6 +159,29 @@ fn run_number_field<N: egui::emath::Numeric>(
         labeled.hover_hint(hint);
     }
     edited && (mixed || *value != before)
+}
+
+fn is_draft_edit(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::Text(_)
+            | egui::Event::Paste(_)
+            | egui::Event::Cut
+            | egui::Event::Key {
+                key: egui::Key::Backspace | egui::Key::Delete,
+                pressed: true,
+                ..
+            }
+    )
+}
+
+fn remove_numeric_actions(ctx: &egui::Context, id: egui::Id) {
+    ctx.accesskit_node_builder(id, |node| {
+        use egui::accesskit::Action;
+        for action in [Action::SetValue, Action::Increment, Action::Decrement] {
+            node.remove_action(action);
+        }
+    });
 }
 
 /// A text draft commits only after the user edits it. Opening and leaving the
@@ -169,16 +196,20 @@ impl FieldDraft {
     fn new(ui: &egui::Ui) -> Self {
         let control = ui.next_auto_id();
         let id = control.with("inspector-number-draft");
-        let typed_now = ui.memory(|memory| memory.has_focus(control))
-            && ui.input(|input| {
-                input
-                    .events
-                    .iter()
-                    .any(|event| matches!(event, egui::Event::Text(_) | egui::Event::Paste(_)))
-            });
+        let typed_now = super::layer_allows_input(ui)
+            && ui.memory(|memory| memory.has_focus(control))
+            && ui.input(|input| input.events.iter().any(is_draft_edit));
         Self {
             id,
             typed: typed_now || ui.data(|data| data.get_temp::<bool>(id).unwrap_or(false)),
+        }
+    }
+
+    fn sync_focus(self, ui: &egui::Ui, response: &Response, edited: bool) {
+        if response.lost_focus() || response.gained_focus() {
+            ui.data_mut(|data| data.remove::<bool>(self.id));
+        } else if response.has_focus() && response.changed() && !edited {
+            ui.data_mut(|data| data.insert_temp(self.id, true));
         }
     }
 
@@ -189,16 +220,14 @@ impl FieldDraft {
         edited: bool,
         discrete: Option<&mut bool>,
     ) -> bool {
-        let lost_focus = response.lost_focus();
-        if lost_focus || response.gained_focus() {
-            ui.data_mut(|data| data.remove::<bool>(self.id));
-        }
-        if response.has_focus() && response.changed() && !edited {
-            ui.data_mut(|data| data.insert_temp(self.id, true));
+        self.sync_focus(ui, response, edited);
+        if !super::control_allows_input(ui, response) {
+            remove_numeric_actions(ui.ctx(), response.id);
+            return false;
         }
         let requested = field_value_requested(ui, response);
         if let Some(discrete) = discrete {
-            *discrete |= requested || (edited && lost_focus);
+            *discrete |= requested || (edited && response.lost_focus());
         }
         edited || requested
     }
@@ -206,13 +235,15 @@ impl FieldDraft {
 
 /// Record a numeric edit even when it sets a mixed field to the first value.
 fn field_drag<'a, N: egui::emath::Numeric>(
+    ui: &egui::Ui,
     value: &'a mut N,
     range: RangeInclusive<N>,
     edited: &'a mut bool,
 ) -> egui::DragValue<'a> {
+    let allowed = super::layer_allows_input(ui);
     let (min, max) = (range.start().to_f64(), range.end().to_f64());
     egui::DragValue::from_get_set(move |requested| {
-        if let Some(requested) = requested.filter(|value| value.is_finite()) {
+        if let Some(requested) = requested.filter(|value| allowed && value.is_finite()) {
             *value = N::from_f64(requested.clamp(min, max));
             *edited = true;
         }
@@ -273,16 +304,21 @@ fn run_gain_field(
     let mut edited = false;
     let draft = FieldDraft::new(ui);
     let response = ui.add(
-        field_drag(&mut db, CLIP_SILENCE_DB..=clip_gain_max_db(), &mut edited)
-            .update_while_editing(discrete.is_none())
-            .speed(0.1)
-            .custom_formatter(move |value, _| format_clip_gain_db(value, mixed, with_unit))
-            .custom_parser(move |text| {
-                if !draft.typed {
-                    return None;
-                }
-                parse_clip_gain_db(text)
-            }),
+        field_drag(
+            ui,
+            &mut db,
+            CLIP_SILENCE_DB..=clip_gain_max_db(),
+            &mut edited,
+        )
+        .update_while_editing(discrete.is_none())
+        .speed(0.1)
+        .custom_formatter(move |value, _| format_clip_gain_db(value, mixed, with_unit))
+        .custom_parser(move |text| {
+            if !draft.typed {
+                return None;
+            }
+            parse_clip_gain_db(text)
+        }),
     );
     edited = draft.finish(ui, &response, edited, discrete);
     name_control(response, name).hover_hint(hint);
@@ -453,9 +489,10 @@ pub(crate) fn fade_handle(
 
 fn fade_semantics(ui: &egui::Ui, response: Response, spec: &FadeHandleSpec<'_>, shown_ticks: u32) {
     let beats = |ticks| f64::from(ticks) / f64::from(TICKS_PER_BEAT);
+    let allowed = super::control_allows_input(ui, &response);
     response.widget_info(|| {
         let value = beats(shown_ticks);
-        let mut info = egui::WidgetInfo::slider(response.enabled(), value, spec.name);
+        let mut info = egui::WidgetInfo::slider(allowed, value, spec.name);
         info.current_text_value = Some(format!("{value:.3} beats"));
         info
     });
@@ -464,9 +501,11 @@ fn fade_semantics(ui: &egui::Ui, response: Response, spec: &FadeHandleSpec<'_>, 
         node.set_min_numeric_value(0.0);
         node.set_max_numeric_value(beats(spec.room));
         node.set_numeric_value_step(beats(TICKS_PER_BAR / 16));
-        node.add_action(Action::SetValue);
-        node.add_action(Action::Increment);
-        node.add_action(Action::Decrement);
+        if allowed {
+            node.add_action(Action::SetValue);
+            node.add_action(Action::Increment);
+            node.add_action(Action::Decrement);
+        }
     });
     response.hover_hint(format!(
         "Drag or use the arrow keys to set fade {} in sixteenths. \
@@ -542,6 +581,9 @@ fn fade_keys(ui: &egui::Ui, response: &Response, room: u32, edited: &mut Option<
 }
 
 fn fade_access_input(ui: &egui::Ui, response: &Response, edited: &mut Option<u32>) -> i32 {
+    if !super::control_allows_input(ui, response) {
+        return 0;
+    }
     ui.input(|input| {
         use egui::accesskit::{Action, ActionData};
         for request in input.accesskit_action_requests(response.id, Action::SetValue) {

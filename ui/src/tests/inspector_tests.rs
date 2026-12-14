@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod sound_cards;
+
 #[test]
 fn inspector_keeps_a_single_clip_after_shift_clicking_empty_score() {
     let (ctx, mut app) = fixture();

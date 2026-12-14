@@ -4,12 +4,10 @@
 //! change there sets every selected clip at once, as one undo step.
 use super::*;
 
-#[path = "cards.rs"]
 mod cards;
-#[path = "pages.rs"]
 mod pages;
-#[path = "picture.rs"]
 mod picture;
+mod sound;
 
 /// The height of one field row in a card.
 const ROW: f32 = 28.0;
