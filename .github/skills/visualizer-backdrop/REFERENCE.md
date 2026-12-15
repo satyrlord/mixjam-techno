@@ -183,8 +183,9 @@ Common `round` values:
 - `[0.0, 0.0]`: rectangular doorway.
 
 Confirm that `every_gate_fills_most_of_the_frame_at_the_swap` passes for the
-measured `half.y`. Gates with `half.y` between `0.030` and `0.100` zoom
-cleanly inside the `FILL_ZOOM` bounds (`2.0` to `12.0`).
+measured `half.y`. Gates with `half.y` from `0.0222` to `0.200` reach
+`GATE_FILL` inside `FILL_ZOOM` (`2.0` to `18.0`) in
+`ui/src/visualizer/sequencer.rs`.
 
 ## Resolution and VRAM
 

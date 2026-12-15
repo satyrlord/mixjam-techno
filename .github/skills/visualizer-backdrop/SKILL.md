@@ -118,7 +118,8 @@ and changes areas outside the archway.
    and replace legacy IP names. For the `Add` branch, update
    `VISUALIZER_PRESETS` in `src/options.rs`. Update `LANDSCAPE_CYCLE` and
    the thematic Voyage in `ui/src/visualizer/shaders.rs`. Keep existing IDs
-   stable. The exclusion mask holds at most 64 presets.
+   stable. The `u128` preset masks in `ui/src/visualizer/shaders.rs` hold at
+   most 128 presets.
    Completion criterion: Code references `<stem>.png`, `<stem>-mask.png`,
    `<stem>-depth.png`, and the measured `RealmGate`.
 3. Update the scene profile in `assets/visualizer/scene-tags.json`.
