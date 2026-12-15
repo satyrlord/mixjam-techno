@@ -28,23 +28,40 @@ impl PartySequencer {
                     }
                 }
             }
-            PresetKind::Gate => self.last_gate = Some(idx),
+            PresetKind::Gate => {
+                self.last_gate = Some(idx);
+                if all_landscapes_excluded(self.excluded_mask) {
+                    self.record_abstract_scene(idx);
+                }
+            }
         }
     }
 
     fn next_landscape(&self) -> usize {
+        let mask = self.excluded_mask | self.landscape_history.blocked;
+        if all_landscapes_excluded(mask) {
+            return self.last_landscape.unwrap_or(LANDSCAPE_CYCLE[0]);
+        }
         if let Some(planned) = self.semantic_plan.as_ref().map(|plan| plan.preset)
-            && !is_excluded(self.excluded_mask, planned)
+            && !is_excluded(mask, planned)
             && Some(planned) != self.last_landscape
         {
             return planned;
         }
-        next_in_cycle(&LANDSCAPE_CYCLE, self.last_landscape, self.excluded_mask)
+        next_in_cycle(&LANDSCAPE_CYCLE, self.last_landscape, mask)
     }
 
     fn next_trip_preset(&self) -> usize {
         if all_landscapes_excluded(self.excluded_mask) {
+            if let Some(plan) = &self.semantic_plan
+                && plan.mask == self.excluded_mask
+            {
+                return plan.preset;
+            }
             return next_in_cycle(&ABSTRACT_3D_CYCLE, self.last_gate, self.excluded_mask);
+        }
+        if all_landscapes_excluded(self.excluded_mask | self.landscape_history.blocked) {
+            return self.current;
         }
         if self.direct_landscape_next {
             return self.next_landscape();
@@ -80,7 +97,9 @@ impl PartySequencer {
     /// The color that grades the tunnels: it goes from the realm that the
     /// camera left to the realm that comes next. `color` gives a realm's tint.
     pub(in super::super) fn tunnel_tint(&self, color: impl Fn(usize) -> [f32; 3]) -> [f32; 3] {
-        if kind_of(self.current) == PresetKind::Landscape {
+        if kind_of(self.current) == PresetKind::Landscape
+            || all_landscapes_excluded(self.excluded_mask)
+        {
             return color(self.current);
         }
         let next = self.next_landscape();
@@ -92,6 +111,7 @@ impl PartySequencer {
     }
 
     pub(in super::super) fn reset_semantic_trip(&mut self) {
+        self.abstract_seen = 0;
         self.semantic_opening = SemanticOpening::Pending;
         self.semantic_last_bar = None;
         self.clear_direction();
@@ -100,6 +120,8 @@ impl PartySequencer {
     }
 
     pub(in super::super) fn reset_for_song(&mut self) {
+        self.landscape_history = Default::default();
+        self.abstract_seen = 0;
         self.last_bar = None;
         self.last_gate = None;
         self.last_landscape = None;
@@ -144,8 +166,21 @@ impl PartySequencer {
             None
         };
         let end = hold.map_or(end, |bars| bars as f32);
-        let narrative = next_in_cycle(&LANDSCAPE_CYCLE, None, auto.excluded_mask);
-        let opening = ctx.pick_opening_landscape(end, auto.excluded_mask, narrative);
+        let opening = if all_landscapes_excluded(auto.excluded_mask) {
+            self.abstract_seen = 0;
+            abstract_tour::choose(ctx.direction(0.0, end), auto.excluded_mask, 0, None)
+        } else {
+            // A cold-start refresh may keep the current scene, but a Voyage
+            // change must not recall a landscape we already left.
+            let blocked = self.landscape_history.mask_at(beat.bar_phase, beat.bpm)
+                & !(1_u128 << self.current);
+            let mask = auto.excluded_mask | blocked;
+            if all_landscapes_excluded(mask) {
+                return;
+            }
+            let narrative = next_in_cycle(&LANDSCAPE_CYCLE, None, mask);
+            ctx.pick_opening_landscape(end, mask, narrative)
+        };
         self.last_gate = None;
         self.recent_landscapes.clear();
         self.jump_to(opening);
@@ -174,47 +209,50 @@ impl PartySequencer {
             .needs_match(sample_map, revision, can_refresh)
     }
 
-    fn arrival_window(
+    pub(super) fn arrival_bar(
+        &self,
+        frame: &AutoAdvanceFrame<'_>,
+        swap: f32,
+        via_gate: bool,
+    ) -> f32 {
+        if !via_gate {
+            swap
+        } else if frame.auto.follows_sections(frame.beat) {
+            frame.beat.next_section_bar.unwrap_or(swap)
+        } else {
+            swap + (self.cadence / 2).max(1) as f32
+        }
+    }
+
+    pub(super) fn arrival_window(
         &self,
         frame: &AutoAdvanceFrame<'_>,
         ctx: SemanticContext<'_>,
         swap: f32,
-        landscape: bool,
+        via_gate: bool,
     ) -> [f32; 2] {
-        let cadence = self.cadence as f32;
-        if frame.auto.follows_sections(frame.beat) {
-            let start = if landscape && !self.direct_landscape_next {
-                frame.beat.next_section_bar.unwrap_or(swap)
-            } else {
-                swap
-            };
-            let end = ctx.next_bookmark_after(start).or(frame.beat.song_end_bar);
-            [
-                start,
-                end.filter(|end| *end > start).unwrap_or(start + cadence),
-            ]
+        let start = self.arrival_bar(frame, swap, via_gate);
+        let end = if frame.auto.follows_sections(frame.beat) {
+            ctx.next_bookmark_after(start)
+                .or(frame.beat.song_end_bar)
+                .filter(|end| *end > start)
+                .unwrap_or(start + self.cadence as f32)
         } else {
-            let start = if landscape {
-                swap + (self.cadence / 2).max(1) as f32
-            } else {
-                swap
-            };
-            let bars = self.direction.arrival_hold.map_or(cadence, |h| h as f32);
-            [start, start + bars]
-        }
+            start + self.direction.arrival_hold.unwrap_or(self.cadence) as f32
+        };
+        [start, end]
     }
 
     fn plan_semantic_landscape(&mut self, frame: &AutoAdvanceFrame<'_>, hold: HoldPlan) {
-        let Some(ctx) = frame.semantic else {
-            return;
-        };
+        let Some(ctx) = frame.semantic else { return };
         let Some(swap) = hold.swap else {
             self.clear_direction();
             return;
         };
         let landscape = kind_of(self.current) == PresetKind::Landscape;
-        let mut window = self.arrival_window(frame, ctx, swap, landscape);
-        let mask = frame.auto.excluded_mask;
+        let via_gate = landscape && !hold.direct_landscape;
+        let mut window = self.arrival_window(frame, ctx, swap, via_gate);
+        let mask = frame.auto.excluded_mask | self.landscape_history.blocked;
         let revision = ctx.audio_revision();
         let listening = landscape && frame.at.bar < swap - hold.push_bars - 1.0;
         let cached = (!listening || revision == self.direction.revision)
@@ -222,7 +260,7 @@ impl PartySequencer {
                 .semantic_plan
                 .as_ref()
                 .is_some_and(|plan| plan.matches(window, mask, ctx.sample_map, landscape));
-        if landscape && !hold.direct_landscape {
+        if via_gate {
             let passage = frame.outgoing_passage(swap, hold.hold_bars);
             self.direction
                 .plan_travel(ctx, frame.beat, passage, !cached, listening);
@@ -359,11 +397,12 @@ impl PartySequencer {
         let at = Moment::of(beat, playing_mix);
         let can_refresh = self.can_refresh_opening(beat, playing_mix, *preset);
         let (delta, jumped) = self.bars_passed(at);
+        self.landscape_history.seek(at.bar);
         self.cadence = match auto_advance.cadence {
             PartyCadence::Fixed(bars) => bars.max(1),
             _ => DEFAULT_SECTION_FALLBACK_BARS,
         };
-        self.sync_voyage(auto_advance, playing_mix, preset, opts_changed);
+        self.sync_voyage(auto_advance, at, semantic, preset, opts_changed);
         let timing = semantic.map(|_| direction::Timing::from(auto_advance));
         self.sync_timing(timing, jumped, can_refresh);
         self.sync_semantic_opening(
@@ -379,6 +418,9 @@ impl PartySequencer {
         self.take_choice(*preset % PRESET_COUNT, at);
         self.start_pending(at);
         self.finish_elapsed_bar_transition(at);
+        if at.playing {
+            self.landscape_history.observe(self.current, at.bar);
+        }
         if self.auto_playing && self.pending.is_none() {
             self.step_auto_advance(AutoAdvanceFrame {
                 preset,
@@ -395,24 +437,39 @@ impl PartySequencer {
         self.update_cameras(at, delta);
     }
 
+    fn update_filter(&mut self, auto: AutoAdvanceConfig, playing: bool) -> bool {
+        let mask = if auto.enabled { auto.excluded_mask } else { 0 };
+        let entering = !self.auto_playing || self.excluded_mask != mask;
+        if self.excluded_mask != mask {
+            self.abstract_seen = 1_u128 << self.current;
+            self.clear_direction();
+            if matches!(self.semantic_opening, SemanticOpening::Matched(..)) {
+                self.semantic_opening = SemanticOpening::Pending;
+            }
+        }
+        self.auto_playing = playing && auto.enabled;
+        self.excluded_mask = mask;
+        entering && self.auto_playing
+    }
+
     fn sync_voyage(
         &mut self,
         auto: AutoAdvanceConfig,
-        playing: bool,
+        at: Moment,
+        semantic: Option<SemanticContext<'_>>,
         preset: &mut usize,
         opts_changed: &mut bool,
     ) {
-        let entering = !self.auto_playing || self.excluded_mask != auto.excluded_mask;
-        self.auto_playing = playing && auto.enabled;
-        self.excluded_mask = if auto.enabled { auto.excluded_mask } else { 0 };
         // A saved landscape could otherwise last the entire final section.
         // Once the tour starts, manual choices still use the normal beat queue.
-        if entering
-            && self.auto_playing
+        if self.update_filter(auto, at.playing)
             && all_landscapes_excluded(self.excluded_mask)
             && is_excluded(self.excluded_mask, *preset)
         {
-            *preset = next_in_cycle(&ABSTRACT_3D_CYCLE, None, self.excluded_mask);
+            let prediction = semantic
+                .filter(|_| auto.semantic)
+                .and_then(|ctx| ctx.direction(at.bar, at.bar + self.cadence as f32));
+            *preset = abstract_tour::choose(prediction, self.excluded_mask, 0, None);
             self.jump_to(*preset);
             *opts_changed = true;
         }
@@ -611,6 +668,20 @@ impl PartySequencer {
         self.section_hold_plan(beat, at)
     }
 
+    fn plan_destination(&mut self, frame: &AutoAdvanceFrame<'_>, plan: HoldPlan) {
+        if all_landscapes_excluded(self.excluded_mask) {
+            if frame.auto.semantic {
+                self.plan_abstract(frame, plan);
+            }
+        } else {
+            self.plan_landscape_filter(frame, plan);
+            let mask = self.excluded_mask | self.landscape_history.blocked;
+            if frame.auto.semantic && !all_landscapes_excluded(mask) {
+                self.plan_semantic_landscape(frame, plan);
+            }
+        }
+    }
+
     fn step_auto_advance(&mut self, frame: AutoAdvanceFrame<'_>) {
         self.held_bars += frame.delta;
         if self.outgoing.is_some() {
@@ -622,15 +693,22 @@ impl PartySequencer {
         self.active_push_bars = plan.push_bars;
         self.swap_dissolve = plan.dissolve;
         self.direct_landscape_next = plan.direct_landscape;
-        if frame.auto.semantic {
-            self.plan_semantic_landscape(&frame, plan);
-        }
+        self.plan_destination(&frame, plan);
         let next = self.next_trip_preset();
         self.swap_bar = plan.swap.filter(|_| next != self.current);
         let Some(swap) = self.swap_bar else {
             return;
         };
         if frame.at.bar < swap - plan.dissolve * 0.5 - 0.001 {
+            return;
+        }
+        // The grid tolerance may admit a frame just before the cooldown ends.
+        if kind_of(next) == PresetKind::Landscape
+            && is_excluded(
+                self.landscape_history.mask_at(frame.at.bar, frame.beat.bpm),
+                next,
+            )
+        {
             return;
         }
         // A swap that is already past, after a seek or frame stall, starts here.
@@ -648,6 +726,7 @@ impl PartySequencer {
             },
         );
         self.outgoing_push = OutgoingPush::Phrase { swap: middle };
+        self.landscape_history.observe(next, frame.at.bar);
         if self.passage() == Passage::OutOfTunnel {
             let span = if frame.auto.follows_sections(frame.beat) {
                 plan.push_bars

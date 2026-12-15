@@ -107,16 +107,17 @@ impl DirectedTrip {
         passage: [f32; 2],
         replan: bool,
         listening: bool,
-    ) {
+    ) -> bool {
         let live = ctx.audio_bars.is_none();
         let refresh = live && listening && self.live.add(beat.bar_index, ctx.live_mood.energy);
         if !refresh && !replan {
-            return;
+            return false;
         }
         self.travel = self
             .live
             .measured(ctx)
             .or_else(|| ctx.direction(passage[0], passage[1]));
+        true
     }
 
     pub(super) fn plan_arrival(&mut self, ctx: SemanticContext<'_>, window: &mut [f32; 2]) {

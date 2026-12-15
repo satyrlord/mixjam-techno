@@ -405,3 +405,41 @@ fn all_abstract_and_3d_presets_compile_render_and_animate() {
         }
     });
 }
+
+#[test]
+fn all_landscape_presets_compile_and_render_with_surface_maps() {
+    use crate::visualizer::shaders::LANDSCAPE_CYCLE;
+    with_target(|gl, host, target| {
+        host.ensure_resources(gl, 1, SIZE);
+        let texels = || Texels {
+            width: 4,
+            height: 4,
+            rgba: vec![128; 4 * 4 * 4],
+        };
+        for preset in LANDSCAPE_CYCLE {
+            let res = host.gl_res.as_mut().unwrap();
+            res.upload_backdrop(
+                gl,
+                preset,
+                Ok(DecodedBackdrop {
+                    color: texels(),
+                    mask: texels(),
+                    depth: Some(texels()),
+                }),
+                &[Some(preset)],
+            );
+            let mut frame = input();
+            frame.generation = 1;
+            frame.active_preset = preset;
+            frame.time = 1.25;
+            host.render_offscreen(gl, SIZE, &frame, target.fbo)
+                .unwrap_or_else(|err| panic!("preset {preset} ({}): {err}", PRESETS[preset].name));
+            let rendered = pixels(gl, target);
+            assert!(
+                lit(&rendered) > 1000,
+                "preset {preset} ({}) rendered dark",
+                PRESETS[preset].name
+            );
+        }
+    });
+}

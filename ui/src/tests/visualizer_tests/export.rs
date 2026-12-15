@@ -196,7 +196,7 @@ fn export_mp4_dialog_excludes_scenes_safely_and_validates_inputs() {
     );
 
     // Attempting to exclude every landscape leaves the final remaining one enabled.
-    let cycle: Vec<usize> = (6..=9).chain(14..54).collect();
+    let cycle: Vec<usize> = (6..=9).chain(14..54).chain(76..92).collect();
     for &id in &cycle {
         dlg.set_excluded(id, true);
     }
@@ -205,6 +205,7 @@ fn export_mp4_dialog_excludes_scenes_safely_and_validates_inputs() {
     // High expansion and 3D preset IDs work in the 128-bit exclusion mask.
     for high_id in [
         53,
+        75,
         mixjam_techno::application::options::VISUALIZER_PRESETS - 1,
     ] {
         dlg.excluded_mask = 0;

@@ -33,6 +33,94 @@ fn trained_gate_order_matches_the_renderer() {
 }
 
 #[test]
+fn narrow_tours_hold_until_an_eligible_return_in_ordered_and_directed_playback() {
+    let catalog = SceneTagCatalog::load_runtime();
+    let mut ctx = context(&catalog);
+    ctx.bpm = 180.0;
+    for semantic in [false, true] {
+        let mut seq = PartySequencer::default();
+        seq.jump_to(76);
+        let auto = AutoAdvanceConfig {
+            enabled: true,
+            excluded_mask: super::super::shaders::LANDSCAPE_MASK & !((1 << 76) | (1 << 91)),
+            cadence: PartyCadence::Fixed(8),
+            semantic,
+        };
+        let mut starts = Vec::new();
+        let mut previous = None;
+        for step in 0..=320 * 4 {
+            let bar = f64::from(step) / 4.0;
+            play(&mut seq, ctx, auto, bar);
+            let id = seq.current;
+            if previous.replace(id) != Some(id) && kind_of(id) == PresetKind::Landscape {
+                assert!(matches!(id, 76 | 91));
+                let seconds = bar * 240.0 / ctx.bpm;
+                for &(other, start) in &starts {
+                    if id == other {
+                        assert!(seconds - start >= 180.0, "{starts:?} -> {seconds}");
+                    }
+                }
+                starts.push((id, seconds));
+            }
+        }
+        assert!(starts.len() >= 4, "tour did not resume: {starts:?}");
+    }
+}
+
+#[test]
+fn automatic_change_cannot_use_grid_slack_to_repeat_a_landscape_early() {
+    let catalog = SceneTagCatalog::default();
+    let mut ctx = context(&catalog);
+    ctx.bpm = 128.0;
+    let auto = AutoAdvanceConfig {
+        enabled: true,
+        cadence: PartyCadence::Fixed(8),
+        excluded_mask: LANDSCAPE_CYCLE[8..]
+            .iter()
+            .fold(0, |mask, id| mask | (1 << id)),
+        semantic: false,
+    };
+    let mut seq = PartySequencer::default();
+    seq.jump_to(GATE_CYCLE[0]);
+    for step in 0..=398 {
+        play(&mut seq, ctx, auto, f64::from(step) / 4.0);
+    }
+    play(&mut seq, ctx, auto, 99.7495);
+    assert_eq!(kind_of(seq.current), PresetKind::Gate);
+    play(&mut seq, ctx, auto, 99.75);
+    assert_eq!(seq.current, LANDSCAPE_CYCLE[0]);
+}
+
+#[test]
+fn changing_voyage_in_the_opening_bar_cannot_recall_the_first_landscape() {
+    let catalog = SceneTagCatalog::load_runtime();
+    let ctx = context(&catalog);
+    let mut seq = PartySequencer::default();
+    play(&mut seq, ctx, semantic_timing(), 0.0);
+    let first = seq.current;
+    let abstract_only = AutoAdvanceConfig {
+        excluded_mask: super::super::shaders::LANDSCAPE_MASK,
+        ..semantic_timing()
+    };
+    play(&mut seq, ctx, abstract_only, 0.25);
+    assert_eq!(kind_of(seq.current), PresetKind::Gate);
+    play(&mut seq, ctx, semantic_timing(), 0.5);
+    assert_eq!(kind_of(seq.current), PresetKind::Landscape);
+    assert_ne!(seq.current, first);
+    play(&mut seq, ctx, semantic_timing(), 1.5);
+    let mut preset = seq.current;
+    seq.update_beat(
+        &mut preset,
+        semantic_timing(),
+        &mut false,
+        &BeatClock::default(),
+        false,
+        Some(ctx),
+    );
+    assert_eq!(seq.current, first, "a stopped rewind starts a fresh tour");
+}
+
+#[test]
 fn the_director_distinguishes_silence_from_a_missing_live_frame() {
     let catalog = SceneTagCatalog::load_runtime();
     let mut ctx = context(&catalog);
@@ -406,4 +494,126 @@ fn song_reset_and_abstract_voyage_keep_full_semantic_holds() {
         play(&mut seq, ctx, abstract_auto, 0.0);
         assert_eq!(seq.swap_bar, Some(expected));
     }
+}
+
+#[test]
+fn directed_abstract_tour_uses_tempo_and_energy_and_visits_every_shader() {
+    let catalog = SceneTagCatalog::default();
+    let auto = AutoAdvanceConfig {
+        excluded_mask: super::super::shaders::LANDSCAPE_MASK,
+        ..semantic_timing()
+    };
+    let mut ctx = context(&catalog);
+    ctx.bpm = 180.0;
+    ctx.live_mood.energy = 1.0;
+    let mut seq = PartySequencer::default();
+    seq.jump_to(LANDSCAPE_CYCLE[0]);
+    play(&mut seq, ctx, auto, 0.0);
+    let opening = seq.current;
+    assert_eq!(seq.swap_bar, Some(8.0));
+    assert_eq!(
+        seq.direction.speed(),
+        f64::from(ctx.measured_direction(1.0).unwrap().speed)
+    );
+    let mut visited = vec![opening];
+    for step in 1..=32 * 8 * 4 {
+        play(&mut seq, ctx, auto, f64::from(step) / 4.0);
+        assert_eq!(kind_of(seq.current), PresetKind::Gate);
+        if visited.last() != Some(&seq.current) {
+            visited.push(seq.current);
+        }
+    }
+    assert_eq!(visited.len(), 33);
+    for shader in ABSTRACT_3D_CYCLE {
+        assert!(visited[..32].contains(&shader), "missing shader {shader}");
+    }
+
+    ctx.bpm = 90.0;
+    ctx.live_mood.energy = 0.1;
+    seq.reset_for_song();
+    play(&mut seq, ctx, auto, 0.0);
+    assert_ne!(seq.current, opening);
+    assert_eq!(seq.swap_bar, Some(32.0));
+}
+
+#[test]
+fn abstract_export_looks_ahead_and_respects_explicit_start_and_exclusions() {
+    let catalog = SceneTagCatalog::default();
+    let mut bars = [WindowMood::default(); 16];
+    for (i, mood) in bars.iter_mut().enumerate() {
+        mood.energy = if i < 8 { 0.0 } else { 1.0 };
+    }
+    let ctx = SemanticContext {
+        bpm: 180.0,
+        audio_bars: Some(&bars),
+        ..context(&catalog)
+    };
+    let mut auto = AutoAdvanceConfig {
+        excluded_mask: super::super::shaders::LANDSCAPE_MASK,
+        cadence: PartyCadence::Fixed(8),
+        ..semantic_timing()
+    };
+    let mut seq = PartySequencer::default();
+    let start = 1;
+    seq.jump_to(start);
+    seq.keep_start_preset();
+    play(&mut seq, ctx, auto, 0.0);
+    assert_eq!(seq.current, start);
+    let trained = |energy| {
+        let mut trip = direction::DirectedTrip::default();
+        trip.travel = ctx.measured_direction(energy);
+        trip.gate(None, 0)
+    };
+    assert_ne!(trained(0.0), trained(1.0));
+    assert_eq!(seq.upcoming(), Some(trained(1.0)));
+    auto.excluded_mask = !((1_u128 << start) | (1_u128 << 2));
+    play(&mut seq, ctx, auto, 0.25);
+    assert_eq!(seq.upcoming(), Some(2));
+    auto.excluded_mask = !(1_u128 << start);
+    for step in 2..=64 {
+        play(&mut seq, ctx, auto, f64::from(step) / 4.0);
+        assert_eq!(seq.current, start);
+        assert!(seq.upcoming().is_none());
+        assert!(seq.outgoing.is_none());
+    }
+}
+
+#[test]
+fn switching_to_directed_abstract_in_bar_zero_after_manual_pick_uses_direction() {
+    let catalog = SceneTagCatalog::load_runtime();
+    let mut ctx = context(&catalog);
+    ctx.bpm = 90.0;
+    ctx.live_mood.energy = 0.1;
+    let mut seq = PartySequencer::default();
+    play(&mut seq, ctx, semantic_timing(), 0.0);
+
+    // A manual landscape selection in bar 0 moves opening state to Synced.
+    let mut preset = LANDSCAPE_CYCLE[3];
+    for bar in [0.1, 0.25] {
+        let beat = BeatClock::from_ticks(bar * f64::from(TICKS_PER_BAR), ctx.bpm, ctx.sections);
+        seq.update_beat(
+            &mut preset,
+            semantic_timing(),
+            &mut false,
+            &beat,
+            true,
+            Some(ctx),
+        );
+    }
+    assert_eq!(seq.current, LANDSCAPE_CYCLE[3]);
+
+    // Switching Voyage to Abstract & 3D later in bar 0 must still direct the jump.
+    let abstract_only = AutoAdvanceConfig {
+        excluded_mask: super::super::shaders::LANDSCAPE_MASK,
+        ..semantic_timing()
+    };
+    let expected = abstract_tour::choose(
+        ctx.direction(0.5, 0.5 + DEFAULT_SECTION_FALLBACK_BARS as f32),
+        abstract_only.excluded_mask,
+        0,
+        None,
+    );
+    assert_ne!(expected, ABSTRACT_3D_CYCLE[0]);
+    play(&mut seq, ctx, abstract_only, 0.5);
+    assert_eq!(seq.current, expected);
 }

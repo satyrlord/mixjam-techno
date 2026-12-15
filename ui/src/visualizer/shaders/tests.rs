@@ -8,7 +8,12 @@ fn sources() -> impl Iterator<Item = (&'static str, String)> {
 
 #[test]
 fn expansion_feedback_uses_scene_coordinates_and_includes_realm_dependencies() {
-    for (index, preset) in PRESETS.iter().enumerate().skip(34).take(20) {
+    let mut count = 0;
+    for (index, preset) in PRESETS.iter().enumerate() {
+        if preset.helpers != expansion_shaders::HELPERS {
+            continue;
+        }
+        count += 1;
         let name = preset.name;
         for pass in [Pass::Scene, Pass::Comp] {
             let source = preset_fragment_source(index, pass);
@@ -19,6 +24,7 @@ fn expansion_feedback_uses_scene_coordinates_and_includes_realm_dependencies() {
             assert!(!body.contains("prev_at(c.uv,"), "{name}");
         }
     }
+    assert_eq!(count, 36);
 }
 
 #[test]
@@ -246,7 +252,7 @@ fn the_tribal_mask_is_sampled_without_a_branch_and_composited_premultiplied() {
 
 #[test]
 fn winter_scenes_and_morph_transition_are_wired() {
-    assert_eq!(PRESET_COUNT, 76);
+    assert_eq!(PRESET_COUNT, 92);
     for (idx, name) in [
         (6, "Aurora"),
         (7, "Old Town"),
@@ -341,8 +347,8 @@ fn stargate_trip_cycles_cover_all_presets_without_duplicates() {
     ] {
         assert_eq!(
             voyage_slice.len(),
-            11,
-            "each voyage must hold 11 landscapes"
+            15,
+            "each voyage must hold 15 landscapes"
         );
         let mut prev_pos = None;
         for &id in voyage_slice {
@@ -368,19 +374,19 @@ fn voyage_masks_include_high_ids_only_in_their_own_voyage() {
     for (voyage, expected_high) in [
         (
             mixjam_techno::application::options::PartyVoyage::WildEarth,
-            50_usize,
+            79_usize,
         ),
         (
             mixjam_techno::application::options::PartyVoyage::AncientRealms,
-            51_usize,
+            83_usize,
         ),
         (
             mixjam_techno::application::options::PartyVoyage::Arctic,
-            52_usize,
+            87_usize,
         ),
         (
             mixjam_techno::application::options::PartyVoyage::NeonFuture,
-            53_usize,
+            91_usize,
         ),
     ] {
         let mask = voyage_excluded_mask(voyage);
@@ -389,7 +395,7 @@ fn voyage_masks_include_high_ids_only_in_their_own_voyage() {
             0,
             "{voyage:?} must include high ID {expected_high}"
         );
-        for other_high in 50..=53 {
+        for other_high in [79, 83, 87, 91] {
             if other_high != expected_high {
                 assert_ne!(
                     mask & (1_u128 << other_high),
@@ -414,9 +420,15 @@ fn all_landscapes_have_bounded_realm_gates_and_compose_has_portal_uniforms() {
                     gate.uv
                 );
                 let [half_width, half_height] = gate.half;
+                // Natural rock and ice openings can span more than a doorway.
+                let (max_width, max_height) = match preset.name {
+                    "Corona Arch" => (0.165, 0.195),
+                    "Glacial Vault" => (0.105, 0.16),
+                    _ => (0.09, 0.16),
+                };
                 assert!(
-                    (0.01..=0.09).contains(&half_width)
-                        && (half_width..=0.16).contains(&half_height),
+                    (0.01..=max_width).contains(&half_width)
+                        && (half_width..=max_height).contains(&half_height),
                     "{}: opening out of range {:?}",
                     preset.name,
                     gate.half
@@ -604,7 +616,7 @@ fn gate_cycle_tunnels_use_energy_scaled_travel_and_split_bands() {
 
 #[test]
 fn three_d_exposure_does_not_pulse_on_every_kick() {
-    for preset in &PRESETS[54..] {
+    for preset in &PRESETS[54..=75] {
         let (_, comp) = preset.body.split_once("vec3 comp()").unwrap();
         assert!(!comp.contains("kick()"), "{}", preset.name);
     }
@@ -635,7 +647,7 @@ fn three_d_presets_use_glsl_helpers_and_volume_noise_without_wgsl_leftovers() {
     ] {
         assert!(GATE_CYCLE.contains(&preset_index(name)), "{name}");
     }
-    for (idx, preset) in PRESETS.iter().enumerate().skip(54) {
+    for (idx, preset) in PRESETS.iter().enumerate().take(76).skip(54) {
         assert_eq!(preset.kind, PresetKind::Gate, "{}", preset.name);
         assert!(preset.backdrop.is_none(), "{}", preset.name);
         let scene = preset_fragment_source(idx, Pass::Scene);

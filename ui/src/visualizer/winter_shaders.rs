@@ -579,7 +579,7 @@ float harbor_wave_height(vec2 buv, float img_a, float t, float e, float k) {
     float flow = (w1 + w2 + w3 + chop) * (0.45 + 0.75 * e);
 
     // Concentric beat ripples spreading gently outward from the river pier.
-    vec2 rd = vec2((buv.x - 0.5005) * img_a, (buv.y - 0.365) * 2.5);
+    vec2 rd = vec2((buv.x - u_cam_gate.x) * img_a, (buv.y - 0.352) * 2.5);
     float dist = length(rd);
     float ring = sin(dist * 32.0 - t * 3.4) * exp(-dist * 3.4) * (0.18 + 0.28 * e + 0.18 * k);
     return flow + ring;

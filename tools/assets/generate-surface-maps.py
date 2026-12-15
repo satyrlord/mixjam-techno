@@ -47,6 +47,8 @@ NO_SKY_PIN = {
     "old-town",
     "zen-village",
     "realm-escalators",
+    "realm-amber-loop",
+    "realm-silver-current",
     "realm-aurora-canyon",
     "realm-azure-cliffs",
     "realm-storm-crag",

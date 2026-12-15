@@ -50,7 +50,9 @@ tour, switches to **Semantic** (`ui/src/visualizer/semantic.rs`), or switches
 to **Abstract & 3D** to tour all 32 non-landscape shaders (`ABSTRACT_3D_CYCLE`)
 through **Morph** transitions without photographs. Each abstract scene holds
 for one section or one full cadence. If the saved starting scene is a
-landscape, playback starts with the first included abstract scene.
+landscape, playback starts with an included abstract scene. With Semantic
+timing, the director chooses the opening and subsequent shaders. Otherwise
+the tour follows the abstract cycle. Export can enable matching separately.
 The **Semantic** Voyage uses the [director](visualizer.md#semantic-director) and
 `assets/visualizer/scene-tags.json` for opening and scheduled arrivals.
 It chooses an included tunnel and a speed multiplier from energy and BPM.
@@ -150,7 +152,7 @@ Visualizer leaves out one frame (`main_window_waits`).
   `ui/src/visualizer/realm_shaders.rs`,
   `ui/src/visualizer/expansion_shaders.rs`,
   `ui/src/visualizer/three_d_shaders.rs`):
-  renders 76 `#version 330 core` presets
+  renders 92 `#version 330 core` presets
   through `egui_glow::CallbackFn`, with the passes above, a `64x1` spectrum
   texture, the bundled `1024x1024` tribal mask texture (`u_mask`), a shared
   deterministic `64x64x64` `R8` 3D lattice noise texture (`u_volume_noise`),

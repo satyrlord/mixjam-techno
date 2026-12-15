@@ -821,6 +821,32 @@ vec3 comp() {
 
 /// Spire Horizon: futuristic cobalt skyline and spire, mirror harbor ripples, portal water reflection, stars, and 3-tier bokeh.
 pub(super) const SPIRE_HORIZON_BODY: &str = r#"
+// The still has a reflected ring below the platform at (1339, 1480) in 4K.
+// Break the reflection into short glints along the same ripples as the skyline.
+vec3 spire_water(RealmCtx c, inout vec3 base) {
+    float water = c.m.g;
+    if (water < 0.01) {
+        return vec3(0.0);
+    }
+    float swell = vnoise(c.bp * vec2(23.0, 172.0) + vec2(c.t * 0.35, -c.t * 0.62)) - 0.5;
+    float chop = vnoise(c.bp * vec2(65.0, 412.0) + vec2(-c.t * 0.52, c.t * 0.84)) - 0.5;
+    vec2 shift = vec2(swell + 0.3 * chop, chop - 0.4 * swell) * (0.0014 + c.e * 0.0011);
+    vec2 sample_uv = clamp(c.b_uv + shift, vec2(0.0), vec2(1.0));
+    float wet = smoothstep(0.12, 0.58, textureLod(u_scene_mask, sample_uv, 0.0).g);
+    base = mix(base, textureLod(u_backdrop, sample_uv, 0.0).rgb, wet * water);
+
+    vec2 offset = (c.b_uv - u_cam_gate) * vec2(backdrop_aspect(), 1.0);
+    offset.y += 296.0 / 2160.0;
+    float radius = length(offset + shift * 4.0);
+    float inside = fade_out(0.034, 0.054, radius);
+    base *= 1.0 - 0.68 * inside * water;
+    float rim = fade_out(0.001, 0.019, abs(radius - 0.050));
+    float flecks = smoothstep(-0.15, 0.49, swell + 0.68 * chop);
+    float lit = smoothstep(0.40, 1.0, u_gate_light.a);
+    return u_gate_light.rgb * water * (0.006 + 0.14 * lit)
+        * (rim + 0.20 * inside) * flecks * (0.56 + 0.44 * c.e);
+}
+
 vec3 scene() {
     RealmCtx c = realm_ctx();
     vec2 p_sky = depth_plane_pos(c.p, -0.88);
@@ -837,7 +863,7 @@ vec3 scene() {
 vec3 comp() {
     RealmCtx c = realm_ctx();
     vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
-    vec3 harbor = realm_calm_water_pass(c.b_uv, c.m.g, c.t, c.e, vec3(0.56, 0.84, 1.0), 0.44, base);
+    vec3 harbor = spire_water(c, base);
     vec3 mist = depth_sliced_mist(
         c.p, c.b_uv, c.d, c.m.a, c.t, c.e,
         vec3(0.24, 0.52, 0.82), vec3(0.34, 0.66, 0.94), 0.14, 0.10, 0.12

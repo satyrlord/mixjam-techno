@@ -3,7 +3,7 @@
 use super::{export_dialog, sequencer, shaders, video_export};
 use crate::{FileRequest, MixJamApp, dialog, paths};
 use eframe::egui;
-use mixjam_techno::application::{VideoExportConfig, options::PartyVoyage};
+use mixjam_techno::application::VideoExportConfig;
 use std::path::{Path, PathBuf};
 
 impl MixJamApp {
@@ -19,7 +19,7 @@ impl MixJamApp {
         excluded_mask: u128,
     ) -> Result<(), String> {
         let opts = &self.session.options().visualizer;
-        let semantic = opts.party_auto_advance && opts.party_voyage == PartyVoyage::Semantic;
+        let semantic = sequencer::AutoAdvanceConfig::match_scenes(opts, excluded_mask);
         self.start_video_export_job(ctx, config, preset, excluded_mask, semantic, true)
     }
 
@@ -40,15 +40,15 @@ impl MixJamApp {
         let start_preset =
             resolve_export_start_preset(preset, options.party_preset, excluded_mask)?;
         let auto_pick_start = preset.is_none();
-        let semantic = semantic
-            && options.party_auto_advance
-            && !shaders::all_landscapes_excluded(excluded_mask);
+        let semantic = semantic && options.party_auto_advance;
+        // The travel head needs only the export's bar energies and tempo.
+        let analyze_events = semantic && !shaders::all_landscapes_excluded(excluded_mask);
         let sample_map =
-            (semantic && config.audio.is_none()).then(|| self.session.sample_track_map());
+            (analyze_events && config.audio.is_none()).then(|| self.session.sample_track_map());
         let output = config.output.clone();
         let prep =
             self.session
-                .prepare_directed_video_export(config, replace_existing, semantic)?;
+                .prepare_directed_video_export(config, replace_existing, analyze_events)?;
         let request = video_export::VideoExportRequest {
             options,
             start_preset,

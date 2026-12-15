@@ -2,7 +2,7 @@
 
 use super::super::theme::{Material, roles};
 use super::super::{HoverHints, controls, dialog, form, name_control};
-use super::sequencer::is_excluded;
+use super::sequencer::{AutoAdvanceConfig, is_excluded};
 use super::shaders::{
     ABSTRACT_3D_CYCLE, GATE_CYCLE, LANDSCAPE_CYCLE, LANDSCAPE_MASK, PRESET_COUNT, PRESETS,
     PresetKind, all_landscapes_excluded, landscape_groups, preset_groups, voyage_excluded_mask,
@@ -82,13 +82,13 @@ impl VideoExportDialog {
         }
         if !self.scenes_edited {
             self.start_preset = opts.party_preset % PRESET_COUNT;
-            self.semantic = opts.party_auto_advance && opts.party_voyage == PartyVoyage::Semantic;
             self.start_preset_edited = false;
             self.excluded_mask = if opts.party_auto_advance {
                 voyage_excluded_mask(opts.party_voyage)
             } else {
                 0
             };
+            self.semantic = AutoAdvanceConfig::match_scenes(opts, self.excluded_mask);
         }
         if self.output_path.trim().is_empty()
             && let Some(path) = suggested_output
@@ -141,7 +141,7 @@ impl VideoExportDialog {
     }
 
     fn semantic_enabled(&self, auto_advance: bool) -> bool {
-        auto_advance && self.semantic && !all_landscapes_excluded(self.excluded_mask)
+        auto_advance && self.semantic
     }
 
     pub(in super::super) fn set_excluded(&mut self, preset: usize, excluded: bool) {
@@ -492,10 +492,10 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog, auto_adva
     let mut semantic = state.semantic_enabled(auto_advance);
     let semantic_cb = ui
         .add_enabled(
-            auto_advance && !all_landscapes_excluded(state.excluded_mask),
+            auto_advance,
             egui::Checkbox::new(&mut semantic, "Semantic matching"),
         )
-        .disabled_hint("Enable Auto-advance and include a landscape to match scenes.");
+        .disabled_hint("Enable Auto-advance to match scenes.");
     form::register(&semantic_cb);
     if semantic_cb.changed() {
         state.semantic = semantic;
@@ -828,7 +828,7 @@ mod tests {
     }
 
     #[test]
-    fn abstract_filter_suspends_semantic_matching_until_landscapes_return() {
+    fn abstract_filter_keeps_semantic_matching_without_landscapes() {
         let mut dialog = VideoExportDialog::default();
         let opts = VisualizerOptions {
             party_auto_advance: true,
@@ -837,7 +837,7 @@ mod tests {
         };
         dialog.open_with_defaults(&opts, None);
         dialog.apply_voyage(PartyVoyage::Abstract3d);
-        assert!(!dialog.uses_semantic_start(&opts));
+        assert!(dialog.uses_semantic_start(&opts));
         dialog.apply_voyage(PartyVoyage::Arctic);
         assert!(dialog.uses_semantic_start(&opts));
     }
@@ -874,5 +874,16 @@ mod tests {
         assert!(dialog.matches_voyage(PartyVoyage::Abstract3d));
         assert!(all_landscapes_excluded(dialog.excluded_mask));
         assert_eq!(dialog.start_preset, ABSTRACT_3D_CYCLE[0]);
+        assert!(!dialog.uses_semantic_start(&opts));
+
+        let directed = VisualizerOptions {
+            party_auto_advance_semantic: true,
+            ..opts
+        };
+        dialog.open_with_defaults(&directed, None);
+        assert!(dialog.uses_semantic_start(&directed));
+        dialog.select_start_preset(ABSTRACT_3D_CYCLE[3]);
+        assert!(!dialog.uses_semantic_start(&directed));
+        assert!(dialog.semantic_enabled(true));
     }
 }

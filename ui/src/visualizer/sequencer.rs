@@ -15,7 +15,7 @@ use super::shaders::{
 };
 use mixjam_techno::application::SampleTrackMap;
 use mixjam_techno::application::analysis::BeatClock;
-use mixjam_techno::application::options::PartyCadence;
+use mixjam_techno::application::options::{PartyCadence, PartyVoyage, VisualizerOptions};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -34,9 +34,9 @@ const GRID_SLACK_BARS: f32 = 0.25;
 /// The share of the screen's height that a gate's opening fills at the swap.
 const GATE_FILL: f32 = 0.8;
 /// The least and the most zoom that the push aims at.
-const FILL_ZOOM: (f32, f32) = (2.0, 12.0);
+const FILL_ZOOM: (f32, f32) = (2.0, 18.0);
 /// The most zoom, which the push can reach after the swap.
-const MAX_ZOOM: f32 = 16.0;
+const MAX_ZOOM: f32 = 20.0;
 /// How far the camera drifts forward after it arrives, and over how many bars.
 const ARRIVAL_DRIFT: f32 = 0.08;
 const ARRIVAL_DRIFT_BARS: f32 = 1.5;
@@ -66,11 +66,18 @@ pub(super) struct AutoAdvanceConfig {
     pub(super) cadence: PartyCadence,
     /// Bit `1 << preset` skips that preset during auto-advance cycles.
     pub(super) excluded_mask: u128,
-    /// Rank eligible landscapes by song section/clip semantic tags and audio mood.
+    /// Match landscapes by tags and mood, or abstract shaders by energy and tempo.
     pub(super) semantic: bool,
 }
 
 impl AutoAdvanceConfig {
+    pub(super) fn match_scenes(opts: &VisualizerOptions, excluded: u128) -> bool {
+        opts.party_auto_advance
+            && (opts.party_voyage == PartyVoyage::Semantic
+                || (all_landscapes_excluded(excluded)
+                    && opts.party_auto_advance_cadence() == PartyCadence::Semantic))
+    }
+
     fn follows_sections(self, beat: &BeatClock) -> bool {
         self.cadence == PartyCadence::Sections && beat.has_sections
     }
@@ -287,8 +294,10 @@ pub(super) struct PartySequencer {
     auto_playing: bool,
     last_landscape: Option<usize>,
     last_gate: Option<usize>,
+    abstract_seen: u128,
     excluded_mask: u128,
     recent_landscapes: Vec<usize>,
+    landscape_history: history::LandscapeHistory,
     direction: direction::DirectedTrip,
     semantic_timing: Option<direction::Timing>,
     semantic_plan: Option<SemanticPlan>,
@@ -343,8 +352,10 @@ impl Default for PartySequencer {
             auto_playing: false,
             last_landscape: None,
             last_gate: None,
+            abstract_seen: 0,
             excluded_mask: 0,
             recent_landscapes: Vec::new(),
+            landscape_history: history::LandscapeHistory::default(),
             direction: direction::DirectedTrip::default(),
             semantic_timing: None,
             semantic_plan: None,
@@ -540,10 +551,14 @@ fn pushed(shot: Shot, push: f32) -> Shot {
     Shot { push, ..shot }
 }
 
+#[path = "sequencer/abstract_tour.rs"]
+mod abstract_tour;
 #[path = "sequencer/clock.rs"]
 mod clock;
 #[path = "sequencer/direction.rs"]
 mod direction;
+#[path = "sequencer/history.rs"]
+mod history;
 #[path = "sequencer/motion.rs"]
 mod motion;
 

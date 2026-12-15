@@ -18,7 +18,7 @@ use eframe::egui_glow::{self, glow};
 use eframe::glow::HasContext as _;
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
 use mixjam_techno::application::options::{
-    PARTY_AUTO_ADVANCE_CHOICES, PARTY_VOYAGE_CHOICES, PartyVoyage, VisualizerOptions,
+    PARTY_AUTO_ADVANCE_CHOICES, PARTY_VOYAGE_CHOICES, VisualizerOptions,
 };
 use mixjam_techno::application::{SampleTrackMap, Section};
 use std::num::NonZeroU32;
@@ -323,11 +323,12 @@ pub(super) fn draw_backdrop_stage(
         });
     }
 
+    let excluded_mask = voyage_excluded_mask(opts.party_voyage);
     let auto_advance = AutoAdvanceConfig {
         enabled: opts.party_auto_advance,
         cadence: opts.party_auto_advance_cadence(),
-        excluded_mask: voyage_excluded_mask(opts.party_voyage),
-        semantic: opts.party_voyage == PartyVoyage::Semantic,
+        excluded_mask,
+        semantic: AutoAdvanceConfig::match_scenes(opts, excluded_mask),
     };
     let mut preset = opts.party_preset;
     let picture = Picture::of(opts);
@@ -666,7 +667,10 @@ fn draw_auto_advance_controls(
             }
         }
     })
-    .hover_hint("Semantic timing uses energy and tempo to choose when scenes change.");
+    .hover_hint(
+        "Semantic timing sets scene length. In Abstract & 3D it also matches scenes \
+         to energy and tempo.",
+    );
     let current = opts.party_voyage;
     let label = current.label();
     toolbar::choice(ui, "Voyage", label, voyage_width, |ui, opened| {

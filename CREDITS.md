@@ -1,7 +1,7 @@
 # Image credits
 
 This file lists the photographer, license, native source size, and
-Wikimedia Commons record for each of the 44 static landscape backdrops in
+source record for each of the 60 static landscape backdrops in
 `assets/visualizer/`.
 
 The source records list a CC0 dedication or public domain status. The
@@ -11,7 +11,7 @@ setting for a gate that appears during playback.
 
 ## Landscape scenes
 
-| Preset | File stem | Author / source | License | Native size | Commons source |
+| Preset | File stem | Author / source | License | Native size | Source record |
 | --- | --- | --- | --- | --- | --- |
 | Aurora | `aurora` | Priscilla (`artographybyp`, Unsplash) | CC0 | `5252x3488` | [File:Northern lights over a lake](https://commons.wikimedia.org/wiki/File:Northern_lights_over_a_lake_(Unsplash).jpg) |
 | Old Town | `old-town` | Daniela Castro (`dcastro89`, Unsplash) | CC0 | `4898x3265` | [File:Winter town](https://commons.wikimedia.org/wiki/File:Winter_town_(Unsplash).jpg) |
@@ -57,6 +57,22 @@ setting for a gate that appears during playback.
 | Sunstone Arch | `realm-sunstone-arch` | Jacob W. Frank, National Park Service | Public domain | `5368x3578` | [First Light on Turret Arch Framed by North Window](https://commons.wikimedia.org/wiki/File:First_Light_on_Turret_Arch_Framed_by_North_Window_%288390475338%29.jpg) |
 | Polar Outpost | `realm-research-station` | NOAA Photo Library | Public domain | `4272x2830` | [File:Aurora australis and Milky Way seen over NOAA Atmospheric Research Observatory at South Pole Station (19771223522)](https://commons.wikimedia.org/wiki/File:Aurora_australis_and_Milky_Way_seen_over_NOAA_Atmospheric_Research_Observatory_at_South_Pole_Station_(19771223522).jpg) |
 | Dawn Skyline | `realm-dawn-rooftops` | ben o'bro (`benobro`, Unsplash) | CC0 | `5472x3648` | [File:53rd St Sunrise](https://commons.wikimedia.org/wiki/File:53rd_St_Sunrise_(Unsplash).jpg) |
+| Pine Passage | `realm-pine-passage` | Kirill Nechmonya | CC0 1.0 | `5184x3456` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Overgrown_forest_path_(Unsplash).jpg) |
+| Rainbow Basin | `realm-rainbow-basin` | USGS Office of Communications | Public domain | `5380x3627` | [USGS](https://www.usgs.gov/media/images/grand-prismatic-spring-0) |
+| Golden Bend | `realm-golden-bend` | Keghan Crossland | CC0 1.0 | `4240x2832` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Golden_meadow_in_the_mountains_(Unsplash).jpg) |
+| Corona Arch | `realm-corona-arch` | Mitch Nielsen | CC0 1.0 | `6016x4016` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Desert_Rock_Formations_(Unsplash).jpg) |
+| Maple Bridge | `realm-maple-bridge` | lumoplank | CC0 1.0 | `5070x3380` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Eikando%2C_Kyoto_-_Eikando7356.jpg) |
+| Highland Fountain | `realm-highland-fountain` | Michael Drummond | CC0 1.0 | `4272x2848` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dunrobin_Castle_01.jpg) |
+| Twilight Spires | `realm-twilight-spires` | Lucas Garron | CC0 1.0 | `8512x5325` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Prague_Castle_at_Night_viewed_from_Charles_Bridge.jpg) |
+| Winter Crown | `realm-winter-crown` | Giladtop | CC0 1.0 | `5724x5588` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Neuschwanstein_Castle_at_sunset.jpg) |
+| Alpine Switchbacks | `realm-alpine-switchbacks` | Fabian Schneiter | CC0 1.0 | `3840x2160` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Mountain-View_(Unsplash).jpg) |
+| Glacial Vault | `realm-glacial-vault` | Jonatan Pie | CC0 1.0 | `4240x2832` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Gigj%C3%B6kull,_Iceland_(Unsplash).jpg) |
+| Amber Basin | `realm-amber-basin` | Sergei Akulich | CC0 1.0 | `4001x2251` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Snow_and_sunset_at_Isolation_Lake_(Unsplash).jpg) |
+| Aurora Inlet | `realm-aurora-inlet` | Vincent Guth | CC0 1.0 | `6000x4004` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Iceland_lake_Northern_Lights_(Unsplash).jpg) |
+| Pearl River Lights | `realm-pearl-river-lights` | Dairui Chen | CC0 1.0 | `5472x3648` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Guangzhou_at_night_-_2017.jpg) |
+| Amber Loop | `realm-amber-loop` | Dominik Martin | CC0 1.0 | `6016x4016` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Underground_passage_in_Munich_(Unsplash).jpg) |
+| Floodgates | `realm-floodgates` | Jani Brumat | CC0 1.0 | `4608x3093` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Stormy_Night_At_The_Dam_(Unsplash).jpg) |
+| Silver Current | `realm-silver-current` | Paul Dufour | CC0 1.0 | `4288x2848` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Underground_walkway_in_Paris_(Unsplash).jpg) |
 
 The [backdrop guide](assets/visualizer/README.md) describes the runtime
 effects and the maps that control them.

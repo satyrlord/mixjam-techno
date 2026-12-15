@@ -452,12 +452,12 @@ fn agent_inspects_and_operates_visualizer_viewport_controls() {
         &[
             "click",
             "window=Visualizer",
-            "target=Arctic Fjord",
+            "target=Aurora Inlet",
             "pointer=true",
         ],
     );
     assert_eq!(visible["ok"], true, "{visible}");
-    assert_eq!(stored(&app).party_preset, 22);
+    assert_eq!(stored(&app).party_preset, 87);
 }
 
 fn visualizer_request(

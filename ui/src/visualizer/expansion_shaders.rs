@@ -1,4 +1,4 @@
-//! Helpers and scene fragment bodies for the 20 expansion landscapes.
+//! Helpers and scene fragment bodies for the expansion landscapes.
 
 pub(super) const HELPERS: &str = include_str!("expansion_shaders/helpers.glsl");
 
@@ -30,3 +30,27 @@ pub(super) const SUNSTONE_ARCH_BODY: &str = include_str!("expansion_shaders/suns
 pub(super) const RESEARCH_STATION_BODY: &str =
     include_str!("expansion_shaders/research-station.glsl");
 pub(super) const DAWN_ROOFTOPS_BODY: &str = include_str!("expansion_shaders/dawn-rooftops.glsl");
+
+pub(super) const PINE_PASSAGE_BODY: &str = include_str!("expansion_shaders/pine-passage.glsl");
+pub(super) const RAINBOW_BASIN_BODY: &str = include_str!("expansion_shaders/rainbow-basin.glsl");
+pub(super) const GOLDEN_BEND_BODY: &str = include_str!("expansion_shaders/golden-bend.glsl");
+pub(super) const CORONA_ARCH_BODY: &str = include_str!("expansion_shaders/corona-arch.glsl");
+
+pub(super) const MAPLE_BRIDGE_BODY: &str = include_str!("expansion_shaders/maple-bridge.glsl");
+pub(super) const HIGHLAND_FOUNTAIN_BODY: &str =
+    include_str!("expansion_shaders/highland-fountain.glsl");
+pub(super) const TWILIGHT_SPIRES_BODY: &str =
+    include_str!("expansion_shaders/twilight-spires.glsl");
+pub(super) const WINTER_CROWN_BODY: &str = include_str!("expansion_shaders/winter-crown.glsl");
+
+pub(super) const ALPINE_SWITCHBACKS_BODY: &str =
+    include_str!("expansion_shaders/alpine-switchbacks.glsl");
+pub(super) const GLACIAL_VAULT_BODY: &str = include_str!("expansion_shaders/glacial-vault.glsl");
+pub(super) const AMBER_BASIN_BODY: &str = include_str!("expansion_shaders/amber-basin.glsl");
+pub(super) const AURORA_INLET_BODY: &str = include_str!("expansion_shaders/aurora-inlet.glsl");
+
+pub(super) const PEARL_RIVER_LIGHTS_BODY: &str =
+    include_str!("expansion_shaders/pearl-river-lights.glsl");
+pub(super) const AMBER_LOOP_BODY: &str = include_str!("expansion_shaders/amber-loop.glsl");
+pub(super) const FLOODGATES_BODY: &str = include_str!("expansion_shaders/floodgates.glsl");
+pub(super) const SILVER_CURRENT_BODY: &str = include_str!("expansion_shaders/silver-current.glsl");

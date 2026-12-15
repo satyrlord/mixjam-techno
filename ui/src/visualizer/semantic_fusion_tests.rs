@@ -310,16 +310,12 @@ fn repeated_pads_cannot_outvote_crickets_or_double_count_a_crop() {
     assert!((delta[nature] - 0.6).abs() < 1e-6);
     assert_eq!(delta[calm], 0.);
     let (_, rows) = record(&fixture(), Metadata::Opaque, timing(16), cues);
-    assert!(matches!(
-        rows[0]["winner"].as_str().unwrap(),
-        "Emerald Falls"
-            | "Zen Village"
-            | "Azure Cliffs"
-            | "Cloud Citadel"
-            | "Citadel"
-            | "Aurora Canyon"
-            | "Neon Grove"
-    ));
+    let winner = rows[0]["winner"].as_str().unwrap();
+    let id = PRESETS.iter().position(|p| p.name == winner).unwrap();
+    assert!(
+        catalog.scene_profile(id).unwrap().tags.contains(&nature),
+        "{winner}"
+    );
 }
 
 #[test]

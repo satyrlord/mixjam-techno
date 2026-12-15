@@ -149,7 +149,7 @@ impl ScreenCorner {
 }
 
 /// The shaders that Sample and Party modes can show.
-pub const VISUALIZER_PRESETS: usize = 76;
+pub const VISUALIZER_PRESETS: usize = 92;
 
 /// Thematic scene voyage for Party auto-advance and preset filtering.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

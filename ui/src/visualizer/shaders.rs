@@ -70,22 +70,27 @@ pub(super) const ABSTRACT_3D_CYCLE: [usize; 32] = [
     11, 3, 12, 13, 1, 2, 4, 5,
 ];
 
-/// Narrative 4-act landscape journey touring all 44 scenes without mood whiplash:
+/// Narrative 4-act landscape journey touring all 60 scenes:
 /// daylight nature & ancient realms -> storm, sunset & nocturnal ruins ->
 /// frozen north & aurora -> neon future metropolis. Every thematic voyage is an
-/// order-preserving 11-scene subsequence.
-pub(super) const LANDSCAPE_CYCLE: [usize; 44] = [
-    15, 50, 42, 38, 46, 28, 34, 9, 47, 19, 39, 43, 26, 14, 20, 29, 24, 25, 35, 51, 30, 18, 16, 48,
-    21, 7, 22, 40, 44, 17, 36, 52, 6, 8, 23, 37, 27, 31, 41, 32, 33, 45, 49, 53,
+/// order-preserving 15-scene subsequence.
+pub(super) const LANDSCAPE_CYCLE: [usize; 60] = [
+    15, 50, 42, 76, 78, 38, 77, 46, 28, 34, 9, 80, 47, 19, 39, 43, 26, 81, 14, 79, 20, 29, 24, 25,
+    82, 35, 51, 30, 18, 16, 84, 48, 83, 86, 21, 7, 22, 40, 44, 85, 17, 36, 52, 87, 6, 8, 23, 88,
+    37, 27, 31, 41, 90, 32, 33, 45, 89, 49, 91, 53,
 ];
 
-pub(super) const WILD_EARTH_CYCLE: [usize; 11] = [15, 50, 42, 38, 46, 28, 34, 20, 29, 24, 18];
+pub(super) const WILD_EARTH_CYCLE: [usize; 15] =
+    [15, 50, 42, 76, 78, 38, 77, 46, 28, 34, 79, 20, 29, 24, 18];
 
-pub(super) const ANCIENT_REALMS_CYCLE: [usize; 11] = [9, 47, 19, 39, 43, 26, 14, 25, 35, 51, 30];
+pub(super) const ANCIENT_REALMS_CYCLE: [usize; 15] =
+    [9, 80, 47, 19, 39, 43, 26, 81, 14, 25, 82, 35, 51, 30, 83];
 
-pub(super) const ARCTIC_CYCLE: [usize; 11] = [16, 48, 21, 7, 22, 40, 44, 17, 36, 52, 6];
+pub(super) const ARCTIC_CYCLE: [usize; 15] =
+    [16, 84, 48, 86, 21, 7, 22, 40, 44, 85, 17, 36, 52, 87, 6];
 
-pub(super) const NEON_FUTURE_CYCLE: [usize; 11] = [8, 23, 37, 27, 31, 41, 32, 33, 45, 49, 53];
+pub(super) const NEON_FUTURE_CYCLE: [usize; 15] =
+    [8, 23, 88, 37, 27, 31, 41, 90, 32, 33, 45, 89, 49, 91, 53];
 
 /// The manual scene menu includes every gate. Auto-advance uses GATE_CYCLE
 /// (or ABSTRACT_3D_CYCLE when all landscapes are excluded).

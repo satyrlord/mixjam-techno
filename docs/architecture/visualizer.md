@@ -97,7 +97,14 @@ Project tempo and section bookmarks still apply.
 The director combines the environmental sound estimates at each arrival
 with title, section and clip tags, energy and brightness. It predicts
 scene attributes. The sequencer applies exclusions and recent history.
-Live lookahead estimates energy from clip density and categories. Export
+For automatic landscape choices, the sequencer checks the planned arrival
+against the last start of each landscape. Starts must be at least 180 seconds
+apart. The filter applies before scoring and to ordered tours. A manual
+choice bypasses this filter and counts as a start.
+
+In Abstract & 3D, the director ranks the 17 travel scenes and maps the 15
+other shaders to related motion. Each included scene plays once before the
+next cycle. Live lookahead estimates energy from clip density and categories. Export
 uses measured audio per bar. Only **Semantic** timing uses the predicted
 hold. Live frames can refine it once after the first bar. **Each section**
 and fixed intervals override the prediction. The **Semantic** Voyage

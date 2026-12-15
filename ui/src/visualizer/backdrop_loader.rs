@@ -210,12 +210,59 @@ mod tests {
     }
 
     #[test]
+    fn gate_edges_fit_inside_the_painted_stone_openings() {
+        for id in [7, 14, 15, 16, 17, 18, 25, 26, 28, 29] {
+            let preset = &PRESETS[id];
+            let gate = preset.gate.unwrap();
+            let color = load_texels(preset.backdrop.unwrap().color).unwrap();
+            let x = gate.uv[0] * color.width as f32;
+            let y = (gate.uv[1] * color.height as f32) as usize;
+            let half = gate.half[0] * color.height as f32;
+            let pixels = color.rgba.as_chunks::<4>().0;
+            // Compare the passage to the masonry on each side at mid-height.
+            let light = |offset: f32| {
+                let column = (x + offset * half).round() as usize;
+                let sum: u32 = (y - 4..y + 4)
+                    .map(|row| u32::from(pixels[row * color.width as usize + column][1]))
+                    .sum();
+                sum / 8
+            };
+            for side in [-1.0, 1.0] {
+                let inside = light(0.9 * side);
+                let outside = light(1.25 * side);
+                assert!(
+                    inside + 8 < outside,
+                    "{}: {inside} vs {outside}",
+                    preset.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shore_gate_thresholds_stay_on_dry_ground() {
+        for id in [21, 40, 42, 44, 46] {
+            let preset = &PRESETS[id];
+            let gate = preset.gate.unwrap();
+            let mask = load_texels(preset.backdrop.unwrap().mask).unwrap();
+            let x = (gate.uv[0] * mask.width as f32).round() as usize;
+            let y = ((gate.uv[1] - gate.half[1]) * mask.height as f32).round() as usize;
+            let half = (gate.half[0] * mask.height as f32).round() as usize;
+            let center = y * mask.width as usize + x;
+            let pixels = mask.rgba.as_chunks::<4>().0;
+            let sill = &pixels[center - half..=center + half];
+            assert!(sill.iter().all(|pixel| pixel[1] < 16), "{}", preset.name);
+        }
+    }
+
+    #[test]
     fn river_and_harbor_motion_stops_at_the_bank() {
         // Pixel positions on the original photos, before the loader flips the rows.
         for (id, dry, water) in [
             (37, (2270, 1520), (2640, 1670)),
             (41, (1750, 1210), (1750, 1490)),
             (42, (3550, 1440), (2350, 1460)),
+            (46, (1884, 1254), (1884, 1500)),
         ] {
             let preset = &PRESETS[id];
             let files = preset.backdrop.unwrap();
@@ -227,6 +274,20 @@ mod tests {
             assert_eq!(green(dry), 0, "{} moved dry land", preset.name);
             assert!(green(water) > 128, "{} lost water", preset.name);
         }
+    }
+
+    #[test]
+    fn basalt_surf_mist_crosses_the_cave_and_spray_reaches_the_threshold() {
+        let files = PRESETS[34].backdrop.unwrap();
+        let mask = load_texels(files.mask).unwrap();
+        let pixels = mask.rgba.as_chunks::<4>().0;
+        // Sample 4K source rows before the vertical flip. An arch-shaped
+        // cutout in the mist made a second doorway around the active gate.
+        let row = |y: usize| &pixels[(mask.height as usize - 1 - y) * mask.width as usize..];
+        let mist = &row(1044)[1770..2120];
+        assert!(mist.iter().all(|p| p[3] > 128));
+        assert_eq!(row(1044)[1945][1], 0, "surf on the rock face");
+        assert!(row(1150)[1945][1] > 128, "missing surf at the threshold");
     }
 
     #[test]

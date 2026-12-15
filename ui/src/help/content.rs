@@ -626,7 +626,7 @@ pub(super) const VISUALIZER: &[Block] = &[
         ),
         (
             "Party",
-            "Fifty-four scenes that move with the music: landscapes, tunnels, and abstract scenes.",
+            "60 landscapes and 32 tunnel, abstract and 3D scenes move with the music.",
         ),
     ]),
     Heading("Keys"),
@@ -663,7 +663,8 @@ pub(super) const VISUALIZER: &[Block] = &[
     ]),
     Heading("Sample and Party"),
     Facts(&[
-        "Auto-advance holds each landscape for the selected bars. A tunnel lasts half as long.",
+        "Select Abstract & 3D with Semantic timing to let the director choose scenes without landscapes.",
+        "Auto-advance waits at least three minutes before it repeats a landscape.",
         "Before Auto-advance leaves a landscape, its gate lights up and the camera flies through it.",
         "A manual change starts on the next beat during playback, or at once during a transition.",
         "The scenes follow the sound that you hear, also through the delay of the audio device.",

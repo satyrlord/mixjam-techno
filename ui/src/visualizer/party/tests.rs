@@ -1,7 +1,7 @@
 use super::gl_objects::{mask_texels, premultiply_alpha};
 use super::render::*;
 use super::*;
-use mixjam_techno::application::options::PartyCadence;
+use mixjam_techno::application::options::{PartyCadence, PartyVoyage};
 
 #[cfg(windows)]
 #[path = "gpu_tests.rs"]
@@ -63,8 +63,6 @@ fn the_next_and_previous_scenes_follow_the_list() {
 
 #[test]
 fn voyage_combo_exposes_its_name_and_selected_value() {
-    use mixjam_techno::application::options::PartyVoyage;
-
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let mut opts = VisualizerOptions {
@@ -400,8 +398,8 @@ fn the_stage_gate_follows_the_camera_and_dims_for_a_passage() {
     let rest = still.stage_gate(stage, |_| BACKDROP_SIZE);
     assert_eq!(rest.dim, 0.0);
     let opening = rest.opening.unwrap();
-    // Citadel's gate: right of the centre and below it.
-    assert!(opening.center().distance(egui::pos2(858.9, 534.9)) < 1.0);
+    // The Citadel doorway is centered at (2409, 1622) on the 4K backdrop.
+    assert!(opening.center().distance(egui::pos2(863.2, 578.2)) < 1.0);
     assert!(opening.height() > opening.width());
 
     still.side_b.shot.push = 1.0;

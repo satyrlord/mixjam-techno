@@ -3,8 +3,8 @@
 Runtime 4K PNG artwork (`3840×2160`), matching RGBA semantic masks, and 1080p
 `RGBA8` surface maps (`*-depth.png`: `R` = self-guided occlusion depth,
 `G`/`B` = tangent-space surface normal XY, `A` = cavity ambient occlusion)
-for the 44 landscape Visualizer presets (`Aurora`, `Old Town`, `New Town`,
-`Zen Village`, and the 40 landscape realms). Backdrops stay strictly rigid so
+for the 60 landscape Visualizer presets (`Aurora`, `Old Town`, `New Town`,
+`Zen Village`, and the 56 landscape realms). Backdrops stay strictly rigid so
 architecture and hairlines never smudge; dynamic elements (2D normal-mapped
 portal and sky relighting, drifting cloud shadows, single-pass depth-occluded
 god rays, 3-slice rolling atmospheric mist, aurora curtains, 3-tier Z-depth
@@ -14,14 +14,16 @@ flow, light trails, lightning, and embers) are synthesized in GLSL.
 `tools/assets/generate-surface-maps.py` builds the surface maps from each
 color backdrop, its mask, and its calibrated gate. The `visualizer-backdrop`
 skill documents the procedure. Place the gate on an existing opening when
-possible. On open ground or water the shader can form the gate at ignition.
+possible. On open terrain the shader can form the gate at ignition. Keep
+the threshold on solid ground, a rock shelf, or a supported platform.
+The green water channel must stop at the bank in shoreline scenes.
 Keep the photograph and the motion masks intact at those locations. Rebuild
 the surface map after a change to the opening or the photograph.
 
 `src/application/visualizer.rs` reads these files at run time from
 `assets/visualizer` through `runtime_data::find("visualizer")`, so they are not
 compiled into the executable. See [CREDITS.md](../../CREDITS.md) for the
-photographer, license, native source size, and Commons source record of each
+photographer, license, native source size, and source record of each
 image.
 
 ## Semantic scene tags (`scene-tags.json`)
@@ -36,7 +38,7 @@ or edit scene profiles without recompiling:
   `cosmos`, `mist`, `calm`, `melancholy`, `epic`, `drive`) to whole-word and
   multi-word trigger phrases matched against section bookmarks, unmuted sample
   names, library groups, pack folder names, and song titles.
-- `scenes`: maps each of the 44 landscape file stems to its `tags`, `energy`
+- `scenes`: maps each of the 60 landscape file stems to its `tags`, `energy`
   (`calm`, `mid`, or `peak`), and `brightness` (`dark` or `bright`).
 
 ## Winter scenes
@@ -50,7 +52,7 @@ or edit scene profiles without recompiling:
 
 ## Landscape realms
 
-The 40 landscape realm backdrops (`realm-<name>.png`, paired with
+The 56 landscape realm backdrops (`realm-<name>.png`, paired with
 `realm-<name>-mask.png`) use `R` for open sky or the Metro Escalator ceiling,
 `G` for water or moving details such as grass, headlights or stairs,
 `B` for portal rim highlights, illuminated architecture or glowing accents,
@@ -87,7 +89,7 @@ The source is Jacob W. Frank's public domain National Park Service photograph
 | Shadow Ruins | `realm-shadow-ruins` | Highland fog drift, emerald lightning, spectral wisps |
 | Hyperway | `realm-hyperway` | Midnight stars, monolith glow, laser-trail shimmer, cyber sparks |
 | Cyber Canyon | `realm-cyber-canyon` | Flickering window grids, crimson traffic pulse, neon canyon smog |
-| Spire Horizon | `realm-spire-horizon` | Starry cobalt sky, mirror bay ripples, portal water reflection |
+| Spire Horizon | `realm-spire-horizon` | Starry cobalt sky, irregular harbor ripples, dark ring reflection with glints at ignition |
 | Basalt Surf | `realm-surf-rocks` | Surging basalt surf foam, coastal sunbeams, sea spray mist |
 | Lantern Court | `realm-lantern-court` | Breathing palace lanterns, wet stone ripples, gentle night mist |
 | Frost Viaduct | `realm-rail-bridge` | Blue-hour snow drift, sweeping truss shimmer, snow flurries |
@@ -108,3 +110,22 @@ The source is Jacob W. Frank's public domain National Park Service photograph
 | Sunstone Arch | `realm-sunstone-arch` | Sunrise on sandstone, blue snow highlights and distant canyon haze |
 | Polar Outpost | `realm-research-station` | Swaying southern aurora ribbons, crimson lab beacons, polar snow |
 | Dawn Skyline | `realm-dawn-rooftops` | Blazing sunrise canyon shafts, shimmering glass towers, rooftop haze |
+| Pine Passage | `realm-pine-passage` | Sunbeams, canopy highlights and woodland motes |
+| Rainbow Basin | `realm-rainbow-basin` | Thermal water, steam and reflected light |
+| Golden Bend | `realm-golden-bend` | Grass highlights, stream ripples and mountain haze |
+| Corona Arch | `realm-corona-arch` | Sandstone glints and windblown dust |
+| Maple Bridge | `realm-maple-bridge` | Autumn canopy light and pond reflections |
+| Highland Fountain | `realm-highland-fountain` | Fountain spray and castle highlights |
+| Twilight Spires | `realm-twilight-spires` | Lit windows and river reflections |
+| Winter Crown | `realm-winter-crown` | Snow layers, lake shimmer and tower lights |
+| Alpine Switchbacks | `realm-alpine-switchbacks` | Snow highlights, drifting flakes and alpine haze |
+| Glacial Vault | `realm-glacial-vault` | Glacial light, runoff and ice crystals |
+| Amber Basin | `realm-amber-basin` | Alpenglow and lake reflections |
+| Aurora Inlet | `realm-aurora-inlet` | Aurora and inlet ripples |
+| Pearl River Lights | `realm-pearl-river-lights` | Skyline lights and river ripples |
+| Amber Loop | `realm-amber-loop` | Curved bands of light and floor reflections |
+| Floodgates | `realm-floodgates` | Dam lights, falling water and spray |
+| Silver Current | `realm-silver-current` | Ceiling and floor light bands along the walkway |
+
+Amber Loop and Silver Current have no sky. Their red mask channel is zero.
+Amber Loop maps input levels 28 through 255 to the full output range.

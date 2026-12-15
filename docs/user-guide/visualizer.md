@@ -12,14 +12,14 @@ To change the mode, use the top bar or press `1`, `2`, or `3`:
   filled **Average**, a **Max hold** trace, and a reference line (**Ref**). You
   can choose `Mid` or `Side`, the smoothing (`1/3`, `1/6`, or `1/12` octave),
   and the display tilt (`0`, `+3`, or `+4.5 dB/oct`).
-- **2 Sample**: the 76 scenes and controls of Party, with the names of the
+- **2 Sample**: the 92 scenes and controls of Party, with the names of the
   sounds. A name fades in when its track outputs sound, and fades out when
   the track is silent. A muted track shows no name.
-- **3 Party**: 76 scenes that move with the music. There are 32 tunnels and
+- **3 Party**: 92 scenes that move with the music. There are 32 tunnels and
   abstract/3D scenes (`Event Horizon` to `Faceted Crystal`, `Stargate Wormhole`,
   `Astral Conduit`, `Chromatic Slipstream`, `Quantum Aperture`, plus 22 3D and
   volumetric presets from `Starlight Rush` through `Supernova Light Echo`), and
-  44 landscapes grouped into four 11-scene **Voyages** (`Wild Earth`,
+  60 landscapes grouped into four 15-scene **Voyages** (`Wild Earth`,
   `Ancient Realms`, `Arctic`, and `Neon Future`).
 
 In **Wild Earth**, **Sunset Drive** follows a desert road at dusk. The bass
@@ -31,10 +31,17 @@ Others appear in the landscape as the transition starts. With
 **Voyage** (`All scenes`, `Semantic`, `Abstract & 3D`, `Wild Earth`,
 `Ancient Realms`, `Arctic`, or `Neon Future`) to focus the journey's theme.
 **Abstract & 3D** tours all 32 tunnel, abstract, and 3D shaders without
-landscapes. Each scene lasts one section or the full bar interval.
+landscapes. Select **Semantic** under **Advance timing** to let the AI
+director choose abstract scenes and their duration from the energy and tempo.
+With other timing choices, the scenes follow the list in order.
+
+Auto-advance waits at least three minutes of song time between starts of
+the same landscape. If the filter leaves no eligible landscape, the current
+scene stays on screen until a later change. You can still select any scene
+by hand.
 
 The **Semantic** Voyage runs the MixJam AI director locally. It selects the opening
-and upcoming landscapes from the 44 scenes. It uses the song title,
+and upcoming landscapes from the 60 scenes. It uses the song title,
 bookmarks, sample and pack names, and sound from the clips. It can recognize
 some nature, water, and city sounds even when sample names are missing.
 Analysis runs in the background. If you start immediately, the first scene
@@ -84,7 +91,7 @@ shows Analyzer or Sample. Put `ffmpeg` on PATH before you export.
    filter starts with the current **Voyage**. You can toggle **Semantic
    matching** independently, choose a Voyage, or clear individual scenes.
    With landscapes, keep at least one gate tunnel. **Abstract & 3D** needs
-   only one scene and turns off matching until you include a landscape again.
+   only one scene. **Semantic matching** can also direct an abstract-only export.
    For an external WAV, the matcher uses the current song's bookmarks and
    analyzes the WAV for mood.
 4. Choose the output path and select **Export MP4**. To replace a file,

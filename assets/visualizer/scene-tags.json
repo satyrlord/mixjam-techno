@@ -412,6 +412,86 @@
       "tags": ["urban", "fire", "epic", "drive"],
       "energy": "peak",
       "brightness": "bright"
+    },
+    "realm-pine-passage": {
+      "tags": ["nature", "calm", "mist"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "realm-rainbow-basin": {
+      "tags": ["nature", "water", "mist", "storm"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-golden-bend": {
+      "tags": ["nature", "water", "calm", "epic"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-corona-arch": {
+      "tags": ["nature", "desert", "fire", "epic"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "realm-maple-bridge": {
+      "tags": ["ancient", "nature", "water", "calm"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-highland-fountain": {
+      "tags": ["ancient", "nature", "water", "epic"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-twilight-spires": {
+      "tags": ["ancient", "urban", "water", "night", "melancholy"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "realm-winter-crown": {
+      "tags": ["ancient", "ice", "nature", "epic"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "realm-alpine-switchbacks": {
+      "tags": ["ice", "nature", "drive", "epic"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "realm-glacial-vault": {
+      "tags": ["ice", "water", "mist", "epic"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "realm-amber-basin": {
+      "tags": ["ice", "nature", "water", "fire", "calm"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "realm-aurora-inlet": {
+      "tags": ["ice", "cosmos", "water", "night", "calm"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "realm-pearl-river-lights": {
+      "tags": ["urban", "neon", "night", "water", "drive"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "realm-amber-loop": {
+      "tags": ["urban", "neon", "industrial", "drive"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "realm-floodgates": {
+      "tags": ["industrial", "storm", "water", "night", "mist"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "realm-silver-current": {
+      "tags": ["industrial", "urban", "neon", "drive"],
+      "energy": "peak",
+      "brightness": "bright"
     }
   }
 }
