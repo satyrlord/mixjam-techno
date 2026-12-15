@@ -84,7 +84,7 @@ arrow keys, and `[` and `]` use the order of these groups:
   `Storm Crag`, `Sunset Drive`, and `Starlit Cove`.
 - **Ancient Realms**: `Zen Village`, `Mist Terraces`, `Cloud Citadel`,
   `Stone Cloister`, `Stone Aqueduct`, `Harbor Keep`, `Citadel`,
-  `Moonlit Abbey`, `Lantern Court`, `Torchlit Temple`, and `Shadow Ruins`.
+  `Moonlit Abbey`, `Lantern Court`, `Sunstone Arch`, and `Shadow Ruins`.
 - **Arctic**: `Glacier Peak`, `Snow Pines`, `Crescent Fjord`, `Old Town`,
   `Arctic Fjord`, `Drift Ice`, `Polar Dawn`, `Aurora Canyon`, `Frost Viaduct`,
   `Polar Outpost`, and `Aurora`.
@@ -102,7 +102,7 @@ without photographs), or one landscape group.
 - At rest, the painting fills the stage. The camera keeps the gate in view
   when the window crops the landscape.
 - The camera and Sample labels use the rotated bounds of tilted gates in
-  Prism Bridge, Glass Atrium and Torchlit Temple.
+  Prism Bridge and Glass Atrium.
 - Before auto-advance leaves a landscape, its gate shimmers on downbeats,
   ignites with one burst and shock ring, and the camera pushes into it.
 - The tunnel shows inside the opening, which grows past the frame. It takes

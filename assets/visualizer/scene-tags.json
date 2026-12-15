@@ -398,10 +398,10 @@
       "energy": "peak",
       "brightness": "bright"
     },
-    "realm-torchlit-temple": {
-      "tags": ["ancient", "fire", "night", "mist", "melancholy"],
+    "realm-sunstone-arch": {
+      "tags": ["ancient", "desert", "ice", "epic"],
       "energy": "mid",
-      "brightness": "dark"
+      "brightness": "bright"
     },
     "realm-research-station": {
       "tags": ["ice", "night", "cosmos", "industrial", "calm"],

@@ -26,8 +26,7 @@ pub(super) const ESCALATORS_BODY: &str = include_str!("expansion_shaders/escalat
 
 pub(super) const CANYON_WATERFALL_BODY: &str =
     include_str!("expansion_shaders/canyon-waterfall.glsl");
-pub(super) const TORCHLIT_TEMPLE_BODY: &str =
-    include_str!("expansion_shaders/torchlit-temple.glsl");
+pub(super) const SUNSTONE_ARCH_BODY: &str = include_str!("expansion_shaders/sunstone-arch.glsl");
 pub(super) const RESEARCH_STATION_BODY: &str =
     include_str!("expansion_shaders/research-station.glsl");
 pub(super) const DAWN_ROOFTOPS_BODY: &str = include_str!("expansion_shaders/dawn-rooftops.glsl");

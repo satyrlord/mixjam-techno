@@ -61,6 +61,11 @@ and the bronze arch. The source is Emily Hassell's public domain photograph
 [Pinto Basin Road at sunset](https://commons.wikimedia.org/wiki/File:Pinto_Basin_Road_at_sunset_(51144210967).jpg)
 for the National Park Service.
 
+Sunstone Arch places the rounded gate inside the distant sandstone opening.
+Its mask isolates sky, snow, sunlit sandstone and valley haze in RGBA order.
+The source is Jacob W. Frank's public domain National Park Service photograph
+[First Light on Turret Arch Framed by North Window](https://commons.wikimedia.org/wiki/File:First_Light_on_Turret_Arch_Framed_by_North_Window_%288390475338%29.jpg).
+
 | Preset | File stem | Primary shader drivers |
 | --- | --- | --- |
 | Citadel | `realm-citadel` | Drifting clouds, golden sunbeams, warm highlights, birds |
@@ -100,6 +105,6 @@ for the National Park Service.
 | Snow Pines | `realm-snow-forest` | Sparkling sun-dusted alpine snow, sunlit winter rays, three-layer snowfall |
 | Metro Escalator | `realm-escalators` | Ascending LED stair pulses, metallic reflections, vaulted station energy |
 | Canyon Falls | `realm-canyon-waterfall` | Plunging cliff waterfall foam, churning gorge rapids, rising spray mist |
-| Torchlit Temple | `realm-torchlit-temple` | Flickering golden torchlight on Doric columns, cobalt twilight clouds, embers |
+| Sunstone Arch | `realm-sunstone-arch` | Sunrise on sandstone, blue snow highlights and distant canyon haze |
 | Polar Outpost | `realm-research-station` | Swaying southern aurora ribbons, crimson lab beacons, polar snow |
 | Dawn Skyline | `realm-dawn-rooftops` | Blazing sunrise canyon shafts, shimmering glass towers, rooftop haze |
