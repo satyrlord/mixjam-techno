@@ -95,7 +95,10 @@ An external WAV supplies its own sound evidence during audio preparation.
 Project tempo and section bookmarks still apply.
 
 The director combines the environmental sound estimates at each arrival
-with title, section and clip tags, energy and brightness. It predicts
+with title, section and clip tags, energy and brightness. The same
+spectrum supplies evidence for drums, bass, pads, leads and voices.
+The director uses the musical evidence most when there is little
+environmental sound. It predicts
 scene attributes. The sequencer applies exclusions and recent history.
 For automatic landscape choices, the sequencer checks the planned arrival
 against the last start of each landscape. Starts must be at least 180 seconds
@@ -109,8 +112,20 @@ uses measured audio per bar. Only **Semantic** timing uses the predicted
 hold. Live frames can refine it once after the first bar. **Each section**
 and fixed intervals override the prediction. The **Semantic** Voyage
 updates the travel decision until ignition with any timing choice.
+With both settings on **Semantic**, the sequencer can move a landscape
+arrival to a prominent new sound. It checks up to six bars beyond the
+planned arrival, leaves time for ignition and travel, and keeps the
+180-second landscape cooldown. It skips a cue if the gate is committed.
+Fixed and section timing retain their schedules.
 
 ## Semantic replay tests
+
+The [director replay](../../ui/src/visualizer/director_replay_tests.rs) compares
+confirmed landscape arrivals with the scheduled windows. It uses the
+export analyzer for external WAVs and, on request, for rendered projects.
+Project runs can hide the names and categories while retaining the
+placed audio. See the [training guide](../../tools/visualizer/README.md)
+for the inputs and test command.
 
 The [replay tests](../../ui/src/visualizer/semantic_replay_tests.rs) run the
 native matcher and sequencer without a window. Synthetic cases check section

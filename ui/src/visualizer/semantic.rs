@@ -8,7 +8,7 @@
 
 use super::sequencer::is_excluded;
 use super::shaders::{LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS};
-use mixjam_techno::application::analysis::BandFeatures;
+use mixjam_techno::application::analysis::{BandFeatures, SoundEvidence};
 pub(super) use mixjam_techno::application::visualizer_director::Direction;
 use mixjam_techno::application::visualizer_director::{self, Landscape};
 use mixjam_techno::application::{
@@ -410,6 +410,13 @@ impl<'a> SemanticContext<'a> {
             .map_or(0, |map| map.director_audio_revision())
     }
 
+    pub(super) fn next_cue(&self, start: f32, end: f32) -> Option<f32> {
+        let tick = self
+            .sample_map?
+            .next_director_cue(ticks_at_bar(start), ticks_at_bar(end))?;
+        Some(tick as f32 / TICKS_PER_BAR as f32)
+    }
+
     pub(super) fn measured_direction(&self, energy: f32) -> Option<Direction> {
         (energy.is_finite() && self.bpm.is_finite() && self.bpm > 0.0)
             .then(|| Direction::predict(energy, self.bpm))
@@ -434,11 +441,10 @@ impl<'a> SemanticContext<'a> {
             }
             weights.push(value);
         }
-        let events = self
+        let sound = self
             .sample_map
-            .map_or([0.0; 3], |map| arrival_events(map, start, end));
-        let landscape =
-            Landscape::predict(scores.mood.energy, scores.mood.brightness, tags, events);
+            .map_or_else(SoundEvidence::default, |map| arrival_sound(map, start, end));
+        let landscape = Landscape::predict(scores.mood.energy, scores.mood.brightness, tags, sound);
         for (weight, index) in weights.iter_mut().zip(&self.catalog.model_tags) {
             if let Some(i) = index {
                 *weight = landscape.tag(*i);
@@ -519,20 +525,32 @@ impl<'a> SemanticContext<'a> {
     }
 }
 
-fn arrival_events(map: &SampleTrackMap, start: f32, end: f32) -> [f32; 3] {
+fn arrival_sound(map: &SampleTrackMap, start: f32, end: f32) -> SoundEvidence {
     // Measure the change at the arrival. If a new sound comes in over
     // another ambience, give the new sound more influence on the picture.
     let mut ongoing = [0.0_f32; 3];
     let mut entering = [0.0_f32; 3];
+    let mut music = [0.; 5];
+    let mut total = 0.0;
     let until = end.min(start + 4.0);
     for (crop, coverage, new) in map.director_events(ticks_at_bar(start), ticks_at_bar(until)) {
         let group = if new { &mut entering } else { &mut ongoing };
-        for (value, p) in group.iter_mut().zip(crop) {
+        for (value, p) in group.iter_mut().zip(crop.events) {
             *value = value.max(p * p * coverage.sqrt());
         }
+        let weight = coverage * (1.0 - crop.events.iter().sum::<f32>()).max(0.0);
+        for (value, p) in music.iter_mut().zip(crop.music) {
+            *value += weight * p;
+        }
+        total += weight;
     }
     let onset = entering.into_iter().fold(0.0, f32::max);
-    std::array::from_fn(|i| entering[i].max(ongoing[i] * (1.0 - onset * onset)))
+    let events = std::array::from_fn(|i| entering[i].max(ongoing[i] * (1.0 - onset * onset)));
+    let strength = events.into_iter().fold(0.0, f32::max);
+    SoundEvidence {
+        events,
+        music: music.map(|p| p * (1.0 - strength) / total.max(0.5)),
+    }
 }
 
 fn tag_scale_for(name: &str) -> f32 {

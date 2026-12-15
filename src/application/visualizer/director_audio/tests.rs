@@ -89,8 +89,8 @@ fn opaque_audio_is_trimmed_shared_and_reused_only_in_its_windows() {
     assert!(entering);
     assert_eq!(share, 0.1);
     assert_eq!(probabilities, super::super::director::sound(&features));
-    assert!(probabilities.iter().all(|v| (0.0..=1.0).contains(v)));
-    assert!(probabilities.iter().sum::<f32>() <= 1.00001);
+    assert!(probabilities.events.iter().all(|v| (0.0..=1.0).contains(v)));
+    assert!(probabilities.events.iter().sum::<f32>() <= 1.00001);
     assert_eq!(
         replay.director_events(2 * TICKS_PER_BAR, 3 * TICKS_PER_BAR),
         [(probabilities, 0.5, true)]
@@ -188,6 +188,168 @@ fn recording_uses_only_stereo_pcm_and_its_native_clock() {
             .director_events(5 * TICKS_PER_BAR / 2, 3 * TICKS_PER_BAR)
             .is_empty()
     );
+}
+
+#[test]
+fn project_cues_require_a_new_sustained_source() {
+    let root = TestFolder::new("mixjam-cue-onset");
+    let library = fixture(&root);
+    let source = map(
+        &library,
+        vec![clip(1, 0), clip(2, 8), clip(3, 14), clip(4, 17)],
+    );
+    let job = source.audio.job.as_ref().unwrap();
+    let tick = TICKS_PER_BAR;
+    let mut job_copy = Job {
+        library: job.library.clone(),
+        crops: Vec::new(),
+        queued: OnceLock::new(),
+        revision: AtomicUsize::new(0),
+        complete: OnceLock::new(),
+    };
+    for (start, end, confidence) in [
+        (0, 8, 0.95),
+        (8, 12, 0.95),
+        (14, 15, 0.99),
+        (17, 20, 0.4),
+        (22, 28, 0.93),
+    ] {
+        job_copy.crops.push(Crop {
+            source: job.crops[0].source,
+            spans: vec![[start * tick, end * tick]],
+            evidence: OnceLock::from(SoundEvidence {
+                events: [confidence, 0., 0.],
+                ..Default::default()
+            }),
+        });
+    }
+    assert_eq!(job_copy.first_onset(0, tick), Some(0));
+    assert_eq!(job_copy.first_onset(tick, 21 * tick), None);
+    assert_eq!(job_copy.first_onset(8 * tick, 22 * tick), Some(22 * tick));
+}
+
+#[test]
+fn rounding_an_entrance_to_the_next_downbeat_preserves_its_priority() {
+    let root = TestFolder::new("mixjam-cue-rounding");
+    let library = fixture(&root);
+    let t = TICKS_PER_BAR;
+    let source = map(
+        &library,
+        vec![Clip {
+            start_tick: 14 * t - t / 4,
+            ..clip(1, 0)
+        }],
+    );
+    source.wait_for_director_audio();
+    assert!(source.director_events(14 * t, 15 * t)[0].2);
+}
+
+#[test]
+fn recording_cues_ignore_continuation_and_allow_reentry_after_silence() {
+    let strong = SoundEvidence {
+        events: [0.9, 0., 0.],
+        ..Default::default()
+    };
+    let t = TICKS_PER_BAR;
+    let source = SampleTrackMap::recording(vec![
+        ([0, t], strong),
+        ([t, 2 * t], strong),
+        ([3 * t, 5 * t], strong),
+    ]);
+    assert_eq!(source.next_director_cue(1, 2 * t), None);
+    assert_eq!(source.next_director_cue(1, 3 * t), Some(3 * t));
+    assert_eq!(source.next_director_cue(3 * t, 2 * t), None);
+}
+
+#[test]
+fn section_bookmark_split_preserves_sustained_cue_and_ignores_sub_fft_pickup() {
+    let root = TestFolder::new("mixjam-cue-bookmark-split");
+    let rate = 8_000_u32;
+    let frames = 16 * rate;
+    let path = root.join("field.wav");
+    let samples = (0..frames)
+        .map(|i| (std::f64::consts::TAU * 375.0 * i as f64 / f64::from(rate)).sin() as f32)
+        .collect();
+    Pcm {
+        sample_rate: rate,
+        channels: 1,
+        samples,
+    }
+    .write_wav(&path)
+    .unwrap();
+    let library = Arc::new(Library::fixture(vec![Sample {
+        id: 1,
+        code: String::new(),
+        name: String::new(),
+        group_name: String::new(),
+        bars: 8,
+        offset: 0,
+        length: u64::from(frames),
+        frame_count: frames,
+        sample_rate: rate,
+        source_bpm: 120.0,
+        channels: 1,
+        wav_path: Some(path),
+        digest: None,
+    }]));
+    let t = TICKS_PER_BAR;
+    let project = Project {
+        bpm: 120.0,
+        sections: vec![
+            crate::engine::Section {
+                start_tick: 18 * t,
+                name: String::new(),
+            },
+            crate::engine::Section {
+                start_tick: 30 * t,
+                name: String::new(),
+            },
+            crate::engine::Section {
+                start_tick: 41 * t,
+                name: String::new(),
+            },
+        ],
+        clips: vec![
+            Clip {
+                offset_frames: 0,
+                length_ticks: 5 * t,
+                ..clip(1, 17)
+            },
+            Clip {
+                offset_frames: 0,
+                start_tick: 30 * t - 2,
+                length_ticks: 4 * t + 2,
+                ..clip(2, 0)
+            },
+            Clip {
+                offset_frames: 4 * rate,
+                length_ticks: 5 * t,
+                ..clip(3, 40)
+            },
+        ],
+        ..Project::default()
+    };
+    let source = SampleTrackMap {
+        audio: DirectorAudio::new(&project, &library, &[[true, true]]),
+        ..Default::default()
+    };
+    let job = source.audio.job.as_ref().unwrap();
+    job.queued.get_or_init(|| {});
+    for crop in &job.crops {
+        if spectrum::extract(&job.library, crop.source).is_some() {
+            let tail_fade = crop.spans.iter().any(|s| s[0] == 41 * t);
+            let p = if tail_fade { 0.1 } else { 0.92 };
+            let _ = crop.evidence.set(SoundEvidence {
+                events: [p, 0.0, 0.0],
+                ..Default::default()
+            });
+        }
+    }
+    let _ = job.complete.set(());
+    assert_eq!(source.next_director_cue(16 * t, 20 * t), Some(17 * t));
+    assert_eq!(source.next_director_cue(28 * t, 32 * t), Some(30 * t));
+    assert!(source.director_events(30 * t, 31 * t)[0].2);
+    assert_eq!(source.next_director_cue(39 * t, 45 * t), None);
 }
 
 #[test]
@@ -348,7 +510,12 @@ fn director_audio_project() {
     let crops = map.director_events(0, u32::MAX);
     assert_eq!(crops.len(), map.director_audio_revision());
     assert!(!crops.is_empty());
-    assert!(crops.iter().flat_map(|(p, _, _)| p).all(|x| x.is_finite()));
+    assert!(
+        crops
+            .iter()
+            .flat_map(|(p, _, _)| p.events.iter().chain(&p.music))
+            .all(|x| x.is_finite())
+    );
     eprintln!(
         "Request {requested:?}, complete {:?}, {} crops",
         start.elapsed(),

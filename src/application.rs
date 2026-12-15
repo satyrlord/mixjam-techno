@@ -161,11 +161,107 @@ pub mod replay_fixture {
     }
 
     pub fn project(path: &Path) -> Result<(Arc<SampleTrackMap>, f64, f32), String> {
-        let (project, library, _) = crate::project_io::open_song(path, &Library::empty())?;
+        let input = director_project(path, None, None)?;
+        Ok((input.map, input.bpm, input.end))
+    }
+
+    pub struct DirectorProject {
+        pub map: Arc<SampleTrackMap>,
+        pub bpm: f64,
+        pub end: f32,
+        pub missing: usize,
+        pub source_notices: usize,
+        pub frames: Vec<analysis::BandFeatures>,
+    }
+
+    fn replay_library(path: &Path, provider: Option<&str>) -> Result<Library, String> {
+        let mut library = Library::empty();
+        for item in provider.unwrap_or_default().split(';') {
+            let item = item.trim();
+            if item.is_empty() {
+                continue;
+            }
+            let (product, root) = match item.split_once('=') {
+                Some((slug, root)) => (Product::parse(slug.trim())?, root.trim()),
+                None => (crate::project_io::detect_product(path)?, item),
+            };
+            library.register(
+                product,
+                Path::new(root),
+                &crate::project_io::reference_samples_root(),
+            )?;
+        }
+        Ok(library)
+    }
+
+    pub fn director_project(
+        path: &Path,
+        provider: Option<&str>,
+        render_fps: Option<u32>,
+    ) -> Result<DirectorProject, String> {
+        let library = replay_library(path, provider)?;
+        let (project, library, _) = crate::project_io::open_song(path, &library)?;
         let end = project.end_tick() as f32 / TICKS_PER_BAR as f32;
         let bpm = project.bpm;
+        let missing = project.missing_samples.len();
+        let source_notices = project.source_notices.len();
+        let frames = if let Some(fps) = render_fps {
+            let mix = audio::prepare_project(&project, &library)?;
+            let pcm = mix.to_pcm(&project.master, &project.fx)?;
+            crate::video_export::analyze_pcm_frames(&pcm, fps)
+        } else {
+            Vec::new()
+        };
         let mut session = Session::headless(Arc::new(library), project)?;
-        Ok((session.sample_track_map(), bpm, end))
+        Ok(DirectorProject {
+            map: session.sample_track_map(),
+            bpm,
+            end,
+            missing,
+            source_notices,
+            frames,
+        })
+    }
+
+    pub struct DirectorRecording {
+        pub map: Arc<SampleTrackMap>,
+        pub frames: Vec<analysis::BandFeatures>,
+        pub end: f32,
+    }
+
+    pub fn cue_map(start: u32, end: u32, events: [f32; 3]) -> Arc<SampleTrackMap> {
+        cue_sequence(&[([start, end], events)])
+    }
+
+    pub fn cue_sequence(cues: &[([u32; 2], [f32; 3])]) -> Arc<SampleTrackMap> {
+        let events = cues
+            .iter()
+            .map(|&(span, events)| {
+                (
+                    span,
+                    analysis::SoundEvidence {
+                        events,
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect();
+        SampleTrackMap::recording(events)
+    }
+
+    pub fn director_recording(
+        path: &Path,
+        bpm: f64,
+        fps: u32,
+    ) -> Result<DirectorRecording, String> {
+        let pcm = audio::read_wav(path)?;
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let events = DirectorAudio::analyze_recording(&pcm, bpm, &cancel)?;
+        Ok(DirectorRecording {
+            map: SampleTrackMap::recording(events),
+            frames: crate::video_export::analyze_pcm_frames(&pcm, fps),
+            end: (pcm.frames() as f64 / f64::from(pcm.sample_rate) * bpm / 240.0) as f32,
+        })
     }
 
     pub fn wav(path: &Path, fps: u32) -> Result<(Vec<analysis::BandFeatures>, f64), String> {

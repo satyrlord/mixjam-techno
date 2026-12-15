@@ -55,6 +55,7 @@ pub(super) struct DirectedTrip {
     pub(super) arrival_hold: Option<u32>,
     pub(super) travel: Option<Direction>,
     pub(super) revision: usize,
+    pub(super) cue: cue::CuePlan,
     live: LiveEnergy,
 }
 

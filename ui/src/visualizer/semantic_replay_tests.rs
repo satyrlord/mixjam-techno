@@ -12,6 +12,9 @@ use std::sync::Mutex;
 #[path = "semantic_fusion_tests.rs"]
 mod fusion;
 
+#[path = "director_replay_tests.rs"]
+mod director;
+
 #[derive(Clone, Debug)]
 struct Evidence {
     source: &'static str,
@@ -109,6 +112,7 @@ impl Trace<'_> {
 enum Metadata {
     Project,
     Opaque,
+    Recording,
     External,
     Blind,
 }
@@ -118,6 +122,7 @@ struct Song {
     bpm: f64,
     end: f32,
     audio: Vec<WindowMood>,
+    measured_project: bool,
 }
 
 impl Song {
@@ -129,7 +134,7 @@ impl Song {
             }
         }
         let map = match mode {
-            Metadata::Project => Some(self.map.clone()),
+            Metadata::Project | Metadata::Recording => Some(self.map.clone()),
             Metadata::External | Metadata::Blind => None,
             Metadata::Opaque => {
                 let mut map = (*self.map).clone();
@@ -158,7 +163,10 @@ impl Song {
             catalog,
             sample_map: map.as_ref(),
             sections: &sections,
-            audio_bars: map.is_none().then_some(self.audio.as_slice()),
+            audio_bars: (map.is_none()
+                || self.measured_project
+                || matches!(mode, Metadata::Recording))
+            .then_some(self.audio.as_slice()),
             bpm: self.bpm,
             live_mood: WindowMood::from_bands(&BandFeatures::default()),
         };
@@ -205,6 +213,7 @@ fn replay_director_project() {
         bpm,
         end,
         audio: vec![],
+        measured_project: false,
     };
     let initial = SemanticContext {
         catalog: &catalog,
@@ -348,6 +357,7 @@ fn fixture() -> Song {
             audible: vec![true],
         }),
         end: 96.0,
+        measured_project: false,
         bpm: 160.0,
         audio: vec![
             WindowMood {
@@ -514,6 +524,7 @@ fn frozen_song(data: &Value) -> (Song, f32) {
             bpm,
             end,
             audio,
+            measured_project: false,
         },
         wav_end,
     )

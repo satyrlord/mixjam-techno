@@ -220,7 +220,10 @@ impl PartySequencer {
         } else if frame.auto.follows_sections(frame.beat) {
             frame.beat.next_section_bar.unwrap_or(swap)
         } else {
-            swap + (self.cadence / 2).max(1) as f32
+            self.direction
+                .cue
+                .arrival()
+                .unwrap_or(swap + (self.cadence / 2).max(1) as f32)
         }
     }
 
@@ -259,7 +262,7 @@ impl PartySequencer {
             && self
                 .semantic_plan
                 .as_ref()
-                .is_some_and(|plan| plan.matches(window, mask, ctx.sample_map, landscape));
+                .is_some_and(|plan| plan.matches(window, mask, ctx.sample_map, listening));
         if via_gate {
             let passage = frame.outgoing_passage(swap, hold.hold_bars);
             self.direction
@@ -487,6 +490,13 @@ impl PartySequencer {
     /// Bars since the last frame of a playing song, and whether playback jumped.
     /// A seek counts as one bar, however far it goes.
     fn bars_passed(&mut self, at: Moment) -> (f32, bool) {
+        if (!at.playing || self.last_bar.is_none())
+            && self.direction.cue.stopped_seek(at, self.last_bar)
+        {
+            self.last_bar = at.playing.then_some(at.bar);
+            self.held_bars = 0.0;
+            return (0.0, true);
+        }
         if !at.playing {
             self.last_bar = None;
             return (0.0, false);
@@ -566,10 +576,10 @@ impl PartySequencer {
         } else {
             hold_bars_for(self.current, cadence) as f32
         };
-        // All learned holds and their half-length gates align to four bars.
-        // A new, longer hold can begin off its own half-cadence grid.
+        // A sound cue can put a directed landscape on any downbeat.
+        // Count subsequent holds from that arrival, without extra grid delay.
         let grid = if self.direction.hold.is_some() {
-            4.0
+            1.0
         } else {
             (cadence / 2).max(1) as f32
         };
@@ -689,6 +699,7 @@ impl PartySequencer {
         }
         self.prepare_hold(&frame);
         let plan = self.resolve_hold_plan(frame.beat, frame.at, frame.auto, frame.jumped);
+        let plan = self.anticipate_cue(&frame, plan);
         self.active_hold_bars = plan.hold_bars;
         self.active_push_bars = plan.push_bars;
         self.swap_dissolve = plan.dissolve;

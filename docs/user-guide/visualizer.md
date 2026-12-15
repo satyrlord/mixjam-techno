@@ -52,7 +52,9 @@ tunnel choice and travel speed.
 of **Voyage** in playback and MP4 export.
 
 - **Semantic** lets the director choose 8, 16, or 32 bars for each scene
-  from energy and tempo. Changes can cross section boundaries.
+  from energy and tempo. Changes can cross section boundaries. With
+  **Semantic** Voyage, the director can shorten or extend the interval
+  to reach a new landscape when a prominent sound begins.
 - **Each section** follows bookmarks. Sections shorter than six bars
   blend directly into the next landscape. Without bookmarks, the
   interval is 16 bars.

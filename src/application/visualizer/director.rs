@@ -2,6 +2,7 @@
 //! See tools/visualizer/train_director.py for the tensor order and trainer.
 
 use super::{SceneBrightnessTier, SceneEnergyTier};
+use crate::analysis::SoundEvidence;
 
 pub const TAGS: [&str; 18] = [
     "ancient",
@@ -28,8 +29,10 @@ const HIDDEN: usize = 48;
 const BIAS: usize = 64 * HIDDEN;
 const EVENTS: usize = BIAS + HIDDEN;
 const EVENT_BIAS: usize = EVENTS + 4 * HIDDEN;
-const LANDSCAPE: usize = EVENT_BIAS + 4;
-const TRAVEL: usize = LANDSCAPE + 23 * 30;
+const ROLES: usize = EVENT_BIAS + 4;
+const ROLE_BIAS: usize = ROLES + 5 * 64;
+const LANDSCAPE: usize = ROLE_BIAS + 5;
+const TRAVEL: usize = LANDSCAPE + 23 * 35;
 const COUNT: usize = TRAVEL + 21 * 25;
 // Check the model size at build time. No path lookup or runtime model setup.
 static WEIGHTS: [f32; COUNT] = {
@@ -57,14 +60,20 @@ fn project<const N: usize, const M: usize>(offset: usize, x: &[f32; N]) -> [f32;
     })
 }
 
-/// The fourth class is music without a recognized environmental event.
-pub(super) fn sound(x: &[f32; 64]) -> [f32; 3] {
+pub(super) fn sound(x: &[f32; 64]) -> SoundEvidence {
     let mut hidden: [f32; HIDDEN] = project(0, x);
     for (value, bias) in hidden.iter_mut().zip(&WEIGHTS[BIAS..]) {
         *value = (*value + bias).tanh();
     }
-    let mut logits: [f32; 4] = project(EVENTS, &hidden);
-    for (value, bias) in logits.iter_mut().zip(&WEIGHTS[EVENT_BIAS..]) {
+    let classes = probabilities::<4>(project(EVENTS, &hidden), EVENT_BIAS);
+    SoundEvidence {
+        events: [classes[0], classes[1], classes[2]],
+        music: probabilities(project(ROLES, x), ROLE_BIAS),
+    }
+}
+
+fn probabilities<const N: usize>(mut logits: [f32; N], bias: usize) -> [f32; N] {
+    for (value, bias) in logits.iter_mut().zip(&WEIGHTS[bias..]) {
         *value += bias;
     }
     let peak = logits.into_iter().fold(f32::NEG_INFINITY, f32::max);
@@ -83,11 +92,12 @@ fn grid<const N: usize>(energy: f32, other: f32, size: usize) -> [f32; N] {
 pub struct Landscape([f32; 23]);
 
 impl Landscape {
-    pub fn predict(energy: f32, brightness: f32, tags: [f32; 18], events: [f32; 3]) -> Self {
-        let mut x = [0.0; 30];
+    pub fn predict(energy: f32, brightness: f32, tags: [f32; 18], sound: SoundEvidence) -> Self {
+        let mut x = [0.0; 35];
         x[..9].copy_from_slice(&grid::<9>(energy, brightness, 3));
         x[9..27].copy_from_slice(&tags);
-        x[27..].copy_from_slice(&events);
+        x[27..30].copy_from_slice(&sound.events);
+        x[30..].copy_from_slice(&sound.music);
         Self(project(LANDSCAPE, &x))
     }
 

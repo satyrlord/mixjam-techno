@@ -310,8 +310,8 @@ impl Drop for VideoExportPrep {
     }
 }
 
-/// A half-open tick span and its environmental sound probabilities.
-pub(crate) type ExternalEvents = Vec<([u32; 2], [f32; 3])>;
+/// A half-open tick span and its sound evidence.
+pub(crate) type ExternalEvents = Vec<([u32; 2], crate::analysis::SoundEvidence)>;
 pub(crate) type ExternalAnalysis = fn(&Pcm, f64, &AtomicBool) -> Result<ExternalEvents, String>;
 
 /// Source needed to prepare audio on the background thread.

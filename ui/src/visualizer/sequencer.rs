@@ -555,6 +555,8 @@ fn pushed(shot: Shot, push: f32) -> Shot {
 mod abstract_tour;
 #[path = "sequencer/clock.rs"]
 mod clock;
+#[path = "sequencer/cue.rs"]
+mod cue;
 #[path = "sequencer/direction.rs"]
 mod direction;
 #[path = "sequencer/history.rs"]

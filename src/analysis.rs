@@ -8,6 +8,15 @@ mod hints;
 mod spectrum;
 mod worker;
 
+/// Sound learned from a placed clip or four seconds of a recording.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SoundEvidence {
+    /// Nature, water and urban probabilities. The remaining mass is music.
+    pub events: [f32; 3],
+    /// Relative evidence for rhythm, bass, sustained pads, leads and voices.
+    pub music: [f32; 5],
+}
+
 pub(crate) use bands::{BandAnalyzer, FeatureTimeline};
 pub use bands::{BandFeatures, PARTY_BINS};
 pub use beat::BeatClock;

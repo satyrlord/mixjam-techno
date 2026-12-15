@@ -3,6 +3,7 @@
 //! for the source files, FFTs or an older map's worker.
 
 use super::{Library, SampleTrackMap};
+use crate::analysis::SoundEvidence;
 use crate::engine::{Clip, Project, TICKS_PER_BAR, frames_per_tick_at};
 use crate::video_export::{ExternalEvents, VideoAudioPlan};
 use std::collections::{HashMap, HashSet};
@@ -66,7 +67,7 @@ struct Job {
 struct Crop {
     source: Source,
     spans: Vec<[u32; 2]>,
-    probabilities: OnceLock<[f32; 3]>,
+    evidence: OnceLock<SoundEvidence>,
 }
 
 #[derive(Clone, Copy, Hash, Eq, PartialEq)]
@@ -199,7 +200,7 @@ fn group_crops(placements: Vec<(Source, [u32; 2])>) -> Vec<Crop> {
             crops.push(Crop {
                 source,
                 spans: Vec::new(),
-                probabilities: OnceLock::new(),
+                evidence: OnceLock::new(),
             });
             crops.len() - 1
         });
@@ -323,30 +324,42 @@ fn analyze(weak: &Weak<Job>) {
             break;
         };
         if let Some(features) = spectrum::extract(&job.library, crop.source) {
-            let _ = crop.probabilities.set(super::director::sound(&features));
+            let _ = crop.evidence.set(super::director::sound(&features));
             job.revision.fetch_add(1, Ordering::Release);
         }
     }
 }
 
-fn external_window(events: &ExternalEvents, start: u32, end: u32) -> Vec<([f32; 3], f32, bool)> {
+fn external_window(
+    events: &ExternalEvents,
+    start: u32,
+    end: u32,
+) -> Vec<(SoundEvidence, f32, bool)> {
     let first = events.partition_point(|(span, _)| span[1] <= start);
     events[first..]
         .iter()
         .take_while(|(span, _)| span[0] < end)
-        .map(|([a, b], probabilities)| {
+        .map(|([a, b], evidence)| {
             let duration = (*b).min(end).saturating_sub((*a).max(start));
-            (
-                *probabilities,
-                duration as f32 / (end - start) as f32,
-                false,
-            )
+            (*evidence, duration as f32 / (end - start) as f32, false)
         })
         .collect()
 }
 
 impl SampleTrackMap {
-    fn recording(events: ExternalEvents) -> Arc<Self> {
+    /// Return the earliest sustained, confident sound entrance in an
+    /// inclusive interval. Never wait for a crop that is still in the queue.
+    pub fn next_director_cue(&self, first: u32, last: u32) -> Option<u32> {
+        if first > last {
+            return None;
+        }
+        if let Some(events) = self.audio.recording.as_ref() {
+            return recording_onset(events, first, last);
+        }
+        self.audio.start()?.first_onset(first, last)
+    }
+
+    pub(crate) fn recording(events: ExternalEvents) -> Arc<Self> {
         Arc::new(Self {
             audio: DirectorAudio {
                 job: None,
@@ -356,10 +369,10 @@ impl SampleTrackMap {
         })
     }
 
-    /// Nature, water and urban probabilities for each distinct audible crop
+    /// Sound evidence for each distinct audible crop
     /// with its longest contiguous share and whether the source enters
     /// at this arrival. Splitting a long recording is not a new entrance.
-    pub fn director_events(&self, start: u32, end: u32) -> Vec<([f32; 3], f32, bool)> {
+    pub fn director_events(&self, start: u32, end: u32) -> Vec<(SoundEvidence, f32, bool)> {
         if start >= end {
             return Vec::new();
         }
@@ -371,15 +384,15 @@ impl SampleTrackMap {
         let Some(job) = self.audio.start() else {
             return Vec::new();
         };
-        let previous = job.active_before(start);
+        let previous = job.continuing_sources(start);
         job.crops
             .iter()
             .filter_map(|crop| {
-                let probabilities = crop.probabilities.get()?;
+                let evidence = crop.evidence.get()?;
                 let ticks = crop.spans.iter().map(overlap).max()?;
                 (ticks > 0).then(|| {
                     (
-                        *probabilities,
+                        *evidence,
                         share(ticks),
                         !previous.contains(&crop.source.sample_id),
                     )
@@ -413,12 +426,121 @@ impl SampleTrackMap {
     }
 }
 
+fn prominent_change(sound: SoundEvidence, previous: [f32; 3]) -> bool {
+    sound
+        .events
+        .iter()
+        .zip(previous)
+        .any(|(&p, old)| p >= 0.85 && old < 0.5)
+}
+
+fn recording_onset(events: &ExternalEvents, first: u32, last: u32) -> Option<u32> {
+    let begin = events.partition_point(|(span, _)| span[0] < first);
+    for (i, &([start, end], sound)) in events.iter().enumerate().skip(begin) {
+        if start > last {
+            break;
+        }
+        if end - start < TICKS_PER_BAR {
+            continue;
+        }
+        let previous = i
+            .checked_sub(1)
+            .map(|k| events[k])
+            .filter(|(span, _)| span[1] == start);
+        let before = previous.map_or([0.; 3], |(_, s)| s.events);
+        if prominent_change(sound, before) {
+            return Some(start);
+        }
+    }
+    None
+}
+
 impl Job {
-    fn active_before(&self, tick: u32) -> HashSet<u32> {
+    fn first_onset(&self, first: u32, last: u32) -> Option<u32> {
+        let mut next = None;
+        for crop in &self.crops {
+            if crop.is_prominent()
+                && let Some(onset) = self.crop_onset(crop, first, next.unwrap_or(last))
+            {
+                next = Some(onset);
+            }
+        }
+        next
+    }
+
+    fn crop_onset(&self, crop: &Crop, first: u32, limit: u32) -> Option<u32> {
+        let begin = crop.spans.partition_point(|s| s[0] < first);
+        for &[start, end] in &crop.spans[begin..] {
+            if start > limit {
+                break;
+            }
+            let id = crop.source.sample_id;
+            if !self.continues(id, start) && self.sustained(id, start, end) {
+                return Some(start);
+            }
+        }
+        None
+    }
+
+    fn sustained(&self, id: u32, start: u32, mut reach: u32) -> bool {
+        let target = start.saturating_add(2 * TICKS_PER_BAR);
+        while reach < target {
+            let Some(next) = self
+                .crops
+                .iter()
+                .filter(|c| c.source.sample_id == id && c.is_prominent())
+                .filter_map(|c| c.end_at(reach))
+                .max()
+            else {
+                return false;
+            };
+            reach = next;
+        }
+        true
+    }
+
+    fn continues(&self, id: u32, tick: u32) -> bool {
         self.crops
             .iter()
-            .filter(|crop| crop.spans.iter().any(|&[a, b]| a < tick && b >= tick))
-            .map(|crop| crop.source.sample_id)
-            .collect()
+            .any(|c| c.source.sample_id == id && c.active_before(tick))
+    }
+
+    fn continuing_sources(&self, tick: u32) -> HashSet<u32> {
+        // An onset up to half a bar early still belongs to this downbeat.
+        // Check both sides to avoid counting a source that stopped earlier.
+        let cutoff = tick.saturating_sub(TICKS_PER_BAR / 2);
+        let active = |at| {
+            self.crops
+                .iter()
+                .filter(move |crop| crop.active_before(at))
+                .map(|crop| crop.source.sample_id)
+        };
+        let earlier: HashSet<_> = active(cutoff).collect();
+        active(tick).filter(|id| earlier.contains(id)).collect()
+    }
+}
+
+impl Crop {
+    fn is_prominent(&self) -> bool {
+        self.evidence
+            .get()
+            .is_some_and(|s| s.events.iter().any(|&p| p >= 0.80))
+    }
+
+    fn active_before(&self, tick: u32) -> bool {
+        if self.source.length < spectrum::SIZE as u32 {
+            return false;
+        }
+        let end = self.spans.partition_point(|s| s[0] < tick);
+        end > 0 && self.spans[end - 1][1] >= tick
+    }
+
+    fn end_at(&self, tick: u32) -> Option<u32> {
+        let idx = self
+            .spans
+            .partition_point(|s| s[0] <= tick)
+            .checked_sub(1)?;
+        let [_, end] = self.spans[idx];
+        (end > tick).then_some(end)
     }
 }
