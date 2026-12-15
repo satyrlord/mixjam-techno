@@ -184,6 +184,7 @@ pub(super) fn fixed_history(
         sample_map: map.as_ref(),
         sections: &sections,
         audio_bars: map.is_none().then_some(song.audio.as_slice()),
+        bpm: song.bpm,
         live_mood: WindowMood::from_bands(&BandFeatures::default()),
     };
     for row in baseline {
@@ -365,6 +366,7 @@ fn empty_and_unmapped_audio_abstains_and_text_is_protected() {
         sample_map: Some(&sub_tick_map),
         sections: &[],
         audio_bars: None,
+        bpm: 120.0,
         live_mood: WindowMood::default(),
     };
     assert!(protected(&sub_tick_ctx, [0.0, 0.001]));

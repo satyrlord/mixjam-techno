@@ -15,6 +15,7 @@ use super::shaders::{
 };
 use mixjam_techno::application::SampleTrackMap;
 use mixjam_techno::application::analysis::BeatClock;
+use mixjam_techno::application::options::PartyCadence;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -62,12 +63,21 @@ const BAND_PHASE_GAIN: [f64; 4] = [1.15, 1.45, 1.85, 2.40];
 #[derive(Clone, Copy, Debug)]
 pub(super) struct AutoAdvanceConfig {
     pub(super) enabled: bool,
-    pub(super) sections: bool,
-    pub(super) bars: u32,
+    pub(super) cadence: PartyCadence,
     /// Bit `1 << preset` skips that preset during auto-advance cycles.
     pub(super) excluded_mask: u128,
     /// Rank eligible landscapes by song section/clip semantic tags and audio mood.
     pub(super) semantic: bool,
+}
+
+impl AutoAdvanceConfig {
+    fn follows_sections(self, beat: &BeatClock) -> bool {
+        self.cadence == PartyCadence::Sections && beat.has_sections
+    }
+
+    pub(super) fn needs_director(self) -> bool {
+        self.enabled && (self.semantic || self.cadence == PartyCadence::Semantic)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,7 +123,7 @@ enum SemanticOpening {
     Pending,
     Explicit,
     Synced,
-    Matched(Option<Arc<SampleTrackMap>>),
+    Matched(Option<Arc<SampleTrackMap>>, usize),
 }
 
 /// How the outgoing and the incoming picture meet.
@@ -279,6 +289,8 @@ pub(super) struct PartySequencer {
     last_gate: Option<usize>,
     excluded_mask: u128,
     recent_landscapes: Vec<usize>,
+    direction: direction::DirectedTrip,
+    semantic_timing: Option<direction::Timing>,
     semantic_plan: Option<SemanticPlan>,
     semantic_opening: SemanticOpening,
     semantic_last_bar: Option<u32>,
@@ -333,6 +345,8 @@ impl Default for PartySequencer {
             last_gate: None,
             excluded_mask: 0,
             recent_landscapes: Vec::new(),
+            direction: direction::DirectedTrip::default(),
+            semantic_timing: None,
             semantic_plan: None,
             semantic_opening: SemanticOpening::Pending,
             semantic_last_bar: None,
@@ -528,6 +542,8 @@ fn pushed(shot: Shot, push: f32) -> Shot {
 
 #[path = "sequencer/clock.rs"]
 mod clock;
+#[path = "sequencer/direction.rs"]
+mod direction;
 #[path = "sequencer/motion.rs"]
 mod motion;
 
@@ -680,6 +696,9 @@ pub(super) fn screen_gate(
 #[cfg(test)]
 #[path = "sequencer/clock_tests.rs"]
 mod clock_tests;
+#[cfg(test)]
+#[path = "sequencer/direction_tests.rs"]
+mod direction_tests;
 #[cfg(test)]
 #[path = "sequencer_tests.rs"]
 mod tests;

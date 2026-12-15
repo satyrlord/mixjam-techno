@@ -1,6 +1,7 @@
 use super::gl_objects::{mask_texels, premultiply_alpha};
 use super::render::*;
 use super::*;
+use mixjam_techno::application::options::PartyCadence;
 
 #[cfg(windows)]
 #[path = "gpu_tests.rs"]
@@ -107,8 +108,7 @@ fn frame(host: &Arc<Mutex<PartyGlHost>>, playing_mix: bool) -> Arc<PartyUniformF
     };
     let auto = AutoAdvanceConfig {
         enabled: false,
-        sections: false,
-        bars: 16,
+        cadence: PartyCadence::Fixed(16),
         excluded_mask: 0,
         semantic: false,
     };
@@ -184,8 +184,7 @@ fn offline_feedback_keeps_low_frame_rate_step() {
         &mut 0,
         AutoAdvanceConfig {
             enabled: false,
-            sections: false,
-            bars: 16,
+            cadence: PartyCadence::Fixed(16),
             excluded_mask: 0,
             semantic: false,
         },

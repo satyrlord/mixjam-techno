@@ -19,8 +19,7 @@ impl Rig {
             changed: false,
             auto: AutoAdvanceConfig {
                 enabled: true,
-                sections: false,
-                bars: cadence,
+                cadence: PartyCadence::Fixed(cadence),
                 excluded_mask: 0,
                 semantic: false,
             },
@@ -227,8 +226,7 @@ fn a_switch_by_hand_while_stopped_takes_six_seconds() {
     let mut preset = 14;
     let auto = AutoAdvanceConfig {
         enabled: false,
-        sections: false,
-        bars: 16,
+        cadence: PartyCadence::Fixed(16),
         excluded_mask: 0,
         semantic: false,
     };
@@ -261,8 +259,7 @@ fn a_timed_morph_uses_elapsed_time_when_a_frame_is_stalled() {
     let mut preset = 1;
     let auto = AutoAdvanceConfig {
         enabled: false,
-        sections: false,
-        bars: 16,
+        cadence: PartyCadence::Fixed(16),
         excluded_mask: 0,
         semantic: false,
     };
@@ -297,8 +294,7 @@ fn a_new_timed_morph_does_not_consume_a_stall_before_the_pick() {
     let mut preset = 1;
     let auto = AutoAdvanceConfig {
         enabled: false,
-        sections: false,
-        bars: 16,
+        cadence: PartyCadence::Fixed(16),
         excluded_mask: 0,
         semantic: false,
     };
@@ -322,8 +318,7 @@ fn an_interrupted_morph_catches_up_from_a_snapshot_in_one_second() {
     };
     let auto = AutoAdvanceConfig {
         enabled: false,
-        sections: false,
-        bars: 16,
+        cadence: PartyCadence::Fixed(16),
         excluded_mask: 0,
         semantic: false,
     };
@@ -417,8 +412,7 @@ fn sections_mode_arrives_on_each_section_downbeat_and_holds_last_section() {
     seq.jump_to(preset);
     let auto = AutoAdvanceConfig {
         enabled: true,
-        sections: true,
-        bars: 16,
+        cadence: PartyCadence::Sections,
         excluded_mask: 0,
         semantic: false,
     };
@@ -459,7 +453,7 @@ fn sections_mode_arrives_on_each_section_downbeat_and_holds_last_section() {
 #[test]
 fn sections_mode_falls_back_to_16_bars_without_sections() {
     let mut rig = Rig::new(6, 8);
-    rig.auto.sections = true;
+    rig.auto.cadence = PartyCadence::Sections;
     let mut swapped_at = None;
     rig.play(0.0, 20.0, |bar, seq| {
         if seq.outgoing.is_some() && swapped_at.is_none() {
@@ -490,8 +484,7 @@ fn sections_mode_morphs_cleanly_across_very_short_sections() {
     seq.jump_to(preset);
     let auto = AutoAdvanceConfig {
         enabled: true,
-        sections: true,
-        bars: 16,
+        cadence: PartyCadence::Sections,
         excluded_mask: 0,
         semantic: false,
     };
@@ -520,7 +513,7 @@ fn a_single_realm_stays_on_screen_across_a_short_section() {
         name: format!("Section {bar}"),
     });
     let mut rig = Rig::new(8, 16);
-    rig.auto.sections = true;
+    rig.auto.cadence = PartyCadence::Sections;
     rig.auto.excluded_mask = LANDSCAPE_CYCLE
         .iter()
         .copied()
@@ -640,7 +633,7 @@ fn each_voyage_tours_only_its_own_landscapes_in_narrative_order() {
 fn abstract_voyage_starts_without_a_saved_landscape_even_in_the_last_section() {
     let mut rig = Rig::new(27, 8);
     rig.auto.excluded_mask = super::super::shaders::LANDSCAPE_MASK;
-    rig.auto.sections = true;
+    rig.auto.cadence = PartyCadence::Sections;
     let beat = BeatClock {
         has_sections: true,
         section_start_bar: Some(0.0),

@@ -12,7 +12,8 @@ use eframe::egui;
 use eframe::egui_glow::glow;
 use eframe::glow::HasContext as _;
 use mixjam_techno::application::{
-    SampleTrackMap, VideoAudioPlan, VideoEncoder, VideoExportPrep, options::VisualizerOptions,
+    SampleTrackMap, VideoAudioPlan, VideoEncoder, VideoExportPrep,
+    options::{PartyCadence, VisualizerOptions},
 };
 use std::{
     num::NonZeroU32,
@@ -147,6 +148,9 @@ impl VideoExportState {
     ) -> Result<(), String> {
         if self.is_active() {
             return Err("Wait for the current video export to finish.".into());
+        }
+        if let Some(map) = &request.sample_map {
+            map.director_audio_ready();
         }
         self.phase = Phase::Preparing {
             prep,
@@ -331,6 +335,18 @@ impl VideoExportState {
                 gpu, total_frames, ..
             } => {
                 let guard = super::lock_ok(gpu);
+                // Freeze all clip evidence before frame zero. Preparation
+                // errors and cancellation never wait for the crop worker.
+                if !guard.done
+                    && guard.frame_index == 0
+                    && guard
+                        .sample_map
+                        .as_ref()
+                        .is_some_and(|m| !m.director_audio_ready())
+                {
+                    ctx.request_repaint_after(Duration::from_millis(25));
+                    return VideoExportEvent::None;
+                }
                 (
                     guard.done,
                     guard.frame_index,
@@ -492,7 +508,7 @@ struct VideoExportGpu {
 }
 
 impl VideoExportGpu {
-    fn new(plan: VideoAudioPlan, request: VideoExportRequest) -> Self {
+    fn new(mut plan: VideoAudioPlan, request: VideoExportRequest) -> Self {
         let mut host = PartyGlHost::default();
         host.jump_preset(request.start_preset);
         if request.semantic {
@@ -501,12 +517,14 @@ impl VideoExportGpu {
                 host.keep_start_preset();
             }
         }
-        let audio_bars = request
-            .semantic
+        let adaptive = request.options.party_auto_advance
+            && request.options.party_auto_advance_cadence() == PartyCadence::Semantic;
+        let audio_bars = (request.semantic || adaptive)
             .then(|| bar_moods_from_frames(&plan.frames, plan.config.fps, plan.bpm));
         let size = [plan.config.width as i32, plan.config.height as i32];
         let dt = 1.0 / f64::from(plan.config.fps.max(1));
         let total_frames = plan.total_frames();
+        let sample_map = plan.take_external_sample_map().or(request.sample_map);
         Self {
             host,
             plan: Some(plan),
@@ -515,7 +533,7 @@ impl VideoExportGpu {
             preset: request.start_preset,
             excluded_mask: request.excluded_mask,
             semantic: request.semantic,
-            sample_map: request.sample_map,
+            sample_map,
             audio_bars,
             size,
             dt,
@@ -611,8 +629,7 @@ impl VideoExportGpu {
         };
         let auto = AutoAdvanceConfig {
             enabled: self.options.party_auto_advance,
-            sections: self.options.party_auto_advance_sections,
-            bars: self.options.party_auto_advance_bars,
+            cadence: self.options.party_auto_advance_cadence(),
             excluded_mask: self.excluded_mask,
             semantic: self.semantic,
         };

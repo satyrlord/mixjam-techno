@@ -46,9 +46,9 @@ impl MixJamApp {
         let sample_map =
             (semantic && config.audio.is_none()).then(|| self.session.sample_track_map());
         let output = config.output.clone();
-        let prep = self
-            .session
-            .prepare_video_export_with_replacement(config, replace_existing)?;
+        let prep =
+            self.session
+                .prepare_directed_video_export(config, replace_existing, semantic)?;
         let request = video_export::VideoExportRequest {
             options,
             start_preset,
@@ -187,7 +187,7 @@ impl MixJamApp {
         let suggested = self.suggested_video_output_path();
         self.visualizer.export_dialog.reset_song_paths(suggested);
         if let Ok(mut host) = self.visualizer.party.lock() {
-            host.reset_semantic_trip();
+            host.reset_for_song();
         }
     }
 

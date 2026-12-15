@@ -8,6 +8,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod cadence;
+pub use cadence::{PARTY_AUTO_ADVANCE_CHOICES, PartyCadence};
+
 pub const SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,13 +150,6 @@ impl ScreenCorner {
 
 /// The shaders that Sample and Party modes can show.
 pub const VISUALIZER_PRESETS: usize = 76;
-/// Auto-advance timing choices shared by the Visualizer toolbar and Options page.
-pub const PARTY_AUTO_ADVANCE_CHOICES: [(Option<u32>, &str); 4] = [
-    (None, "Each section"),
-    (Some(8), "Every 8 bars"),
-    (Some(16), "Every 16 bars"),
-    (Some(32), "Every 32 bars"),
-];
 
 /// Thematic scene voyage for Party auto-advance and preset filtering.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,6 +221,9 @@ pub struct VisualizerOptions {
     #[serde(deserialize_with = "preset_in_range")]
     pub party_preset: usize,
     pub party_auto_advance: bool,
+    /// Only an explicit timing choice delegates the cadence to the director.
+    #[serde(default)]
+    pub party_auto_advance_semantic: bool,
     /// Saved Visualizer settings before Sections mode used a fixed cadence.
     #[serde(default)]
     pub party_auto_advance_sections: bool,
@@ -261,6 +260,7 @@ impl Default for VisualizerOptions {
             reset_on_play: analyzer.reset_on_play,
             party_preset: 0,
             party_auto_advance: false,
+            party_auto_advance_semantic: false,
             party_auto_advance_sections: true,
             party_auto_advance_bars: 16,
             party_voyage: PartyVoyage::All,
@@ -289,11 +289,9 @@ impl VisualizerOptions {
     /// taken from `page`. The values that only the Visualizer window sets
     /// (mode, geometry, the Analyzer's display, and the preset) stay.
     pub fn with_page_settings(&self, page: &Self) -> Self {
-        Self {
+        let mut merged = Self {
             reset_on_play: page.reset_on_play,
             party_auto_advance: page.party_auto_advance,
-            party_auto_advance_sections: page.party_auto_advance_sections,
-            party_auto_advance_bars: page.party_auto_advance_bars,
             party_voyage: page.party_voyage,
             frame_rate: page.frame_rate,
             film_grain: page.film_grain,
@@ -302,27 +300,12 @@ impl VisualizerOptions {
             fps_counter: page.fps_counter,
             fps_counter_corner: page.fps_counter_corner,
             ..self.clone()
+        };
+        let cadence = page.party_auto_advance_cadence();
+        if self.party_auto_advance_cadence() != cadence {
+            merged.set_party_auto_advance_cadence(cadence);
         }
-    }
-
-    /// Effective auto-advance cadence: `None` follows `.mixjam` sections (with
-    /// a 16-bar fallback), and `Some(bars)` uses a fixed bar grid.
-    pub fn party_auto_advance_cadence(&self) -> Option<u32> {
-        (!self.party_auto_advance_sections).then_some(self.party_auto_advance_bars)
-    }
-
-    /// Update the auto-advance cadence from a single UI selector choice.
-    pub fn set_party_auto_advance_cadence(&mut self, cadence: Option<u32>) {
-        match cadence {
-            None => {
-                self.party_auto_advance_sections = true;
-                self.party_auto_advance_bars = 16;
-            }
-            Some(bars) => {
-                self.party_auto_advance_sections = false;
-                self.party_auto_advance_bars = bars;
-            }
-        }
+        merged
     }
 
     /// The Visualizer page's settings differ.
@@ -891,6 +874,7 @@ mod tests {
                 reset_on_play: false,
                 party_preset: 3,
                 party_auto_advance: true,
+                party_auto_advance_semantic: false,
                 party_auto_advance_sections: false,
                 party_auto_advance_bars: 32,
                 party_voyage: PartyVoyage::Arctic,
@@ -917,6 +901,10 @@ mod tests {
         );
 
         let mut legacy_val = serde_json::to_value(&custom).unwrap();
+        legacy_val["visualizer"]
+            .as_object_mut()
+            .unwrap()
+            .remove("partyAutoAdvanceSemantic");
         legacy_val["visualizer"]
             .as_object_mut()
             .unwrap()

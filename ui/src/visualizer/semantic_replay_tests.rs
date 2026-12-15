@@ -5,6 +5,7 @@ use super::*;
 use crate::visualizer::sequencer::{AutoAdvanceConfig, PartySequencer};
 use crate::visualizer::shaders::PresetKind;
 use mixjam_techno::application::analysis::BeatClock;
+use mixjam_techno::application::options::PartyCadence;
 use serde_json::{Value, json};
 use std::sync::Mutex;
 
@@ -158,6 +159,7 @@ impl Song {
             sample_map: map.as_ref(),
             sections: &sections,
             audio_bars: map.is_none().then_some(self.audio.as_slice()),
+            bpm: self.bpm,
             live_mood: WindowMood::from_bands(&BandFeatures::default()),
         };
         let mut seq = PartySequencer::default();
@@ -190,11 +192,80 @@ struct Frame {
     tint: [f32; 3],
 }
 
+#[test]
+#[ignore = "Set MIXJAM_DIRECTOR_PROJECT to a local song and optionally MIXJAM_NATURE_BARS."]
+fn replay_director_project() {
+    use mixjam_techno::application::replay_fixture;
+    let path = std::env::var_os("MIXJAM_DIRECTOR_PROJECT").unwrap();
+    let (map, bpm, end) = replay_fixture::project(std::path::Path::new(&path)).unwrap();
+    let catalog = SceneTagCatalog::load_runtime();
+    let start = std::time::Instant::now();
+    let song = Song {
+        map,
+        bpm,
+        end,
+        audio: vec![],
+    };
+    let initial = SemanticContext {
+        catalog: &catalog,
+        sample_map: Some(&song.map),
+        sections: &song.map.sections,
+        audio_bars: None,
+        bpm,
+        live_mood: WindowMood::default(),
+    };
+    let first = initial.pick_opening_landscape(
+        initial.next_bookmark_after(0.).unwrap_or(16.),
+        0,
+        LANDSCAPE_CYCLE[0],
+    );
+    let request = start.elapsed();
+    song.map.wait_for_director_audio();
+    let count = song.map.director_audio_revision();
+    assert!(count > 0);
+    eprintln!(
+        "Initial request {request:?} ({}), {count} crops in {:?}",
+        PRESETS[first].name,
+        start.elapsed()
+    );
+    let checks = std::env::var("MIXJAM_NATURE_BARS").unwrap_or_default();
+    let mut misses = Vec::new();
+    for mode in [Metadata::Project, Metadata::Opaque] {
+        let start = std::time::Instant::now();
+        let frames = song.play(&catalog, mode, timing(0));
+        eprintln!(
+            "{mode:?}, {:?} for {} frames",
+            start.elapsed(),
+            frames.len()
+        );
+        let mut last = None;
+        for (i, frame) in frames.iter().enumerate() {
+            if last.replace(frame.current) != Some(frame.current) {
+                eprintln!("{:.2} {}", i as f32 / 16., PRESETS[frame.current].name);
+            }
+        }
+        for bar in checks.split(',').filter(|s| !s.is_empty()) {
+            let id = frames[bar.parse::<usize>().unwrap() * 16].current;
+            let nature = catalog.single_triggers["nature"][0];
+            if !catalog
+                .scene_profile(id)
+                .is_some_and(|s| s.tags.contains(&nature))
+            {
+                misses.push((mode, bar, PRESETS[id].name));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "Expected nature at {misses:?}");
+}
+
 fn timing(bars: u32) -> AutoAdvanceConfig {
     AutoAdvanceConfig {
         enabled: true,
-        sections: bars == 0,
-        bars: bars.max(8),
+        cadence: if bars == 0 {
+            PartyCadence::Sections
+        } else {
+            PartyCadence::Fixed(bars.max(8))
+        },
         excluded_mask: 0,
         semantic: true,
     }
@@ -262,6 +333,7 @@ fn fixture() -> Song {
         });
     Song {
         map: Arc::new(SampleTrackMap {
+            audio: Default::default(),
             title: "Ocean".into(),
             sections: sections.into(),
             tracks: vec![vec![SampleClipTag {
@@ -431,6 +503,7 @@ fn frozen_song(data: &Value) -> (Song, f32) {
     assert_eq!(data["project_sha256"], replay_fixture::file_hash(project));
     assert_eq!(data["wav_sha256"], replay_fixture::file_hash(wav));
     let (map, bpm, end) = replay_fixture::project(project).unwrap();
+    map.wait_for_director_audio();
     assert_eq!(data["bpm"].as_f64(), Some(bpm));
     let (features, seconds) = replay_fixture::wav(wav, 30).unwrap();
     let audio = bar_moods_from_frames(&features, 30, bpm);

@@ -79,6 +79,30 @@ requires confirmation to replace an existing destination. Cancellation keeps
 the export active until the worker and any OpenGL resources and encoder have
 finished cleanup.
 
+## Semantic director
+
+The [director](../../src/application/visualizer/director.rs) embeds the
+weights at build time. [Training](../../tools/visualizer/README.md)
+requires Python. Playback needs no model installation or network service.
+
+The [clip worker](../../src/application/visualizer/director_audio.rs)
+reads source audio off the UI and playback threads. The clip map owns
+the results. Replacing the map isolates old results. Repeated placements
+share a crop. A live opening can use metadata immediately and update
+while stopped or early in the opening fade. Entering a tunnel locks its
+destination. A project export waits for clip analysis before frame zero.
+An external WAV supplies its own sound evidence during audio preparation.
+Project tempo and section bookmarks still apply.
+
+The director combines the environmental sound estimates at each arrival
+with title, section and clip tags, energy and brightness. It predicts
+scene attributes. The sequencer applies exclusions and recent history.
+Live lookahead estimates energy from clip density and categories. Export
+uses measured audio per bar. Only **Semantic** timing uses the predicted
+hold. Live frames can refine it once after the first bar. **Each section**
+and fixed intervals override the prediction. The **Semantic** Voyage
+updates the travel decision until ignition with any timing choice.
+
 ## Semantic replay tests
 
 The [replay tests](../../ui/src/visualizer/semantic_replay_tests.rs) run the
@@ -94,7 +118,7 @@ omit the sample map and can hide bookmark names. All runs keep the bookmarks
 for timing. The replay samples the sequence every sixteenth of a bar, uses
 silence as the live fallback and compares tint at shader time zero.
 
-The baseline test compares the original picker with absent and zero-weight
+The baseline test compares the current picker with absent and zero-weight
 evidence. The [comparison tests](../../ui/src/visualizer/semantic_fusion_tests.rs)
 accept calibrated confidences from an offline fixture. They compare the
 baseline, mix cues, placed sample cues and both sources together. First they

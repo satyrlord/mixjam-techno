@@ -13,6 +13,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+pub mod director;
+mod director_audio;
+pub use director_audio::DirectorAudio;
+
 const VISUALIZER_ASSET_FOLDER: &str = "visualizer";
 const SCENE_TAGS_ASSET: &str = "scene-tags.json";
 
@@ -100,6 +104,7 @@ pub(super) struct VisualizerSession {
 struct CachedTrackMap {
     revision: u64,
     library: Arc<Library>,
+    channels: Vec<[bool; 2]>,
     map: Arc<SampleTrackMap>,
 }
 
@@ -247,6 +252,7 @@ pub struct SampleTrackMap {
     pub tracks: Vec<Vec<SampleClipTag>>,
     pub audible: Vec<bool>,
     pub sections: Arc<[Section]>,
+    pub audio: DirectorAudio,
 }
 
 impl Default for SampleTrackMap {
@@ -256,6 +262,7 @@ impl Default for SampleTrackMap {
             tracks: Vec::new(),
             audible: Vec::new(),
             sections: Arc::from([]),
+            audio: DirectorAudio::default(),
         }
     }
 }
@@ -469,10 +476,12 @@ impl Session {
         let audible: Vec<bool> = (0..project.tracks.len())
             .map(|index| project.track_sounds(index, any_solo))
             .collect();
+        let channels = director_audio::active_channels(project, &audible);
         if let Some(cached) = &self.visualizer.track_map
             && cached.revision == self.revision
             && Arc::ptr_eq(&cached.library, &self.library)
             && cached.map.audible == audible
+            && cached.channels == channels
             && cached.map.title == project.title
             && *cached.map.sections == *project.sections
         {
@@ -483,10 +492,12 @@ impl Session {
             tracks: self.sample_clip_tags(),
             audible,
             sections: Arc::from(project.sections.as_slice()),
+            audio: DirectorAudio::new(project, &self.library, &channels),
         });
         self.visualizer.track_map = Some(CachedTrackMap {
             revision: self.revision,
             library: Arc::clone(&self.library),
+            channels,
             map: Arc::clone(&map),
         });
         map

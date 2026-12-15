@@ -330,7 +330,7 @@ fn visualizer_frames_keep_their_rate_and_cadence() {
 
 #[test]
 fn agent_inspects_and_operates_visualizer_viewport_controls() {
-    use mixjam_techno::application::options::PartyVoyage;
+    use mixjam_techno::application::options::{PartyCadence, PartyVoyage};
     let (ctx, mut app, port) = agent_fixture();
     let settings = reserve_settings_folder();
     app.session = app.session.with_settings_root(settings.to_path_buf());
@@ -379,6 +379,22 @@ fn agent_inspects_and_operates_visualizer_viewport_controls() {
         );
     }
 
+    let timing = run_dual(
+        &mut app,
+        &[
+            "set",
+            "window=Visualizer",
+            "target=Advance timing",
+            "value=Semantic",
+        ],
+    );
+    assert_eq!(timing["ok"], true, "{timing}");
+    assert_eq!(
+        stored(&app).party_auto_advance_cadence(),
+        PartyCadence::Semantic
+    );
+    assert_eq!(stored(&app).party_voyage, PartyVoyage::Semantic);
+
     let clicked = run_dual(
         &mut app,
         &["click", "window=Visualizer", "target=Export MP4…"],
@@ -407,7 +423,16 @@ fn agent_inspects_and_operates_visualizer_viewport_controls() {
         PartyVoyage::WildEarth
     );
 
-    // The list opens at the current scene, so the first scenes are out of view.
+    assert_eq!(
+        stored(&app).party_auto_advance_cadence(),
+        PartyCadence::Semantic
+    );
+    // The scroll test needs a known scene, independent of the director's opening.
+    let positioned = run_dual(
+        &mut app,
+        &["set", "window=Visualizer", "target=Scene", "value=Aurora"],
+    );
+    assert_eq!(positioned["ok"], true, "{positioned}");
     assert_eq!(stored(&app).party_preset, 6);
     let opened = run_dual(&mut app, &["click", "window=Visualizer", "target=Scene"]);
     assert_eq!(opened["ok"], true, "{opened}");

@@ -64,6 +64,51 @@ fn config_validation_requires_mp4_output_extension() {
 }
 
 #[test]
+fn external_analyzer_gets_original_pcm_and_can_stop_before_encoding() {
+    let dir = TestFolder::new("mixjam-video-director");
+    let path = dir.join("source.wav");
+    let output = dir.join("out.mp4");
+    Pcm {
+        sample_rate: 96_000,
+        channels: 2,
+        samples: vec![0.5; 2048],
+    }
+    .write_wav(&path)
+    .unwrap();
+    let config = VideoExportConfig {
+        audio: Some(path.clone()),
+        output: output.clone(),
+        width: 640,
+        height: 360,
+        fps: 30,
+    };
+    let source = AudioSource::ExternalWav {
+        path: path.clone(),
+        analyze: Some(|pcm, bpm, cancel| {
+            assert_eq!(bpm, 160.0);
+            assert_eq!(
+                (pcm.sample_rate, pcm.channels, pcm.frames()),
+                (96_000, 2, 1024)
+            );
+            assert_eq!(pcm.samples[0], 0.5);
+            assert!(!cancel.load(Ordering::Acquire));
+            Err("Cancelled by analyzer.".into())
+        }),
+    };
+    let result = prepare_plan(
+        config,
+        160.0,
+        Vec::new(),
+        source,
+        false,
+        &AtomicBool::new(false),
+    );
+    assert_eq!(result.err().as_deref(), Some("Cancelled by analyzer."));
+    assert!(path.exists());
+    assert!(!output.exists());
+}
+
+#[test]
 fn low_sample_rate_keeps_source_duration_for_frame_count() {
     let pcm = Pcm {
         sample_rate: 4000,

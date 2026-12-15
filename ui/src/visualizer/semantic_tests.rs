@@ -5,6 +5,7 @@ use crate::visualizer::shaders::{
     voyage_excluded_mask,
 };
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
+use mixjam_techno::application::options::PartyCadence;
 use mixjam_techno::application::options::PartyVoyage;
 use mixjam_techno::application::{SampleClipTag, SampleTrackMap, Section, TICKS_PER_BAR};
 use std::collections::HashMap;
@@ -114,6 +115,7 @@ fn opening_nature_section_starts_directly_on_a_nature_scene() {
         },
     ];
     let map = Arc::new(SampleTrackMap {
+        audio: Default::default(),
         title: "Postcards".into(),
         tracks: vec![
             vec![clip(
@@ -157,6 +159,7 @@ fn opening_nature_section_starts_directly_on_a_nature_scene() {
         sample_map: Some(&map),
         sections: &sections,
         audio_bars: None,
+        bpm: 120.0,
         live_mood: WindowMood::default(),
     };
     let mut seq = PartySequencer::default();
@@ -165,8 +168,7 @@ fn opening_nature_section_starts_directly_on_a_nature_scene() {
     let mut changed = false;
     let auto = AutoAdvanceConfig {
         enabled: true,
-        sections: true,
-        bars: 16,
+        cadence: PartyCadence::Sections,
         excluded_mask: 0,
         semantic: true,
     };
@@ -201,6 +203,7 @@ fn muted_tracks_and_drum_one_shots_do_not_override_audible_ambience() {
         });
     }
     let map = Arc::new(SampleTrackMap {
+        audio: Default::default(),
         title: String::new(),
         tracks: vec![
             drum_hits,
@@ -223,6 +226,7 @@ fn muted_tracks_and_drum_one_shots_do_not_override_audible_ambience() {
         sample_map: Some(&map),
         sections: &[],
         audio_bars: None,
+        bpm: 120.0,
         live_mood: WindowMood::default(),
     };
     let picked = ctx.pick_opening_landscape(16.0, 0, LANDSCAPE_CYCLE[0]);
@@ -237,6 +241,7 @@ fn muted_tracks_and_drum_one_shots_do_not_override_audible_ambience() {
 fn dsp_mood_fallback_separates_calm_and_peak_for_abstract_sample_names() {
     let catalog = SceneTagCatalog::load_runtime();
     let map = Arc::new(SampleTrackMap {
+        audio: Default::default(),
         title: String::new(),
         tracks: vec![vec![clip(0, 32, "loop_01", "Imported", "", ['S', 'M'])]],
         audible: vec![true],
@@ -264,6 +269,7 @@ fn dsp_mood_fallback_separates_calm_and_peak_for_abstract_sample_names() {
         sample_map: Some(&map),
         sections: &[],
         audio_bars: Some(&bars),
+        bpm: 120.0,
         live_mood: WindowMood::default(),
     };
     let calm_pick = ctx.pick_landscape(0.0, 16.0, 0, None, &[], LANDSCAPE_CYCLE[0]);
@@ -294,6 +300,7 @@ fn semantic_respects_excluded_mask_and_anti_repeat_recency() {
     let catalog = SceneTagCatalog::load_runtime();
     let wild_mask = voyage_excluded_mask(PartyVoyage::WildEarth);
     let map = Arc::new(SampleTrackMap {
+        audio: Default::default(),
         title: "Cyberpunk Neon City".into(),
         tracks: vec![vec![clip(
             0,
@@ -311,6 +318,7 @@ fn semantic_respects_excluded_mask_and_anti_repeat_recency() {
         sample_map: Some(&map),
         sections: &[],
         audio_bars: None,
+        bpm: 120.0,
         live_mood: WindowMood::default(),
     };
     let mut recent = Vec::new();
@@ -359,6 +367,7 @@ fn sequencer_semantic_lookahead_locks_upcoming_tint_and_exit() {
         },
     ];
     let map = Arc::new(SampleTrackMap {
+        audio: Default::default(),
         title: String::new(),
         tracks: vec![],
         audible: vec![],
@@ -369,12 +378,12 @@ fn sequencer_semantic_lookahead_locks_upcoming_tint_and_exit() {
         sample_map: Some(&map),
         sections: &sections,
         audio_bars: None,
+        bpm: 120.0,
         live_mood: WindowMood::default(),
     };
     let auto = AutoAdvanceConfig {
         enabled: true,
-        sections: true,
-        bars: 16,
+        cadence: PartyCadence::Sections,
         excluded_mask: 0,
         semantic: true,
     };
@@ -430,22 +439,20 @@ fn fixed_lookahead_ranks_the_landscape_after_the_tunnel() {
         sample_map: Some(&map),
         sections: &[],
         audio_bars: None,
+        bpm: 120.0,
         live_mood: WindowMood::default(),
     };
     let auto = AutoAdvanceConfig {
         enabled: true,
-        sections: false,
-        bars: 16,
+        cadence: PartyCadence::Fixed(16),
         excluded_mask: 0,
         semantic: true,
     };
-    // Sections mode must use the same timing on a song without bookmarks,
-    // even if the stored fixed cadence has a different value.
+    // Each section uses the 16-bar fallback when no bookmarks exist.
     for auto in [
         auto,
         AutoAdvanceConfig {
-            sections: true,
-            bars: 8,
+            cadence: PartyCadence::Sections,
             ..auto
         },
     ] {
@@ -457,7 +464,12 @@ fn fixed_lookahead_ranks_the_landscape_after_the_tunnel() {
             let beat = BeatClock::from_ticks(tick, 120.0, &[]);
             seq.update_beat(&mut preset, auto, &mut false, &beat, true, Some(ctx));
         }
-        assert_eq!(PRESETS[preset].name, "Sunset Drive");
+        assert_eq!(
+            PRESETS[preset].name,
+            "Sunset Drive",
+            "sections={}",
+            auto.cadence == PartyCadence::Sections
+        );
     }
 }
 
@@ -482,12 +494,12 @@ fn a_seek_replans_the_exit_and_an_explicit_opening_survives_the_rewind() {
         sample_map: None,
         sections: &sections,
         audio_bars: None,
+        bpm: 120.0,
         live_mood: WindowMood::default(),
     };
     let auto = AutoAdvanceConfig {
         enabled: true,
-        sections: true,
-        bars: 16,
+        cadence: PartyCadence::Sections,
         excluded_mask: 0,
         semantic: true,
     };
@@ -533,6 +545,7 @@ fn sub_bar_windows_exclude_the_following_sections_samples() {
         sample_map: Some(&map),
         sections: &sections,
         audio_bars: None,
+        bpm: 120.0,
         live_mood: WindowMood::default(),
     };
     let end = ctx.next_bookmark_after(0.0).unwrap();
@@ -559,8 +572,7 @@ fn editing_opening_metadata_before_play_updates_the_scene() {
     let mut preset = LANDSCAPE_CYCLE[0];
     let auto = AutoAdvanceConfig {
         enabled: true,
-        sections: true,
-        bars: 16,
+        cadence: PartyCadence::Sections,
         excluded_mask: 0,
         semantic: true,
     };
@@ -570,6 +582,7 @@ fn editing_opening_metadata_before_play_updates_the_scene() {
             sample_map: Some(sample_map),
             sections: &[],
             audio_bars: None,
+            bpm: 120.0,
             live_mood: WindowMood::default(),
         };
         let beat = BeatClock::from_tick(0, 120.0, &sample_map.sections);

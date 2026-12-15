@@ -223,8 +223,7 @@ fn seeking_back_to_the_opening_rearms_the_fade_once() {
     }];
     let auto = AutoAdvanceConfig {
         enabled: false,
-        sections: false,
-        bars: 16,
+        cadence: PartyCadence::Fixed(16),
         excluded_mask: 0,
         semantic: false,
     };

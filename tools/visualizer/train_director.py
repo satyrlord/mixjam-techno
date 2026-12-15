@@ -1,0 +1,220 @@
+"""Train the native MixJam Visualizer director. No recordings go in the model."""
+import argparse
+import csv
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import wave
+
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+ASSETS = ROOT / "assets/visualizer"
+CATALOG = json.loads((ASSETS / "scene-tags.json").read_text(encoding="utf-8"))
+TAGS = sorted(CATALOG["tags"])
+EVENTS = ["nature", "water", "urban", "music"]
+GATES = [10, 65, 54, 0, 67, 57, 11, 71, 59, 3, 73, 55, 12, 75, 56, 13, 58]
+HOLD = [8, 16, 32]
+HIDDEN = 48
+
+
+def softmax(z):
+    p = np.exp(z - z.max(axis=1, keepdims=True))
+    return p / p.sum(axis=1, keepdims=True)
+
+
+def add_corrections(data, path):
+    """Include reviewed source labels. Never put a test source into training."""
+    from collect_audio import source_hash, extract
+
+    rows = []
+    seen = set(data["group"])
+    for row in json.loads(path.read_text(encoding="utf-8-sig")):
+        if row["label"] not in EVENTS:
+            raise ValueError("Invalid corrected sound class.")
+        with wave.open(row["wav"]) as wav:
+            key = source_hash(wav)
+            if key in seen:
+                raise ValueError("Correction duplicates a reserved source.")
+            seen.add(key)
+            step = 4 * wav.getframerate()
+            for offset in range(0, wav.getnframes(), step):
+                x = extract(wav, offset, min(step, wav.getnframes()-offset))
+                if x is not None:
+                    rows.append((x, row["label"], key, "train"))
+    print(len(rows), "correction crops")
+    return {k: np.concatenate([data[k], v]) for k, v in
+            zip(["x", "y", "group", "split"], zip(*rows), strict=True)}
+
+
+def fit_encoder(data):
+    """Fit the sound input layer with source-balanced cross entropy and Adam."""
+    train = data["split"] == "train"
+    if set(data["group"][train]) & set(data["group"][~train]):
+        raise ValueError("A recording occurs on both sides of the split.")
+    x = data["x"][train].astype(float)
+    if x.shape[1:] != (64,) or not np.isfinite(x).all():
+        raise ValueError("Expected 64 finite values per crop.")
+    labels = data["y"][train]
+    y = np.eye(4)[[EVENTS.index(c) for c in labels]]
+    _, index, n = np.unique(data["group"][train], return_inverse=True, return_counts=True)
+    weight = 1.0 / np.sqrt(n[index])
+    share = (weight @ y) ** -0.5
+    weight *= y @ share
+    if not np.isfinite(weight).all() or set(labels) != set(EVENTS):
+        raise ValueError("Supply all four sound classes.")
+    weight /= weight.mean()
+    # Fold normalization into the first layer for the native player.
+    mean, scale = x.mean(axis=0), np.maximum(x.std(axis=0), .025)
+    x = (x - mean) / scale
+    rng = np.random.default_rng(9453)
+    params = [rng.normal(0, .12, (64, HIDDEN)), np.zeros(HIDDEN),
+              rng.normal(0, .12, (HIDDEN, 4)), np.zeros(4)]
+    w, b, v, c = params
+    m, s = [[np.zeros_like(p) for p in params] for _ in range(2)]
+    step = 0
+    for _ in range(75):
+        order = rng.permutation(len(x))
+        for start in range(0, len(x), 64):
+            step += 1
+            ix = order[start:start + 64]
+            batch = x[ix] + rng.normal(0, .08, (len(ix), 64))
+            # Vary spectral tilt during training.
+            batch[:, :32] += rng.normal(0, .15, (len(ix), 1))*np.linspace(-1, 1, 32)
+            h = np.tanh(batch @ w + b)
+            dy = (softmax(h @ v + c) - y[ix]) * weight[ix, None] / len(ix)
+            dh = (dy @ v.T) * (1 - h*h)
+            grads = [batch.T @ dh + .001*w, dh.sum(0), h.T @ dy + .001*v, dy.sum(0)]
+            for j, (param, grad) in enumerate(zip(params, grads)):
+                m[j] = .9*m[j] + .1*grad
+                s[j] = .999*s[j] + .001*grad**2
+                param -= .004*m[j]/(1-.9**step)/(np.sqrt(s[j]/(1-.999**step)) + 1e-8)
+    w /= scale[:, None]
+    return w.T, b - mean @ w, v.T, c
+
+
+def predict(encoder, x):
+    w, b, v, c = encoder
+    return softmax(np.tanh(x @ w.T + b) @ v.T + c)
+
+
+def grid(e, b, size=3):
+    # Overlapping basis functions interpolate sparse control demonstrations.
+    axis = np.arange(size) / (size-1)
+    return np.outer(np.maximum(0, 1-abs(axis-e)*(size-1)), np.maximum(0, 1-abs(axis-b)*(size-1))).ravel()
+
+
+def demonstrations(path):
+    names = re.findall(r'^\s*name: "([^"]+)"', (
+        ROOT / "ui/src/visualizer/shaders/presets.rs").read_text(encoding="utf-8"), re.M)
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        for row in csv.DictReader(file):
+            e, bpm, speed = [float(row[k]) for k in ("energy", "bpm", "speed")]
+            if not (0 <= e <= 1 and 60 <= bpm <= 180 and .65 <= speed <= 1.35):
+                raise ValueError(f"Invalid demonstration {row}")
+            gate = GATES.index(names.index(row["gate"]))
+            hold = HOLD.index(int(row["hold"]))
+            yield grid(e, (bpm-60)/120, 5), np.r_[np.eye(17)[gate], np.eye(3)[hold], speed]
+
+
+def scene_vector(stem):
+    profile = CATALOG["scenes"][stem]
+    vector = np.zeros(23)
+    for tag in profile["tags"]:
+        vector[TAGS.index(tag)] = 1 / np.sqrt(len(profile["tags"]))
+    vector[18 + ["calm", "mid", "peak"].index(profile["energy"])] = 1
+    vector[21 + ["dark", "bright"].index(profile["brightness"])] = 1
+    return vector
+
+
+def fit_sound_scenes(policy):
+    # A tag can describe a minor detail. Learn which images feature the
+    # sound's setting prominently from example / contrast pairs.
+    with (HERE / "sound-scenes.csv").open(encoding="utf-8", newline="") as file:
+        pairs = list(csv.DictReader(file))
+    for i, label in enumerate(EVENTS[:3]):
+        a = np.array([scene_vector(row["example"]) - scene_vector(row["contrast"])
+                      for row in pairs if row["sound"] == label])
+        initial = policy[27+i]
+        initial += a.T @ np.linalg.solve(a @ a.T + 1.5*np.eye(len(a)), .85 - a @ initial)
+
+
+def fit_policy(path, preferences):
+    """Project one music context onto scene attributes and all travel controls."""
+    examples = list(demonstrations(path))
+    x, y = map(np.array, zip(*examples))
+    if len(TAGS) != 18 or np.linalg.matrix_rank(x) < 25:
+        raise ValueError("Check the tag vocabulary and energy / tempo coverage.")
+    # Penalize abrupt changes between adjacent tempos and energy levels.
+    lattice = np.eye(25).reshape(5, 5, 25)
+    slopes = np.vstack([np.diff(lattice, axis=i).reshape(-1, 25) for i in (0, 1)])
+    travel = np.linalg.solve(x.T @ x + .08 * slopes.T @ slopes, x.T @ y)
+    # Named and audible evidence use the same scene tag vocabulary.
+    policy = np.zeros((30, 23))
+    labels = [*TAGS, *EVENTS[:3]]
+    targets = np.eye(18)[[TAGS.index(label) for label in labels]]
+    policy[9:27, :18] = 1.65 * targets[:18]
+    # Initialize each event from its corresponding catalog tag.
+    policy[27:, :18] = np.log1p(3.0) * targets[18:]
+    fit_sound_scenes(policy)
+    # One sustained, high-confidence recording should outweigh incidental
+    # words from several packs. Weak scores are squared before pooling.
+    policy[27:] *= 3
+    for i, (e, b) in enumerate(np.ndindex(3, 3)):
+        policy[i, 18+e] = .36
+        policy[i, 21:23] = [.22*(1-b/2), .22*b/2]
+    # Fit the visual projection to pairs, anchored to the catalog for sparse
+    # and missing labels. Never infer a general preference for a scene ID.
+    rows = json.loads(preferences.read_text(encoding="utf-8")) if preferences else []
+    if rows:
+        a = []
+        for row in rows:
+            delta = scene_vector(row["winner"]) - scene_vector(row["loser"])
+            e, b = row["mood"]
+            if not (0 <= e <= 1 and 0 <= b <= 1) or not delta.any():
+                raise ValueError("Invalid scene pair.")
+            a.append(np.outer(grid(e, b), delta).ravel())
+        a = np.array(a)
+        prior = policy[:9, :23].ravel()
+        adjustment = np.linalg.solve(a @ a.T + 12*np.eye(len(a)), .15 - a @ prior)
+        policy[:9, :23] = (prior + a.T @ adjustment).reshape(9, 23)
+    print(f"{len(examples)} direction examples, {len(rows)} scene preferences")
+    return policy.T, travel.T
+
+
+def report(encoder, data):
+    test = data["split"] == "test"
+    pred = predict(encoder, data["x"][test]).argmax(axis=1)
+    print("Held-out crops by weak label. Predicted columns", *EVENTS)
+    for name in EVENTS:
+        mask = data["y"][test] == name
+        print(name, np.bincount(pred[mask], minlength=4), "sources",
+              len(set(data["group"][test][mask])))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("audio", type=Path)
+    parser.add_argument("--preferences", type=Path)
+    parser.add_argument("--corrections", type=Path)
+    parser.add_argument("--examples", type=Path, default=HERE / "direction.csv")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    with np.load(args.audio, allow_pickle=False) as data:
+        encoder = fit_encoder(add_corrections(data, args.corrections) if args.corrections else data)
+        report(encoder, data)
+    policy = fit_policy(args.examples, args.preferences)
+    weights = np.concatenate([a.ravel() for a in (*encoder, *policy)]).astype("<f4")
+    if not np.isfinite(weights).all():
+        raise ValueError("Training produced nonfinite weights.")
+    raw = weights.tobytes()
+    args.output.write_bytes(raw)
+    print(len(raw), "bytes", hashlib.sha256(raw).hexdigest())
+
+
+if __name__ == "__main__":
+    main()

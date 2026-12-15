@@ -419,6 +419,13 @@ impl MixJamApp {
         // The detached window can enter Sample or Semantic Party before the
         // main window supplies another frame.
         let sample_map = self.session.sample_track_map();
+        if session_opts.party_auto_advance
+            && session_opts.party_voyage
+                == mixjam_techno::application::options::PartyVoyage::Semantic
+        {
+            // Start the opening clips before the detached viewport needs them.
+            sample_map.director_audio_ready();
+        }
 
         if let Ok(mut shared) = self.visualizer.shared.lock() {
             shared.main_drawn = Some(Instant::now());

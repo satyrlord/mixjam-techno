@@ -95,6 +95,10 @@ impl PartyGlHost {
         self.sequencer.reset_semantic_trip();
     }
 
+    pub(super) fn reset_for_song(&mut self) {
+        self.sequencer.reset_for_song();
+    }
+
     pub(super) fn keep_start_preset(&mut self) {
         self.sequencer.keep_start_preset();
     }
@@ -321,8 +325,7 @@ pub(super) fn draw_backdrop_stage(
 
     let auto_advance = AutoAdvanceConfig {
         enabled: opts.party_auto_advance,
-        sections: opts.party_auto_advance_sections,
-        bars: opts.party_auto_advance_bars,
+        cadence: opts.party_auto_advance_cadence(),
         excluded_mask: voyage_excluded_mask(opts.party_voyage),
         semantic: opts.party_voyage == PartyVoyage::Semantic,
     };
@@ -480,13 +483,14 @@ impl PartyGlHost {
             drivers.smoothness(),
             stage.playing_mix,
         );
-        let semantic = (auto_advance.enabled && auto_advance.semantic).then(|| SemanticContext {
+        let semantic = auto_advance.needs_director().then(|| SemanticContext {
             catalog: self
                 .tag_catalog
                 .get_or_insert_with(SceneTagCatalog::load_runtime),
             sample_map: stage.sample_map,
             sections: stage.sections,
             audio_bars: stage.audio_bars,
+            bpm: stage.beat.bpm,
             live_mood: WindowMood::from_bands(bands),
         });
         self.sequencer.update_beat(
@@ -641,25 +645,19 @@ fn draw_auto_advance_controls(
     opts_changed: &mut bool,
 ) {
     const TOGGLE: &str = "Auto-advance";
-    let timing = match opts.party_auto_advance_cadence() {
-        None => "Each section".to_owned(),
-        Some(bars) => format!("Every {bars} bars"),
-    };
+    let current = opts.party_auto_advance_cadence();
+    let timing = current.label();
     let timing_width = toolbar::choice_width(ui, &timing, 0.0);
     let voyage_width = toolbar::choice_width(ui, opts.party_voyage.label(), 0.0);
     let widths = [toolbar::key_width(ui, TOGGLE), timing_width, voyage_width];
     let shown = if opts.party_auto_advance { 3 } else { 1 };
     toolbar::group(ui, &widths[..shown]);
-    if toolbar::toggle(ui, TOGGLE, &mut opts.party_auto_advance)
+    *opts_changed |= toolbar::toggle(ui, TOGGLE, &mut opts.party_auto_advance)
         .hover_hint("Change the scene by itself while the song plays")
-        .changed()
-    {
-        *opts_changed = true;
-    }
+        .changed();
     if shown == 1 {
         return;
     }
-    let current = opts.party_auto_advance_cadence();
     toolbar::choice(ui, "Advance timing", &timing, timing_width, |ui, opened| {
         for (choice, label) in PARTY_AUTO_ADVANCE_CHOICES {
             if toolbar::menu_row(ui, label, current == choice, opened) {
@@ -668,7 +666,7 @@ fn draw_auto_advance_controls(
             }
         }
     })
-    .hover_hint("Advance timing: when the scene changes");
+    .hover_hint("Semantic timing uses energy and tempo to choose when scenes change.");
     let current = opts.party_voyage;
     let label = current.label();
     toolbar::choice(ui, "Voyage", label, voyage_width, |ui, opened| {

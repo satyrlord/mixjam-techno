@@ -98,6 +98,9 @@ the music. Each landscape has a measured **Realm Gate** with a 3D parallax
 constellation throat. The **Voyage** control beside Auto-advance selects all
 scenes, **Semantic** matching, **Abstract & 3D** (all 32 pure-shader scenes
 without photographs), or one landscape group.
+The separate **Advance timing** list includes **Semantic**. This option
+lets the director choose the cadence for any Voyage. The other timing
+choices keep the selected section or bar schedule.
 
 - At rest, the painting fills the stage. The camera keeps the gate in view
   when the window crops the landscape.

@@ -98,7 +98,7 @@ the draft does not change.
 | Film grain | Off | Party and Sample only. A fine monochrome Gaussian grain, strongest in the midtones and none on black, new in each frame. It is added on the screen pass, after the scene. |
 | Grain opacity | 35% | 0% to 100% in whole percent. The strength of Film grain; 100% is a standard deviation of 0.05. Disabled while Film grain is off. |
 | Frame blending | Off | Party and Sample only. Mixes each frame with the frames before it. Half of the last frame stays at 60 FPS, and the share follows the frame time. |
-| Auto-advance, Advance timing | Off, Each section | The same values as the Visualizer toolbar (`Each section`, `Every 8 bars`, `Every 16 bars`, or `Every 32 bars`). |
+| Auto-advance, Advance timing | Off, Each section | The same values as the Visualizer toolbar (`Semantic`, `Each section`, `Every 8 bars`, `Every 16 bars`, or `Every 32 bars`). Only `Semantic` gives the director control of timing. |
 | Voyage | All scenes | Sets the scene group for Auto-advance. The same value as the Visualizer toolbar. Choices: All scenes, Semantic, Abstract & 3D, Wild Earth, Ancient Realms, Arctic, and Neon Future. |
 | FPS counter | Off | Shows the frames drawn in the last second in a corner of the Visualizer, in every mode. The number changes twice a second. |
 | FPS counter position | Top right | Choices: `Top left`, `Top right`, `Bottom left`, `Bottom right`. Disabled while FPS counter is off. |

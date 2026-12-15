@@ -1,4 +1,4 @@
-//! Runtime JSON scene-tag catalog and deterministic lookahead matcher for
+//! Runtime scene tags and the native learned director for
 //! Semantic Visualizer voyages.
 //!
 //! Reads `assets/visualizer/scene-tags.json` at run time so trigger words and
@@ -9,6 +9,8 @@
 use super::sequencer::is_excluded;
 use super::shaders::{LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS};
 use mixjam_techno::application::analysis::BandFeatures;
+pub(super) use mixjam_techno::application::visualizer_director::Direction;
+use mixjam_techno::application::visualizer_director::{self, Landscape};
 use mixjam_techno::application::{
     SampleClipTag, SampleTrackMap, SceneBrightnessTier, SceneEnergyTier, SceneTagFile,
     SceneTagProfile, Section, TICKS_PER_BAR, read_visualizer_scene_tags,
@@ -23,21 +25,6 @@ const MOOD_TAG_SCALE: f32 = 0.70;
 const RECENCY_PENALTY_BASE: f32 = 3.6;
 const NARRATIVE_TIEBREAK: f32 = 0.025;
 
-fn energy_target(tier: SceneEnergyTier) -> f32 {
-    match tier {
-        SceneEnergyTier::Calm => 0.18,
-        SceneEnergyTier::Mid => 0.52,
-        SceneEnergyTier::Peak => 0.88,
-    }
-}
-
-fn brightness_target(tier: SceneBrightnessTier) -> f32 {
-    match tier {
-        SceneBrightnessTier::Dark => 0.25,
-        SceneBrightnessTier::Bright => 0.78,
-    }
-}
-
 #[derive(Clone, Debug)]
 pub(super) struct SceneProfile {
     pub(super) tags: Vec<usize>,
@@ -51,6 +38,7 @@ pub(super) struct SceneTagCatalog {
     #[cfg(test)]
     replay: Option<Arc<replay::Recorder>>,
     tag_scales: Vec<f32>,
+    model_tags: Vec<Option<usize>>,
     single_triggers: HashMap<String, Vec<usize>>,
     phrase_triggers: Vec<(Vec<String>, usize)>,
     scenes: Vec<Option<SceneProfile>>,
@@ -79,6 +67,10 @@ impl SceneTagCatalog {
             #[cfg(test)]
             replay: None,
             tag_scales,
+            model_tags: tag_names
+                .iter()
+                .map(|name| visualizer_director::TAGS.iter().position(|&s| s == name))
+                .collect(),
             single_triggers,
             phrase_triggers,
             scenes,
@@ -298,6 +290,7 @@ pub(super) struct SemanticContext<'a> {
     pub(super) sections: &'a [Section],
     pub(super) audio_bars: Option<&'a [WindowMood]>,
     pub(super) live_mood: WindowMood,
+    pub(super) bpm: f64,
 }
 
 pub(super) struct SemanticPlan {
@@ -330,6 +323,11 @@ pub(super) fn same_sample_map(
     b: Option<&Arc<SampleTrackMap>>,
 ) -> bool {
     a.map(Arc::as_ptr) == b.map(Arc::as_ptr)
+}
+
+struct Prediction {
+    weights: Vec<f32>,
+    landscape: Landscape,
 }
 
 struct WindowScores {
@@ -387,13 +385,14 @@ impl<'a> SemanticContext<'a> {
             excluded_mask,
             narrative_next,
         );
+        let prediction = self.predict(&scores, start_bar, end_bar);
         let mut best_id = narrative_next;
         let mut best_score = f32::NEG_INFINITY;
         for id in candidates {
             if Some(id) == last_landscape {
                 continue;
             }
-            let total = self.score_candidate(id, &scores, recent, narrative_next);
+            let total = self.score_candidate(id, &prediction, recent, narrative_next);
             #[cfg(test)]
             trace.candidate(id, total);
             if total > best_score {
@@ -406,27 +405,73 @@ impl<'a> SemanticContext<'a> {
         best_id
     }
 
+    pub(super) fn audio_revision(&self) -> usize {
+        self.sample_map
+            .map_or(0, |map| map.director_audio_revision())
+    }
+
+    pub(super) fn measured_direction(&self, energy: f32) -> Option<Direction> {
+        (energy.is_finite() && self.bpm.is_finite() && self.bpm > 0.0)
+            .then(|| Direction::predict(energy, self.bpm))
+    }
+
+    pub(super) fn direction(&self, start_bar: f32, end_bar: f32) -> Option<Direction> {
+        self.measured_direction(self.score_window(start_bar, end_bar).mood.energy)
+    }
+
+    fn predict(&self, scores: &WindowScores, start: f32, end: f32) -> Prediction {
+        let mut tags = [0.0; 18];
+        let mut weights = Vec::with_capacity(scores.tag_weights.len());
+        for ((&w, &scale), &index) in scores
+            .tag_weights
+            .iter()
+            .zip(&self.catalog.tag_scales)
+            .zip(&self.catalog.model_tags)
+        {
+            let value = w.max(0.0).ln_1p() * scale;
+            if let Some(i) = index {
+                tags[i] = value;
+            }
+            weights.push(value);
+        }
+        let events = self
+            .sample_map
+            .map_or([0.0; 3], |map| arrival_events(map, start, end));
+        let landscape =
+            Landscape::predict(scores.mood.energy, scores.mood.brightness, tags, events);
+        for (weight, index) in weights.iter_mut().zip(&self.catalog.model_tags) {
+            if let Some(i) = index {
+                *weight = landscape.tag(*i);
+            }
+        }
+        Prediction { weights, landscape }
+    }
+
     fn score_candidate(
         &self,
         preset: usize,
-        scores: &WindowScores,
+        prediction: &Prediction,
         recent: &[usize],
         narrative_next: usize,
     ) -> f32 {
-        let (tag_score, mood_score) = match self.catalog.scene_profile(preset) {
-            Some(profile) => (
-                tag_match_score(profile, &scores.tag_weights, &self.catalog.tag_scales),
-                mood_match_score(profile, scores.mood),
-            ),
-            None => (0.0, 0.0),
-        };
+        let score = self.catalog.scene_profile(preset).map_or(0.0, |profile| {
+            let tags = profile
+                .tags
+                .iter()
+                .map(|&i| prediction.weights[i])
+                .sum::<f32>();
+            tags / (profile.tags.len().max(1) as f32).sqrt()
+                + prediction
+                    .landscape
+                    .appearance(profile.energy, profile.brightness)
+        });
         let recency = recency_penalty(preset, recent);
         let tiebreak = if preset == narrative_next {
             NARRATIVE_TIEBREAK
         } else {
             0.0
         };
-        tag_score + mood_score - recency + tiebreak
+        score - recency + tiebreak
     }
 
     fn active_sections(&self) -> &[Section] {
@@ -474,6 +519,22 @@ impl<'a> SemanticContext<'a> {
     }
 }
 
+fn arrival_events(map: &SampleTrackMap, start: f32, end: f32) -> [f32; 3] {
+    // Measure the change at the arrival. If a new sound comes in over
+    // another ambience, give the new sound more influence on the picture.
+    let mut ongoing = [0.0_f32; 3];
+    let mut entering = [0.0_f32; 3];
+    let until = end.min(start + 4.0);
+    for (crop, coverage, new) in map.director_events(ticks_at_bar(start), ticks_at_bar(until)) {
+        let group = if new { &mut entering } else { &mut ongoing };
+        for (value, p) in group.iter_mut().zip(crop) {
+            *value = value.max(p * p * coverage.sqrt());
+        }
+    }
+    let onset = entering.into_iter().fold(0.0, f32::max);
+    std::array::from_fn(|i| entering[i].max(ongoing[i] * (1.0 - onset * onset)))
+}
+
 fn tag_scale_for(name: &str) -> f32 {
     if matches!(name, "calm" | "mist" | "melancholy" | "epic" | "drive") {
         MOOD_TAG_SCALE
@@ -492,31 +553,6 @@ fn ticks_at_bar(bar: f32) -> u32 {
 
 fn hit_multiplier(hits: u32) -> f32 {
     1.0 + 0.35 * hits.saturating_sub(1).min(4) as f32
-}
-
-fn tag_match_score(profile: &SceneProfile, weights: &[f32], scales: &[f32]) -> f32 {
-    if profile.tags.is_empty() {
-        return 0.0;
-    }
-    let sum: f32 = profile
-        .tags
-        .iter()
-        .filter_map(|&id| {
-            let w = *weights.get(id)?;
-            let scale = scales.get(id).copied().unwrap_or(1.0);
-            Some((1.0 + w.max(0.0)).ln() * scale)
-        })
-        .sum();
-    sum / (profile.tags.len() as f32).sqrt()
-}
-
-fn mood_match_score(profile: &SceneProfile, mood: WindowMood) -> f32 {
-    let e_fit = 1.0 - (mood.energy - energy_target(profile.energy)).abs().min(1.0);
-    let b_fit = 1.0
-        - (mood.brightness - brightness_target(profile.brightness))
-            .abs()
-            .min(1.0);
-    0.35 * e_fit + 0.25 * b_fit
 }
 
 fn recency_penalty(preset: usize, recent: &[usize]) -> f32 {

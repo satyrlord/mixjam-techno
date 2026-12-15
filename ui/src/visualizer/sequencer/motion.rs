@@ -50,7 +50,7 @@ impl PartySequencer {
             return self.next_landscape();
         }
         match kind_of(self.current) {
-            PresetKind::Landscape => next_in_cycle(&GATE_CYCLE, self.last_gate, self.excluded_mask),
+            PresetKind::Landscape => self.direction.gate(self.last_gate, self.excluded_mask),
             PresetKind::Gate => self.next_landscape(),
         }
     }
@@ -94,8 +94,18 @@ impl PartySequencer {
     pub(in super::super) fn reset_semantic_trip(&mut self) {
         self.semantic_opening = SemanticOpening::Pending;
         self.semantic_last_bar = None;
-        self.semantic_plan = None;
+        self.clear_direction();
+        self.semantic_timing = None;
         self.recent_landscapes.clear();
+    }
+
+    pub(in super::super) fn reset_for_song(&mut self) {
+        self.last_bar = None;
+        self.last_gate = None;
+        self.last_landscape = None;
+        self.jump_to(self.current);
+        self.reset_semantic_trip();
+        self.sync_trip_cursors(self.current);
     }
 
     pub(in super::super) fn keep_start_preset(&mut self) {
@@ -107,6 +117,7 @@ impl PartySequencer {
         beat: &BeatClock,
         auto: AutoAdvanceConfig,
         ctx: Option<SemanticContext<'_>>,
+        can_refresh: bool,
         preset: &mut usize,
         opts_changed: &mut bool,
     ) {
@@ -114,51 +125,65 @@ impl PartySequencer {
             self.reset_semantic_trip();
             return;
         };
-        if !self.needs_opening_match(beat.bar_index, ctx.sample_map) {
+        if !auto.semantic {
             return;
         }
-        let end = if auto.sections && beat.has_sections {
+        let revision = ctx.audio_revision();
+        if !self.needs_opening_match(beat.bar_index, ctx.sample_map, revision, can_refresh) {
+            return;
+        }
+        let end = if auto.follows_sections(beat) {
             beat.next_section_bar.or(beat.song_end_bar)
         } else {
             None
         };
         let end = end.unwrap_or(self.cadence as f32);
+        let hold = if auto.cadence == PartyCadence::Semantic {
+            ctx.direction(0.0, end).map(|d| d.hold_bars)
+        } else {
+            None
+        };
+        let end = hold.map_or(end, |bars| bars as f32);
         let narrative = next_in_cycle(&LANDSCAPE_CYCLE, None, auto.excluded_mask);
         let opening = ctx.pick_opening_landscape(end, auto.excluded_mask, narrative);
         self.last_gate = None;
         self.recent_landscapes.clear();
         self.jump_to(opening);
+        self.direction.hold = hold;
         *opts_changed |= *preset != opening;
         *preset = opening;
-        self.semantic_opening = SemanticOpening::Matched(ctx.sample_map.cloned());
+        self.semantic_opening = SemanticOpening::Matched(ctx.sample_map.cloned(), revision);
     }
 
-    fn needs_opening_match(&mut self, bar: u32, sample_map: Option<&Arc<SampleTrackMap>>) -> bool {
+    fn needs_opening_match(
+        &mut self,
+        bar: u32,
+        sample_map: Option<&Arc<SampleTrackMap>>,
+        revision: usize,
+        can_refresh: bool,
+    ) -> bool {
         let previous = self.semantic_last_bar.replace(bar);
         if matches!(self.semantic_opening, SemanticOpening::Explicit) || bar != 0 {
             self.semantic_opening = SemanticOpening::Synced;
             return false;
         }
-        if previous.is_some_and(|bar| bar > 0) {
+        if matches!(previous, Some(1..)) {
             self.reset_semantic_trip();
         }
-        match &self.semantic_opening {
-            SemanticOpening::Pending => true,
-            SemanticOpening::Matched(previous) => !same_sample_map(previous.as_ref(), sample_map),
-            _ => false,
-        }
+        self.semantic_opening
+            .needs_match(sample_map, revision, can_refresh)
     }
 
-    fn plan_semantic_landscape(&mut self, frame: &AutoAdvanceFrame<'_>, hold: HoldPlan) {
-        let Some(ctx) = frame.semantic else { return };
-        let Some(swap) = hold.swap else {
-            self.semantic_plan = None;
-            return;
-        };
-        let landscape = kind_of(self.current) == PresetKind::Landscape;
+    fn arrival_window(
+        &self,
+        frame: &AutoAdvanceFrame<'_>,
+        ctx: SemanticContext<'_>,
+        swap: f32,
+        landscape: bool,
+    ) -> [f32; 2] {
         let cadence = self.cadence as f32;
-        let window = if frame.auto.sections && frame.beat.has_sections {
-            let start = if landscape && !hold.direct_landscape {
+        if frame.auto.follows_sections(frame.beat) {
+            let start = if landscape && !self.direct_landscape_next {
                 frame.beat.next_section_bar.unwrap_or(swap)
             } else {
                 swap
@@ -174,15 +199,40 @@ impl PartySequencer {
             } else {
                 swap
             };
-            [start, start + cadence]
-        };
-        let mask = frame.auto.excluded_mask;
-        if self
-            .semantic_plan
-            .as_ref()
-            .is_some_and(|plan| plan.matches(window, mask, ctx.sample_map, landscape))
-        {
+            let bars = self.direction.arrival_hold.map_or(cadence, |h| h as f32);
+            [start, start + bars]
+        }
+    }
+
+    fn plan_semantic_landscape(&mut self, frame: &AutoAdvanceFrame<'_>, hold: HoldPlan) {
+        let Some(ctx) = frame.semantic else {
             return;
+        };
+        let Some(swap) = hold.swap else {
+            self.clear_direction();
+            return;
+        };
+        let landscape = kind_of(self.current) == PresetKind::Landscape;
+        let mut window = self.arrival_window(frame, ctx, swap, landscape);
+        let mask = frame.auto.excluded_mask;
+        let revision = ctx.audio_revision();
+        let listening = landscape && frame.at.bar < swap - hold.push_bars - 1.0;
+        let cached = (!listening || revision == self.direction.revision)
+            && self
+                .semantic_plan
+                .as_ref()
+                .is_some_and(|plan| plan.matches(window, mask, ctx.sample_map, landscape));
+        if landscape && !hold.direct_landscape {
+            let passage = frame.outgoing_passage(swap, hold.hold_bars);
+            self.direction
+                .plan_travel(ctx, frame.beat, passage, !cached, listening);
+        }
+        if cached {
+            return;
+        }
+        self.direction.revision = revision;
+        if frame.auto.cadence == PartyCadence::Semantic {
+            self.direction.plan_arrival(ctx, &mut window);
         }
         let narrative = next_in_cycle(&LANDSCAPE_CYCLE, self.last_landscape, mask);
         let preset = ctx.pick_landscape(
@@ -211,7 +261,7 @@ impl PartySequencer {
         self.swap_bar = None;
         self.pending = None;
         self.direct_landscape_next = false;
-        self.semantic_plan = None;
+        self.clear_direction();
         self.sync_trip_cursors(self.current);
     }
 
@@ -267,10 +317,34 @@ impl PartySequencer {
         self.swap_bar = None;
         self.direct_landscape_next = false;
         self.pending = None;
-        if kind_of(next) == PresetKind::Landscape {
+        if self.is_tour_scene() {
             self.semantic_plan = None;
+            self.direction.arrive();
         }
         self.sync_trip_cursors(next);
+    }
+
+    fn can_refresh_opening(&self, beat: &BeatClock, playing_mix: bool, preset: usize) -> bool {
+        // A cold start can get audio evidence during the opening fade. Once
+        // the scene is visible, retain it until the scheduled transition.
+        let fading_in = beat.bar_index == 0 && beat.beat_in_bar == 0 && self.fade_visibility < 0.1;
+        (!playing_mix || self.last_bar.is_none() || fading_in)
+            && preset == self.current
+            && self.pending.is_none()
+            && self.outgoing.is_none()
+    }
+
+    fn sync_timing(&mut self, timing: Option<direction::Timing>, jumped: bool, can_refresh: bool) {
+        if timing != self.semantic_timing
+            && can_refresh
+            && matches!(self.semantic_opening, SemanticOpening::Matched(..))
+        {
+            self.semantic_opening = SemanticOpening::Pending;
+        }
+        if jumped || timing != self.semantic_timing {
+            self.swap_bar = None;
+            self.clear_direction();
+        }
     }
 
     pub(in super::super) fn update_beat(
@@ -283,18 +357,24 @@ impl PartySequencer {
         semantic: Option<SemanticContext<'_>>,
     ) {
         let at = Moment::of(beat, playing_mix);
+        let can_refresh = self.can_refresh_opening(beat, playing_mix, *preset);
         let (delta, jumped) = self.bars_passed(at);
-        self.cadence = if auto_advance.sections {
-            DEFAULT_SECTION_FALLBACK_BARS
-        } else {
-            auto_advance.bars.max(1)
+        self.cadence = match auto_advance.cadence {
+            PartyCadence::Fixed(bars) => bars.max(1),
+            _ => DEFAULT_SECTION_FALLBACK_BARS,
         };
         self.sync_voyage(auto_advance, playing_mix, preset, opts_changed);
-        if jumped {
-            self.swap_bar = None;
-            self.semantic_plan = None;
-        }
-        self.sync_semantic_opening(beat, auto_advance, semantic, preset, opts_changed);
+        let timing = semantic.map(|_| direction::Timing::from(auto_advance));
+        self.sync_timing(timing, jumped, can_refresh);
+        self.sync_semantic_opening(
+            beat,
+            auto_advance,
+            semantic,
+            can_refresh,
+            preset,
+            opts_changed,
+        );
+        self.semantic_timing = timing;
         let before_choice = self.current;
         self.take_choice(*preset % PRESET_COUNT, at);
         self.start_pending(at);
@@ -372,10 +452,10 @@ impl PartySequencer {
         if wanted == heading {
             return;
         }
-        if matches!(self.semantic_opening, SemanticOpening::Matched(_)) {
+        if matches!(self.semantic_opening, SemanticOpening::Matched(..)) {
             self.semantic_opening = SemanticOpening::Synced;
         }
-        self.semantic_plan = None;
+        self.clear_direction();
         if wanted == self.current {
             self.pending = None;
         } else if self.outgoing.is_some() {
@@ -423,13 +503,19 @@ impl PartySequencer {
         }
     }
 
-    fn fixed_hold_plan(&self, at: Moment, cadence: u32) -> HoldPlan {
+    pub(super) fn fixed_hold_plan(&self, at: Moment, cadence: u32) -> HoldPlan {
         let hold_bars = if all_landscapes_excluded(self.excluded_mask) {
             cadence.max(1) as f32
         } else {
             hold_bars_for(self.current, cadence) as f32
         };
-        let grid = (cadence / 2).max(1) as f32;
+        // All learned holds and their half-length gates align to four bars.
+        // A new, longer hold can begin off its own half-cadence grid.
+        let grid = if self.direction.hold.is_some() {
+            4.0
+        } else {
+            (cadence / 2).max(1) as f32
+        };
         let remaining = hold_bars - self.held_bars;
         let swap = ((at.bar + remaining - GRID_SLACK_BARS) / grid).ceil() * grid;
         HoldPlan {
@@ -506,7 +592,7 @@ impl PartySequencer {
         auto: AutoAdvanceConfig,
         jumped: bool,
     ) -> HoldPlan {
-        if !auto.sections || !beat.has_sections {
+        if !auto.follows_sections(beat) {
             return self.fixed_hold_plan(at, self.cadence);
         }
         if !jumped
@@ -530,12 +616,15 @@ impl PartySequencer {
         if self.outgoing.is_some() {
             return;
         }
+        self.prepare_hold(&frame);
         let plan = self.resolve_hold_plan(frame.beat, frame.at, frame.auto, frame.jumped);
         self.active_hold_bars = plan.hold_bars;
         self.active_push_bars = plan.push_bars;
         self.swap_dissolve = plan.dissolve;
         self.direct_landscape_next = plan.direct_landscape;
-        self.plan_semantic_landscape(&frame, plan);
+        if frame.auto.semantic {
+            self.plan_semantic_landscape(&frame, plan);
+        }
         let next = self.next_trip_preset();
         self.swap_bar = plan.swap.filter(|_| next != self.current);
         let Some(swap) = self.swap_bar else {
@@ -560,7 +649,7 @@ impl PartySequencer {
         );
         self.outgoing_push = OutgoingPush::Phrase { swap: middle };
         if self.passage() == Passage::OutOfTunnel {
-            let span = if frame.auto.sections && frame.beat.has_sections {
+            let span = if frame.auto.follows_sections(frame.beat) {
                 plan.push_bars
             } else {
                 push_bars_for_hold(hold_bars_for(self.current, self.cadence) as f32)

@@ -1,0 +1,26 @@
+energy,bpm,gate,hold,speed
+0,60,Night Rift,32,0.65
+0,90,Reverberation,32,0.68
+0,120,Astral Conduit,32,0.72
+0,150,Supernova Light Echo,32,0.76
+0,180,Celestial Vortex,16,0.80
+0.25,60,Event Horizon,32,0.73
+0.25,90,Night Rift,32,0.77
+0.25,120,Reverberation,16,0.82
+0.25,150,Starbirth Nebula,16,0.87
+0.25,180,Quantum Aperture,16,0.92
+0.5,60,Astral Conduit,16,0.85
+0.5,90,Celestial Vortex,16,0.91
+0.5,120,Stargate Wormhole,16,1.00
+0.5,150,Tesseract,16,1.06
+0.5,180,Starlight Rush,8,1.10
+0.75,60,Singularity,16,0.99
+0.75,90,Volumetric Thunderclouds,16,1.06
+0.75,120,Kaleidoscope,16,1.12
+0.75,150,Chromatic Slipstream,8,1.18
+0.75,180,Crossed Volumetric Lasers,8,1.24
+1,60,Volumetric Thunderclouds,16,1.10
+1,90,Singularity,8,1.16
+1,120,Crossed Volumetric Lasers,8,1.22
+1,150,Starlight Rush,8,1.29
+1,180,Ball Lightning,8,1.35

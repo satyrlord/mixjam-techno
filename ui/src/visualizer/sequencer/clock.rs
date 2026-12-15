@@ -113,7 +113,8 @@ impl PartySequencer {
         let target_norm = if !playing_mix {
             TRAVEL_IDLE_NORM
         } else {
-            ((TRAVEL_IDLE_NORM + (1.0 - TRAVEL_IDLE_NORM) * raw_drive.powf(1.12)) * fade_mul)
+            let drive = raw_drive.powf(1.12) * self.direction.speed();
+            ((TRAVEL_IDLE_NORM + (1.0 - TRAVEL_IDLE_NORM) * drive) * fade_mul)
                 .clamp(TRAVEL_IDLE_NORM, 1.0)
         };
         let smooth = f64::from(smoothness.clamp(0.0, 1.0));

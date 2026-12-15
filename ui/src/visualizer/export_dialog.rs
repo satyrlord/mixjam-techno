@@ -677,13 +677,14 @@ fn footer_row(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
 fn party_summary(opts: &VisualizerOptions, semantic: bool) -> String {
     let advance = if !opts.party_auto_advance {
         "Auto-advance: Off".to_string()
-    } else if opts.party_auto_advance_sections {
-        "Auto-advance: Each section".to_string()
     } else {
-        format!("Auto-advance: Every {} bars", opts.party_auto_advance_bars)
+        format!(
+            "Auto-advance: {}",
+            opts.party_auto_advance_cadence().label()
+        )
     };
     let mode = if opts.party_auto_advance && semantic {
-        " · Semantic"
+        " · Semantic matching"
     } else {
         ""
     };
@@ -769,7 +770,21 @@ mod tests {
         assert_eq!(party_summary(&opts, false), "Auto-advance: Each section");
         assert_eq!(
             party_summary(&opts, true),
-            "Auto-advance: Each section · Semantic"
+            "Auto-advance: Each section · Semantic matching"
+        );
+    }
+
+    #[test]
+    fn export_summary_distinguishes_semantic_timing_from_matching() {
+        let opts = VisualizerOptions {
+            party_auto_advance: true,
+            party_auto_advance_semantic: true,
+            ..Default::default()
+        };
+        assert_eq!(party_summary(&opts, false), "Auto-advance: Semantic");
+        assert_eq!(
+            party_summary(&opts, true),
+            "Auto-advance: Semantic · Semantic matching"
         );
     }
 

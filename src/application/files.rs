@@ -403,11 +403,25 @@ impl Session {
         config: crate::video_export::VideoExportConfig,
         replace_existing: bool,
     ) -> Result<crate::video_export::VideoExportPrep, String> {
+        self.prepare_directed_video_export(config, replace_existing, false)
+    }
+
+    /// Semantic exports analyze the supplied recording on the preparation
+    /// worker. A project mix uses its placed samples instead.
+    pub fn prepare_directed_video_export(
+        &self,
+        config: crate::video_export::VideoExportConfig,
+        replace_existing: bool,
+        semantic: bool,
+    ) -> Result<crate::video_export::VideoExportPrep, String> {
         let project = self.project();
         let bpm = project.bpm;
         let sections = project.sections.clone();
         let source = match &config.audio {
-            Some(path) => crate::video_export::AudioSource::ExternalWav(path.clone()),
+            Some(path) => crate::video_export::AudioSource::ExternalWav {
+                path: path.clone(),
+                analyze: semantic.then_some(super::DirectorAudio::analyze_recording),
+            },
             None => crate::video_export::AudioSource::ProjectMix(Box::new(
                 crate::video_export::ProjectMixSource {
                     rendered: self.reusable_render(),

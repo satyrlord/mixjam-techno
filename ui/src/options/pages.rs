@@ -310,10 +310,9 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
     );
     help(
         ui,
-        "Each section changes scenes at section boundaries, or every 16 bars without sections. \
-         With fixed timing, tunnels between landscapes last half the interval. Abstract & 3D \
-         skips landscapes and uses the full interval. Semantic matches landscapes to sections, \
-         sample names, and mood.",
+        "Semantic timing lets the director choose when scenes change. Each section follows \
+         bookmarks, or uses 16 bars without bookmarks. Fixed timing sets the interval. \
+         The Semantic Voyage lets the director choose scenes independently of timing.",
     );
     ui.separator();
     section(ui, ANALYZER);
@@ -333,12 +332,11 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
 fn advance_timing(ui: &mut egui::Ui, values: &mut VisualizerOptions) {
     let current = values.party_auto_advance_cadence();
     let mut cadence = current;
-    if let Some(bars) = current
-        && !AUTO_ADVANCE_BAR_CHOICES
-            .iter()
-            .any(|(key, _)| *key == current)
+    if !AUTO_ADVANCE_BAR_CHOICES
+        .iter()
+        .any(|(key, _)| *key == current)
     {
-        let label = format!("Every {bars} bars");
+        let label = current.label();
         let mut choices = AUTO_ADVANCE_BAR_CHOICES.to_vec();
         choices.push((current, &label));
         choice(ui, AUTO_ADVANCE_BARS, &mut cadence, &choices);

@@ -1,0 +1,151 @@
+//! The Visualizer's trained audio encoder and decision weights.
+//! See tools/visualizer/train_director.py for the tensor order and trainer.
+
+use super::{SceneBrightnessTier, SceneEnergyTier};
+
+pub const TAGS: [&str; 18] = [
+    "ancient",
+    "calm",
+    "cosmos",
+    "desert",
+    "drive",
+    "epic",
+    "fire",
+    "ice",
+    "industrial",
+    "melancholy",
+    "mist",
+    "nature",
+    "neon",
+    "night",
+    "ocean",
+    "storm",
+    "urban",
+    "water",
+];
+
+const HIDDEN: usize = 48;
+const BIAS: usize = 64 * HIDDEN;
+const EVENTS: usize = BIAS + HIDDEN;
+const EVENT_BIAS: usize = EVENTS + 4 * HIDDEN;
+const LANDSCAPE: usize = EVENT_BIAS + 4;
+const TRAVEL: usize = LANDSCAPE + 23 * 30;
+const COUNT: usize = TRAVEL + 21 * 25;
+// Check the model size at build time. No path lookup or runtime model setup.
+static WEIGHTS: [f32; COUNT] = {
+    let bytes = include_bytes!("../../../assets/visualizer/director.bin");
+    assert!(bytes.len() == 4 * COUNT);
+    let mut result = [0.0; COUNT];
+    let mut i = 0;
+    while i < COUNT {
+        let j = 4 * i;
+        result[i] = f32::from_le_bytes([bytes[j], bytes[j + 1], bytes[j + 2], bytes[j + 3]]);
+        assert!(result[i].is_finite());
+        i += 1;
+    }
+    result
+};
+
+fn project<const N: usize, const M: usize>(offset: usize, x: &[f32; N]) -> [f32; M] {
+    std::array::from_fn(|i| {
+        let first = offset + i * N;
+        WEIGHTS[first..first + N]
+            .iter()
+            .zip(x)
+            .map(|(w, v)| w * v)
+            .sum()
+    })
+}
+
+/// The fourth class is music without a recognized environmental event.
+pub(super) fn sound(x: &[f32; 64]) -> [f32; 3] {
+    let mut hidden: [f32; HIDDEN] = project(0, x);
+    for (value, bias) in hidden.iter_mut().zip(&WEIGHTS[BIAS..]) {
+        *value = (*value + bias).tanh();
+    }
+    let mut logits: [f32; 4] = project(EVENTS, &hidden);
+    for (value, bias) in logits.iter_mut().zip(&WEIGHTS[EVENT_BIAS..]) {
+        *value += bias;
+    }
+    let peak = logits.into_iter().fold(f32::NEG_INFINITY, f32::max);
+    let exp = logits.map(|v| (v - peak).exp());
+    let sum = exp.iter().sum::<f32>();
+    std::array::from_fn(|i| exp[i] / sum)
+}
+
+fn grid<const N: usize>(energy: f32, other: f32, size: usize) -> [f32; N] {
+    let weight = |value: f32, i: usize| {
+        (1.0 - (value.clamp(0.0, 1.0) * (size - 1) as f32 - i as f32).abs()).max(0.0)
+    };
+    std::array::from_fn(|i| weight(energy, i / size) * weight(other, i % size))
+}
+
+pub struct Landscape([f32; 23]);
+
+impl Landscape {
+    pub fn predict(energy: f32, brightness: f32, tags: [f32; 18], events: [f32; 3]) -> Self {
+        let mut x = [0.0; 30];
+        x[..9].copy_from_slice(&grid::<9>(energy, brightness, 3));
+        x[9..27].copy_from_slice(&tags);
+        x[27..].copy_from_slice(&events);
+        Self(project(LANDSCAPE, &x))
+    }
+
+    pub fn tag(&self, index: usize) -> f32 {
+        self.0[index]
+    }
+
+    pub fn appearance(&self, energy: SceneEnergyTier, light: SceneBrightnessTier) -> f32 {
+        let e = match energy {
+            SceneEnergyTier::Calm => 18,
+            SceneEnergyTier::Mid => 19,
+            SceneEnergyTier::Peak => 20,
+        };
+        let b = match light {
+            SceneBrightnessTier::Dark => 21,
+            SceneBrightnessTier::Bright => 22,
+        };
+        self.0[e] + self.0[b]
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Direction {
+    pub gate_scores: [f32; 17],
+    pub speed: f32,
+    pub hold_bars: u32,
+}
+
+impl Direction {
+    pub fn predict(energy: f32, bpm: f64) -> Self {
+        let tempo = ((bpm - 60.0) / 120.0) as f32;
+        let y: [f32; 21] = project(TRAVEL, &grid::<25>(energy, tempo, 5));
+        let hold = (17..20).max_by(|&a, &b| y[a].total_cmp(&y[b])).unwrap();
+        Self {
+            gate_scores: std::array::from_fn(|i| y[i]),
+            speed: y[20].clamp(0.65, 1.35),
+            hold_bars: [8, 16, 32][hold - 17],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_tempo_and_energy_control_travel() {
+        let gate =
+            |d: Direction| (0..17).max_by(|&a, &b| d.gate_scores[a].total_cmp(&d.gate_scores[b]));
+        let calm = Direction::predict(0.1, 90.0);
+        let strong = Direction::predict(0.75, 90.0);
+        let fast = Direction::predict(0.75, 180.0);
+        assert!(calm.speed < strong.speed && strong.speed < fast.speed);
+        assert_eq!(
+            [calm.hold_bars, strong.hold_bars, fast.hold_bars],
+            [32, 16, 8]
+        );
+        assert_ne!(gate(calm), gate(strong));
+        assert_ne!(gate(strong), gate(fast));
+    }
+}

@@ -151,6 +151,7 @@ pub struct VideoAudioPlan {
     pub opening_fade_bars: f32,
     pub closing_fade_bars: f32,
     pub encoder: VideoEncoder,
+    pub(crate) external_events: Option<ExternalEvents>,
 }
 
 impl VideoAudioPlan {
@@ -309,9 +310,16 @@ impl Drop for VideoExportPrep {
     }
 }
 
+/// A half-open tick span and its environmental sound probabilities.
+pub(crate) type ExternalEvents = Vec<([u32; 2], [f32; 3])>;
+pub(crate) type ExternalAnalysis = fn(&Pcm, f64, &AtomicBool) -> Result<ExternalEvents, String>;
+
 /// Source needed to prepare audio on the background thread.
 pub(crate) enum AudioSource {
-    ExternalWav(PathBuf),
+    ExternalWav {
+        path: PathBuf,
+        analyze: Option<ExternalAnalysis>,
+    },
     ProjectMix(Box<ProjectMixSource>),
 }
 
@@ -371,12 +379,16 @@ fn prepare_plan(
         return Err("Video export cancelled.".into());
     }
     let (opening_fade_bars, closing_fade_bars) = source_fade_bars(&source);
+    let analyze = source.external_analysis();
     let (pcm, mux_audio, temp_wav) = load_or_render_audio(&config.output, source, cancel)?;
     if cancel.load(Ordering::Acquire) {
         encoder::remove_if_exists(temp_wav.as_deref());
         return Err("Video export cancelled.".into());
     }
     let song_end_bar = pcm_duration_bars(&pcm, bpm);
+    // Only an external recording can have an analyzer. There is no temporary
+    // project mix to clean up on cancellation here.
+    let external_events = analyze.map(|run| run(&pcm, bpm, cancel)).transpose()?;
     let frames = cleanup_temp_on_err(
         analyze_pcm_frames_cancellable(&pcm, config.fps, cancel),
         temp_wav.as_deref(),
@@ -395,6 +407,7 @@ fn prepare_plan(
     Ok(VideoAudioPlan {
         config,
         frames,
+        external_events,
         bpm,
         sections,
         song_end_bar,
@@ -404,9 +417,18 @@ fn prepare_plan(
     })
 }
 
+impl AudioSource {
+    fn external_analysis(&self) -> Option<ExternalAnalysis> {
+        match self {
+            Self::ExternalWav { analyze, .. } => *analyze,
+            Self::ProjectMix(_) => None,
+        }
+    }
+}
+
 fn source_fade_bars(source: &AudioSource) -> (f32, f32) {
     match source {
-        AudioSource::ExternalWav(_) => (0.0, 0.0),
+        AudioSource::ExternalWav { .. } => (0.0, 0.0),
         AudioSource::ProjectMix(mix) => (
             mix.project.opening_fade_bars(),
             mix.project.closing_fade_bars(),
@@ -427,7 +449,7 @@ fn load_or_render_audio(
     cancel: &AtomicBool,
 ) -> Result<(Pcm, PathBuf, Option<PathBuf>), String> {
     match source {
-        AudioSource::ExternalWav(path) => {
+        AudioSource::ExternalWav { path, .. } => {
             let pcm = audio::read_wav(&path)?;
             Ok((pcm, path, None))
         }

@@ -51,17 +51,21 @@ to **Abstract & 3D** to tour all 32 non-landscape shaders (`ABSTRACT_3D_CYCLE`)
 through **Morph** transitions without photographs. Each abstract scene holds
 for one section or one full cadence. If the saved starting scene is a
 landscape, playback starts with the first included abstract scene.
-**Semantic** loads `assets/visualizer/scene-tags.json` and ranks eligible
-landscapes for the opening window and each upcoming section or cadence window
-before gate ignition. The ranking uses the scheduled arrival, so a fixed
-cadence window starts after gate travel. Live lookahead estimates mood from
-clip density and categories, with current audio as a fallback. MP4 export
-uses the measured energy and brightness of the rendered audio. With
+The **Semantic** Voyage uses the [director](visualizer.md#semantic-director) and
+`assets/visualizer/scene-tags.json` for opening and scheduled arrivals.
+It chooses an included tunnel and a speed multiplier from energy and BPM.
+The multiplier acts before smoothing and the travel speed limit.
+
+**Semantic** timing lets the director select 8, 16, or 32 bars for each
+landscape or abstract scene. Tunnels use half the outgoing landscape's
+interval. Bookmarks still supply scene cues. They do not force a swap.
+This timing works with any Voyage. With
 **Each section** timing, each new landscape opens on the next song section's
 downbeat. Sections shorter than six bars morph directly to the next landscape,
 or hold the current landscape when it is the only one in the
-tour. The final section holds its landscape to the end. Songs without sections
-use the 16-bar cadence. At a fixed bar cadence, a landscape holds for that
+tour. The final section holds its landscape to the end. Without sections,
+**Each section** uses a 16-bar interval for all Voyages.
+At a fixed bar cadence, a landscape holds for that
 cadence and a gate-travel shader for half of it, with each swap midpoint on the
 half-cadence grid. The morph lasts one bar, or half a bar at the 8-bar cadence
 or short sections.

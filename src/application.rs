@@ -43,9 +43,10 @@ pub mod eq {
 pub mod options {
     pub use crate::options::{
         AppOptions, DriveOversampling, LaneHeight, MeterDisplayRate, Oversampling,
-        PARTY_AUTO_ADVANCE_CHOICES, PARTY_VOYAGE_CHOICES, PartyVoyage, PlaybackBufferTarget,
-        SampleQuality, ScreenCorner, SongFolderMode, StartingModule, Theme, VISUALIZER_PRESETS,
-        VisualizerFrameRate, VisualizerMode, VisualizerOptions, WorkspaceLayout,
+        PARTY_AUTO_ADVANCE_CHOICES, PARTY_VOYAGE_CHOICES, PartyCadence, PartyVoyage,
+        PlaybackBufferTarget, SampleQuality, ScreenCorner, SongFolderMode, StartingModule, Theme,
+        VISUALIZER_PRESETS, VisualizerFrameRate, VisualizerMode, VisualizerOptions,
+        WorkspaceLayout,
     };
     /// The message when the active options changed after a draft was taken.
     pub const STALE_DRAFT: &str =
@@ -133,9 +134,10 @@ pub use library::LibraryView;
 use render_worker::RenderWorker;
 use sources::StretchJob;
 pub use sources::StretchSettings;
+pub use visualizer::director as visualizer_director;
 pub use visualizer::{
-    LiveBeatClock, LiveTrackPeaks, SampleClipTag, SampleTrackMap, SceneBrightnessTier,
-    SceneEnergyTier, SceneTagFile, SceneTagProfile, clean_sample_display_name,
+    DirectorAudio, LiveBeatClock, LiveTrackPeaks, SampleClipTag, SampleTrackMap,
+    SceneBrightnessTier, SceneEnergyTier, SceneTagFile, SceneTagProfile, clean_sample_display_name,
     read_visualizer_asset, read_visualizer_scene_tags, sample_category_code,
 };
 use wave_scan::WaveScan;

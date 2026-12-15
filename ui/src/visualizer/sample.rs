@@ -578,6 +578,7 @@ mod tests {
 
     fn test_map(tracks: Vec<Vec<SampleClipTag>>, audible: Vec<bool>) -> SampleTrackMap {
         SampleTrackMap {
+            audio: Default::default(),
             title: String::new(),
             tracks,
             audible,

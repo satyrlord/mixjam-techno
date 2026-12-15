@@ -3,8 +3,8 @@
 
 use super::*;
 use mixjam_techno::application::options::{
-    AppOptions, PlaybackBufferTarget, STALE_DRAFT, SongFolderMode, VisualizerFrameRate,
-    VisualizerMode,
+    AppOptions, PartyCadence, PlaybackBufferTarget, STALE_DRAFT, SongFolderMode,
+    VisualizerFrameRate, VisualizerMode,
 };
 use options::labels;
 use options::{Action, Effect, OptionsDraft, OptionsFacts, Page};
@@ -54,6 +54,71 @@ fn changes_are_counted_on_the_page_that_shows_them() {
     assert_eq!(draft.status(&facts), labels::unapplied(8));
     assert_eq!(labels::unapplied(1), "1 unapplied change");
     assert_eq!(draft.apply_blocked(&facts), None);
+}
+
+#[test]
+fn semantic_visualizer_cadence_counts_as_one_change_and_can_be_reverted() {
+    let mut facts = facts();
+    facts
+        .active
+        .visualizer
+        .set_party_auto_advance_cadence(PartyCadence::Fixed(12));
+    let mut draft = OptionsDraft::new(&facts, Page::Visualizer);
+    draft
+        .values
+        .visualizer
+        .set_party_auto_advance_cadence(PartyCadence::Semantic);
+    assert!(draft.pending(&facts));
+    assert_eq!(draft.changes(&facts), [0, 0, 0, 1]);
+    let merged = facts
+        .active
+        .visualizer
+        .with_page_settings(&draft.values.visualizer);
+    assert_eq!(merged.party_auto_advance_cadence(), PartyCadence::Semantic);
+    assert_eq!(merged.party_voyage, facts.active.visualizer.party_voyage);
+    draft
+        .values
+        .visualizer
+        .set_party_auto_advance_cadence(PartyCadence::Fixed(12));
+    assert!(!draft.pending(&facts));
+    assert_eq!(draft.changes(&facts), [0; 4]);
+}
+
+#[test]
+fn reverting_a_non_canonical_saved_cadence_leaves_the_draft_clean() {
+    for (semantic, sections, expected) in [
+        (false, true, PartyCadence::Sections),
+        (true, true, PartyCadence::Semantic),
+    ] {
+        let mut facts = facts();
+        facts.active.visualizer.party_auto_advance_semantic = semantic;
+        facts.active.visualizer.party_auto_advance_sections = sections;
+        facts.active.visualizer.party_auto_advance_bars = 12;
+        assert_eq!(
+            facts.active.visualizer.party_auto_advance_cadence(),
+            expected
+        );
+        let mut draft = OptionsDraft::new(&facts, Page::Visualizer);
+        draft
+            .values
+            .visualizer
+            .set_party_auto_advance_cadence(PartyCadence::Fixed(8));
+        assert!(draft.pending(&facts));
+        assert_eq!(draft.changes(&facts), [0, 0, 0, 1]);
+        draft
+            .values
+            .visualizer
+            .set_party_auto_advance_cadence(expected);
+        assert!(!draft.pending(&facts));
+        assert_eq!(draft.changes(&facts), [0; 4]);
+        assert!(draft.status(&facts).is_empty());
+        assert!(
+            !facts
+                .active
+                .visualizer
+                .page_settings_differ(&draft.values.visualizer)
+        );
+    }
 }
 
 #[test]

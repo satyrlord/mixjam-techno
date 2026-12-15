@@ -2,7 +2,7 @@
 //! discard prompt, and the effects that reach the Session.
 
 use super::*;
-use mixjam_techno::application::options::{LaneHeight, SampleQuality, Theme};
+use mixjam_techno::application::options::{LaneHeight, PartyCadence, SampleQuality, Theme};
 use options::labels::{self, *};
 use options::{OptionsWindow, Page};
 
@@ -39,7 +39,7 @@ fn visualizer_options_show_a_saved_custom_cadence() {
         .draft
         .values
         .visualizer
-        .set_party_auto_advance_cadence(Some(12));
+        .set_party_auto_advance_cadence(PartyCadence::Fixed(12));
     let output = frame(&ctx, &mut app, vec![], NONE);
     assert_eq!(
         screen(&output).node(AUTO_ADVANCE_BARS).value(),

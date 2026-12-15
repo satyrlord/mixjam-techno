@@ -149,8 +149,9 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 4] {
         party_preset: _,
         reset_on_play,
         party_auto_advance,
-        party_auto_advance_sections,
-        party_auto_advance_bars,
+        party_auto_advance_semantic: _,
+        party_auto_advance_sections: _,
+        party_auto_advance_bars: _,
         party_voyage,
         frame_rate,
         film_grain,
@@ -191,9 +192,7 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 4] {
             *fps_counter != shown.fps_counter,
             *fps_counter_corner != shown.fps_counter_corner,
             *party_auto_advance != shown.party_auto_advance,
-            (*party_auto_advance_sections != shown.party_auto_advance_sections)
-                || (!*party_auto_advance_sections
-                    && *party_auto_advance_bars != shown.party_auto_advance_bars),
+            visualizer.party_auto_advance_cadence() != shown.party_auto_advance_cadence(),
             *party_voyage != shown.party_voyage,
             *reset_on_play != shown.reset_on_play,
         ]),

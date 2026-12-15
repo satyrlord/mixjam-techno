@@ -32,14 +32,27 @@ Others appear in the landscape as the transition starts. With
 `Ancient Realms`, `Arctic`, or `Neon Future`) to focus the journey's theme.
 **Abstract & 3D** tours all 32 tunnel, abstract, and 3D shaders without
 landscapes. Each scene lasts one section or the full bar interval.
-**Semantic** ranks the 44 landscapes for each upcoming window. It uses
-section bookmarks, unmuted sample names, library and pack names, the song
-title, and the window's mood. It starts on a matching scene at bar 0.
-The timing **Each section**
-opens the next landscape on the next section's downbeat. Sections shorter than
-six bars blend directly into the next landscape. Songs without sections use a
-16-bar cadence. With a fixed timing (**Every 8**, **16**, or **32 bars**), a
-tunnel between landscapes lasts half as long as a landscape.
+
+The **Semantic** Voyage runs the MixJam AI director locally. It selects the opening
+and upcoming landscapes from the 44 scenes. It uses the song title,
+bookmarks, sample and pack names, and sound from the clips. It can recognize
+some nature, water, and city sounds even when sample names are missing.
+Analysis runs in the background. If you start immediately, the first scene
+can use only the information already available. Energy and tempo guide the
+tunnel choice and travel speed.
+
+**Advance timing** controls when scenes change. It works independently
+of **Voyage** in playback and MP4 export.
+
+- **Semantic** lets the director choose 8, 16, or 32 bars for each scene
+  from energy and tempo. Changes can cross section boundaries.
+- **Each section** follows bookmarks. Sections shorter than six bars
+  blend directly into the next landscape. Without bookmarks, the
+  interval is 16 bars.
+- **Every 8 bars**, **Every 16 bars**, and **Every 32 bars** set a
+  fixed interval. Tunnels last half the selected interval.
+
+Select **Semantic** in both lists for automatic timing and scene selection.
 
 Opening fade-ins, closing fade-outs, and `Fade` sections fade from or to
 black. Sustained sounds move more slowly than percussive drops. A manual
