@@ -210,6 +210,30 @@ mod tests {
     }
 
     #[test]
+    fn amber_loop_keeps_the_surround_and_gate_black() {
+        let preset = PRESETS.iter().find(|p| p.name == "Amber Loop").unwrap();
+        let image = load_texels(preset.backdrop.unwrap().color).unwrap();
+        let pixels = image.rgba.as_chunks::<4>().0;
+        // Check the entire areas where stray reflections appeared, in 4K source coordinates.
+        let rows = pixels.as_chunks::<3840>().0;
+        for (columns, lines) in [
+            (0..3840, 0..225),
+            (0..480, 225..1900),
+            (2990..3840, 600..810),
+            (3280..3840, 810..2072),
+            (1949..2013, 1326..1390),
+        ] {
+            for y in lines {
+                let area = &rows[rows.len() - 1 - y][columns.clone()];
+                assert!(
+                    area.iter().all(|p| *p == [0, 0, 0, 255]),
+                    "Stray light in Amber Loop at {columns:?}, row {y}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn gate_edges_fit_inside_the_painted_stone_openings() {
         for id in [7, 14, 15, 16, 17, 18, 25, 26, 28, 29] {
             let preset = &PRESETS[id];

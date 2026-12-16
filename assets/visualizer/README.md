@@ -129,3 +129,7 @@ The source is Jacob W. Frank's public domain National Park Service photograph
 
 Amber Loop and Silver Current have no sky. Their red mask channel is zero.
 Amber Loop maps input levels 28 through 255 to the full output range.
+After that adjustment, pixels with a maximum RGB channel of 40 or less
+map to pure black (`#000000`). A smoothstep curve restores the original
+gain between 40 and 92. This preserves the lit tiles and ceiling lights.
+The black exterior above and beside the arch has no isolated reflections.

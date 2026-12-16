@@ -10,6 +10,8 @@ import wave
 
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 import numpy as np
+from scipy.optimize import minimize
+from scipy.special import log_softmax
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -150,6 +152,73 @@ def fit_field_recordings(data, manifest):
     return w, b, layer[:, :-1], layer[:, -1]
 
 
+def check_rate_groups(batch):
+    keys = batch["group"]
+    if any(batch[k].shape != (len(keys),) for k in ("group", "split", "y")):
+        raise ValueError("Supply one source, split and label per crop.")
+    if batch["x"].shape != (len(keys), 64) or not np.isfinite(batch["x"]).all():
+        raise ValueError("Expected 64 finite values per crop.")
+    if len(keys) % 4 or np.any(keys.reshape(-1, 4) != keys[::4, None]):
+        raise ValueError("Each source crop needs four adjacent sample rates.")
+
+
+def paired_crops(data, extra):
+    """Keep four adjacent rate views together. Reserve feedback for the output layer."""
+    use = data["split"] == "train"
+    base = {k: a[use] for k, a in data.items()}
+    check_rate_groups(base)
+    check_rate_groups(extra)
+    reserved = set(data["group"][data["split"] != "train"])
+    reserved.update(data["group"][data["y"] == "music"])
+    if not len(extra["group"]) or reserved.intersection(extra["group"]):
+        raise ValueError("Use training field recordings only for the additional mixes.")
+    if not set(extra["y"]) <= set(EVENTS[:3]) or set(extra["split"]) != {"train"}:
+        raise ValueError("Invalid training field mix labels or split.")
+    x, labels, keys = (np.concatenate([base[k], extra[k]]) for k in ("x", "y", "group"))
+    if len(set(zip(keys, labels))) != len(set(keys)):
+        raise ValueError("A field recording has conflicting labels.")
+    return x.astype(float), labels, np.isin(keys, extra["group"])
+
+
+def refine_field_mixes(encoder, data, extra):
+    """Tune both audio layers on field mixes. Penalize variation across resampling."""
+    x, labels, field = paired_crops(data, extra)
+    target = np.eye(len(EVENTS))[[EVENTS.index(label) for label in labels]]
+    target = .98 * target + .02 / len(EVENTS)
+    # Retain most of the previous response on the original library.
+    target[~field] = .75 * predict(encoder, x[~field]) + .25 * target[~field]
+    center, scale = x.mean(axis=0), np.maximum(x.std(axis=0), .025)
+    x = (x - center) / scale
+    w, b, v, c = encoder
+    initial = np.concatenate([(w*scale).ravel(), b + w @ center, v.ravel(), c])
+    offsets = np.cumsum([w.size, b.size, v.size])
+
+    def unpack(params):
+        a, bias, out, shift = np.split(params, offsets)
+        return a.reshape(w.shape), bias, out.reshape(v.shape), shift
+
+    def objective(params):
+        a, bias, out, shift = unpack(params)
+        hidden = np.tanh(x @ a.T + bias)
+        logits = hidden @ out.T + shift
+        logp = log_softmax(logits, axis=1)
+        paired = logits.reshape(-1, 4, len(EVENTS))
+        deviations = (paired - paired.mean(axis=1, keepdims=True)).reshape(logits.shape)
+        change = params - initial
+        loss = -(target * logp).sum() + .3 * (deviations**2).sum() + 12.5 * (change @ change)
+        error = np.exp(logp) - target + .6 * deviations
+        dh = (error @ out) * (1 - hidden**2)
+        grad = np.concatenate([(dh.T @ x).ravel(), dh.sum(0), (error.T @ hidden).ravel(), error.sum(0)])
+        return loss, grad + 25 * change
+
+    result = minimize(objective, initial, method="L-BFGS-B", jac=True)
+    if not result.success:
+        raise ValueError(f"Field recording training failed. {result.message}")
+    fitted, bias, out, shift = unpack(result.x)
+    fitted = fitted / scale
+    return fitted, bias - fitted @ center, out, shift
+
+
 def fit_roles(data, roles):
     """Fit the instrument output of the director to labeled training sources."""
     allowed = (data['split'] == 'train') & (data['y'] == 'music')
@@ -157,6 +226,8 @@ def fit_roles(data, roles):
         raise ValueError("Supply all five roles using training music only.")
     use = allowed & np.isin(data['group'], list(roles))
     x = data['x'][use].astype(float)
+    if x.shape[1:] != (64,) or not np.isfinite(x).all():
+        raise ValueError("Expected 64 finite values per music crop.")
     keys, index, counts = np.unique(data['group'][use], return_inverse=True, return_counts=True)
     labels = [ROLES.index(roles[key]) for key in keys]
     target = np.eye(len(ROLES))[np.array(labels)[index]]
@@ -166,11 +237,24 @@ def fit_roles(data, roles):
     weight *= target @ (len(keys) / len(ROLES) / (weight @ target))
     center = np.average(x, axis=0, weights=weight)
     scale = np.maximum(.025, np.sqrt(np.average((x-center)**2, axis=0, weights=weight)))
-    z = (x-center)/scale
-    design = z.T * weight
-    matrix = np.linalg.solve(design @ z + 24*np.eye(64), design @ target)
-    matrix = 4 * matrix / scale[:, None]
-    return matrix.T, -center @ matrix
+    design = np.column_stack([(x-center)/scale, np.ones(len(x))])
+
+    # Fit the same five-way softmax used in playback. Regularize the
+    # intercept too, so that sparse labels cannot dominate a quiet mix.
+    def objective(params):
+        logits = design @ params.reshape(-1, len(ROLES))
+        logp = log_softmax(logits, axis=1)
+        loss = -weight @ (target * logp).sum(axis=1) + .5 * (params @ params)
+        grad = design.T @ ((np.exp(logp) - target) * weight[:, None])
+        return loss, grad.ravel() + params
+
+    initial = np.zeros(design.shape[1] * len(ROLES))
+    result = minimize(objective, initial, method='L-BFGS-B', jac=True)
+    if not result.success:
+        raise ValueError(f"Music role training failed. {result.message}")
+    fitted = result.x.reshape(-1, len(ROLES))
+    matrix = fitted[:-1] / scale[:, None]
+    return matrix.T, fitted[-1] - center @ matrix
 
 
 def grid(e, b, size=3):
@@ -277,6 +361,22 @@ def report(encoder, data):
               len(set(data["group"][test][mask])))
 
 
+def train_sound(examples, manifest, mixes):
+    feedback = examples["split"] == "feedback"
+    base = examples
+    if mixes is not None:
+        if set(examples["group"][feedback]).intersection(examples["group"][~feedback]):
+            raise ValueError("A feedback recording occurs on both sides of the split.")
+        base = {k: a[~feedback] for k, a in examples.items()}
+    encoder = fit_field_recordings(base, manifest) if manifest is not None else fit_encoder(base)
+    if mixes is None:
+        return encoder
+    encoder = refine_field_mixes(encoder, examples, mixes)
+    if feedback.any():
+        return refine_events(encoder, examples["x"][feedback], examples["y"][feedback])
+    return encoder
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("audio", type=Path)
@@ -284,16 +384,21 @@ def main():
     parser.add_argument("--roles", type=Path, required=True,
                         help="JSON object mapping training PCM digests to instrument roles")
     parser.add_argument("--field-sources", type=Path, help="Source manifest from wildlife.py")
+    parser.add_argument("--field-mixes", type=Path, help="Additional four-rate field crops and mixes")
     parser.add_argument("--corrections", type=Path)
     parser.add_argument("--examples", type=Path, default=HERE / "direction.csv")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.corrections and args.field_mixes:
+        parser.error("Use augment_audio.py to prepare corrections at all four sample rates.")
     with np.load(args.audio, allow_pickle=False) as data:
         examples = add_corrections(data, args.corrections) if args.corrections else dict(data)
-        if args.field_sources:
-            encoder = fit_field_recordings(examples, json.loads(args.field_sources.read_text(encoding="utf-8-sig")))
-        else:
-            encoder = fit_encoder(examples)
+        manifest = json.loads(args.field_sources.read_text(encoding="utf-8-sig")) if args.field_sources else None
+        mixes = None
+        if args.field_mixes:
+            with np.load(args.field_mixes, allow_pickle=False) as extra:
+                mixes = dict(extra)
+        encoder = train_sound(examples, manifest, mixes)
         roles = fit_roles(examples, json.loads(args.roles.read_text(encoding="utf-8-sig")))
         report(encoder, data)
     policy = fit_policy(args.examples, args.preferences)

@@ -15,5 +15,7 @@ vec3 comp() {
     vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
     float sweep = exp_sweep(c.b_uv, c.m.b, c.t * 0.11, 0.13);
     vec3 fx = vec3(1.0, 0.63, 0.23) * sweep * (0.12 + 0.12 * u_slow.z);
-    return realm_compose(c, base, fx, vec3(1.0, 0.64, 0.28), 0.04, 0.0, 0.24, 0.23);
+    vec3 lit = realm_compose(c, base, fx, vec3(1.0, 0.64, 0.28), 0.04, 0.0, 0.24, 0.23);
+    // Keep reflected light on visible surfaces. The gate is drawn separately.
+    return mix(base, lit, smoothstep(0.0, 0.12, luma(base)));
 }

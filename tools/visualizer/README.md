@@ -2,9 +2,9 @@
 
 The native app uses one [weight file](../../assets/visualizer/director.bin).
 The file contains 4,971 little-endian 32-bit floats. The Rust build checks
-the length and rejects nonfinite weights. Training uses Python 3.12 and
-NumPy. Sample-rate augmentation and its unit tests also need SciPy. Keep
-recordings, source paths and votes in a private folder.
+the length and rejects nonfinite weights. Training and tests use Python
+3.12, NumPy and SciPy. Keep recordings, source paths and votes in a
+private folder.
 
 ## Prepare examples
 
@@ -30,8 +30,9 @@ recordings, source paths and votes in a private folder.
 6. Prepare a roles JSON object. Map training music PCM hashes from the
    collector to `rhythm`, `bass`, `pad`, `lead`, or `voice`. Include
    examples of all five roles. Use distinct source recordings for
-   the evaluation. The trainer uses these labels to learn from the
-   spectrum. The app does not need the names.
+   the evaluation. The trainer fits the five role probabilities together
+   with regularized logistic regression. Each role has equal total weight.
+   Within a role each source has equal weight. The app needs no names.
 
 ## Prepare training mixes
 
@@ -108,6 +109,30 @@ Use its `audio.npz` in the training command. Add the option
 environmental output layer with the added training recordings while
 also fitting the previous responses on the original training sources.
 No evaluation source enters this update.
+
+## Train on field recordings over music
+
+1. Start with the four-rate dataset from the augmentation and field
+   collection steps. Keep the four views of each crop together in order.
+   Keep the same JSON list of training music files.
+2. Copy the field manifest to a private file. To extend it, add records
+   with a WAV path in `source`, a PCM hash in `key`, a recording series in
+   `family`, an environmental `label` and a `split` of `train` or `test`.
+   Check new sources against reserved songs and recording series.
+   Use `offsets` only for dry crops already in the original dataset.
+3. Run the [field mix tool](field_mixes.py). Set `$fields` to the field
+   collector output directory. Set `$work` to the private training folder.
+
+~~~powershell
+python -B tools/visualizer/field_mixes.py "$fields/audio.npz" "$work/music.json" "$work/extended.json" "$work/mixes.npz"
+python -B tools/visualizer/train_director.py "$fields/audio.npz" --roles "$work/roles.json" --field-sources "$fields/sources.json" --field-mixes "$work/mixes.npz" --preferences "$work/preferences.json" --output "$work/director.bin"
+~~~
+
+The tool mixes field sounds at 9, 6 and 3 dB above the music. The
+trainer adjusts both audio layers. It penalizes differences in class
+scores across rates and large changes to the earlier weights. Compare
+the results for isolated instruments, field sounds and mixed recordings.
+Check the selected scenes separately from the sound labels.
 
 ## Validate arrivals on separate songs
 
