@@ -6,7 +6,8 @@
 
 ## Library folders
 
-At the first start, the **Sample libraries** window opens. To add a library:
+Select **Edit** in Player. If no song or library is loaded, the **Sample
+libraries** window opens. To add a library:
 
 1. Select **Add library folder**.
 2. Select a folder of WAV files. The WAV files can be in subfolders.

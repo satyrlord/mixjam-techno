@@ -221,16 +221,16 @@ pub fn has_native_catalog(product: Product, root: &Path) -> bool {
 }
 
 pub fn load(product: Product, root: &Path) -> Result<Vec<NativeSample>, String> {
-    let mut samples = match product {
-        Product::T1 => load_t1(root)?,
-        Product::D1 => load_d1(root)?,
-        Product::D2 => load_d2(root)?,
-        Product::D3 => load_packed(root, "\x64ance30", 140.0)?,
-        Product::D4 => load_packed(root, "\x64ance40", 140.0)?,
-        Product::H1 => load_packed(root, "\x68ouse10", 125.0)?,
-        Product::T2 => load_packed(root, "\x72ave20", 140.0)?,
-        Product::T3 => load_packed(root, "\x72ave30", 140.0)?,
-    };
+    load_selected(product, root, None)
+}
+
+/// Read the index, but only touch packed audio records the song references.
+pub(crate) fn load_selected(
+    product: Product,
+    root: &Path,
+    ids: Option<&HashSet<u32>>,
+) -> Result<Vec<NativeSample>, String> {
+    let mut samples = read_samples(product, root, ids)?;
     let mut ids = HashSet::new();
     for sample in &samples {
         product.global_sample_id(sample.native_id)?;
@@ -251,17 +251,31 @@ pub fn load(product: Product, root: &Path) -> Result<Vec<NativeSample>, String> 
     Ok(samples)
 }
 
-fn load_t1(root: &Path) -> Result<Vec<NativeSample>, String> {
+fn read_samples(
+    product: Product,
+    root: &Path,
+    ids: Option<&HashSet<u32>>,
+) -> Result<Vec<NativeSample>, String> {
+    match product {
+        Product::T1 => load_t1(root, ids),
+        Product::D1 => load_d1(root, ids),
+        Product::D2 => load_d2(root, ids),
+        Product::D3 => load_packed(root, "\x64ance30", 140.0, ids),
+        Product::D4 => load_packed(root, "\x64ance40", 140.0, ids),
+        Product::H1 => load_packed(root, "\x68ouse10", 125.0, ids),
+        Product::T2 => load_packed(root, "\x72ave20", 140.0, ids),
+        Product::T3 => load_packed(root, "\x72ave30", 140.0, ids),
+    }
+}
+
+fn load_t1(root: &Path, ids: Option<&HashSet<u32>>) -> Result<Vec<NativeSample>, String> {
     let library = legacy_format::library::Library::load(root).map_err(|error| error.to_string())?;
     library
         .samples()
+        .filter(|metadata| ids.is_none_or(|ids| ids.contains(&u32::from(metadata.id))))
         .map(|metadata| {
             let path = relative_file(root, &format!("\x50XD/{}", metadata.path))?;
-            let header = packed_header(
-                &path,
-                0,
-                fs::metadata(&path).map_err(|e| e.to_string())?.len(),
-            )?;
+            let header = file_header(&path)?;
             Ok(NativeSample {
                 native_id: u32::from(metadata.id),
                 code: metadata.path.clone(),
@@ -276,7 +290,12 @@ fn load_t1(root: &Path) -> Result<Vec<NativeSample>, String> {
         .collect()
 }
 
-fn load_d1(root: &Path) -> Result<Vec<NativeSample>, String> {
+fn file_header(path: &Path) -> Result<legacy_format::packed::PackedHeader, String> {
+    let length = fs::metadata(path).map_err(|e| e.to_string())?.len();
+    packed_header(path, 0, length)
+}
+
+fn load_d1(root: &Path, ids: Option<&HashSet<u32>>) -> Result<Vec<NativeSample>, String> {
     // deinst_d1 SHA256 853d17575d218daf74f099c888265c6fe9f57fe4c08cd1d3711a80109ef763ec:
     // The loader initializes the kit destination ID to 0x2db (731).
     // The shipped dream.mix and space.mix footers declare the three kit regions.
@@ -291,58 +310,93 @@ fn load_d1(root: &Path) -> Result<Vec<NativeSample>, String> {
     for (catalog, prefix, first_id) in profiles {
         let path = relative_file(root, &format!("\x65Jay/\x65Jay/{catalog}"))?;
         let text = read_text(&path)?;
-        let lines: Vec<_> = text.lines().collect();
-        if lines.is_empty() || !lines.len().is_multiple_of(6) {
-            return Err(format!("Catalog {catalog} must have six lines per sample."));
-        }
-        for (index, fields) in lines.as_chunks::<6>().0.iter().enumerate() {
-            let sample_path = field(fields[0]);
-            let path = relative_file(root, &format!("\x50XD/{prefix}{sample_path}"))?;
-            let length = fs::metadata(&path).map_err(|e| e.to_string())?.len();
-            let header = packed_header(&path, 0, length)?;
-            let bars = field(fields[3])
-                .parse::<u32>()
-                .map_err(|_| format!("Catalog {catalog} has an invalid bar count."))?;
-            if bars == 0 {
-                return Err(format!("Catalog {catalog} has a zero bar count."));
-            }
-            samples.push(NativeSample {
-                native_id: first_id
-                    .checked_add(
-                        u32::try_from(index).map_err(|_| "Native sample ID limit reached.")?,
-                    )
-                    .ok_or("Native sample ID limit reached.")?,
-                code: format!("{prefix}{sample_path}"),
-                name: format!("{} {}", field(fields[4]), field(fields[5]))
-                    .trim()
-                    .to_owned(),
-                group_name: field(fields[2]),
-                bars,
-                source_bpm: 140.0,
-                frame_count: frame_count(&header)?,
-                audio: NativeAudio::Packed { path },
-            });
-        }
+        read_d1_entries(&mut samples, &text, catalog, root, prefix, first_id, ids)?;
     }
     Ok(samples)
 }
 
-fn load_packed(root: &Path, archive: &str, bpm: f64) -> Result<Vec<NativeSample>, String> {
+fn read_d1_entries(
+    samples: &mut Vec<NativeSample>,
+    text: &str,
+    catalog: &str,
+    root: &Path,
+    prefix: &str,
+    first_id: u32,
+    ids: Option<&HashSet<u32>>,
+) -> Result<(), String> {
+    let lines: Vec<_> = text.lines().collect();
+    let (entries, rest) = lines.as_chunks::<6>();
+    if entries.is_empty() || !rest.is_empty() {
+        return Err(format!("Catalog {catalog} must have six lines per sample."));
+    }
+    for (index, fields) in entries.iter().enumerate() {
+        let native_id = u32::try_from(index)
+            .ok()
+            .and_then(|offset| first_id.checked_add(offset))
+            .ok_or("Native sample ID limit reached.")?;
+        if ids.is_some_and(|ids| !ids.contains(&native_id)) {
+            continue;
+        }
+        samples.push(d1_sample(root, prefix, catalog, native_id, fields)?);
+    }
+    Ok(())
+}
+
+fn d1_sample(
+    root: &Path,
+    prefix: &str,
+    catalog: &str,
+    native_id: u32,
+    fields: &[&str; 6],
+) -> Result<NativeSample, String> {
+    let sample_path = field(fields[0]);
+    let path = relative_file(root, &format!("\x50XD/{prefix}{sample_path}"))?;
+    let header = file_header(&path)?;
+    let bars = field(fields[3])
+        .parse::<u32>()
+        .map_err(|_| format!("Catalog {catalog} has an invalid bar count."))?;
+    if bars == 0 {
+        return Err(format!("Catalog {catalog} has a zero bar count."));
+    }
+    Ok(NativeSample {
+        native_id,
+        code: format!("{prefix}{sample_path}"),
+        name: format!("{} {}", field(fields[4]), field(fields[5]))
+            .trim()
+            .to_owned(),
+        group_name: field(fields[2]),
+        bars,
+        source_bpm: 140.0,
+        frame_count: frame_count(&header)?,
+        audio: NativeAudio::Packed { path },
+    })
+}
+
+fn load_packed(
+    root: &Path,
+    archive: &str,
+    bpm: f64,
+    ids: Option<&HashSet<u32>>,
+) -> Result<Vec<NativeSample>, String> {
     let folder = relative_file(root, "\x65Jay/\x50XD")?;
     let index = relative_file(&folder, &format!("{archive}.inf"))?;
     let house = archive.eq_ignore_ascii_case("\x68ouse10");
     let archive = relative_file(&folder, archive)?;
-    let mut samples = load_index(&index, bpm, false, |_| Ok(archive.clone()))?;
+    let mut samples = load_index(&index, bpm, false, ids, |_| Ok(archive.clone()))?;
     if house {
-        for sample in &mut samples {
-            if sample.group_name.starts_with("Group ")
-                && let Some(group) = house_group_name(&sample.code)
-            {
-                sample.group_name = group.to_owned();
-            }
-        }
+        name_house_groups(&mut samples);
     }
     Ok(samples)
+}
+
+fn name_house_groups(samples: &mut [NativeSample]) {
+    for sample in samples {
+        if sample.group_name.starts_with("Group ")
+            && let Some(group) = house_group_name(&sample.code)
+        {
+            sample.group_name = group.to_owned();
+        }
+    }
 }
 
 /// House index records carry numeric groups without labels. The shipped
@@ -370,10 +424,10 @@ fn house_group_name(code: &str) -> Option<&'static str> {
     })
 }
 
-fn load_d2(root: &Path) -> Result<Vec<NativeSample>, String> {
+fn d2_index(root: &Path) -> Result<(PathBuf, PathBuf), String> {
     // The installer puts the master index beside D2, rather than beside the kit index.
     // Its quoted SAMPLES marker and record order differ from archive .inf files.
-    let (index, folder) = if let Ok(index) = relative_file(root, "d_\x65Jay2.inf") {
+    Ok(if let Ok(index) = relative_file(root, "d_\x65Jay2.inf") {
         let folder = relative_file(root, "D2/\x50XD").or_else(|_| relative_file(root, "\x50XD"))?;
         (index, folder)
     } else {
@@ -382,8 +436,12 @@ fn load_d2(root: &Path) -> Result<Vec<NativeSample>, String> {
             relative_file(parent, "d_\x65Jay2.inf")?,
             relative_file(root, "\x50XD")?,
         )
-    };
-    load_index(&index, 140.0, true, |kind| {
+    })
+}
+
+fn load_d2(root: &Path, ids: Option<&HashSet<u32>>) -> Result<Vec<NativeSample>, String> {
+    let (index, folder) = d2_index(root)?;
+    load_index(&index, 140.0, true, ids, |kind| {
         let name = match kind {
             2 => "\x64ance20",
             3 => "\x44ancesk4",
@@ -460,122 +518,182 @@ fn index_records(text: &str) -> Result<Vec<IndexRecord>, String> {
         .collect()
 }
 
+fn read_index(index: &Path, ids: Option<&HashSet<u32>>) -> Result<Vec<IndexRecord>, String> {
+    let mut records = index_records(&read_text(index)?)?;
+    if let Some(ids) = ids {
+        records.retain(|record| ids.contains(&record.id));
+    }
+    Ok(records)
+}
+
 fn load_index(
     index: &Path,
     bpm: f64,
     d2: bool,
+    ids: Option<&HashSet<u32>>,
     mut archive_for: impl FnMut(u32) -> Result<PathBuf, String>,
 ) -> Result<Vec<NativeSample>, String> {
-    let records = index_records(&read_text(index)?)?;
     let mut samples = Vec::new();
-    let mut ranges: BTreeMap<PathBuf, Vec<(u64, u64)>> = BTreeMap::new();
-    // Each archive is opened and measured once, not once per record.
-    let mut archives: BTreeMap<PathBuf, (fs::File, u64)> = BTreeMap::new();
-    for record in records {
+    let mut archives = Archives::default();
+    for record in read_index(index, ids)? {
+        if record.is_audio(d2)? {
+            let path = archive_for(record.kind)?;
+            samples.push(archives.read(path, record, bpm)?);
+        }
+    }
+    archives.validate(d2, ids.is_some())?;
+    Ok(samples)
+}
+
+impl IndexRecord {
+    fn is_audio(&self, d2: bool) -> Result<bool, String> {
         // Type 10 records are Drum Machine state, not compressed PCM. They remain
         // available in the original master index for the song adapter.
-        if d2 && record.kind == 10 {
-            if record.offset != 0 || record.length != 0 {
+        if d2 && self.kind == 10 {
+            if self.offset != 0 || self.length != 0 {
                 return Err(
                     "A Drum Machine catalog record contains an invalid audio range.".into(),
                 );
             }
-            continue;
+            return Ok(false);
         }
-        if !d2 && !matches!(record.kind, 3 | 6) {
+        if !d2 && !matches!(self.kind, 3 | 6) {
             return Err(format!(
                 "Native sample {} has an unsupported archive type.",
-                record.id
+                self.id
             ));
         }
-        if record.id == 0
-            || record.length < 12
-            || record.length > legacy_format::packed::MAX_PACKED_BYTES
-        {
+        if self.id == 0 || !(12..=legacy_format::packed::MAX_PACKED_BYTES).contains(&self.length) {
             return Err(format!(
                 "Native sample {} has an invalid ID or length.",
-                record.id
+                self.id
             ));
         }
-        let path = archive_for(record.kind)?;
-        if !archives.contains_key(&path) {
-            let file = fs::File::open(&path).map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+}
+
+/// Each archive is opened and measured once, not once per record.
+#[derive(Default)]
+struct Archives {
+    files: BTreeMap<PathBuf, (fs::File, u64)>,
+    ranges: BTreeMap<PathBuf, Vec<(u64, u64)>>,
+}
+
+impl Archives {
+    fn open(&mut self, path: &Path) -> Result<(&mut fs::File, u64), String> {
+        if !self.files.contains_key(path) {
+            let file = fs::File::open(path).map_err(|e| e.to_string())?;
             let size = file.metadata().map_err(|e| e.to_string())?.len();
-            archives.insert(path.clone(), (file, size));
+            self.files.insert(path.to_path_buf(), (file, size));
         }
-        let (file, archive_size) = archives
-            .get_mut(&path)
+        let (file, archive_size) = self
+            .files
+            .get_mut(path)
             .expect("The archive was just opened.");
         let archive_size = *archive_size;
+        Ok((file, archive_size))
+    }
+
+    fn read(
+        &mut self,
+        path: PathBuf,
+        record: IndexRecord,
+        bpm: f64,
+    ) -> Result<NativeSample, String> {
+        let (file, archive_size) = self.open(&path)?;
         let end = record
             .offset
             .checked_add(record.length)
             .filter(|end| *end <= archive_size)
             .ok_or_else(|| format!("Native sample {} exceeds its archive.", record.id))?;
         let header = packed_header_from(file, &path, record.offset, record.length)?;
-        let group_name = match header.metadata_fields().into_iter().nth(4) {
-            Some(name) if !name.is_empty() => name,
-            _ => format!("Group {}", record.group),
-        };
-        // One shipped D2 record (7051) has zero bars/group in its index.
-        // Use measured audio length for its display length, without changing ID.
-        let bars = if record.bars == 0 {
-            ((frame_count(&header)? as f64 * bpm
-                / f64::from(legacy_format::NATIVE_SAMPLE_RATE)
-                / 240.0)
-                .ceil() as u32)
-                .max(1)
-        } else {
-            record.bars
-        };
-        ranges
+        self.ranges
             .entry(path.clone())
             .or_default()
             .push((record.offset, end));
-        samples.push(NativeSample {
-            native_id: record.id,
-            code: record.code,
-            name: record.name,
-            group_name,
-            bars,
-            source_bpm: bpm,
-            frame_count: frame_count(&header)?,
-            audio: NativeAudio::Archive {
-                path,
-                offset: record.offset,
-                length: record.length,
-            },
-        });
+        archive_sample(path, record, bpm, &header)
     }
-    for (path, mut ranges) in ranges {
-        ranges.sort_unstable();
-        let size = fs::metadata(&path).map_err(|e| e.to_string())?.len();
-        let mut end = 0;
-        for (start, next) in ranges {
-            // D2 kit 6 contains an unregistered record (ID/type 0 in its side
-            // index). The master omits it. Do not invent an ID to fill that gap.
-            let unregistered_kit6_record = d2
-                && path
-                    .file_name()
-                    .is_some_and(|name| name.eq_ignore_ascii_case("\x44ancesk6"))
-                && end == 43_318_902
-                && start == 43_525_770;
-            if start != end && !unregistered_kit6_record {
-                return Err(format!(
-                    "Archive {} has overlapping or incomplete sample ranges.",
-                    path.display()
-                ));
-            }
-            end = next;
+
+    fn validate(self, d2: bool, partial: bool) -> Result<(), String> {
+        for (path, mut ranges) in self.ranges {
+            let size = self.files[&path].1;
+            validate_ranges(&path, &mut ranges, size, d2, partial)?;
         }
-        if end != size {
+        Ok(())
+    }
+}
+
+fn archive_sample(
+    path: PathBuf,
+    record: IndexRecord,
+    bpm: f64,
+    header: &legacy_format::packed::PackedHeader,
+) -> Result<NativeSample, String> {
+    let group_name = match header.metadata_fields().into_iter().nth(4) {
+        Some(name) if !name.is_empty() => name,
+        _ => format!("Group {}", record.group),
+    };
+    // One shipped D2 record (7051) has zero bars/group in its index.
+    // Use measured audio length for its display length, without changing ID.
+    let bars = if record.bars == 0 {
+        ((frame_count(header)? as f64 * bpm / f64::from(legacy_format::NATIVE_SAMPLE_RATE) / 240.0)
+            .ceil() as u32)
+            .max(1)
+    } else {
+        record.bars
+    };
+    Ok(NativeSample {
+        native_id: record.id,
+        code: record.code,
+        name: record.name,
+        group_name,
+        bars,
+        source_bpm: bpm,
+        frame_count: frame_count(header)?,
+        audio: NativeAudio::Archive {
+            path,
+            offset: record.offset,
+            length: record.length,
+        },
+    })
+}
+
+fn validate_ranges(
+    path: &Path,
+    ranges: &mut [(u64, u64)],
+    size: u64,
+    d2: bool,
+    partial: bool,
+) -> Result<(), String> {
+    ranges.sort_unstable();
+    let mut end = 0;
+    for &(start, next) in ranges.iter() {
+        if start < end || (start > end && !partial && !known_gap(path, d2, end, start)) {
             return Err(format!(
-                "Archive {} has unindexed trailing data.",
+                "Archive {} has overlapping or incomplete sample ranges.",
                 path.display()
             ));
         }
+        end = next;
     }
-    Ok(samples)
+    if !partial && end != size {
+        return Err(format!(
+            "Archive {} has unindexed trailing data.",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+fn known_gap(path: &Path, d2: bool, end: u64, start: u64) -> bool {
+    // D2 kit 6 contains an unregistered record (ID/type 0 in its side
+    // index). The master omits it. Do not invent an ID to fill that gap.
+    d2 && path
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("\x44ancesk6"))
+        && end == 43_318_902
+        && start == 43_525_770
 }
 
 fn packed_header(
@@ -828,7 +946,7 @@ mod tests {
             ),
         )
         .unwrap();
-        let samples = load_index(&index, 140.0, true, |kind| {
+        let samples = load_index(&index, 140.0, true, None, |kind| {
             Ok(folder.join(if kind == 2 { "bank" } else { "kit" }))
         })
         .unwrap();
@@ -848,8 +966,38 @@ mod tests {
             ),
         )
         .unwrap();
-        assert!(load_index(&index, 140.0, true, |_| Ok(folder.join("bank"))).is_err());
+        assert!(load_index(&index, 140.0, true, None, |_| Ok(folder.join("bank"))).is_err());
     }
+    #[test]
+    fn player_skips_unreferenced_banks_and_packed_headers() {
+        let folder = TestFolder::new("mixjam-player-packed");
+        let index = folder.join("index.inf");
+        let record = packed("requested", 900);
+        let mut bank = vec![0; 24];
+        bank.extend(&record);
+        fs::write(folder.join("bank"), bank).unwrap();
+        fs::write(
+            &index,
+            format!(
+                "[SAMPLES]\n{}{}{}",
+                row(1, 2, 0, 24, 1),
+                row(2, 2, 24, record.len(), 1),
+                row(3, 3, 0, 24, 1)
+            ),
+        )
+        .unwrap();
+        let wanted = HashSet::from([2]);
+        let samples = load_index(&index, 140.0, true, Some(&wanted), |kind| {
+            assert_eq!(kind, 2);
+            Ok(folder.join("bank"))
+        })
+        .unwrap();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(samples[0].native_id, 2);
+        assert_eq!(samples[0].frame_count, 900);
+        assert!(load_index(&index, 140.0, true, None, |_| Ok(folder.join("bank"))).is_err());
+    }
+
     #[test]
     fn path_and_catalog_bounds_reject_traversal_truncation_and_excessive_fields() {
         let folder = TestFolder::new("mixjam-techno-catalog");
@@ -861,7 +1009,7 @@ mod tests {
         let bank = folder.join("bank");
         fs::write(&bank, packed("sample", 5)).unwrap();
         fs::write(&index, format!("[SAMPLES]\n{}", row(1, 6, u64::MAX, 20, 1))).unwrap();
-        assert!(load_index(&index, 140.0, false, |_| Ok(bank.clone())).is_err());
+        assert!(load_index(&index, 140.0, false, None, |_| Ok(bank.clone())).is_err());
     }
     #[test]
     fn d1_loader_ids_do_not_use_max_slots_and_numeric_secondary_fields_are_valid() {

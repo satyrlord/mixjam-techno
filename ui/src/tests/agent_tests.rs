@@ -3,6 +3,29 @@
 use super::*;
 
 #[test]
+fn player_theme_switch_persists_without_changing_the_song() {
+    let (ctx, mut app, port) = agent_fixture();
+    let root = reserve_settings_folder();
+    app.session = app.session.with_settings_root(root.to_path_buf());
+    app.session.enter_player().unwrap();
+    let before = app.session.project_change_token();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let reply = agent(
+        &ctx,
+        &mut app,
+        &port,
+        &["set", "target=Theme", "value=Vintage"],
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(app.session.options().theme, theme::Theme::Vintage);
+    assert_eq!(app.session.project_change_token(), before);
+    let saved = std::fs::read_to_string(root.join("options.json")).unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["theme"], "vintage");
+    theme::paint_as(theme::Theme::Studio);
+}
+
+#[test]
 fn agent_lane_group_gain_requests_are_separate_undo_steps() {
     let (ctx, mut app, port) = agent_fixture();
     for gain in [1.0, 0.75, 0.5] {

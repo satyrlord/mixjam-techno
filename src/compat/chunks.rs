@@ -12,9 +12,9 @@ pub(crate) use layout::{
     Event, Header, Reference, Timeline, WaveReference, checked_clip_gain, clip_gain,
     native_position, native_tick_count,
 };
-pub(crate) use project::build_project;
 pub(super) use project::native_source;
-pub(crate) use waves::embedded_wave_records;
+pub(crate) use project::{add_saved_sources, build_project};
+pub(crate) use waves::{EmbeddedRecord, embedded_wave_records};
 #[cfg(test)]
 #[path = "chunks/import_tests.rs"]
 mod import_tests;
@@ -39,6 +39,27 @@ pub fn load(path: &Path, product: Product, library: &Library) -> Result<Project,
     let header = read_header(&bytes, product)?;
     let raw = read_timeline(&bytes, header.after_mixer, product)?;
     build_project(path, &bytes, product, library, header, raw)
+}
+
+pub(crate) fn load_player(
+    path: &Path,
+    product: Product,
+    library: &mut Library,
+) -> Result<Project, String> {
+    let bytes = read_song_file(path)?;
+    let (header, timeline) = if product == Product::T2 {
+        crate::legacy_mix::read_arrangement(&bytes)?
+    } else {
+        let header = read_header(&bytes, product)?;
+        let timeline = read_timeline(&bytes, header.after_mixer, product)?;
+        (header, timeline)
+    };
+    let mut ids = project::song_ids(&bytes, product, &header, &timeline)?;
+    if product == Product::T2 {
+        waves::add_stretched_sources(&mut ids, &timeline, library, crate::catalog::identities);
+    }
+    library.load_song_ids(&ids, &[]);
+    build_project(path, &bytes, product, library, header, timeline)
 }
 
 struct SongRecord;

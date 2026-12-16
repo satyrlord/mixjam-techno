@@ -55,7 +55,7 @@ pub(super) enum Action {
     OpenDeepEdit(PedalKind),
 }
 
-pub(super) use units::strip_meter;
+pub(super) use units::{strip_meter, vu_meter, vu_position};
 
 /// What the meters show: the latest reading, and whether a mix plays.
 pub(super) struct Metering {

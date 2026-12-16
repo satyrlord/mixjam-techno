@@ -1,6 +1,45 @@
 use super::*;
 
 #[test]
+fn player_volume_scales_the_master_output_without_affecting_export_or_preview() {
+    let mut project = song();
+    project.clips[0].start_tick = 0;
+    project.clips[0].offset_frames = 0;
+    project.master.trim = -3.0;
+    let mut source = steady(75_600);
+    for (i, pair) in source.samples.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        let tone = (i as f32 * std::f32::consts::TAU * 1000.0 / 44_100.0).sin();
+        *pair = [tone, -tone];
+    }
+    let mix = Arc::new(mix_with_samples(&project, &HashMap::from([(5, source)])).unwrap());
+    let control = MasterControl::new(&project.master);
+    let play = || PlaybackSource::new(mix.clone(), 0, None, Some(control.clone()));
+    let export = || mix.to_pcm(&project.master, &project.fx).unwrap().samples;
+    let preview = || PlaybackSource::new(mix.clone(), 0, None, None).collect::<Vec<_>>();
+    let before = export();
+    let dry = preview();
+    assert!(play().eq(before.iter().copied()));
+
+    control.player_volume.set(0.5);
+    let mut expected = before.clone();
+    for sample in &mut expected {
+        *sample *= 0.5;
+    }
+    let played = play().collect::<Vec<_>>();
+    assert!(played != before);
+    assert!(played == expected);
+    assert!(export() == before);
+    assert!(preview() == dry);
+
+    let mut live = play();
+    let first = live.by_ref().take(4096).collect::<Vec<_>>();
+    assert!(first == expected[..4096]);
+    control.player_volume.set(1.0);
+    let rest = live.collect::<Vec<_>>();
+    assert!(rest[10_000..] == before[14_096..]);
+}
+
+#[test]
 fn playback_meters_include_the_final_output_frame() {
     let mut samples = vec![0.0; 1_024 * 2];
     samples[1_023 * 2] = 1.0;

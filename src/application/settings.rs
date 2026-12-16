@@ -299,10 +299,10 @@ impl Session {
         // The render revision also rejects an old job which completes after Apply.
         let revision = self.revision.wrapping_add(1);
         // The song did not change, so a song that waits for a scan still opens.
-        if let Some((_, queued, _)) = &mut self.pending_open
-            && *queued == self.revision
+        if let Some(queued) = &mut self.pending_open
+            && queued.token.0 == self.revision
         {
-            *queued = revision;
+            queued.token.0 = revision;
         }
         if let Some(job) = &mut self.open_job
             && job.project_token == (self.revision, self.editor.generation())

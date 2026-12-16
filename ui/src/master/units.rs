@@ -704,7 +704,7 @@ pub(super) fn show_level(value: f32) -> String {
 }
 
 /// The needle's travel from -20 to +3 VU, spread by voltage as VU scales are.
-pub(super) fn vu_position(vu: f32) -> f32 {
+pub(in super::super) fn vu_position(vu: f32) -> f32 {
     if !vu.is_finite() {
         return 0.0;
     }
@@ -713,7 +713,7 @@ pub(super) fn vu_position(vu: f32) -> f32 {
 }
 
 /// An ivory VU face with its scale, red zone, and needle.
-fn vu_meter(ui: &egui::Ui, face: Rect, position: f32) {
+pub(in super::super) fn vu_meter(ui: &egui::Ui, face: Rect, position: f32) {
     let hardware = theme::hardware();
     if hardware {
         super::super::hardware::display::recess(ui.painter(), face.expand(1.5), 4.0);

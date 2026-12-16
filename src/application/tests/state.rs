@@ -346,6 +346,54 @@ fn provider_changes_preserve_an_active_recording_or_folder_scan() {
 }
 
 #[test]
+fn player_ignores_saved_loops_and_stops_at_the_end() {
+    let folder = crate::test_folder::TestFolder::new("mixjam-player-transport");
+    let mut session = fixture().with_settings_root(folder.join("settings"));
+    let mut project = session.project().clone();
+    project.loop_region = Some([0, TICKS_PER_BAR]);
+    session.replace_project(project.clone());
+    // The Editor's natural stop is no song end: only the Player moves on.
+    session.render_dirty = false;
+    session.wants_playback = true;
+    session.sync_transport_after_poll();
+    assert!(!session.take_song_end());
+    assert_eq!(
+        session.capture_context()["transport"]["loop_region"],
+        serde_json::json!([0, TICKS_PER_BAR])
+    );
+    session.enter_player().unwrap();
+    session.replace_project(project.clone());
+    assert!(session.capture_context()["transport"]["loop_region"].is_null());
+    session.cursor_tick = 2 * TICKS_PER_BAR - 1;
+    session.render_dirty = false;
+    session.wants_playback = true;
+    session.sync_transport_after_poll();
+    assert!(!session.wants_playback());
+    assert_eq!(session.cursor_tick(), 0);
+    assert_eq!(session.project(), &project);
+    assert!(session.take_song_end(), "the Player reports the end once");
+    assert!(!session.take_song_end());
+}
+
+#[test]
+fn player_volume_is_independent_of_edits_and_survives_song_replacement() {
+    let mut session = fixture();
+    let before = session.project().clone();
+    let token = session.project_change_token();
+    assert_eq!(session.player_volume(), 1.0);
+    session.set_player_volume(0.6);
+    assert_eq!(session.project(), &before);
+    assert_eq!(session.project_change_token(), token);
+    assert!(!session.unsaved());
+    assert!(!session.has_history_step(false));
+    session.replace_project(Project::default());
+    session.set_player_volume(f32::NAN);
+    assert_eq!(session.player_volume(), 0.6);
+    session.set_player_volume(-0.5);
+    assert_eq!(session.player_volume(), 0.0);
+}
+
+#[test]
 fn project_change_tokens_track_live_edits_and_project_replacement() {
     let mut app = fixture();
     let initial = app.project_change_token();

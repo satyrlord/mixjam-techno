@@ -23,6 +23,8 @@ pub struct Sources<'a> {
 
 #[derive(Clone, Copy)]
 pub enum Startup {
+    /// Keep only source locations until Edit requests the full workspace.
+    Player,
     /// Use only the requested sources. An unsuccessful scan is fatal.
     Headless,
     /// Restore saved sources. A failed scan leaves a usable empty workspace.
@@ -30,10 +32,41 @@ pub enum Startup {
 }
 
 pub struct Workspace {
+    window: WindowState,
     library: Library,
     pending_folders: Vec<PathBuf>,
     source_bpm: f64,
     explicit_providers: Vec<Product>,
+}
+
+#[derive(Default)]
+pub(super) struct WindowState {
+    player: bool,
+    roots: Vec<PathBuf>,
+    source_bpm: Option<f64>,
+    development_root: Option<PathBuf>,
+    providers: Vec<LibraryBinding>,
+}
+
+impl WindowState {
+    fn new(sources: Sources<'_>, player: bool) -> Self {
+        Self {
+            player,
+            roots: sources.samples.to_vec(),
+            source_bpm: sources.source_bpm,
+            development_root: sources.development_root.map(Path::to_owned),
+            providers: sources.providers.to_vec(),
+        }
+    }
+
+    fn sources(&self) -> Sources<'_> {
+        Sources {
+            samples: &self.roots,
+            source_bpm: self.source_bpm,
+            development_root: self.development_root.as_deref(),
+            providers: &self.providers,
+        }
+    }
 }
 
 impl Workspace {
@@ -53,6 +86,23 @@ impl Workspace {
         mut warn: impl FnMut(String),
     ) -> Result<Self, String> {
         validate_sources(sources)?;
+        if matches!(startup, Startup::Player) {
+            let (roots, source_bpm) = wave_inputs(sources, true, data_root, &mut warn);
+            return Ok(Self {
+                window: WindowState::new(
+                    Sources {
+                        samples: &roots,
+                        source_bpm: Some(source_bpm),
+                        ..sources
+                    },
+                    true,
+                ),
+                library: Library::empty(),
+                pending_folders: Vec::new(),
+                source_bpm,
+                explicit_providers: Vec::new(),
+            });
+        }
         for (file, error) in catalog::catalogs().problems() {
             warn(format!(
                 "The application did not load sample catalog {file}: {error}"
@@ -72,6 +122,7 @@ impl Workspace {
         }
         let explicit_providers = apply_providers(&mut library, sources)?;
         Ok(Self {
+            window: WindowState::new(sources, false),
             library,
             pending_folders,
             source_bpm,
@@ -83,6 +134,10 @@ impl Workspace {
         self.source_bpm
     }
 
+    pub fn is_player(&self) -> bool {
+        self.window.player
+    }
+
     /// Open the device only when the native window is ready. A deferred
     /// scan must finish before the session opens the requested song.
     pub fn start_session(
@@ -92,11 +147,105 @@ impl Workspace {
     ) -> Result<Session, String> {
         let project = files::empty_project(&self.library);
         let mut session = Session::new(Arc::new(self.library), project)?;
+        session.window = self.window;
         session.prefer_providers(&self.explicit_providers);
         let scan = (!self.pending_folders.is_empty())
             .then_some((self.pending_folders.as_slice(), self.source_bpm));
         messages.extend(session.start_up(scan, song));
         Ok(session)
+    }
+}
+
+impl Session {
+    pub fn is_player_mode(&self) -> bool {
+        self.window.player
+    }
+
+    pub fn song_source(&self) -> Option<&Path> {
+        self.song_source.as_deref()
+    }
+
+    pub(super) fn player_roots(&self) -> Option<Vec<PathBuf>> {
+        self.is_player_mode().then(|| {
+            let mut roots = self.window.roots.clone();
+            roots.extend(self.window.development_root.iter().cloned());
+            roots.extend(
+                self.window
+                    .providers
+                    .iter()
+                    .map(|binding| binding.root.clone()),
+            );
+            roots
+        })
+    }
+
+    /// Keep the playing arrangement and source identities through the scan.
+    pub fn enter_editor(&mut self) -> Result<(f64, Vec<String>), String> {
+        if !self.is_player_mode() || self.is_opening_song() {
+            return Err("Wait for Player to finish opening the song.".into());
+        }
+        let song = self.song_source.clone().map(|path| {
+            (
+                path,
+                files::PlayerSong::Edit {
+                    project: Box::new(self.project().clone()),
+                    replaceable: self.file.is_some(),
+                },
+            )
+        });
+        let mut messages = Vec::new();
+        let workspace = Workspace::load_in(
+            self.window.sources(),
+            Startup::Window { defer_scan: true },
+            &self.settings_root,
+            |warning| messages.push(warning),
+        )?;
+        self.stop();
+        self.set_player_volume(1.0);
+        self.window.player = false;
+        self.set_library(workspace.library);
+        self.prefer_providers(&workspace.explicit_providers);
+        self.new_mix()?;
+        let scan = (!workspace.pending_folders.is_empty())
+            .then_some((workspace.pending_folders.as_slice(), workspace.source_bpm));
+        messages.extend(self.start_up(scan, None));
+        if let Some((path, loaded)) = song
+            && let Err(error) = self.start_song(&path, Some(loaded))
+        {
+            messages.push(error);
+        }
+        Ok((workspace.source_bpm, messages))
+    }
+
+    /// Called after the editor's Save or Discard flow. Retain the source
+    /// path only, so neither unsaved edits nor catalog audio enter Player.
+    pub fn enter_player(&mut self) -> Result<(), String> {
+        self.check_player_switch()?;
+        let song = self
+            .song_source
+            .clone()
+            .filter(|path| project_io::is_recent_file_path(path));
+        if let Ok(Some(config)) = project_io::load_wave_config_in(&self.settings_root) {
+            self.window.roots = config.roots;
+            self.window.source_bpm = Some(config.source_bpm);
+        }
+        self.window.player = true;
+        self.set_library(Library::empty());
+        self.preferred_providers.clear();
+        self.new_mix()?;
+        if let Some(path) = song
+            && let Err(error) = self.start_song(&path, Some(files::PlayerSong::Return))
+        {
+            self.error(format!("Cannot open {}. {error}", path.display()));
+        }
+        Ok(())
+    }
+
+    fn check_player_switch(&self) -> Result<(), String> {
+        if self.is_opening_song() || self.wave_scan.is_some() || self.is_exporting() {
+            return Err("Wait for loading or export to finish before you open Player.".into());
+        }
+        self.require_idle_recording()
     }
 }
 

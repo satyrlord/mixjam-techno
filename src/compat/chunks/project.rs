@@ -22,7 +22,7 @@ use crate::{
 };
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -70,11 +70,92 @@ pub(in crate::compat) fn native_source(
     {
         return Ok(product);
     }
-    Ok(match (product, native_id) {
+    Ok(fallback_product(product, native_id))
+}
+
+fn fallback_product(product: Product, native_id: u32) -> Product {
+    match (product, native_id) {
         (Product::D3 | Product::D4, 1..=12999) | (Product::T2, 1..=1957) => Product::D2,
         (Product::D4, 13000..=18299) => Product::D3,
         _ => product,
-    })
+    }
+}
+
+/// Collect native references before scheduling, including only sounding
+/// drum pads. The same product fallback applies as during assembly.
+pub(super) fn song_ids(
+    bytes: &[u8],
+    product: Product,
+    header: &Header,
+    timeline: &Timeline,
+) -> Result<HashSet<u32>, String> {
+    let kit = parse_song_kit(&timeline.events, bytes, header, timeline.start, product)?;
+    let mut ids = HashSet::new();
+    for event in &timeline.events {
+        match &event.reference {
+            Reference::Native(id) => add_song_source(&mut ids, product, *id),
+            Reference::Kit(id) => add_song_source(&mut ids, Product::D2, *id),
+            Reference::Wave(wave) => {
+                if product == Product::D2 {
+                    super::waves::add_packed_source(&mut ids, &wave.path, &timeline.embedded_waves);
+                }
+                Ok(())
+            }
+            Reference::Drum(pattern) => add_song_pads(&mut ids, product, kit.as_ref(), pattern),
+        }?;
+    }
+    Ok(ids)
+}
+
+/// Only the generated clip survives in a saved song. Its missing-source
+/// data still names the sounding pads needed to render it again. Leave
+/// malformed data to the normal missing-source diagnostics.
+pub(crate) fn add_saved_sources(ids: &mut HashSet<u32>, missing: &[MissingSample]) {
+    for sample in missing {
+        if let MissingReference::External {
+            origin: Some(Product::D2),
+            path,
+        } = &sample.reference
+        {
+            super::waves::add_packed_source(ids, &path.to_string_lossy(), &[]);
+        }
+        if let MissingReference::Generated {
+            product,
+            kind,
+            data,
+        } = &sample.reference
+            && kind == "native-drum"
+            && let Ok((kit, pattern)) = super::assets::saved_drum(data)
+        {
+            let _ = add_song_pads(ids, *product, Some(&kit), &pattern);
+        }
+    }
+}
+
+fn add_song_pads(
+    ids: &mut HashSet<u32>,
+    product: Product,
+    kit: Option<&drums::Kit>,
+    pattern: &drums::Pattern,
+) -> Result<(), String> {
+    if let Some(kit) = kit {
+        for (pad, mask) in kit.pads.iter().zip(&pattern.masks) {
+            if *mask != 0 {
+                add_song_source(ids, product, pad.native_id)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn add_song_source(ids: &mut HashSet<u32>, product: Product, native: u16) -> Result<(), String> {
+    let native = u32::from(native);
+    let source = fallback_product(product, native);
+    ids.insert(source.global_sample_id(native)?);
+    if product != source && crate::catalog::identity(product, native).is_some() {
+        ids.insert(product.global_sample_id(native)?);
+    }
+    Ok(())
 }
 
 pub(crate) fn build_project(

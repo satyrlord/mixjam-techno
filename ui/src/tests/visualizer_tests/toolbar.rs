@@ -46,7 +46,7 @@ fn run_visualizer_stage(
             generation: 1,
             playing_mix: false,
             fullscreen,
-            video_export_active: false,
+            video_export_active: Some(false),
         };
         match opts.mode {
             VisualizerMode::Analyzer => {
@@ -55,7 +55,7 @@ fn run_visualizer_stage(
                     frozen: false,
                     playing_mix: false,
                     fullscreen,
-                    export_active: false,
+                    export_active: Some(false),
                 };
                 visualizer::analyzer::draw(ctx, &stage, opts, &mut changed, &mut action);
             }

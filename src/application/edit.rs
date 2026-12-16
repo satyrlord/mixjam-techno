@@ -224,6 +224,9 @@ impl Session {
     }
 
     fn normalize_edit(&self, command: EditCommand) -> Result<EditCommand, String> {
+        if self.is_player_mode() {
+            return Err("Select Edit before you change the song.".into());
+        }
         if let EditCommand::SetSections(sections) = &command {
             self.project().check_section_edits(sections)?;
         }

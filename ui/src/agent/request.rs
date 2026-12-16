@@ -18,7 +18,6 @@ impl MixJamApp {
         match request {
             Request::Screenshot { .. }
             | Request::Visualizer { .. }
-            | Request::ExportVideo { .. }
             | Request::Click { .. }
             | Request::Set { .. }
             | Request::Key { .. }
@@ -27,38 +26,48 @@ impl MixJamApp {
             | Request::Scroll { .. }
             | Request::Wait { .. }
             | Request::Quit => self.agent_input(ctx, request),
-            Request::Place { .. }
-            | Request::MoveClips { .. }
-            | Request::DeleteClips { .. }
-            | Request::Select { .. }
-            | Request::Seek { .. }
-            | Request::SetLoop { .. }
-            | Request::SetSections { .. }
-            | Request::SetLaneGroups { .. }
-            | Request::AutoGroupLanes
-            | Request::Automate { .. }
-            | Request::Clip { .. } => {
-                if let Some(modal) = self.blocking_modal(ctx) {
-                    return Err(format!(
-                        "Arrangement commands are disabled while the {modal} modal is open."
-                    ));
-                }
-                self.agent_arrangement(request)
-            }
             Request::Help
             | Request::State
             | Request::Samples { .. }
             | Request::Ui { .. }
             | Request::Libraries
-            | Request::SetLibraries { .. }
+            | Request::Analyzer => self.agent_query(ctx, request),
+            Request::Seek { .. } => self.checked_arrangement(ctx, request),
+            _ if self.session.is_player_mode() => {
+                Err("Select Edit to use this command in the Editor.".into())
+            }
+            Request::ExportVideo { .. } => self.agent_input(ctx, request),
+            Request::Place { .. }
+            | Request::MoveClips { .. }
+            | Request::DeleteClips { .. }
+            | Request::Select { .. }
+            | Request::SetLoop { .. }
+            | Request::SetSections { .. }
+            | Request::SetLaneGroups { .. }
+            | Request::AutoGroupLanes
+            | Request::Automate { .. }
+            | Request::Clip { .. } => self.checked_arrangement(ctx, request),
+            Request::SetLibraries { .. }
             | Request::Reviews { .. }
             | Request::Review { .. }
             | Request::ReviewTracks { .. }
             | Request::AddReview { .. }
             | Request::UpdateReview { .. }
-            | Request::Analyzer
             | Request::Capture { .. } => self.agent_query(ctx, request),
         }
+    }
+
+    fn checked_arrangement(
+        &mut self,
+        ctx: &egui::Context,
+        request: Request,
+    ) -> Result<Start, String> {
+        if let Some(modal) = self.blocking_modal(ctx) {
+            return Err(format!(
+                "Arrangement commands are disabled while the {modal} modal is open."
+            ));
+        }
+        self.agent_arrangement(request)
     }
 }
 

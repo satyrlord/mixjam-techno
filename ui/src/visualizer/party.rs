@@ -47,7 +47,7 @@ pub(in super::super) struct PartyStageState<'a> {
     pub(in super::super) generation: u64,
     pub(in super::super) playing_mix: bool,
     pub(in super::super) fullscreen: bool,
-    pub(in super::super) video_export_active: bool,
+    pub(in super::super) video_export_active: Option<bool>,
 }
 
 #[derive(Default)]
@@ -580,7 +580,7 @@ fn paint_gl_canvas(
 fn draw_backdrop_toolbar(
     ui: &mut egui::Ui,
     playing_mix: bool,
-    video_export_active: bool,
+    video_export_active: Option<bool>,
     opts: &mut VisualizerOptions,
     opts_changed: &mut bool,
     action: &mut VisualizerAction,

@@ -1,10 +1,18 @@
 //! Library folder scans that run on their own thread, and the catalog reloads that start them.
 use super::Session;
+use super::files::PlayerSong;
 use crate::library::Library;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
 };
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct PendingOpen {
+    pub(super) path: PathBuf,
+    pub(super) token: (u64, u64),
+    pub(super) player_song: Option<PlayerSong>,
+}
 
 /// A library folder scan running on its own thread. The result replaces the
 /// library only when it arrives through `poll`; dropping the job abandons it.
@@ -40,6 +48,9 @@ impl Session {
     }
 
     fn check_wave_scan_request(&self, roots: &[PathBuf], source_bpm: f64) -> Result<(), String> {
+        if self.is_player_mode() {
+            return Err("Select Edit before you load sample libraries.".into());
+        }
         if self.is_recording() {
             return Err("Stop recording before you change the sample folder.".into());
         }
@@ -109,9 +120,21 @@ impl Session {
     }
 
     /// Abandon a running scan. Its thread stops at the next file; its result
-    /// is never adopted, and a song waiting for it is not opened.
+    /// is never adopted. Keep a song that was already open in Player.
     pub fn cancel_wave_scan(&mut self) {
         if self.wave_scan.is_none() {
+            return;
+        }
+        if self
+            .pending_open
+            .as_ref()
+            .is_some_and(|open| open.player_song.is_some())
+        {
+            self.wave_scan.take();
+            let pending = self.pending_open.take();
+            let changed = self.queued_project_changed(pending.as_ref());
+            let (notice, error) = self.finish_scanned_open(pending, changed);
+            self.notice = Some((format!("Sample folder scan cancelled.{notice}"), error));
             return;
         }
         match self.abandon_wave_scan() {
@@ -128,7 +151,7 @@ impl Session {
         if let Some(scan) = self.wave_scan.take() {
             scan.progress.cancel();
         }
-        self.pending_open.take().map(|(path, _, _)| path)
+        self.pending_open.take().map(|pending| pending.path)
     }
 
     /// Report a successful folder adoption once, so views can discard stale IDs.
@@ -182,6 +205,10 @@ impl Session {
                 }
             }
         };
+        self.restart_scan(config)
+    }
+
+    fn restart_scan(&mut self, config: crate::project_io::WaveFolderConfig) -> bool {
         // The same folders scan again, so a song that waits for them still
         // opens after. Only a scan that stopped drops it.
         let pending = self.pending_open.take();
@@ -195,8 +222,8 @@ impl Session {
         match started {
             Ok(()) => true,
             Err(mut error) => {
-                if let Some((path, _, _)) = dropped {
-                    error.push_str(&format!(" {} was not opened.", path.display()));
+                if let Some(pending) = dropped {
+                    error.push_str(&format!(" {} was not opened.", pending.path.display()));
                 }
                 self.error(error);
                 false
@@ -216,8 +243,7 @@ impl Session {
     /// no scan is running.
     pub fn open_after_scan(&mut self, path: &Path) -> Result<(), String> {
         if self.wave_scan.is_some() {
-            self.pending_open = Some((path.to_path_buf(), self.revision, self.editor.generation()));
-            Ok(())
+            self.start_open(path).map(|_| ())
         } else {
             self.open(path)
         }
@@ -272,27 +298,29 @@ impl Session {
         None
     }
 
-    fn finish_wave_scan(&mut self, scan: WaveScan, result: Result<Library, String>) {
-        let pending = self.pending_open.take();
-        let project_changed = pending.as_ref().is_some_and(|(_, revision, generation)| {
+    fn queued_project_changed(&self, pending: Option<&PendingOpen>) -> bool {
+        pending.is_some_and(|queued| {
             // Pedalboard and FX bus edits change editor history without
             // invalidating the dry mix.
-            *revision != self.revision
-                || *generation != self.editor.generation()
-                || self.has_recorded_take()
-        });
+            queued.token != self.project_change_token() || self.has_recorded_take()
+        })
+    }
+
+    fn finish_wave_scan(&mut self, scan: WaveScan, result: Result<Library, String>) {
+        let pending = self.pending_open.take();
+        let project_changed = self.queued_project_changed(pending.as_ref());
         let result = result
             .and_then(|library| self.adopt_wave_folder(library, &scan.roots, scan.source_bpm));
         match result {
             Ok(warnings) => self.finish_scan_success(warnings, pending, project_changed),
-            Err(error) => self.finish_scan_failure(error, pending),
+            Err(error) => self.finish_scan_failure(error, pending, project_changed),
         }
     }
 
     fn finish_scan_success(
         &mut self,
         warnings: Vec<String>,
-        pending: Option<(PathBuf, u64, u64)>,
+        pending: Option<PendingOpen>,
         project_changed: bool,
     ) {
         self.catalog_rescan_needed = false;
@@ -312,10 +340,13 @@ impl Session {
 
     fn finish_scanned_open(
         &mut self,
-        pending: Option<(PathBuf, u64, u64)>,
+        pending: Option<PendingOpen>,
         project_changed: bool,
     ) -> (String, bool) {
-        let Some((path, _, _)) = pending else {
+        let Some(PendingOpen {
+            path, player_song, ..
+        }) = pending
+        else {
             return (String::new(), false);
         };
         if project_changed {
@@ -327,7 +358,7 @@ impl Session {
                 false,
             );
         }
-        match self.start_open(&path) {
+        match self.start_song(&path, player_song) {
             Ok(true) => {
                 self.opened_after_scan = Some(path);
                 (String::new(), false)
@@ -337,9 +368,16 @@ impl Session {
         }
     }
 
-    fn finish_scan_failure(&mut self, error: String, pending: Option<(PathBuf, u64, u64)>) {
+    fn finish_scan_failure(&mut self, error: String, pending: Option<PendingOpen>, changed: bool) {
         match pending {
-            Some((path, _, _)) => self.error(format!("{error} {} was not opened.", path.display())),
+            Some(request) if request.player_song.is_some() => {
+                let (notice, _) = self.finish_scanned_open(Some(request), changed);
+                self.error(format!("{error}{notice}"));
+            }
+            Some(request) => self.error(format!(
+                "{error} {} was not opened.",
+                request.path.display()
+            )),
             None => self.error(error),
         }
     }

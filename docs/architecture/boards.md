@@ -112,7 +112,7 @@ Mastering, FX returns, and Step synth. If the window is too short to keep a
 150-point lane viewport, boards taller than 370 points can shrink to that
 height and scroll.
 
-If the Starting module is Sounds, the launch opens the Sounds panel and folds
+If the Starting module is Sounds, the Editor opens the Sounds panel and folds
 the lower panel. It keeps `BottomModule::Mixer` selected until the panel opens.
-If Starting module is Mixer, Mastering, or FX returns, the launch opens the
+If Starting module is Mixer, Mastering, or FX returns, the Editor opens the
 lower panel on that board.

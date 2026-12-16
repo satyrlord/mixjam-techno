@@ -417,3 +417,63 @@ fn missing_user_wave_does_not_bind_an_unrelated_installation_basename() {
     let moved = source_wave(&missing.to_string_lossy(), &[], &[], &library).unwrap();
     assert_eq!(moved.bytes, wave_fixture());
 }
+
+#[test]
+fn player_requests_the_original_code_only_for_an_absent_time_copy() {
+    let wave = WaveReference {
+        path: r"C:\old\MIXWAVES\time018.wav".into(),
+        declared_ticks: Some(512),
+        metadata: BTreeMap::from([
+            ("Native label 1".into(), "LOOP0037.WAV".into()),
+            ("Native label 2".into(), r"F:\Pack\LOOP\-1[time]".into()),
+        ]),
+    };
+    let mut timeline = Timeline {
+        start: 0,
+        events: vec![Event {
+            track: 0,
+            position: 0,
+            left_trim: 0,
+            right_trim: 0,
+            gain: 1.0,
+            reference: Reference::Wave(wave.clone()),
+        }],
+        embedded_waves: vec![],
+    };
+    let original = crate::catalog::WaveMetadata {
+        native_id: 1193,
+        code: "bn/loop0037.pxd".into(),
+        label_key: String::new(),
+        group_name: "loop".into(),
+        bars: 2,
+        source_bpm: 180.0,
+        frame_count: 117_600,
+        pcm_digest: None,
+    };
+    let entries = [
+        crate::catalog::WaveMetadata {
+            native_id: 1194,
+            code: "bn/loop0038.pxd".into(),
+            ..original.clone()
+        },
+        original,
+    ];
+    let requested = |timeline: &Timeline| {
+        let mut ids = std::collections::HashSet::new();
+        waves::add_stretched_sources(&mut ids, timeline, &Library::for_song(&[]), |product| {
+            if product == Product::T1 {
+                &entries
+            } else {
+                &[]
+            }
+        });
+        ids
+    };
+    let id = Product::T1.global_sample_id(1193).unwrap();
+    assert_eq!(requested(&timeline), std::collections::HashSet::from([id]));
+    timeline.embedded_waves.push(EmbeddedRecord {
+        path: wave.path,
+        range: 0..10,
+    });
+    assert!(requested(&timeline).is_empty());
+}

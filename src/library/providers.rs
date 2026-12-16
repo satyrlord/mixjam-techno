@@ -294,8 +294,16 @@ impl Library {
     }
 
     fn from_catalog(product: Product, root: &Path) -> Result<Self, String> {
+        Self::from_native_samples(product, root, crate::catalog::load(product, root)?)
+    }
+
+    pub(super) fn from_native_samples(
+        product: Product,
+        root: &Path,
+        samples: Vec<crate::catalog::NativeSample>,
+    ) -> Result<Self, String> {
         let mut library = Self::empty();
-        for native in crate::catalog::load(product, root)? {
+        for native in samples {
             let id = product.global_sample_id(native.native_id)?;
             let (source, offset, length) = match native.audio {
                 crate::catalog::NativeAudio::Archive {

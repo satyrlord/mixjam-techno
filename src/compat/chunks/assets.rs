@@ -25,6 +25,22 @@ pub(super) const MAX_PENDING_ASSET_BYTES: usize = super::super::song_file::MIX_B
 
 pub(super) static NEXT_ASSET_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
+pub(super) fn saved_drum(data: &serde_json::Value) -> Result<(drums::Kit, drums::Pattern), String> {
+    let kit: drums::Kit = serde_json::from_value(
+        data.get("kit")
+            .cloned()
+            .ok_or("The saved drum kit is missing.")?,
+    )
+    .map_err(|error| format!("Cannot read the saved drum kit: {error}"))?;
+    let pattern: drums::Pattern = serde_json::from_value(
+        data.get("pattern")
+            .cloned()
+            .ok_or("The saved drum pattern is missing.")?,
+    )
+    .map_err(|error| format!("Cannot read the saved drum pattern: {error}"))?;
+    Ok((kit, pattern))
+}
+
 pub(crate) fn restore_missing(
     sample: &MissingSample,
     library: &Library,
@@ -44,34 +60,39 @@ pub(crate) fn restore_missing(
             product,
             kind,
             data,
-        } if kind == "native-drum" => {
-            let kit: drums::Kit = serde_json::from_value(
-                data.get("kit")
-                    .cloned()
-                    .ok_or("The saved drum kit is missing.")?,
-            )
-            .map_err(|error| format!("Cannot read the saved drum kit: {error}"))?;
-            let pattern: drums::Pattern = serde_json::from_value(
-                data.get("pattern")
-                    .cloned()
-                    .ok_or("The saved drum pattern is missing.")?,
-            )
-            .map_err(|error| format!("Cannot read the saved drum pattern: {error}"))?;
-            let prepared = drums::prepare_kit(&kit, library, *product, std::iter::once(&pattern))?;
-            (
-                encode_float_wave(&drums::render(&prepared, &pattern, sample.source_bpm)?)?,
-                *product,
-                "Groove",
-            )
-        }
+        } if kind == "native-drum" => (
+            render_saved_drum(data, library, *product, sample.source_bpm)?,
+            *product,
+            "Groove",
+        ),
         _ => return Ok(None),
     };
-    let (_, sample_rate) = wave_info(&bytes)?;
+    store_restored_wave(sample, &bytes, product, group).map(Some)
+}
+
+fn render_saved_drum(
+    data: &serde_json::Value,
+    library: &Library,
+    product: Product,
+    bpm: f64,
+) -> Result<Vec<u8>, String> {
+    let (kit, pattern) = saved_drum(data)?;
+    let prepared = drums::prepare_kit(&kit, library, product, std::iter::once(&pattern))?;
+    encode_float_wave(&drums::render(&prepared, &pattern, bpm)?)
+}
+
+fn store_restored_wave(
+    sample: &MissingSample,
+    bytes: &[u8],
+    product: Product,
+    group: &str,
+) -> Result<ImportedSample, String> {
+    let (_, sample_rate) = wave_info(bytes)?;
     let destination = crate::project_io::data_root()
         .join("imported-audio")
-        .join(format!("{:x}.wav", Sha256::digest(&bytes)));
-    preserve_wave(&destination, &bytes)?;
-    Ok(Some(ImportedSample {
+        .join(format!("{:x}.wav", Sha256::digest(bytes)));
+    preserve_wave(&destination, bytes)?;
+    Ok(ImportedSample {
         id: sample.id,
         name: sample.name.clone(),
         group_name: group.into(),
@@ -79,7 +100,7 @@ pub(crate) fn restore_missing(
         source_bpm: sample.source_bpm,
         source_sample_rate: Some(sample_rate),
         origin: Some(product),
-    }))
+    })
 }
 
 pub(super) fn encode_float_wave(pcm: &crate::audio::Pcm) -> Result<Vec<u8>, String> {

@@ -122,23 +122,37 @@ fn row_names(path: &Path) -> (String, String) {
 /// One song: its file name over its folder. The accessible name holds both,
 /// so two songs with one file name stay apart.
 fn recent_row(ui: &mut egui::Ui, path: &Path) -> Response {
+    let (response, name, folder) = song_row(ui, path, "", 38.0);
+    paint_row_text(ui, response.rect, response.enabled(), &name, folder);
+    response
+}
+
+pub(super) fn song_row(
+    ui: &mut egui::Ui,
+    path: &Path,
+    prefix: &str,
+    height: f32,
+) -> (Response, String, String) {
     let enabled = ui.is_enabled();
     let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
     let (name, folder) = row_names(path);
-    let label = format!("{name} in {folder}");
+    let label = format!("{prefix}{name} in {folder}");
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &label));
     if enabled && (response.hovered() || response.has_focus()) {
         ui.painter().rect_filled(rect, 4.0, roles().hover);
     }
     focus_outline(ui, &response, roles().accent);
-    paint_row_text(ui, rect, enabled, &name, folder);
     // The tooltip holds a path that the row had to cut short.
     let full = display_paths(&path.to_string_lossy());
-    response.disabled_hint(full.clone()).hover_hint(full)
+    (
+        response.disabled_hint(full.clone()).hover_hint(full),
+        name,
+        folder,
+    )
 }
 
 /// The two lines of a row. A song whose file is gone is faded and says so.

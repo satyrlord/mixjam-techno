@@ -63,15 +63,17 @@ another attempt.
 
 ## Status bar
 
-The left end of the status bar holds Recent files, Options, and All commands.
-They are bare 28 by 24-point buttons that touch each other, 8 points before the
-status text. Their Muted icons brighten to Text under the pointer. Recent files
-is the PNG of a clock whose rim runs back into an arrow. It opens the
-[Recent files list](#recent-files-list). Options is the gear PNG. While the
+The left end of the status bar holds Recent files, Options, All commands, and
+Player. The first three are bare 28 by 24-point buttons that touch each other.
+Player is a 62 by 24-point secondary button beside All commands, 8 points
+before the status text. Their Muted icons brighten to Text under the pointer.
+Recent files is the PNG of a clock whose rim runs back into an arrow. It opens
+the [Recent files list](#recent-files-list). Options is the gear PNG. While the
 window is open, its icon takes the accent. A second activation focuses the open
 window and keeps its draft. All commands draws a magnifier with the painter (no
 icon asset). The magnifier uses the 24-unit grid of the rail icons, with their
-2-unit stroke.
+2-unit stroke. Player returns to the read-only Player when loading and exports
+are idle.
 
 The idle status is a usage hint in Muted: "Space plays the song. Drag a sound
 from the Sounds panel onto the score. Ctrl+K lists every command." While the

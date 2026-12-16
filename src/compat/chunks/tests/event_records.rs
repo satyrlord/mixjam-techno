@@ -81,8 +81,7 @@ fn paired_native_labels_survive_shared_project_and_library_validation() {
     assert_eq!(actual.group_name, group);
 }
 
-#[test]
-fn d2_drum_patterns_prepare_kit_once_and_keep_partial_missing_pad_fallback() {
+fn d2_drum_fixture(include_missing: bool) -> Project {
     fn wrapped(bytes: &mut Vec<u8>, value: &str) {
         bytes.extend_from_slice(&((value.len() + 2) as u16).to_le_bytes());
         bytes.extend_from_slice(value.as_bytes());
@@ -133,31 +132,35 @@ fn d2_drum_patterns_prepare_kit_once_and_keep_partial_missing_pad_fallback() {
     }
     base.extend_from_slice(&[7; 18]);
 
-    let build = |include_missing: bool| {
-        let mut bytes = base.clone();
-        let mut chunk = Vec::new();
-        lane(&mut chunk, 1, &[]);
-        chunk.push(17);
-        chunk.extend_from_slice(&(if include_missing { 3u32 } else { 2u32 }).to_le_bytes());
-        d2_pattern(&mut chunk, -1, 7201, &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0], "A");
-        d2_pattern(&mut chunk, -257, 7202, &[0, 4, 0, 0, 0, 0, 0, 0, 0, 0], "B");
-        if include_missing {
-            d2_pattern(&mut chunk, -513, 7203, &[0, 0, 1, 0, 0, 0, 0, 0, 0, 0], "C");
-        }
-        bytes.extend_from_slice(&((chunk.len() + 4) as u32).to_le_bytes());
-        bytes.extend_from_slice(&chunk);
-        bytes.extend_from_slice(&SENTINEL);
-        let timeline = read_timeline(&bytes, after_mixer, Product::D2).unwrap();
-        let project = build_project(
-            Path::new("drums.mix"),
-            &bytes,
-            Product::D2,
-            &library,
-            read_header(&bytes, Product::D2).unwrap(),
-            timeline,
-        )
-        .unwrap();
+    let mut bytes = base;
+    let mut chunk = Vec::new();
+    lane(&mut chunk, 1, &[]);
+    chunk.push(17);
+    chunk.extend_from_slice(&(if include_missing { 3u32 } else { 2u32 }).to_le_bytes());
+    d2_pattern(&mut chunk, -1, 7201, &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0], "A");
+    d2_pattern(&mut chunk, -257, 7202, &[0, 4, 0, 0, 0, 0, 0, 0, 0, 0], "B");
+    if include_missing {
+        d2_pattern(&mut chunk, -513, 7203, &[0, 0, 1, 0, 0, 0, 0, 0, 0, 0], "C");
+    }
+    bytes.extend_from_slice(&((chunk.len() + 4) as u32).to_le_bytes());
+    bytes.extend_from_slice(&chunk);
+    bytes.extend_from_slice(&SENTINEL);
+    let timeline = read_timeline(&bytes, after_mixer, Product::D2).unwrap();
+    build_project(
+        Path::new("drums.mix"),
+        &bytes,
+        Product::D2,
+        &library,
+        read_header(&bytes, Product::D2).unwrap(),
+        timeline,
+    )
+    .unwrap()
+}
 
+#[test]
+fn d2_drum_patterns_prepare_kit_once_and_keep_partial_missing_pad_fallback() {
+    let build = |include_missing: bool| {
+        let project = d2_drum_fixture(include_missing);
         (
             project.imported_samples.len(),
             project.missing_samples.len(),
@@ -173,4 +176,38 @@ fn d2_drum_patterns_prepare_kit_once_and_keep_partial_missing_pad_fallback() {
     assert_eq!((valid_imports, valid_missing), (2, 0));
     assert_eq!((mixed_imports, mixed_missing), (2, 1));
     assert_eq!(valid_paths, mixed_paths);
+}
+
+#[test]
+fn player_restores_only_the_sounding_pads_of_a_missing_saved_pattern() {
+    let directory = asset_test_directory("player-drum");
+    let song = directory.join("song.mixjam");
+    let project = d2_drum_fixture(true);
+    let mut pads = std::collections::HashSet::new();
+    add_saved_sources(&mut pads, &project.missing_samples);
+    let sounding = Product::D2.global_sample_id(1520).unwrap();
+    assert_eq!(pads, std::collections::HashSet::from([sounding]));
+    crate::project_io::save(&project, &song).unwrap();
+
+    let record = b"t\x50xD\0T\x05\0\0\0\0\0\0";
+    fs::create_dir(directory.join("\x50XD")).unwrap();
+    fs::write(directory.join("\x50XD/\x64ance20"), record).unwrap();
+    fs::write(
+        directory.join("d_\x65Jay2.inf"),
+        format!(
+            "[SAMPLES]\n1520\n2\nPAD\n0\n{}\nPad\nC\n1\n18\n0\n0\n0\n",
+            record.len()
+        ),
+    )
+    .unwrap();
+    let (restored, library, _) =
+        crate::project_io::open_player_song(&song, std::slice::from_ref(&*directory)).unwrap();
+    assert!(
+        restored.missing_samples.is_empty(),
+        "{:?}",
+        restored.missing_samples
+    );
+    assert_eq!(restored.imported_samples.len(), 3);
+    assert!(library.sample_by_id(sounding).is_none());
+    assert!(library.read_pcm(project.missing_samples[0].id).is_ok());
 }

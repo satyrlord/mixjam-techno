@@ -107,6 +107,28 @@ fn fixture() -> Value {
 }
 
 #[test]
+fn player_opens_v7_relative_refs_without_a_library_scan() {
+    let root = crate::test_folder::TestFolder::new("mixjam-player-v7");
+    let song = root.join("original.mixjam");
+    fs::write(&song, serde_json::to_vec(&fixture()).unwrap()).unwrap();
+    let audio = crate::audio::Pcm {
+        sample_rate: 44_100,
+        channels: 1,
+        samples: vec![0.25; 88_200],
+    };
+    audio.write_wav(&root.join("kick.wav")).unwrap();
+    audio.write_wav(&root.join("unused.wav")).unwrap();
+    let (project, library, replaceable) =
+        crate::project_io::open_player_song(&song, std::slice::from_ref(&*root)).unwrap();
+    assert!(!replaceable);
+    assert_eq!(library.samples.len(), 1);
+    assert_eq!(project.clips.len(), 2);
+    assert_eq!(project.clips[0].sample_id, project.clips[1].sample_id);
+    assert!(project.missing_samples.is_empty());
+    assert!(library.wav_roots().is_empty());
+}
+
+#[test]
 fn v7_exact_source_spans_survive_octave_playback_and_save_reopen() {
     let root = crate::test_folder::TestFolder::new("mixjam-exact-span");
     let wave = root.join("kick.wav");

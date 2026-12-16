@@ -22,9 +22,24 @@ const DEFAULT_KIT_REGIONS: [(u16, u16); 3] = [(4400, 4999), (5000, 5624), (5625,
 pub fn load(path: &Path, library: &Library) -> Result<Project, String> {
     let bytes = super::song_file::read_song_file(path)?;
     let mix = Mix::parse(&bytes).map_err(|error| format!("Cannot read the T1 MIX: {error}"))?;
+    load_grid(path, library, &mix)
+}
+
+pub(crate) fn load_player(path: &Path, library: &mut Library) -> Result<Project, String> {
+    let bytes = super::song_file::read_song_file(path)?;
+    let mix = Mix::parse(&bytes).map_err(|error| format!("Cannot read the T1 MIX: {error}"))?;
+    let ids = mix
+        .events()
+        .map(|event| Product::T1.global_sample_id(u32::from(event.sample_id)))
+        .collect::<Result<_, _>>()?;
+    library.load_song_ids(&ids, &[]);
+    load_grid(path, library, &mix)
+}
+
+fn load_grid(path: &Path, library: &Library, mix: &Mix) -> Result<Project, String> {
     let (native, native_notice) = native_catalog(library);
     let installed = library.has_original_provider(Product::T1);
-    let mut project = convert(&mix, path, library, |id| {
+    let mut project = convert(mix, path, library, |id| {
         resolve_sample(id, library, installed, native.as_ref())
     })?;
     if let Some(notice) = native_notice {
@@ -135,7 +150,9 @@ fn convert_with_catalog<'a>(
     );
     let base = mix_path.parent().unwrap_or(Path::new("."));
     for record in &footer.imports {
-        import_wave(&mut grid, record, base, library)?;
+        if grid.needs_import(record.source_id, library) {
+            import_wave(&mut grid, record, base, library)?;
+        }
     }
     grid.resolve_remaining(mix.events().map(|event| event.sample_id), |grid, id| {
         resolve_source(

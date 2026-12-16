@@ -36,9 +36,13 @@ never block the audio callback:
    `LiveTrackPeaks`, and `SampleTrackMap`. `src/application/settings.rs` writes
    `VisualizerOptions`. The frontend never reads audio or ring state directly.
 
-When the window closes, the worker stops and the session parks its analysis. A
-window that opens again continues from it. A new run resets the accumulation
-if Reset on Play is on. A seek during playback does not.
+Player and the separate Visualizer share one analysis worker. Player groups
+the 64 log-spaced frequency bins into 32 pairs and shows the stronger signal
+in each pair. The peak marks hold for 260 ms before falling. Closing the
+separate window in Player keeps the worker running. In the Editor, the worker
+stops when the window closes and the session parks its analysis. A window
+that opens again continues from it. A new run resets the accumulation if
+Reset on Play is on. A seek during playback does not.
 
 ## Synchronization with the sound
 

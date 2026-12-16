@@ -250,12 +250,33 @@ pub fn load_recent_files(data_root: &Path) -> Vec<PathBuf> {
     sanitize_recent_files(files)
 }
 
+/// Path comparison treats both Windows separators and verbatim prefixes alike.
+/// Fold case too, without accessing a drive that might no longer be connected.
+fn recent_file_key(path: &Path) -> PathBuf {
+    let folded = path.to_string_lossy().to_lowercase();
+    if let Some(unc) = folded.strip_prefix(r"\\?\unc\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(disk) = folded
+        .strip_prefix(r"\\?\")
+        .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
+    {
+        PathBuf::from(disk)
+    } else {
+        PathBuf::from(folded)
+    }
+}
+
+/// Whether two recent-song paths refer to the same file spelling without disk I/O.
+pub fn same_recent_file(a: &Path, b: &Path) -> bool {
+    recent_file_key(a) == recent_file_key(b)
+}
+
 fn sanitize_recent_files(files: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     files
         .into_iter()
         .filter(|path| is_recent_file_path(path))
-        .filter(|path| seen.insert(path.to_string_lossy().to_lowercase()))
+        .filter(|path| seen.insert(recent_file_key(path)))
         .take(RECENT_FILES_LIMIT)
         .collect()
 }
@@ -267,30 +288,27 @@ pub(crate) fn is_recent_file_path(path: &Path) -> bool {
         })
 }
 
+pub(crate) fn remove_recent_file(files: &mut Vec<PathBuf>, path: &Path) {
+    let key = recent_file_key(path);
+    files.retain(|other| recent_file_key(other) != key);
+}
+
 pub(crate) fn add_recent_file(files: &mut Vec<PathBuf>, path: PathBuf) {
-    let key = path.to_string_lossy().to_lowercase();
-    files.retain(|other| other.to_string_lossy().to_lowercase() != key);
+    remove_recent_file(files, &path);
     files.insert(0, path);
     files.truncate(RECENT_FILES_LIMIT);
 }
 
-/// Add a song to the shared MRU record while holding a cross-process lock.
-/// Returns the merged record so the session reflects updates from other windows.
-pub fn record_recent_file(data_root: &Path, path: &Path) -> Result<Vec<PathBuf>, String> {
-    if !is_recent_file_path(path) {
-        return Err("The recent file needs an absolute .mixjam or .mix path.".into());
-    }
+/// Merge one change with other windows' updates under the same lock.
+pub(crate) fn update_recent_files(
+    data_root: &Path,
+    change: impl FnOnce(&mut Vec<PathBuf>),
+) -> Result<Vec<PathBuf>, String> {
     let _lock = lock_recent_files(data_root)?;
     let mut files = load_recent_files(data_root);
-    add_recent_file(&mut files, path.to_path_buf());
+    change(&mut files);
     write_recent_files(data_root, &files)?;
     Ok(files)
-}
-
-/// Clear the shared MRU record while holding a cross-process lock.
-pub fn clear_recent_files(data_root: &Path) -> Result<(), String> {
-    let _lock = lock_recent_files(data_root)?;
-    write_recent_files(data_root, &[])
 }
 
 fn lock_recent_files(data_root: &Path) -> Result<fs::File, String> {

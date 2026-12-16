@@ -323,6 +323,15 @@ impl Library {
         if parts.is_empty() || parts.contains(&"..") {
             return Err("The WAV reference is empty or contains a parent folder.".into());
         }
+        if self.is_song_lookup() {
+            return Ok(crate::mixjam::ReferenceResolver::new(self)
+                .song_candidates(reference, &parts)
+                .unwrap_or_default());
+        }
+        Ok(self.palette_matches(&parts))
+    }
+
+    fn palette_matches(&self, parts: &[&str]) -> Vec<PathBuf> {
         let mut best_score = 0;
         let mut matches = HashSet::new();
         for path in self.wav_paths() {
@@ -355,7 +364,7 @@ impl Library {
         }
         let mut matches: Vec<_> = matches.into_iter().collect();
         matches.sort();
-        Ok(matches)
+        matches
     }
 
     pub fn import_wav_with_tempo(

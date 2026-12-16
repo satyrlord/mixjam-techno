@@ -6,64 +6,32 @@ impl MixJamApp {
     /// Open the first song file dropped on the window, and mark the window
     /// while a file hovers over it.
     pub(super) fn file_drop(&mut self, ctx: &egui::Context) {
-        let is_song = |path: &Path| {
-            path.extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| {
-                    SONG_EXTENSIONS
-                        .iter()
-                        .any(|song| extension.eq_ignore_ascii_case(song))
-                })
-        };
+        let is_song = |path: &Path| self.is_song_path(path);
         let (hovered, dropped) = ctx.input(|input| {
+            let hovered = &input.raw.hovered_files;
+            let valid = hovered
+                .iter()
+                .filter_map(|file| file.path.as_deref())
+                .any(is_song);
             (
-                input
-                    .raw
-                    .hovered_files
-                    .iter()
-                    .map(|file| file.path.clone())
-                    .collect::<Vec<_>>(),
-                input
-                    .raw
-                    .dropped_files
-                    .iter()
-                    .filter_map(|file| file.path.clone())
-                    .collect::<Vec<_>>(),
+                (!hovered.is_empty()).then_some(valid),
+                input.raw.dropped_files.clone(),
             )
         });
-        if !hovered.is_empty() {
-            let song = hovered.iter().flatten().any(|path| is_song(path));
-            let painter = ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                egui::Id::new("file-drop"),
-            ));
-            let screen = ctx.viewport_rect();
-            painter.rect_filled(screen, 0.0, Color32::from_black_alpha(150));
-            painter.rect_stroke(
-                screen.shrink(12.0),
-                8.0,
-                Stroke::new(3.0_f32, roles().accent),
-                egui::StrokeKind::Inside,
-            );
-            painter.text(
-                screen.center(),
-                Align2::CENTER_CENTER,
-                if song {
-                    "Drop to open the song"
-                } else {
-                    "Only song files open here"
-                },
-                FontId::proportional(24.0),
-                Color32::WHITE,
-            );
+        if let Some(song) = hovered {
+            paint_drop(ctx, song);
         }
         if dropped.is_empty() {
             return;
         }
-        let Some(path) = dropped.into_iter().find(|path| is_song(path)) else {
+        let Some(path) = dropped
+            .into_iter()
+            .filter_map(|file| file.path)
+            .find(|path| is_song(path))
+        else {
             self.error(format!(
                 "Cannot open the dropped file: songs are .{} files.",
-                SONG_EXTENSIONS.join(", .")
+                self.song_extensions().join(", .")
             ));
             return;
         };
@@ -317,7 +285,7 @@ pub(super) fn plain_key(ctx: &egui::Context, key: egui::Key) -> bool {
 }
 
 /// Held keys repeat. A toggle or a file action must run once per press.
-fn pressed_once(ctx: &egui::Context, key: egui::Key) -> bool {
+pub(super) fn pressed_once(ctx: &egui::Context, key: egui::Key) -> bool {
     ctx.input(|i| {
         i.events.iter().any(|event| {
             matches!(
@@ -327,4 +295,30 @@ fn pressed_once(ctx: &egui::Context, key: egui::Key) -> bool {
             )
         })
     })
+}
+
+fn paint_drop(ctx: &egui::Context, song: bool) {
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("file-drop"),
+    ));
+    let screen = ctx.viewport_rect();
+    painter.rect_filled(screen, 0.0, Color32::from_black_alpha(150));
+    painter.rect_stroke(
+        screen.shrink(12.0),
+        8.0,
+        Stroke::new(3.0_f32, roles().accent),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        screen.center(),
+        Align2::CENTER_CENTER,
+        if song {
+            "Drop to open the song"
+        } else {
+            "Only song files open here"
+        },
+        FontId::proportional(24.0),
+        Color32::WHITE,
+    );
 }

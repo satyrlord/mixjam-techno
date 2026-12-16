@@ -222,6 +222,58 @@ fn write_wave(path: &Path) {
 }
 
 #[test]
+fn player_uses_saved_audio_without_adopting_a_palette_or_rewriting_the_song() {
+    let root = TestFolder::new("mixjam-player-waves");
+    let waves = root.join("waves");
+    fs::create_dir(&waves).unwrap();
+    let source = root.join("used.wav");
+    write_wave(&source);
+    write_wave(&waves.join("used.wav"));
+    write_wave(&waves.join("unused.wav"));
+    let mut library = Library::empty();
+    let imported = library
+        .import_wav_with_tempo(&source, None, "Wave", 140.0)
+        .unwrap();
+    let mut editor = crate::engine::Editor::new(Project {
+        imported_samples: vec![imported.clone()].into(),
+        ..Project::default()
+    });
+    editor.place(imported.id, 0, 0, 256).unwrap();
+    let song = root.join("Song.MIXJAM");
+    save(editor.project(), &song).unwrap();
+    let before = fs::read(&song).unwrap();
+    let roots = [waves];
+    let (project, ready, _) = open_player_song(&song, &roots).unwrap();
+    assert_eq!(ready.samples.len(), 1);
+    assert!(ready.wav_roots().is_empty());
+    assert_eq!(
+        project.imported_samples[0].path,
+        fs::canonicalize(&source).unwrap()
+    );
+    assert!(ready.read_pcm(imported.id).is_ok());
+    fs::remove_file(source).unwrap();
+    let (relinked, ready, _) = open_player_song(&song, &roots).unwrap();
+    assert_eq!(ready.samples.len(), 1);
+    assert_eq!(
+        relinked.imported_samples[0].path,
+        fs::canonicalize(roots[0].join("used.wav")).unwrap()
+    );
+    let (missing, empty, _) = open_player_song(&song, &[]).unwrap();
+    assert_eq!(missing.missing_samples.len(), 1);
+    assert!(empty.samples.is_empty());
+    assert_eq!(before, fs::read(&song).unwrap());
+    assert!(open_player_song(&root.join("song.json"), &roots).is_err());
+
+    // Unsafe device or network import paths cannot probe the filesystem during Edit.
+    let mut unsafe_project = project;
+    unsafe_project.imported_samples[0].path = PathBuf::from(r"\\192.0.2.1\share\used.wav");
+    let (checked, _) =
+        crate::project_io::edit_player_song(unsafe_project, &Library::empty()).unwrap();
+    assert!(checked.imported_samples.is_empty());
+    assert_eq!(checked.missing_samples.len(), 1);
+}
+
+#[test]
 fn wav_only_project_relinks_and_renders_without_saved_installations() {
     let root = TestFolder::new("mixjam-techno-standalone-open");
     let waves = root.join("moved/Drums");

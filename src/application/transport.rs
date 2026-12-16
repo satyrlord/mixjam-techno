@@ -5,6 +5,17 @@ use crate::audio::{self, Player};
 use std::{path::PathBuf, sync::Arc};
 
 impl Session {
+    /// Player volume is independent of song edits and exports.
+    pub fn player_volume(&self) -> f32 {
+        self.master.player_volume.get()
+    }
+
+    pub fn set_player_volume(&self, volume: f32) {
+        if volume.is_finite() {
+            self.master.player_volume.set(volume.clamp(0.0, 1.0));
+        }
+    }
+
     pub fn playing_mix(&self) -> bool {
         !self.previewing && self.player.as_ref().is_some_and(Player::is_playing)
     }
@@ -91,6 +102,7 @@ impl Session {
             return;
         }
         self.wants_playback = true;
+        self.song_ended = false;
         // A queued mix playback supersedes a pending tool audition even before
         // the render worker has produced its first playback buffer.
         self.preview_revision = self.preview_revision.wrapping_add(1);
@@ -153,15 +165,20 @@ impl Session {
         self.visualizer.preserve_run = false;
     }
 
+    /// Player plays the whole song once and preserves the Editor's selection.
+    fn playback_loop(&self) -> Option<[u32; 2]> {
+        self.project()
+            .loop_region
+            .filter(|_| !self.is_player_mode())
+    }
+
     fn apply_playback_buffer(&mut self) {
         let mix = self.render.as_ref().unwrap().clone();
         let rate = audio::Mix::SAMPLE_RATE;
         self.playback_frames_per_tick = self.editor.project().frames_per_tick(rate);
         let start = self.tick_to_frame(self.cursor_tick, rate);
         let region = self
-            .editor
-            .project()
-            .loop_region
+            .playback_loop()
             .map(|[a, b]| [self.tick_to_frame(a, rate), self.tick_to_frame(b, rate)]);
         self.sync_master(true);
         let master = Some(self.master.clone());
@@ -325,6 +342,9 @@ impl Session {
                 "revision": self.revision,
             },
             "transport": {
+                "player_mode": self.is_player_mode(),
+                "loop_region": self.playback_loop(),
+                "monitor_volume": self.player_volume(),
                 "playing_mix": self.playing_mix(),
                 "previewing": self.is_previewing(),
                 "recording": self.is_recording(),

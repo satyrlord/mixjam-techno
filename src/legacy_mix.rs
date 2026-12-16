@@ -32,7 +32,38 @@ pub(crate) fn load_bytes(bytes: &[u8], library: &Library) -> Result<Project, Str
 }
 
 fn load_named_bytes(path: &Path, bytes: &[u8], library: &Library) -> Result<Project, String> {
+    let (header, timeline) = read_arrangement(bytes)?;
+    chunks::build_project(path, bytes, Product::T2, library, header, timeline)
+}
+
+pub(crate) fn read_arrangement(bytes: &[u8]) -> Result<(Header, Timeline), String> {
     let mut reader = Reader::new(bytes);
+    let (source_bpm, playback_bpm) = read_tempos(&mut reader)?;
+    let author = reader
+        .string()?
+        .split('\0')
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let title = reader.string()?;
+    let tracks = read_tracks(&mut reader)?;
+    read_product(&mut reader)?;
+    let search_start = reader.offset();
+    let timeline = read_timeline(bytes, search_start)?;
+    let header = Header {
+        title,
+        author,
+        bpm: source_bpm as f64,
+        effective_bpm: playback_bpm as f64,
+        tracks,
+        source_notices: Vec::new(),
+        settings: Default::default(),
+        after_mixer: search_start,
+    };
+    Ok((header, timeline))
+}
+
+fn read_tempos(reader: &mut Reader<'_>) -> Result<(u16, u32), String> {
     if reader.u32()? != 0x889 {
         return Err("This original mix version is not supported.".into());
     }
@@ -44,13 +75,10 @@ fn load_named_bytes(path: &Path, bytes: &[u8], library: &Library) -> Result<Proj
     if source_bpm != 140 || !(30..=300).contains(&playback_bpm) {
         return Err("The original mix has unsupported tempo data.".into());
     }
-    let author = reader
-        .string()?
-        .split('\0')
-        .next()
-        .unwrap_or_default()
-        .to_string();
-    let title = reader.string()?;
+    Ok((source_bpm, playback_bpm))
+}
+
+fn read_tracks(reader: &mut Reader<'_>) -> Result<Vec<Track>, String> {
     let mut tracks = Vec::with_capacity(16);
     for _ in 0..16 {
         let routing = reader.u16()?;
@@ -67,6 +95,10 @@ fn load_named_bytes(path: &Path, bytes: &[u8], library: &Library) -> Result<Proj
             ..Track::default()
         });
     }
+    Ok(tracks)
+}
+
+fn read_product(reader: &mut Reader<'_>) -> Result<(), String> {
     // The installed profile has ten further bytes, followed by a product name,
     // sample-kit declarations and drum instrument settings. Those controls are
     // not yet reconstructed. The track lists are independently self-delimiting.
@@ -78,7 +110,10 @@ fn load_named_bytes(path: &Path, bytes: &[u8], library: &Library) -> Result<Proj
     if !OBSERVED_LABELS.contains(&product.trim()) {
         return Err("The mix belongs to a different product.".into());
     }
-    let search_start = reader.offset();
+    Ok(())
+}
+
+fn read_timeline(bytes: &[u8], search_start: usize) -> Result<Timeline, String> {
     let search_end = bytes
         .len()
         .saturating_sub(16 * 5 + TRAILER.len())
@@ -89,15 +124,7 @@ fn load_named_bytes(path: &Path, bytes: &[u8], library: &Library) -> Result<Proj
     // Preamble bytes can resemble a track list. Resolve audio only after a
     // unique complete structural parse, independently of available samples.
     for start in search_start..=search_end {
-        while payload_index < embedded_waves.len()
-            && embedded_waves[payload_index].range.end <= start
-        {
-            payload_index += 1;
-        }
-        if embedded_waves
-            .get(payload_index)
-            .is_some_and(|record| record.range.contains(&start))
-        {
+        if inside_wave(&embedded_waves, &mut payload_index, start) {
             continue;
         }
         if bytes.get(start) != Some(&1) {
@@ -110,6 +137,25 @@ fn load_named_bytes(path: &Path, bytes: &[u8], library: &Library) -> Result<Proj
             arrangement = Some((start, events));
         }
     }
+    checked_timeline(arrangement, embedded_waves)
+}
+
+fn inside_wave(waves: &[chunks::EmbeddedRecord], index: &mut usize, start: usize) -> bool {
+    while waves
+        .get(*index)
+        .is_some_and(|wave| wave.range.end <= start)
+    {
+        *index += 1;
+    }
+    waves
+        .get(*index)
+        .is_some_and(|wave| wave.range.contains(&start))
+}
+
+fn checked_timeline(
+    arrangement: Option<(usize, Vec<Event>)>,
+    embedded_waves: Vec<chunks::EmbeddedRecord>,
+) -> Result<Timeline, String> {
     let (start, events) = arrangement.ok_or(
         "Cannot decode the original mix arrangement. The file is damaged or uses an unsupported \
          profile.",
@@ -124,17 +170,7 @@ fn load_named_bytes(path: &Path, bytes: &[u8], library: &Library) -> Result<Proj
     for event in &timeline.events {
         chunks::checked_clip_gain(event.gain)?;
     }
-    let header = Header {
-        title,
-        author,
-        bpm: source_bpm as f64,
-        effective_bpm: playback_bpm as f64,
-        tracks,
-        source_notices: Vec::new(),
-        settings: Default::default(),
-        after_mixer: search_start,
-    };
-    chunks::build_project(path, bytes, Product::T2, library, header, timeline)
+    Ok(timeline)
 }
 
 fn parse_arrangement(bytes: &[u8], start: usize) -> Result<Vec<Event>, String> {

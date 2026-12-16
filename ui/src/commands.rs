@@ -28,6 +28,7 @@ pub(super) enum Command {
     AlbumReview,
     Visualizer,
     ExportVideo,
+    Player,
     Options,
     Help,
     PlayPause,
@@ -120,6 +121,7 @@ const DESCRIPTIONS: &[(Command, &str)] = &[
         "Live spectrum analyzer, beat-synced view, and music visualizer",
     ),
     (Command::ExportVideo, "Export Party Visualizer video as MP4"),
+    (Command::Player, "Return to the read-only Player"),
     (Command::Options, "Audio, theme, workspace and folders"),
     (Command::Help, "Manual and shortcuts"),
     (Command::PlayPause, "Play or pause the song"),
@@ -211,6 +213,7 @@ impl Command {
             .map_or(all.len(), |at| at + 1);
         all.insert(after_visualizer, Self::ExportVideo);
         all.extend([
+            Self::Player,
             Self::Options,
             Self::Help,
             Self::PlayPause,
@@ -261,6 +264,7 @@ impl Command {
 
     const PANEL_NAMES: &'static [(Self, &'static str)] = &[
         (Self::ExportVideo, "Export MP4…"),
+        (Self::Player, "Player"),
         (Self::PlayPause, "Play or pause"),
         (Self::StepSynthListen, "Listen to the Step synth pattern"),
         (Self::Duplicate, "Duplicate selection"),
@@ -315,6 +319,7 @@ impl Command {
         const GROUPS: &[(Command, &str)] = &[
             (Command::RecentFiles, "File"),
             (Command::ExportVideo, "View"),
+            (Command::Player, "Application"),
             (Command::Options, "Application"),
             (Command::Help, "Application"),
             (Command::PlayPause, "Transport"),
@@ -493,11 +498,20 @@ impl MixJamApp {
         match command {
             Command::Visualizer => self.toggle_visualizer_window(ctx),
             Command::ExportVideo => self.open_video_export_dialog(ctx),
+            Command::Player => self.open_player_command(ctx),
             Command::Options => self.open_options(ctx),
             Command::Help => self.help.main = true,
             _ => return false,
         }
         true
+    }
+
+    fn open_player_command(&mut self, ctx: &egui::Context) {
+        if self.status_busy() {
+            self.error("Wait for loading or export to finish before you open Player.");
+        } else {
+            self.request_action(PendingAction::Player, ctx);
+        }
     }
 
     fn toggle_sample_edit_command(&mut self) {

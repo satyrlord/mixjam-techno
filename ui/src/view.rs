@@ -333,6 +333,17 @@ impl MixJamApp {
 
     pub(super) fn draw(&mut self, ctx: &egui::Context) {
         self.poll_application(ctx);
+        // An applied theme repaints the next frame; songs, history, and audio
+        // are untouched.
+        theme::adopt(ctx, self.session.options().theme);
+        ctx.data_mut(|data| {
+            data.insert_temp(hover_hints_id(), self.session.options().show_tooltips)
+        });
+        if self.session.is_player_mode() {
+            self.draw_player(ctx);
+            name_open_menus(ctx);
+            return;
+        }
         self.boards.fx_meter_display.sample(
             self.session.playing_mix().then(|| self.session.fx_meters()),
             self.session.options().meter_display_rate
@@ -346,12 +357,6 @@ impl MixJamApp {
             )
         });
         self.session.pointer_gesture(pressed, held);
-        // An applied theme repaints the next frame; songs, history, and audio
-        // are untouched.
-        theme::adopt(ctx, self.session.options().theme);
-        ctx.data_mut(|data| {
-            data.insert_temp(hover_hints_id(), self.session.options().show_tooltips)
-        });
         self.confirm_window_close(ctx);
         self.capture_keyboard(ctx);
         if self.blocking_modal(ctx).is_none() {

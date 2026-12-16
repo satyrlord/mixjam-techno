@@ -11,6 +11,11 @@ impl MixJamApp {
         self.visualizer.video_export.is_active()
     }
 
+    #[cfg(test)]
+    pub(crate) fn cancel_video_export(&mut self, ctx: &egui::Context) {
+        let _ = self.visualizer.video_export.cancel(ctx);
+    }
+
     pub(crate) fn start_video_export_with_exclusions(
         &mut self,
         ctx: &egui::Context,

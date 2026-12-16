@@ -30,6 +30,7 @@ pub(super) struct OpenJob {
     pub(super) path: PathBuf,
     pub(super) project_token: (u64, u64),
     pub(super) catalog_revision: u64,
+    pub(super) record_recent: bool,
     pub(super) receiver: mpsc::Receiver<Result<(Project, crate::library::Library, bool), String>>,
     pub(super) thread: std::thread::JoinHandle<()>,
 }
@@ -61,6 +62,37 @@ fn file_label(path: &Path) -> String {
     )
 }
 
+/// Switching views must not add a removed song back to Recent files.
+/// Edit keeps the loaded arrangement and the import's Save As policy.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum PlayerSong {
+    Edit {
+        project: Box<Project>,
+        replaceable: bool,
+    },
+    Return,
+}
+
+fn read_song(
+    path: &Path,
+    library: &crate::library::Library,
+    roots: Option<Vec<PathBuf>>,
+    loaded: Option<PlayerSong>,
+) -> Result<(Project, crate::library::Library, bool), String> {
+    if let Some(PlayerSong::Edit {
+        project,
+        replaceable,
+    }) = loaded
+    {
+        let (project, library) = crate::project_io::edit_player_song(*project, library)?;
+        return Ok((project, library, replaceable));
+    }
+    match roots {
+        Some(roots) => crate::project_io::open_player_song(path, &roots),
+        None => crate::project_io::open_song(path, library),
+    }
+}
+
 impl Session {
     fn check_open_allowed(&self) -> Result<(), String> {
         if self.open_job.is_some() {
@@ -70,34 +102,54 @@ impl Session {
         Ok(())
     }
 
-    fn open_now(&mut self, path: &Path) -> Result<(), String> {
-        let (project, library, song) = crate::project_io::open_song(path, &self.library)?;
-        self.finish_open(path, project, library, song);
+    fn open_now(&mut self, path: &Path, loaded: Option<PlayerSong>) -> Result<(), String> {
+        let record_recent = loaded.is_none();
+        let (project, library, song) = read_song(path, &self.library, self.player_roots(), loaded)?;
+        self.finish_open(path, project, library, song, record_recent);
         Ok(())
     }
 
     pub fn open(&mut self, path: &Path) -> Result<(), String> {
         self.check_open_allowed()?;
-        self.open_now(path)
+        self.open_now(path, None)
     }
 
     /// Open `path` on a background thread when the session prepares audio ahead
     /// of playback, returning `Ok(false)` while loading continues; headless
     /// sessions open synchronously and return `Ok(true)`.
     pub fn start_open(&mut self, path: &Path) -> Result<bool, String> {
+        self.start_song(path, None)
+    }
+
+    pub(super) fn start_song(
+        &mut self,
+        path: &Path,
+        loaded: Option<PlayerSong>,
+    ) -> Result<bool, String> {
         self.check_open_allowed()?;
         if self.wave_scan.is_some() {
-            self.open_after_scan(path)?;
+            self.pending_open = Some(super::wave_scan::PendingOpen {
+                path: path.to_path_buf(),
+                token: self.project_change_token(),
+                player_song: loaded,
+            });
             return Ok(false);
         }
         if !self.prepares_ahead {
-            self.open_now(path)?;
+            self.open_now(path, loaded)?;
             return Ok(true);
         }
+        self.spawn_open(path, loaded)?;
+        Ok(false)
+    }
+
+    fn spawn_open(&mut self, path: &Path, loaded: Option<PlayerSong>) -> Result<(), String> {
         let target = path.to_path_buf();
         let project_token = self.project_change_token();
         let catalog_revision = self.catalog_revision;
         let library = self.library.clone();
+        let player_roots = self.player_roots();
+        let record_recent = loaded.is_none();
         let (sender, receiver) = mpsc::channel();
         let worker_path = target.clone();
         #[cfg(any(test, feature = "test-support"))]
@@ -107,18 +159,19 @@ impl Session {
             .spawn(move || {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::project_io::inherit_test_data_root(test_root);
-                let result = crate::project_io::open_song(&worker_path, &library);
+                let result = read_song(&worker_path, &library, player_roots, loaded);
                 let _ = sender.send(result);
             })
             .map_err(|error| format!("Cannot start loading the song: {error}"))?;
         self.open_job = Some(OpenJob {
             path: target,
+            record_recent,
             project_token,
             catalog_revision,
             receiver,
             thread,
         });
-        Ok(false)
+        Ok(())
     }
 
     /// Whether a song is currently loading from disk on its worker thread.
@@ -179,9 +232,9 @@ impl Session {
         } else {
             format!("{} of {} WAVs scanned", scan.files_done, scan.files_total)
         };
-        if let Some((pending, _, _)) = &self.pending_open {
+        if let Some(pending) = &self.pending_open {
             LoadingState {
-                title: format!("Loading {}…", file_label(pending)),
+                title: format!("Loading {}…", file_label(&pending.path)),
                 detail: format!("Scanning sample library first ({progress})"),
                 fraction,
                 cancellable_scan: true,
@@ -208,13 +261,14 @@ impl Session {
         let job = self.open_job.take()?;
         let OpenJob {
             path,
+            record_recent,
             project_token,
             catalog_revision,
             thread,
             ..
         } = job;
         let _ = thread.join();
-        self.finish_open_result(path, project_token, catalog_revision, result);
+        self.finish_open_result(path, project_token, catalog_revision, record_recent, result);
         None
     }
 
@@ -223,6 +277,7 @@ impl Session {
         path: PathBuf,
         project_token: (u64, u64),
         catalog_revision: u64,
+        record_recent: bool,
         result: Result<(Project, crate::library::Library, bool), String>,
     ) {
         match result {
@@ -237,7 +292,7 @@ impl Session {
                         path.display()
                     ));
                 } else {
-                    self.finish_open(&path, project, library, song);
+                    self.finish_open(&path, project, library, song, record_recent);
                     self.opened_song = Some(path);
                 }
             }
@@ -251,6 +306,7 @@ impl Session {
         project: Project,
         library: crate::library::Library,
         song: bool,
+        record_recent: bool,
     ) {
         self.stop();
         self.set_library(library);
@@ -262,9 +318,15 @@ impl Session {
         self.prepare_ahead();
         // Save replaces a song. An import or earlier JSON project asks for a new file.
         self.file = song.then(|| path.to_path_buf());
-        self.record_recent_file(path);
+        self.song_source = Some(path.to_path_buf());
+        if record_recent {
+            self.record_recent_file(path);
+        }
     }
     pub fn save(&mut self, path: &Path) -> Result<(), String> {
+        if self.is_player_mode() {
+            return Err("Select Edit before you save a song.".into());
+        }
         // A new song, or one named after its earlier file, takes the new
         // file's name. An imported title stays.
         let previous = self.project().title.clone();
@@ -290,6 +352,7 @@ impl Session {
         // An edit after Save must be undoable back to the saved state.
         self.gesture = None;
         self.file = Some(path.to_path_buf());
+        self.song_source = self.file.clone();
         self.unsaved = false;
         self.record_recent_file(path);
         Ok(())
@@ -460,6 +523,7 @@ impl Session {
         self.cancel_stretch();
         self.replace_project(empty_project(&self.library));
         self.file = None;
+        self.song_source = None;
         self.unsaved = false;
         Ok(())
     }

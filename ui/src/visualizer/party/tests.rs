@@ -92,6 +92,7 @@ fn frame(host: &Arc<Mutex<PartyGlHost>>, playing_mix: bool) -> Arc<PartyUniformF
         level: 0.9,
         flux: 0.5,
         spectrum_64: vec![0.6; 64],
+        ..Default::default()
     };
     let stage = PartyStageState {
         bands: &bands,
@@ -102,7 +103,7 @@ fn frame(host: &Arc<Mutex<PartyGlHost>>, playing_mix: bool) -> Arc<PartyUniformF
         generation: 1,
         playing_mix,
         fullscreen: false,
-        video_export_active: false,
+        video_export_active: Some(false),
     };
     let auto = AutoAdvanceConfig {
         enabled: false,
@@ -174,7 +175,7 @@ fn offline_feedback_keeps_low_frame_rate_step() {
         generation: 1,
         playing_mix: true,
         fullscreen: true,
-        video_export_active: true,
+        video_export_active: Some(true),
     };
     let mut host = PartyGlHost::default();
     let frame = host.prepare_offline_frame(

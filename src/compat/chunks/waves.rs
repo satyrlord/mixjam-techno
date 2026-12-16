@@ -13,7 +13,7 @@ use crate::{
 };
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     io::{Cursor, Read},
     path::{Path, PathBuf},
@@ -449,6 +449,54 @@ fn time_copy_stem(metadata: &BTreeMap<String, String>) -> Option<&str> {
     .then_some(stem)
 }
 
+/// Try only catalog codes requested by absent Time Stretcher copies.
+/// StemIndex still rejects multiple matches among the available sources.
+pub(super) fn add_stretched_sources<'a>(
+    ids: &mut HashSet<u32>,
+    timeline: &super::Timeline,
+    library: &Library,
+    identities: impl Fn(Product) -> &'a [crate::catalog::WaveMetadata],
+) {
+    let mut stems = HashSet::new();
+    for event in &timeline.events {
+        if let super::Reference::Wave(wave) = &event.reference
+            && let Some(stem) = time_copy_stem(&wave.metadata)
+            && !copy_available(wave, &timeline.embedded_waves, library)
+        {
+            stems.insert(stem.to_ascii_lowercase());
+        }
+    }
+    if !stems.is_empty() {
+        for product in Product::ALL {
+            add_matching_codes(ids, &stems, product, identities(product));
+        }
+    }
+}
+
+fn copy_available(wave: &WaveReference, embedded: &[EmbeddedRecord], library: &Library) -> bool {
+    let path = normalize_saved_path(&wave.path);
+    embedded
+        .iter()
+        .any(|entry| normalize_saved_path(&entry.path) == path)
+        || saved_drive_file(&wave.path).is_some()
+        || library.resolve_wav_reference(&wave.path).is_ok()
+}
+
+fn add_matching_codes(
+    ids: &mut HashSet<u32>,
+    stems: &HashSet<String>,
+    product: Product,
+    entries: &[crate::catalog::WaveMetadata],
+) {
+    for entry in entries {
+        if stems.contains(&code_stem(&entry.code))
+            && let Ok(id) = product.global_sample_id(entry.native_id)
+        {
+            ids.insert(id);
+        }
+    }
+}
+
 /// The tempo that stretches a sound of `sample_bars` bars to fill its saved
 /// bars at `song_bpm`, or `None` when either length is zero.
 fn stretch_target_bpm(sample_bars: u32, declared_ticks: Option<u32>, song_bpm: f64) -> Option<f64> {
@@ -629,11 +677,36 @@ pub(super) fn d2_source_wave<'a>(
     catalog_packed_wave(path, &normalized, library)
 }
 
+/// A D2 song can refer to an older D1 sample by its full packed code.
+/// Only inspect the catalog if that file is absent from both song and disk.
+pub(super) fn add_packed_source(ids: &mut HashSet<u32>, path: &str, embedded: &[EmbeddedRecord]) {
+    let normalized = normalize_saved_path(path);
+    if !normalized.ends_with(".pxd")
+        || saved_drive_file(path).is_some()
+        || embedded
+            .iter()
+            .any(|entry| normalize_saved_path(&entry.path) == normalized)
+    {
+        return;
+    }
+    for entry in crate::catalog::identities(Product::D1) {
+        if matches_packed_code(&entry.code, &normalized)
+            && let Ok(id) = Product::D1.global_sample_id(entry.native_id)
+        {
+            ids.insert(id);
+        }
+    }
+}
+
 fn matches_d1_catalog_code(sample: &crate::library::Sample, normalized: &str) -> bool {
     if !matches!(Product::sample_key(sample.id), Some((Product::D1, _))) {
         return false;
     }
-    let code = normalize_saved_path(&sample.code);
+    matches_packed_code(&sample.code, normalized)
+}
+
+fn matches_packed_code(code: &str, normalized: &str) -> bool {
+    let code = normalize_saved_path(code);
     normalized == code
         || normalized
             .strip_suffix(&code)

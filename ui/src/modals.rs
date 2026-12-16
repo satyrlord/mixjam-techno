@@ -191,7 +191,8 @@ impl MixJamApp {
     }
 
     pub(super) fn sample_conflicts_open(&self) -> bool {
-        !self.session.sample_conflicts().is_empty()
+        !self.session.is_player_mode()
+            && !self.session.sample_conflicts().is_empty()
             && (self.conflicts.open
                 || (!self.conflicts.dismissed
                     && self

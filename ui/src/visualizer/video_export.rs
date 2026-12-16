@@ -625,7 +625,7 @@ impl VideoExportGpu {
             generation: 1,
             playing_mix: true,
             fullscreen: true,
-            video_export_active: true,
+            video_export_active: Some(true),
         };
         let auto = AutoAdvanceConfig {
             enabled: self.options.party_auto_advance,

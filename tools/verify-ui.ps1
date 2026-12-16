@@ -9,7 +9,7 @@ param(
     # Captures run in parallel. Each case has its own process, data folder, and file.
     [ValidateRange(1, 32)]
     [int]$Jobs = [Math]::Max(1, [Math]::Min(8, [Environment]::ProcessorCount / 2)),
-    [ValidateSet('arrangement', 'sections', 'sample-details', 'transport-focus', 'mixer', 'mixer-dense', 'mixer-empty', 'mixer-states', 'mixer-eq', 'libraries', 'library-tempos', 'library-expanded', 'library-providers', 'follow', 'step-synth', 'step-synth-effects', 'effects', 'effects-expanded', 'master', 'master-active', 'master-reordered', 'master-end', 'master-metering', 'master-bypass', 'master-deep-edit', 'master-deep-edit-eq', 'master-deep-edit-trim', 'master-deep-edit-lift', 'master-deep-edit-imaging', 'master-deep-edit-tape', 'master-deep-edit-comp', 'master-deep-edit-multiband', 'master-deep-edit-limiter', 'fx-board', 'fx-deep-edit', 'fx-deep-edit-delay', 'fx-deep-edit-reverb', 'clip-fades', 'automation', 'automation-menu', 'edit', 'stretch', 'help', 'unsaved', 'import', 'recorded-take', 'import-details', 'first-run', 'sparse', 'track64', 'missing', 'missing-details', 'missing-effects', 'missing-edit', 'missing-stretch', 'missing-step-synth', 'sample-conflicts', 'album-review', 'album-review-filtered', 'album-review-page', 'album-review-missing', 'options-audio', 'options-workspace', 'options-files', 'options-visualizer', 'options-unapplied', 'options-discard', 'rail-icons', 'boards-folded', 'maximised', 'sounds-panel', 'overview-folded', 'inspector-song', 'inspector-track', 'inspector-clip', 'inspector-clips', 'command-list')]
+    [ValidateSet('player', 'arrangement', 'sections', 'sample-details', 'transport-focus', 'mixer', 'mixer-dense', 'mixer-empty', 'mixer-states', 'mixer-eq', 'libraries', 'library-tempos', 'library-expanded', 'library-providers', 'follow', 'step-synth', 'step-synth-effects', 'effects', 'effects-expanded', 'master', 'master-active', 'master-reordered', 'master-end', 'master-metering', 'master-bypass', 'master-deep-edit', 'master-deep-edit-eq', 'master-deep-edit-trim', 'master-deep-edit-lift', 'master-deep-edit-imaging', 'master-deep-edit-tape', 'master-deep-edit-comp', 'master-deep-edit-multiband', 'master-deep-edit-limiter', 'fx-board', 'fx-deep-edit', 'fx-deep-edit-delay', 'fx-deep-edit-reverb', 'clip-fades', 'automation', 'automation-menu', 'edit', 'stretch', 'help', 'unsaved', 'import', 'recorded-take', 'import-details', 'first-run', 'sparse', 'track64', 'missing', 'missing-details', 'missing-effects', 'missing-edit', 'missing-stretch', 'missing-step-synth', 'sample-conflicts', 'album-review', 'album-review-filtered', 'album-review-page', 'album-review-missing', 'options-audio', 'options-workspace', 'options-files', 'options-visualizer', 'options-unapplied', 'options-discard', 'rail-icons', 'boards-folded', 'maximised', 'sounds-panel', 'overview-folded', 'inspector-song', 'inspector-track', 'inspector-clip', 'inspector-clips', 'command-list')]
     [string[]]$Views = @()
 )
 
@@ -368,6 +368,12 @@ def run_case(theme, size, view):
         }.get(view, arrangement)
         folder = tempo_sounds if view == 'library-tempos' else large_sounds if view == 'library-expanded' else sounds
         command += ['--samples', str(folder)]
+        if view == 'player':
+            song = root / f'{name}.mixjam'
+            subprocess.run([str(exe), 'convert', '--samples', str(folder), '--mix', str(fixture),
+                            '--output', str(song)], cwd=root, env=env, check=True,
+                           capture_output=True, timeout=45, creationflags=subprocess.CREATE_NO_WINDOW)
+            fixture = song
         if view != 'library-tempos':
             command += ['--mix', str(fixture)]
     started = time.monotonic()

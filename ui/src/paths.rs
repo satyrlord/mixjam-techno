@@ -6,6 +6,24 @@ use super::*;
 /// The file extensions that Open song accepts.
 pub(super) const SONG_EXTENSIONS: &[&str] = &["mixjam", "mix", "json"];
 
+impl MixJamApp {
+    pub(super) fn is_song_path(&self, path: &Path) -> bool {
+        path.extension().is_some_and(|ext| {
+            self.song_extensions()
+                .iter()
+                .any(|song| ext.eq_ignore_ascii_case(song))
+        })
+    }
+
+    pub(super) fn song_extensions(&self) -> &'static [&'static str] {
+        if self.session.is_player_mode() {
+            &["mixjam", "mix"]
+        } else {
+            SONG_EXTENSIONS
+        }
+    }
+}
+
 /// What a chosen path is for. While an agent drives the application, the
 /// request waits in the Choose path modal instead of a native file dialog.
 pub(super) enum FileRequest {
@@ -32,6 +50,7 @@ pub(super) enum VideoFile {
 
 pub(super) enum SongFile {
     Open,
+    AddRecent,
     Save,
     ExportMix,
     ExportTracks,
@@ -88,9 +107,11 @@ impl From<SpecFields> for PathSpec {
 }
 
 impl PathSpec {
-    fn show_instructions(&self, ui: &mut egui::Ui, request: &FileRequest) {
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-        ui.label(match self.kind {
+    fn instruction(&self, request: &FileRequest) -> &'static str {
+        match self.kind {
+            PathKind::OpenFile if matches!(request, FileRequest::Song(SongFile::AddRecent)) => {
+                "Enter the full path of a song to add to Recent files."
+            }
             PathKind::OpenFile => "Enter the full path of the file to open.",
             PathKind::SaveFile if matches!(request, FileRequest::ExportVideo(_)) => {
                 "Enter the full path of the output MP4."
@@ -99,7 +120,12 @@ impl PathSpec {
                 "Enter the full path of the file to save. An existing file is replaced."
             }
             PathKind::Folder => "Enter the full path of the folder.",
-        });
+        }
+    }
+
+    fn show_instructions(&self, ui: &mut egui::Ui, request: &FileRequest) {
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.label(self.instruction(request));
         if let Some((name, extensions)) = self.filter {
             let extensions: Vec<_> = extensions
                 .iter()
@@ -276,10 +302,14 @@ impl MixJamApp {
         use PathKind::{Folder, OpenFile, SaveFile};
         let song = &self.session.project().title;
         let fields: SpecFields = match song_file {
-            SongFile::Open => (
-                "Open song".into(),
+            SongFile::Open | SongFile::AddRecent => (
+                if matches!(song_file, SongFile::AddRecent) {
+                    "Add to Recent files".into()
+                } else {
+                    "Open song".into()
+                },
                 OpenFile,
-                Some(("Songs", SONG_EXTENSIONS)),
+                Some(("Songs", self.song_extensions())),
                 None,
                 Some(
                     self.session
@@ -381,6 +411,7 @@ impl MixJamApp {
 
     fn finish_song_file(&mut self, file: SongFile, path: PathBuf) {
         match file {
+            SongFile::AddRecent => self.add_playlist_songs(&[path]),
             SongFile::Open => {
                 self.session.remember_song_folder(&path);
                 self.open_path(&path);
@@ -397,19 +428,35 @@ impl MixJamApp {
                 let result = self.session.start_track_export(&path);
                 self.apply(result);
             }
-            SongFile::SaveTake => match self.session.save_recorded_take(&path) {
-                Ok(clip) => {
-                    self.sounds.group = Some("Wave".into());
-                    self.sounds.product = None;
-                    if let Some(id) = clip {
-                        self.select_clip(id, false);
-                        self.message(format!("Saved {}.", path.display()));
-                    } else {
-                        self.sync_notice();
-                    }
+            SongFile::SaveTake => self.finish_take_path(&path),
+        }
+    }
+
+    fn finish_take_path(&mut self, path: &Path) {
+        match self.session.save_recorded_take(path) {
+            Ok(clip) => {
+                self.sounds.group = Some("Wave".into());
+                self.sounds.product = None;
+                if let Some(id) = clip {
+                    self.select_clip(id, false);
+                    self.message(format!("Saved {}.", path.display()));
+                } else {
+                    self.sync_notice();
                 }
-                Err(error) => self.error(failed("save the take as", &path, "", error)),
-            },
+            }
+            Err(error) => self.error(failed("save the take as", path, "", error)),
+        }
+    }
+
+    fn add_playlist_songs(&mut self, paths: &[PathBuf]) {
+        match self.session.add_recent_files(paths) {
+            Ok(()) => {
+                if let Some(first) = paths.first() {
+                    self.session.remember_song_folder(first);
+                }
+                self.message("Added to Recent files.");
+            }
+            Err(error) => self.error(format!("Cannot add to Recent files. {error}")),
         }
     }
 
@@ -548,9 +595,12 @@ impl MixJamApp {
         }
     }
 
-    fn native_path(request: &FileRequest, spec: &PathSpec) -> Option<PathBuf> {
+    fn native_dialog(request: &FileRequest, spec: &PathSpec) -> rfd::FileDialog {
         let mut dialog = rfd::FileDialog::new();
-        if matches!(request, FileRequest::ResolveMissing(_)) {
+        if matches!(
+            request,
+            FileRequest::ResolveMissing(_) | FileRequest::Song(SongFile::AddRecent)
+        ) {
             dialog = dialog.set_title(title_text(&spec.title));
         }
         if let Some((name, extensions)) = spec.filter {
@@ -562,18 +612,33 @@ impl MixJamApp {
         if let Some(folder) = &spec.folder {
             dialog = dialog.set_directory(folder);
         }
-        match spec.kind {
+        dialog
+    }
+
+    fn ask_native_path(&mut self, request: FileRequest) {
+        let spec = self.path_spec(&request);
+        let dialog = Self::native_dialog(&request, &spec);
+        if matches!(request, FileRequest::Song(SongFile::AddRecent)) {
+            if let Some(paths) = dialog.pick_files() {
+                self.add_playlist_songs(&paths);
+            }
+            return;
+        }
+        let path = match spec.kind {
             PathKind::OpenFile => dialog.pick_file(),
             PathKind::SaveFile => dialog.save_file(),
             PathKind::Folder => dialog.pick_folder(),
-        }
+        };
+        self.finish_path(request, path);
     }
 
     /// Ask for the path of `request`, then carry the request out. An agent
     /// cannot operate a native dialog, so its session types the path instead.
     pub(super) fn ask_path(&mut self, request: FileRequest) {
-        if matches!(request, FileRequest::Song(SongFile::Open | SongFile::Save))
-            && let Some(warning) = self.session.song_folder_warning()
+        if matches!(
+            request,
+            FileRequest::Song(SongFile::Open | SongFile::Save | SongFile::AddRecent)
+        ) && let Some(warning) = self.session.song_folder_warning()
         {
             self.error(warning);
         }
@@ -596,8 +661,7 @@ impl MixJamApp {
                 focused: false,
             });
         } else {
-            let path = Self::native_path(&request, &self.path_spec(&request));
-            self.finish_path(request, path);
+            self.ask_native_path(request);
         }
     }
 

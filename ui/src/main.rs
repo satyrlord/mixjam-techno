@@ -293,13 +293,14 @@ fn push_startup_issue(is_gui: bool, startup_messages: &mut Vec<String>, message:
 
 fn load_workspace(cli: &CliArgs, messages: &mut Vec<String>) -> Result<Workspace, RunError> {
     let is_gui = cli.command.is_gui();
-    let startup = if is_gui {
-        // Captures need the complete sample list before the first frame.
-        Startup::Window {
-            defer_scan: std::env::var_os("MIXJAM_TECHNO_CAPTURE_TO").is_none(),
-        }
-    } else {
+    let startup = if !is_gui {
         Startup::Headless
+    } else if std::env::var_os("MIXJAM_TECHNO_CAPTURE_TO").is_some()
+        && std::env::var("MIXJAM_TECHNO_CAPTURE_VIEW").as_deref() != Ok("player")
+    {
+        Startup::Window { defer_scan: false }
+    } else {
+        Startup::Player
     };
     let sources = Sources {
         samples: &cli.samples,
@@ -414,7 +415,7 @@ fn run_render(cli: &CliArgs, workspace: &Workspace) -> Result<(), RunError> {
     Ok(())
 }
 
-fn parse_window_size() -> [f32; 2] {
+fn parse_window_size(player: bool) -> [f32; 2] {
     std::env::var("MIXJAM_TECHNO_WINDOW_SIZE")
         .ok()
         .and_then(|value| {
@@ -423,7 +424,11 @@ fn parse_window_size() -> [f32; 2] {
             let h = h.parse::<f32>().ok()?;
             ((960.0..=3840.0).contains(&w) && (720.0..=2160.0).contains(&h)).then_some([w, h])
         })
-        .unwrap_or([1440.0, 1000.0])
+        .unwrap_or(if player {
+            mixjam_ui::PLAYER_SIZE
+        } else {
+            [1440.0, 1000.0]
+        })
 }
 
 struct GuiStartup {
@@ -452,15 +457,19 @@ fn start_optional_agent(port: Option<u16>) -> Result<Option<agent::Server>, RunE
     Ok(Some(server))
 }
 
-fn gui_native_options() -> Result<eframe::NativeOptions, RunError> {
+fn gui_native_options(player: bool) -> Result<eframe::NativeOptions, RunError> {
     let icon =
         eframe::icon_data::from_png_bytes(include_bytes!("../../assets/app/mixjam-techno.png"))
             .map_err(|error| format!("Cannot load the application icon: {error}"))?;
     Ok(eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_icon(icon)
-            .with_inner_size(parse_window_size())
-            .with_min_inner_size([960.0, 720.0]),
+            .with_inner_size(parse_window_size(player))
+            .with_min_inner_size(if player {
+                mixjam_ui::PLAYER_SIZE
+            } else {
+                [960.0, 720.0]
+            }),
         ..Default::default()
     })
 }
@@ -501,7 +510,7 @@ fn run_gui(cli: &CliArgs, workspace: Workspace, messages: Vec<String>) -> Result
     // Claim the port before the window opens, so that a port in
     // use is a startup error.
     let agent_server = start_optional_agent(cli.agent_port)?;
-    let options = gui_native_options()?;
+    let options = gui_native_options(workspace.is_player())?;
     let capture_error = Arc::new(std::sync::Mutex::new(None));
     let startup = GuiStartup {
         workspace,

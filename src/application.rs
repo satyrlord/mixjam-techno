@@ -30,6 +30,7 @@ pub use crate::{
     },
     peaks::{PeakState, Peaks},
     products::{LibraryBinding, Product},
+    project_io::same_recent_file,
     synth::{Step, StepSynthState, Trig, pattern_beside},
     video_export::{VideoAudioPlan, VideoEncoder, VideoExportConfig, VideoExportPrep},
 };
@@ -287,6 +288,9 @@ struct SongBeatBoundsCache {
 /// Owns project history, sources, audio transport, rendering, recording, and persistence.
 /// No mutable project, catalog, device, or renderer is exposed to a frontend.
 pub struct Session {
+    window: workspace::WindowState,
+    /// Includes import paths, which are never Save destinations.
+    song_source: Option<PathBuf>,
     instance_id: u64,
     library: Arc<Library>,
     catalog_revision: u64,
@@ -294,7 +298,7 @@ pub struct Session {
     /// Keep a changed catalog pending until a replacement library is adopted.
     catalog_rescan_needed: bool,
     /// A deferred song, with the render revision and editor generation when queued.
-    pending_open: Option<(PathBuf, u64, u64)>,
+    pending_open: Option<wave_scan::PendingOpen>,
     /// The deferred song, once opened, until a frontend reports it.
     opened_after_scan: Option<PathBuf>,
     /// A song currently reading from disk on a worker thread.
@@ -344,6 +348,8 @@ pub struct Session {
     /// A revision whose preparation failed, which waits for Play to try again.
     failed_revision: Option<u64>,
     wants_playback: bool,
+    /// Player played a song to its end; the window then opens the next one.
+    song_ended: bool,
     /// Whether the window has shown that playback runs without an audio
     /// thread's priority. It says so once.
     priority_reported: bool,
@@ -382,6 +388,8 @@ impl Session {
         let master = MasterControl::new(&project.master);
         master.set_returns(&project.fx);
         Ok(Self {
+            window: Default::default(),
+            song_source: None,
             instance_id: NEXT_SESSION_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             library,
             catalog_revision: 0,
@@ -419,6 +427,7 @@ impl Session {
             prepares_ahead: false,
             failed_revision: None,
             wants_playback: false,
+            song_ended: false,
             priority_reported: false,
             playback_frames_per_tick: 1.0,
             seek_pending: false,
@@ -473,6 +482,15 @@ impl Session {
     }
     pub fn wants_playback(&self) -> bool {
         self.wants_playback
+    }
+    /// Whether Player played a song to its end since the last call.
+    pub fn take_song_end(&mut self) -> bool {
+        std::mem::take(&mut self.song_ended)
+    }
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn end_song_fixture(&mut self) {
+        self.song_ended = true;
     }
     pub fn is_recording(&self) -> bool {
         self.recorder.is_some()
@@ -572,6 +590,10 @@ impl Session {
             && !self.playing_mix()
         {
             self.wants_playback = false;
+            if self.is_player_mode() {
+                self.seek(0);
+                self.song_ended = true;
+            }
         }
         self.sync_cursor_tick();
     }

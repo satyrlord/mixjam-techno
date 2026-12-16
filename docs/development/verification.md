@@ -109,6 +109,7 @@ have the name `theme-view-size`. Captures run at a display scale of 100% only.
 
 The capture cases include these views:
 
+- `player` opens a converted song without a library scan.
 - `sections` has named bookmarks and a long section name.
 - `options-audio`, `options-workspace`, `options-files`, and
   `options-visualizer` show the Options pages. `options-unapplied` adds

@@ -39,9 +39,16 @@ build again after source changes, use `-Build`, or build it yourself:
 .\tools\runtime\cargo.ps1 build --release --locked
 ~~~
 
-At the first start, the **Sample libraries** window opens. Select **Add library
-folder**, then select a folder of WAV files. To open the window later, select
-the **Options** gear at the left end of the status bar, or press **Ctrl+,**.
+MixJam Techno starts in the read-only **Player**. Select **Load** to open a
+`.mix` or `.mixjam` song, then select **Play**. Player loads only the samples
+that the song needs. [Player controls](docs/user-guide/interface.md#player)
+include a live spectrum, a recent files playlist, a theme selector, and
+the full Visualizer.
+
+Select **Edit** to load the sample libraries and open the Editor. Without a
+song or a configured library, the **Sample libraries** window opens. Select
+**Add library folder**, then select a folder of WAV files. To open it later,
+select the **Options** gear on the status bar, or press **Ctrl+,**.
 Then select **Files** and **Open sample libraries**. Settings, the scan cache,
 and generated audio use `%LOCALAPPDATA%\MixJam Techno`. To use another writable
 folder, set `MIXJAM_TECHNO_DATA_DIR`.

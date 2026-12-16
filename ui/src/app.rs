@@ -55,6 +55,7 @@ impl BottomModule {
 
 /// Native frontend. It owns view state and submits commands to the headless session.
 pub struct MixJamApp {
+    pub(super) player: player::PlayerView,
     pub(super) session: Session,
     pub(super) status: String,
     pub(super) status_error: bool,
@@ -145,6 +146,11 @@ impl CaptureState {
 
 /// The first status line: a startup notice, or the idle text.
 pub(super) fn startup_status(session: &mut Session) -> (String, bool) {
+    if session.is_player_mode() {
+        return session
+            .take_notice()
+            .unwrap_or_else(|| ("Load a song or select Edit.".into(), false));
+    }
     session
         .take_notice()
         .unwrap_or_else(|| (DEFAULT_STATUS.into(), false))
@@ -247,13 +253,15 @@ impl MixJamApp {
         let follow_on_startup = session.options().follow_on_startup;
         let starting_module = starting_board_for(session.options().starting_module);
         let options_window = options_for_capture(&session, &capture_view);
-        let libraries_open = capture_view.starts_with("librar")
-            || (needs_sample_folder && !capture_view.starts_with("options"));
+        let libraries_open = !session.is_player_mode()
+            && (capture_view.starts_with("librar")
+                || (needs_sample_folder && !capture_view.starts_with("options")));
         let (selection, panels) =
             capture_selection_and_panels(&session, &capture_view, selected_sample);
         let (boards, step_synth) = capture_boards_and_windows(&capture_view, starting_module);
         let (effects, sample_edit, stretch) = capture_tool_windows(&capture_view);
         let mut app = Self {
+            player: Default::default(),
             session,
             status,
             status_error,
@@ -501,6 +509,9 @@ fn prepare_startup(
     status_error: bool,
 ) -> Result<(String, bool), String> {
     let status = with_import_summary(status, session.project());
+    if session.is_player_mode() {
+        return Ok((status, status_error));
+    }
     capture_setup::prepare_session(session, view)?;
     match apply_starting_module(session, view) {
         Ok(()) => Ok((status, status_error)),
@@ -556,7 +567,10 @@ fn starting_board_for(module: mixjam_techno::application::options::StartingModul
     }
 }
 
-fn apply_starting_module(session: &mut Session, capture_view: &str) -> Result<(), String> {
+pub(super) fn apply_starting_module(
+    session: &mut Session,
+    capture_view: &str,
+) -> Result<(), String> {
     use mixjam_techno::application::options::StartingModule;
     let starting = session.options().starting_module;
     if !capture_view.is_empty() {

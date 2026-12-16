@@ -236,6 +236,7 @@ fn the_callback_neither_allocates_nor_frees_after_warm_up() {
     project.tracks[0].gain = 0.05;
     control.set_levels(&project);
     first.set_volume(0.5);
+    control.player_volume.set(0.75);
     device.quiet("live edits", 100);
 
     // A replacement: the old voice plays out its block and is retired.

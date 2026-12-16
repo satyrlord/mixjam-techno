@@ -8,6 +8,21 @@ These screens belong to the [UI inventory](../UI-INVENTORY.md). The
 The main window regions are flat in all themes, except the transport. See
 [Layout](../design/layout.md) for their order, sizes, and margins.
 
+### M0: Player
+
+- **Opens**: starts by default, or from Player on the Editor status bar.
+- **Palette**: workspace roles, with hardware surfaces on the deck and panels.
+- **Holds**: the brand title, the Theme selector, Load, Edit, the song readout,
+  the stereo VU meters, the seek rail, the playback and volume controls, the
+  optional error or missing-sample notice strip, the Recent files playlist,
+  and the live Spectrum panel with its Visualizer button.
+- **Edge**: the detached Visualizer window (V1) and the Editor (M1 to M11).
+- **Code**: `ui/src/player.rs`, `ui/src/player/deck.rs`,
+  `ui/src/player/playlist.rs`, `ui/src/player/spectrum.rs`.
+- **Spec**: [Layout](../design/layout.md),
+  [guide](../user-guide/interface.md#player).
+- **Captures**: `player`.
+
 ### M1: Top bar
 
 - **Opens**: always shows.
@@ -42,11 +57,11 @@ The main window regions are flat in all themes, except the transport. See
 - **Opens**: always shows.
 - **Palette**: workspace roles.
 - **Holds**: Recent files (the clock with an arrow), Options (the gear), All
-  commands (the magnifier), the status text with its clock mark and error
-  count, the Sample conflicts and Import details notices, the panel switches
-  (Tools, Boards, Sounds, Inspector, Overview), and the version link.
+  commands (the magnifier), Player, the status text with its clock mark and
+  error count, the Sample conflicts and Import details notices, the panel
+  switches (Tools, Boards, Sounds, Inspector, Overview), and the version link.
 - **Edge**: the message history (P4), Options (U1), the command list (D1),
-  and Recent files (D7).
+  Recent files (D7), and Player (M0).
 - **Code**: `ui/src/view/status_bar.rs`, `ui/src/view/status_bar/widgets.rs`.
 - **Spec**: [Status bar](../design/components-commands-and-status.md#status-bar),
   [layout](../design/layout.md#status-bar).

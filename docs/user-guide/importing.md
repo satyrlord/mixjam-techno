@@ -128,7 +128,7 @@ Catalogs of two or more releases of one product can be present together. They
 merge when the audio, the tempo, and the bar count agree for each native ID
 that they share. The application keeps the alternative name keys for
 matching. A catalog with audio or timing that disagrees does not load. The
-application names it at startup, as it does for a catalog file that is not
+Editor names it when it starts, as it does for a catalog file that is not
 valid. `mixjam-techno inspect` lists the loaded catalogs and the files that did
 not load.
 

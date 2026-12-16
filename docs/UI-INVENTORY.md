@@ -65,6 +65,7 @@ fewer.
 
 | ID | Screen | Kind |
 | --- | --- | --- |
+| [M0](ui-inventory/main-window.md#m0-player) | Player | Window mode |
 | [M1](ui-inventory/main-window.md#m1-top-bar) | Top bar | Region |
 | [M2](ui-inventory/main-window.md#m2-tool-rail) | Tool rail | Region |
 | [M3](ui-inventory/main-window.md#m3-status-bar) | Status bar | Region |
@@ -166,7 +167,7 @@ capture all views.
 | --- | --- | --- | --- | --- |
 | S1 | Window shell: header, collapse, resize, focus, modal names | T1 to T6, U1 to U7, D2 to D7 | `ui/src/dialog.rs` | [Windows](design/layout.md#windows), [shared shell](design/components-shared-controls.md#shared-shell-and-controls) |
 | S2 | Shared controls: buttons, header icons, rotaries, sliders, value fields, switches, footer status text | All screens | `ui/src/controls.rs`, `ui/src/controls/` | [shared controls](design/components-shared-controls.md#shared-shell-and-controls) |
-| S3 | Studio hardware painters: panels, knobs, keys, faders, lamps, displays | M1, B1 to B4.2, T1 to T6.4, U7, V1 in Studio | `ui/src/hardware.rs`, `ui/src/hardware/` | [Overview](DESIGN.md#overview) |
+| S3 | Studio hardware painters: panels, knobs, keys, faders, lamps, displays | M0, M1, B1 to B4.2, T1 to T6.4, U7, V1 in Studio | `ui/src/hardware.rs`, `ui/src/hardware/` | [Overview](DESIGN.md#overview) |
 | S4 | Themes, materials, and grain | All screens | `ui/src/theme.rs`, `ui/src/grain.rs`, `ui/src/mixer/material.rs`, `ui/src/master/enclosure.rs` | [Themes](design/themes.md), [Colors](design/colors.md), [Typography](design/typography.md), [Elevation and shapes](design/elevation-and-shapes.md) |
 | S5 | Effect bays and response scopes | T3, B4.2 | `ui/src/effects_rack.rs` | [Effect Studio](design/components-tools.md#effect-studio) |
 | S6 | Brand mark and rail icons (prepared PNGs) | M1, M2, M3, B4.1, B4.2 | `assets/` | [Visual assets](DEVELOPMENT.md#visual-assets) |

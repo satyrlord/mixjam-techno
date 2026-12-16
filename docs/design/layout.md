@@ -1,8 +1,10 @@
 # Layout
 
-The native client starts at 1440 by 1000 logical points. Its minimum size is
-960 by 720. The layout places the panels in this order, so each earlier panel
-spans the space that the later panels share:
+The native client starts in the compact Player at 644 by 436 logical points
+(also its minimum size). Selecting Edit opens the Editor at 1440 by 1000
+logical points, with a minimum size of 960 by 720. The Editor places its panels
+in this order, so each earlier panel spans the space that the later panels
+share:
 
 1. The 64-point top bar across the window (see
    [Top bar](components-score.md#top-bar)).
@@ -91,7 +93,7 @@ mix and changes neither reading. The board bodies start below the top row.
 The Mixer, Mastering, FX returns, and Step synth buttons of the tool rail
 choose the board. Each of these buttons shows its board, and folds the lower
 panel when that board already shows. If Starting module is Mixer, Mastering, or
-FX returns, the application starts with the lower panel on that board.
+FX returns, the Editor starts with the lower panel on that board.
 
 ## Status bar
 

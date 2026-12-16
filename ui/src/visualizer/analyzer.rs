@@ -37,7 +37,7 @@ pub(in super::super) struct AnalyzerStageState<'a> {
     pub(in super::super) frozen: bool,
     pub(in super::super) playing_mix: bool,
     pub(in super::super) fullscreen: bool,
-    pub(in super::super) export_active: bool,
+    pub(in super::super) export_active: Option<bool>,
 }
 
 pub(in super::super) fn draw(

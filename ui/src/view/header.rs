@@ -194,51 +194,75 @@ impl MixJamApp {
         }
     }
 
-    fn playback_controls(&mut self, ui: &mut egui::Ui, button: f32) {
-        if transport_button(ui, button, TransportIcon::Start, false, "Go to start").clicked() {
-            self.seek(0);
-        }
-        if transport_button(ui, button, TransportIcon::Back, false, "Back one bar").clicked() {
+    pub(in super::super) fn playback_controls(&mut self, ui: &mut egui::Ui, button: f32) {
+        let player = self.session.is_player_mode();
+        let key = if player { player_key } else { transport_button };
+        self.previous_or_start(ui, button);
+        let (back, forward) = if player {
+            ("Back one bar (Left arrow)", "Forward one bar (Right arrow)")
+        } else {
+            ("Back one bar", "Forward one bar")
+        };
+        if key(ui, button, TransportIcon::Back, false, back).clicked() {
             self.seek(self.session.cursor_tick().saturating_sub(TICKS_PER_BAR));
         }
-        if transport_button(ui, button, TransportIcon::Stop, false, "Stop").clicked() {
+        if key(ui, button, TransportIcon::Stop, false, "Stop").clicked() {
             self.stop();
         }
-        self.play_pause_button(ui, button);
-        if transport_button(ui, button, TransportIcon::Forward, false, "Forward one bar").clicked()
-        {
+        let playing = self.session.wants_playback();
+        let icon = if playing {
+            TransportIcon::Pause
+        } else {
+            TransportIcon::Play
+        };
+        self.play_pause_button(key(ui, button, icon, playing, "Play / pause (Space)"));
+        if key(ui, button, TransportIcon::Forward, false, forward).clicked() {
             self.seek(self.session.cursor_tick().saturating_add(TICKS_PER_BAR));
         }
-        if transport_button(ui, button, TransportIcon::End, false, "Go to end").clicked() {
+        self.next_or_end(ui, button);
+    }
+
+    fn previous_or_start(&mut self, ui: &mut egui::Ui, button: f32) {
+        if self.session.is_player_mode() {
+            let hint = "Previous song, or restart after 3 seconds (Page Up)";
+            if player_key(ui, button, TransportIcon::Start, false, hint).clicked() {
+                self.previous_song(ui.ctx());
+            }
+        } else if transport_button(ui, button, TransportIcon::Start, false, "Go to start").clicked()
+        {
+            self.seek(0);
+        }
+    }
+
+    fn next_or_end(&mut self, ui: &mut egui::Ui, button: f32) {
+        if self.session.is_player_mode() {
+            let next = ui.add_enabled_ui(self.next_song_path().is_some(), |ui| {
+                player_key(
+                    ui,
+                    button,
+                    TransportIcon::End,
+                    false,
+                    "Next song (Page Down)",
+                )
+            });
+            if next.inner.clicked() {
+                self.next_song(ui.ctx());
+            }
+        } else if transport_button(ui, button, TransportIcon::End, false, "Go to end").clicked() {
             self.seek(self.session.project().end_tick());
         }
     }
 
-    fn play_pause_button(&mut self, ui: &mut egui::Ui, button: f32) {
-        let play = transport_button(
-            ui,
-            button,
-            if self.session.wants_playback() {
-                TransportIcon::Pause
-            } else {
-                TransportIcon::Play
-            },
-            self.session.wants_playback(),
-            "Play / pause (Space)",
-        );
+    fn play_pause_button(&mut self, play: Response) {
         if self.capture.transport_focus {
             play.request_focus();
             self.capture.focus_ready = play.has_focus();
             if !self.capture.focus_ready {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+                play.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             }
         }
         if play.clicked() {
-            if self.session.wants_playback() {
-                self.pause();
-            } else {
-                self.start_playback();
-            }
+            self.toggle_play_pause_command();
         }
     }
 
@@ -839,14 +863,68 @@ pub(in super::super) fn transport_button(
     active: bool,
     tooltip: &str,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    let hardware_mode = theme::hardware();
-    let (center, color) = if hardware_mode {
+    let (response, center, color) = transport_face(ui, Vec2::splat(size), icon, active, tooltip);
+    paint_transport_glyph(ui.painter(), center, icon, active, color, theme::hardware());
+    response
+}
+
+/// Keep the Player's song, bar and playback actions on the Editor's key faces.
+fn player_key(
+    ui: &mut egui::Ui,
+    size: f32,
+    icon: TransportIcon,
+    active: bool,
+    tooltip: &str,
+) -> Response {
+    if matches!(icon, TransportIcon::Stop | TransportIcon::Forward) {
+        ui.add_space(6.0);
+    }
+    let width = match icon {
+        TransportIcon::Back | TransportIcon::Forward => 70.0,
+        _ => size,
+    };
+    let (response, center, ink) = transport_face(ui, Vec2::new(width, size), icon, active, tooltip);
+    let painter = ui.painter();
+    // Align the ink to whole pixels on the painted face, including when pressed.
+    let center = egui::emath::GuiRounding::round_to_pixels(center, painter.pixels_per_point());
+    match icon {
+        TransportIcon::Back | TransportIcon::Forward => {
+            let dir = if matches!(icon, TransportIcon::Back) {
+                -1.0
+            } else {
+                1.0
+            };
+            paint_triangle_glyph(painter, center, dir * 20.0, dir, ink);
+            painter.text(
+                center - Vec2::X * (dir * 9.0),
+                Align2::CENTER_CENTER,
+                "1 bar",
+                FontId::proportional(12.0),
+                ink,
+            );
+        }
+        TransportIcon::Stop => {
+            painter.rect_filled(Rect::from_center_size(center, Vec2::splat(16.0)), 0.0, ink);
+        }
+        TransportIcon::Play => paint_triangle_glyph(painter, center, 1.0, 1.0, ink),
+        _ => paint_transport_glyph(painter, center, icon, active, ink, theme::hardware()),
+    }
+    response
+}
+
+fn transport_face(
+    ui: &mut egui::Ui,
+    size: Vec2,
+    icon: TransportIcon,
+    active: bool,
+    tooltip: &str,
+) -> (Response, Pos2, Color32) {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let (center, color) = if theme::hardware() {
         paint_hardware_transport_key(ui, &response, icon, active)
     } else {
         paint_themed_transport_key(ui, &response, rect, icon, active)
     };
-    paint_transport_glyph(ui.painter(), center, icon, active, color, hardware_mode);
     response.widget_info(|| {
         if matches!(icon, TransportIcon::Loop | TransportIcon::Record) {
             egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), active, tooltip)
@@ -854,5 +932,5 @@ pub(in super::super) fn transport_button(
             egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tooltip)
         }
     });
-    response.hover_hint(tooltip)
+    (response.hover_hint(tooltip), center, color)
 }

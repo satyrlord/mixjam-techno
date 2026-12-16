@@ -19,6 +19,102 @@ fn sample_folder() -> TestFolder {
 }
 
 #[test]
+fn player_defers_saved_folders_and_explicit_providers() {
+    let folder = sample_folder();
+    let settings = folder.join("settings");
+    let roots = [folder.to_path_buf()];
+    project_io::save_wave_config_in(&settings, &roots, 125.0).unwrap();
+    let missing = folder.join("unavailable");
+    let workspace = Workspace::load_in(
+        Sources {
+            development_root: Some(&missing),
+            ..Default::default()
+        },
+        Startup::Player,
+        &settings,
+        |warning| panic!("{warning}"),
+    )
+    .unwrap();
+    assert!(workspace.is_player());
+    assert_eq!(workspace.source_bpm(), 125.0);
+    assert!(workspace.library.samples.is_empty());
+    assert!(workspace.pending_folders.is_empty());
+    assert_eq!(workspace.window.roots, [fs::canonicalize(&folder).unwrap()]);
+    assert_eq!(workspace.window.development_root, Some(missing));
+}
+
+#[test]
+fn player_loads_one_sample_then_edit_scans_and_return_reloads_the_saved_song() {
+    let folder = sample_folder();
+    let settings = folder.join("settings");
+    let source = folder.join("sample.wav");
+    let song = folder.join("song.mixjam");
+    let other = sample_folder();
+    Pcm {
+        sample_rate: 44_100,
+        channels: 1,
+        samples: vec![-0.5; 4410],
+    }
+    .write_wav(&other.join("sample.wav"))
+    .unwrap();
+    let roots = [other.to_path_buf()];
+    project_io::save_wave_config_in(&settings, &roots, 125.0).unwrap();
+    let mut session = Session::headless(Arc::new(Library::empty()), Project::default())
+        .unwrap()
+        .with_settings_root(settings);
+    let id = session.register_file(&source, "Sample", 140.0).unwrap();
+    session.place(id, 3, 0).unwrap();
+    session.save(&song).unwrap();
+    let original = fs::read(&song).unwrap();
+    session.enter_player().unwrap();
+    assert_eq!(session.song_source(), Some(song.as_path()));
+    assert!(session.wave_scan().is_none());
+    assert!(!session.wants_playback());
+    assert!(session.library().wav_roots().is_empty());
+    assert_eq!(session.library().samples.len(), 1);
+    assert!(session.save(&song).is_err());
+    let change = || super::super::EditCommand::SetTempo(160.0);
+    assert!(session.edit(change()).is_err());
+    assert!(session.start_wave_scan(&roots, 140.0).is_err());
+    session.set_player_volume(0.25);
+    let (bpm, errors) = session.enter_editor().unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(bpm, 125.0);
+    assert_eq!(session.player_volume(), 1.0);
+    assert!(session.wave_scan().is_some());
+    wait_for_scan(&mut session);
+    assert_eq!(
+        session.library().sample_by_id(id).unwrap().wav_path,
+        Some(fs::canonicalize(&source).unwrap())
+    );
+    assert_eq!(session.project().clips.len(), 1);
+    assert_eq!(session.file(), Some(song.as_path()));
+    assert!(!session.library().wav_roots().is_empty());
+    session.edit(change()).unwrap();
+    session.enter_player().unwrap();
+    assert!(!session.unsaved());
+    assert_eq!(session.project().bpm, 140.0);
+    assert_eq!(fs::read(&song).unwrap(), original);
+
+    // The full library can disappear while Player still has the song.
+    drop(other);
+    session.enter_editor().unwrap();
+    wait_for_scan(&mut session);
+    assert_eq!(session.file(), Some(song.as_path()));
+    assert_eq!(session.project().clips.len(), 1);
+    assert!(session.project().missing_samples.is_empty());
+}
+
+fn wait_for_scan(session: &mut Session) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while session.wave_scan().is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        session.poll();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[test]
 fn failed_provider_replacement_keeps_scanned_samples() {
     let root = sample_folder();
     let mut library = Library::empty();

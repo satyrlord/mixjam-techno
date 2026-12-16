@@ -118,7 +118,7 @@ pub(super) struct VisualizerShared {
     pub(super) window_rect: Option<[f32; 4]>,
     pub(super) pending_fullscreen: Option<bool>,
     pub(super) pending_screenshot: bool,
-    pub(super) video_export_active: bool,
+    pub(super) video_export_active: Option<bool>,
     pub(super) request_close: bool,
     pub(super) request_play_pause: bool,
     pub(super) request_reset: bool,
@@ -156,7 +156,7 @@ impl Default for VisualizerShared {
             window_rect: None,
             pending_fullscreen: None,
             pending_screenshot: false,
-            video_export_active: false,
+            video_export_active: Some(false),
             request_close: false,
             request_play_pause: false,
             request_reset: false,
@@ -256,7 +256,9 @@ impl MixJamApp {
         self.commit_visualizer_window();
         self.visualizer.open = false;
         self.visualizer.placement = placement::Placement::default();
-        self.session.close_visualizer();
+        if !self.session.is_player_mode() {
+            self.session.close_visualizer();
+        }
         let mut shared = lock_ok(&self.visualizer.shared);
         let theme = shared.theme;
         *shared = VisualizerShared {
@@ -385,7 +387,7 @@ impl MixJamApp {
         if pending.play_pause {
             self.toggle_play_pause_command();
         }
-        if pending.open_export_video {
+        if pending.open_export_video && !self.session.is_player_mode() {
             self.open_video_export_dialog(ctx);
         }
         if pending.close {
@@ -414,7 +416,8 @@ impl MixJamApp {
         let reduced_rate = self.session.options().meter_display_rate == MeterDisplayRate::Reduced;
         let playing_mix = self.session.playing_mix();
         let frozen = self.session.visualizer_frozen();
-        let video_export_active = self.visualizer.video_export.is_active();
+        let video_export_active =
+            (!self.session.is_player_mode()).then(|| self.visualizer.video_export.is_active());
         let session_opts = self.session.options().visualizer.clone();
         // The detached window can enter Sample or Semantic Party before the
         // main window supplies another frame.
@@ -660,7 +663,7 @@ pub(super) fn frame_interval(frame_rate: VisualizerFrameRate, reduced_rate: bool
 /// How long after the frame starts its picture is in view: the system's
 /// compositor holds it about one 60 Hz refresh, and it stays on the screen
 /// for one frame, whose middle counts.
-fn display_lead(interval: Duration) -> Duration {
+pub(super) fn display_lead(interval: Duration) -> Duration {
     Duration::from_micros(16_700) + interval / 2
 }
 
@@ -885,7 +888,7 @@ const PAUSE: &str = "Pause (Space)";
 fn draw_transport_group(
     ui: &mut egui::Ui,
     playing_mix: bool,
-    export_active: bool,
+    export_active: Option<bool>,
     action: &mut VisualizerAction,
 ) {
     // Play and Pause share one width, so the keys after them never move.
@@ -895,7 +898,14 @@ fn draw_transport_group(
         toolbar::key_width(ui, FULL),
         toolbar::key_width(ui, EXPORT),
     ];
-    toolbar::group(ui, &widths);
+    toolbar::group(
+        ui,
+        if export_active.is_some() {
+            &widths
+        } else {
+            &widths[..2]
+        },
+    );
     let label = if playing_mix { PAUSE } else { PLAY };
     let mark = toolbar::Mark::On.when(playing_mix);
     if toolbar::action(ui, "play", label, play_width, mark).clicked() {
@@ -907,6 +917,9 @@ fn draw_transport_group(
     {
         action.toggle_fullscreen = true;
     }
+    let Some(export_active) = export_active else {
+        return;
+    };
     let mark = toolbar::Mark::Alert.when(export_active);
     let hint = if export_active {
         "An export runs. Select to see its progress in the main window."

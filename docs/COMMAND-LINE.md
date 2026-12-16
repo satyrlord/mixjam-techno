@@ -2,7 +2,9 @@
 
 The executable has headless commands for inspection, conversion, and render.
 They open no window and play no sound. With no command, the executable runs
-`gui`, which opens the window.
+`gui`, which opens Player. Use `gui --mix PATH` to load a `.mix` or
+`.mixjam` file. Playback waits for **Play**. Player can use paths in the
+source options to find a song's samples. **Edit** loads the full libraries.
 
 ~~~powershell
 .\target\release\mixjam-techno.exe inspect --samples '.\samples'

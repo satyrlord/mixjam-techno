@@ -39,6 +39,8 @@ mod palette;
 use palette::*;
 mod paths;
 use paths::*;
+mod player;
+pub use player::PLAYER_SIZE;
 mod recent_files;
 mod room;
 mod sample_editor;

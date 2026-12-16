@@ -100,6 +100,7 @@ impl KeptCompressor {
 /// carries on from them.
 pub struct MasterControl {
     chain: Latest<MasterChain>,
+    pub(crate) player_volume: Latest<f32>,
     pub(super) meters: meters::Shared,
     returns: Latest<crate::fx::FxBuses>,
     fx_meters: [FxBusMeterAtomics; crate::fx::BUSES],
@@ -136,6 +137,7 @@ impl MasterControl {
     pub fn new(chain: &MasterChain) -> Arc<Self> {
         Arc::new(Self {
             chain: Latest::new(*chain),
+            player_volume: Latest::new(1.0),
             meters: meters::Shared::new(),
             returns: Latest::new(crate::fx::FxBuses::default()),
             fx_meters: std::array::from_fn(|_| FxBusMeterAtomics::new()),

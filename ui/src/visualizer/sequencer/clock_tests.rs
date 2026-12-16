@@ -40,6 +40,7 @@ fn smooth_pads_glide_slower_than_percussive_drops() {
         level: 0.55,
         flux: 0.04,
         spectrum_64: vec![0.3; 64],
+        ..Default::default()
     });
     let drop = Drivers::of(&BandFeatures {
         fast: [0.90, 0.65, 0.70, 0.75],
@@ -48,6 +49,7 @@ fn smooth_pads_glide_slower_than_percussive_drops() {
         level: 0.85,
         flux: 0.82,
         spectrum_64: vec![0.7; 64],
+        ..Default::default()
     });
     assert!(pad.smoothness() > 0.85);
     assert!(drop.smoothness() < 0.30);
@@ -262,6 +264,7 @@ fn tunnel_travel_slows_for_ambient_caps_at_peak_and_splits_bands_cleanly() {
         level: 0.24,
         flux: 0.03,
         spectrum_64: vec![0.15; 64],
+        ..Default::default()
     };
     let peak = BandFeatures {
         fast: [0.95, 0.85, 0.90, 0.92],
@@ -270,6 +273,7 @@ fn tunnel_travel_slows_for_ambient_caps_at_peak_and_splits_bands_cleanly() {
         level: 0.96,
         flux: 0.90,
         spectrum_64: vec![0.85; 64],
+        ..Default::default()
     };
     let bass_only = BandFeatures {
         fast: [1.0, 0.0, 0.0, 0.0],
@@ -278,6 +282,7 @@ fn tunnel_travel_slows_for_ambient_caps_at_peak_and_splits_bands_cleanly() {
         level: 0.80,
         flux: 0.45,
         spectrum_64: vec![0.0; 64],
+        ..Default::default()
     };
     let high_mid_only = BandFeatures {
         fast: [0.0, 0.0, 0.9, 0.0],
@@ -286,6 +291,7 @@ fn tunnel_travel_slows_for_ambient_caps_at_peak_and_splits_bands_cleanly() {
         level: 0.55,
         flux: 0.50,
         spectrum_64: vec![0.0; 64],
+        ..Default::default()
     };
 
     let bass_split = Drivers::of(&bass_only).split_bands(bass_only.slow);

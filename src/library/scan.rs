@@ -179,6 +179,13 @@ impl ScanCache {
     // Advance this when decoding changes sample values or admitted layouts.
     const DECODER_VERSION: u8 = 1;
 
+    /// Only hints. A song open verifies the actual file before use.
+    pub(super) fn hints(&self) -> impl Iterator<Item = (&Path, &WavProbe)> {
+        self.entries
+            .iter()
+            .map(|(key, value)| (Path::new(key), &value.probe))
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

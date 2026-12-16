@@ -93,6 +93,30 @@ fn observed_product_labels_require_a_complete_supported_arrangement() {
 }
 
 #[test]
+fn player_resolves_legacy_waves_without_importing_the_folder() {
+    let folder = TestFolder::new("mixjam-player-legacy");
+    let wave = legacy_format::wav::PcmWave {
+        sample_rate: 22_050,
+        channels: 1,
+        samples: vec![8192; 75_600],
+    }
+    .encode()
+    .unwrap();
+    fs::write(folder.join("take.wav"), &wave).unwrap();
+    fs::write(folder.join("unused.wav"), &wave).unwrap();
+    let bytes = custom_song("", &[wave_record(r"C:\old\take.wav", 0, 2)]);
+    let song = folder.join("custom.MIX");
+    fs::write(&song, &bytes).unwrap();
+    let (project, library, replaceable) =
+        crate::project_io::open_player_song(&song, std::slice::from_ref(&*folder)).unwrap();
+    assert!(!replaceable);
+    assert!(project.missing_samples.is_empty());
+    assert_eq!(library.samples.len(), 1);
+    assert!(library.read_pcm(project.clips[0].sample_id).is_ok());
+    assert_eq!(fs::read(song).unwrap(), bytes);
+}
+
+#[test]
 fn framed_wave_records_preserve_nominal_span_trim_and_source_identity() {
     let folder = TestFolder::new("t2-custom-wave");
     let root = folder.as_path();

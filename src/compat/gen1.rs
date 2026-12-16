@@ -142,6 +142,10 @@ impl Grid {
         Ok(())
     }
 
+    pub fn needs_import(&self, source_id: u16, library: &crate::library::Library) -> bool {
+        !library.is_song_lookup() || self.lengths.contains_key(&source_id)
+    }
+
     fn inferred_bars(&self, native: u16) -> u32 {
         self.lengths.get(&native).copied().unwrap_or(1)
     }

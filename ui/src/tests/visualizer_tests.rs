@@ -27,6 +27,26 @@ fn edit(app: &MixJamApp, change: impl FnOnce(&mut VisualizerOptions)) {
 }
 
 #[test]
+fn player_keeps_the_same_analyzer_after_the_full_visualizer_closes() {
+    let (ctx, mut app, _root) = isolated_fixture();
+    separate_windows(&ctx);
+    app.session.enter_player().unwrap();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let worker = app.session.visualizer_live_snapshot().unwrap();
+    assert!(!app.visualizer.open);
+    click_named(&ctx, &mut app, "Visualizer");
+    assert!(app.visualizer.open);
+    click_named(&ctx, &mut app, "Visualizer");
+    assert!(!app.visualizer.open);
+    assert!(Arc::ptr_eq(
+        &worker,
+        &app.session.visualizer_live_snapshot().unwrap()
+    ));
+    click_named(&ctx, &mut app, "Edit");
+    assert!(app.session.visualizer_live_snapshot().is_none());
+}
+
+#[test]
 fn f9_opens_and_closes_the_visualizer() {
     let (ctx, mut app) = fixture();
     separate_windows(&ctx);

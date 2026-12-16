@@ -4,6 +4,7 @@ mod naming;
 mod pcm;
 mod providers;
 mod scan;
+mod song;
 #[cfg(test)]
 mod tests;
 mod wav_folders;
@@ -70,6 +71,7 @@ pub struct Library {
     /// separate sounds.
     duplicate_copies: Vec<PathBuf>,
     reserved_import_id: u32,
+    song_lookup: Option<std::sync::Arc<std::sync::OnceLock<ScanCache>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -148,6 +150,7 @@ impl Library {
             skipped_waves: Vec::new(),
             duplicate_copies: Vec::new(),
             reserved_import_id: IMPORTED_ID_START - 1,
+            song_lookup: None,
         }
     }
 

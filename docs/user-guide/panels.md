@@ -45,7 +45,7 @@ BPM, or by category. The arrow beside the list reverses the order: for
 example, longest first or fastest first.
 
 The sort stays until you close the application. If **Starting module** is
-Sounds, the application starts with the Sounds panel open and the lower panel
+Sounds, the Editor starts with the Sounds panel open and the lower panel
 folded.
 
 ## Inspector

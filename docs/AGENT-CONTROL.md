@@ -11,6 +11,8 @@ To send one request, use the `agent` command of the same executable:
 ~~~powershell
 $app = '.\target\release\mixjam-techno.exe'
 & $app agent ui                                  # controls on screen
+& $app agent click target=Edit                    # enter the Editor
+& $app agent wait idle=true                       # wait for the libraries
 & $app agent click target="Effects"
 & $app agent click target="Filter" window="Effect Studio"
 & $app agent set target="Cutoff" value=900 window="Effect Studio"
@@ -24,6 +26,11 @@ $app = '.\target\release\mixjam-techno.exe'
 one on each line, and stops at the first failure. Each reply is one JSON
 object. The exit code is not zero when a request fails. `agent --port PORT`
 selects the port.
+
+The window starts in Player. Use `click target=Load` to choose a song.
+Select **Edit** before you change the song, libraries, or reviews, or start
+an export. Use `click target=Player` to return. If the song has unsaved
+changes, answer the **Save your changes?** prompt.
 
 ## Contents
 

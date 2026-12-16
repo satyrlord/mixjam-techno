@@ -148,6 +148,30 @@ fn side_mode_does_not_change_the_band_features() {
 }
 
 #[test]
+fn player_spectrum_keeps_quiet_bass_and_rejects_silence() {
+    let rate = 48_000;
+    let mut bands = BandAnalyzer::new(rate);
+    bands.push_interleaved(&sine_interleaved(110.0, rate, 8192, 0.01), 2, 8192);
+    let levels = &bands.latest().player_levels;
+    let (index, level) = levels
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .unwrap();
+    assert!((7..=9).contains(&index), "{index}");
+    assert!(*level > 0.25, "{level}");
+    bands.reset();
+    bands.push_interleaved(&[0.0; 8192], 2, 4096);
+    assert!(
+        bands
+            .latest()
+            .player_levels
+            .iter()
+            .all(|level| *level == 0.0)
+    );
+}
+
+#[test]
 fn offline_low_rate_audio_keeps_bass_and_spectrum_at_source_frequency() {
     let rate = 4_000;
     let mut bands = BandAnalyzer::new(rate);

@@ -74,8 +74,50 @@ impl<'a> ReferenceResolver<'a> {
         {
             return Ok(matches);
         }
-        let candidates = self.gather_candidates(&parts, parents)?;
-        best_suffix_matches(reference, &parts, candidates)
+        self.relocated_candidates(reference, &parts, parents)
+    }
+
+    fn relocated_candidates(
+        &mut self,
+        reference: &str,
+        parts: &[&str],
+        parents: Vec<PathBuf>,
+    ) -> Result<Vec<PathBuf>, String> {
+        if self.library.is_song_lookup() {
+            return self.song_candidates(reference, parts);
+        }
+        let candidates = self.gather_candidates(parts, parents)?;
+        best_suffix_matches(reference, parts, candidates)
+    }
+
+    /// Only try known paths. No parent scan, even for an _original root.
+    /// A legacy song may name a missing drive. Try its basename directly
+    /// under the chosen folders alongside paths known to the scan cache.
+    pub(crate) fn song_candidates(
+        &self,
+        reference: &str,
+        parts: &[&str],
+    ) -> Result<Vec<PathBuf>, String> {
+        let name = parts.last().ok_or("Missing WAV file name.")?;
+        let relative = Path::new(name);
+        if !crate::safe_path::is_safe_local_path(relative)
+            || relative
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+            || !relative
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+        {
+            return Err("The WAV file name is invalid.".into());
+        }
+        let mut candidates = self.library.cached_song_paths(name);
+        candidates.extend(
+            self.library
+                .wav_roots()
+                .iter()
+                .filter_map(|root| exact_file(root, relative)),
+        );
+        best_suffix_matches(reference, parts, candidates)
     }
 
     fn selected_wav_index(&mut self) -> &Index {

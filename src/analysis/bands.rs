@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
 pub const PARTY_BINS: usize = 64;
+pub const PLAYER_BINS: usize = PARTY_BINS / 2;
 const BASS_RANGE: (f64, f64) = (20.0, 150.0);
 const LOW_MID_RANGE: (f64, f64) = (150.0, 600.0);
 const HIGH_MID_RANGE: (f64, f64) = (600.0, 3000.0);
@@ -53,6 +54,9 @@ pub struct BandFeatures {
     pub level: f32,
     pub flux: f32,
     pub spectrum_64: Vec<f32>,
+    /// Live Player LEDs retain quiet levels below the shader threshold.
+    #[serde(skip)]
+    pub player_levels: [f32; PLAYER_BINS],
 }
 
 impl Default for BandFeatures {
@@ -64,6 +68,7 @@ impl Default for BandFeatures {
             level: 0.0,
             flux: 0.0,
             spectrum_64: vec![0.0; PARTY_BINS],
+            player_levels: [0.0; PLAYER_BINS],
         }
     }
 }
@@ -350,6 +355,7 @@ struct BandTracker {
     slow: [f32; 4],
     level: f32,
     spectrum_64: Vec<f32>,
+    player_levels: [f32; PLAYER_BINS],
     party_freqs: Vec<f32>,
 }
 
@@ -367,6 +373,7 @@ impl BandTracker {
             slow: [0.0; 4],
             level: 0.0,
             spectrum_64: vec![0.0; PARTY_BINS],
+            player_levels: [0.0; PLAYER_BINS],
             party_freqs,
         }
     }
@@ -376,6 +383,7 @@ impl BandTracker {
         self.slow = [0.0; 4];
         self.level = 0.0;
         self.spectrum_64.fill(0.0);
+        self.player_levels.fill(0.0);
     }
 
     fn update(&mut self, instant: [f32; 4], flux: f32, rms: f32, dt_sec: f32) -> BandFeatures {
@@ -387,6 +395,7 @@ impl BandTracker {
             level: self.level,
             flux: flux.clamp(0.0, 1.0),
             spectrum_64: self.spectrum_64.clone(),
+            player_levels: self.player_levels,
         }
     }
 
@@ -424,6 +433,13 @@ impl BandTracker {
             1.0 / 6.0,
             4.5,
         );
+        // Use the same FFT, before the Party curve suppresses quiet bins.
+        // Reduce the display tilt to 2 dB/octave to retain the low end.
+        let level = |index: usize| {
+            let tilt = super::spectrum::tilt_offset_db(self.party_freqs[index], 2.5);
+            ((tilted_db[index] + STRIP_DB_OFFSET - tilt + 90.0) / 75.0).clamp(0.0, 1.0)
+        };
+        self.player_levels = std::array::from_fn(|i| level(2 * i).max(level(2 * i + 1)));
         let attack = follow(dt_sec, 0.007);
         let release = follow(dt_sec, 0.060);
         for (dst, db) in self.spectrum_64.iter_mut().zip(tilted_db) {

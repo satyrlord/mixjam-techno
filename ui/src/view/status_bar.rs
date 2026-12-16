@@ -32,6 +32,7 @@ const STATUS_VERSION_GAP: f32 = 14.0;
 /// Space between the three icon buttons and the status that follows. The
 /// buttons touch, so the status keeps its room at the narrowest window.
 const STATUS_ICONS_GAP: f32 = 8.0;
+const PLAYER_WIDTH: f32 = 62.0;
 
 /// Space on each side of a notice's text.
 const NOTICE_PAD: f32 = 6.0;
@@ -237,6 +238,7 @@ const STATUS_MARK_WIDTH: f32 = 14.0;
 fn status_message_room(left_width: f32, busy_spinner: bool, logged: bool, gap: f32) -> f32 {
     left_width
         - 3.0 * 28.0
+        - PLAYER_WIDTH
         - STATUS_ICONS_GAP
         - if busy_spinner { 16.0 + gap } else { 0.0 }
         - if logged { STATUS_MARK_WIDTH + gap } else { 0.0 }
@@ -255,8 +257,7 @@ impl MixJamApp {
             .rect
     }
 
-    pub(in super::super) fn status_bar(&mut self, ctx: &egui::Context, rect: Rect) {
-        self.reconcile_step_synth_feedback();
+    fn status_ui(ctx: &egui::Context, rect: Rect) -> egui::Ui {
         let inner = rect - egui::Margin::symmetric(18, 3);
         let mut ui = egui::Ui::new(
             ctx.clone(),
@@ -266,7 +267,17 @@ impl MixJamApp {
                 .max_rect(inner),
         );
         ui.set_clip_rect(rect);
-        let ui = &mut ui;
+        // The narrowest window still needs room for an error and all three notices.
+        if rect.width() < 1024.0 {
+            ui.spacing_mut().item_spacing.x = 1.0;
+        }
+        ui
+    }
+
+    pub(in super::super) fn status_bar(&mut self, ctx: &egui::Context, rect: Rect) {
+        self.reconcile_step_synth_feedback();
+        let ui = &mut Self::status_ui(ctx, rect);
+        let inner = ui.max_rect();
         // A group heading, styled like the rail's: small, tracked uppercase,
         // so it never reads as one of the switches beside it.
         let panels = egui::RichText::new("PANELS")
@@ -432,6 +443,20 @@ impl MixJamApp {
         .clicked()
         {
             self.commands = Some(commands::CommandList::default());
+        }
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(PLAYER_WIDTH, 24.0), Sense::hover());
+        if controls::button_at(
+            ui,
+            rect,
+            "player",
+            "Player",
+            controls::ButtonRole::Secondary,
+            !self.status_busy(),
+        )
+        .hover_hint("Return to the read-only Player.")
+        .clicked()
+        {
+            self.run_command(commands::Command::Player, ctx);
         }
         ui.add_space(STATUS_ICONS_GAP);
         ui.spacing_mut().item_spacing.x = spacing;

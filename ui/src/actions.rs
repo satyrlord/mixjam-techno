@@ -5,6 +5,7 @@ use super::*;
 
 #[derive(Clone)]
 pub(super) enum PendingAction {
+    Player,
     New,
     Open,
     /// A song file dropped on the window.
@@ -43,6 +44,11 @@ impl MixJamApp {
     }
 
     pub(super) fn seek(&mut self, tick: u32) {
+        let tick = if self.session.is_player_mode() {
+            tick.min(self.session.project().end_tick())
+        } else {
+            tick
+        };
         self.session.seek(tick);
         self.sync_notice();
     }
@@ -107,7 +113,7 @@ impl MixJamApp {
 
     pub(super) fn open_path(&mut self, path: &Path) {
         // A changed catalog folder rescans the sample folders; the song opens after.
-        if self.session.refresh_catalogs() {
+        if !self.session.is_player_mode() && self.session.refresh_catalogs() {
             match self.session.open_after_scan(path) {
                 Ok(()) => self.message(format!(
                     "{} opens after the sample folder scan finishes.",
@@ -254,6 +260,7 @@ impl MixJamApp {
         self.files.pending_action = None;
         self.session.discard_recorded_take();
         match action {
+            PendingAction::Player => self.return_to_player(ctx),
             PendingAction::New => self.new_mix(),
             PendingAction::Open => self.ask_path(FileRequest::Song(SongFile::Open)),
             PendingAction::OpenPath(path) => {

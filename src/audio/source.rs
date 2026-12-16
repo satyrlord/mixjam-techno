@@ -30,6 +30,7 @@ pub(super) struct PlaybackSource {
     pub(super) filled: usize,
     /// The master pedalboard of a stereo mix. Its state runs on through loops.
     master: Option<MasterProcessor>,
+    volume: crate::master::dsp::Smoothed,
     /// The FX buses of a song mix, with the block of their feeds. Their
     /// tails ring on after the song, as in export.
     returns: Option<ReturnsProcessor>,
@@ -86,6 +87,11 @@ impl PlaybackSource {
         )
     }
 
+    fn initial_volume(control: Option<&MasterControl>) -> crate::master::dsp::Smoothed {
+        let gain = control.map_or(1.0, |control| control.player_volume.get());
+        crate::master::dsp::Smoothed::new(gain.into())
+    }
+
     pub(super) fn with_quality_block(
         audio: Arc<dyn Frames>,
         start: u64,
@@ -97,6 +103,7 @@ impl PlaybackSource {
         let channels = audio.channels() as usize;
         let master = master.filter(|_| channels == 2);
         let live = master.clone();
+        let volume = Self::initial_volume(live.as_deref());
         let returns = master
             .as_ref()
             .zip(audio.tempo())
@@ -137,6 +144,7 @@ impl PlaybackSource {
             cursor: 0,
             filled: 0,
             master,
+            volume,
             lead: latency,
             keyed: 0,
             raised: false,
@@ -256,7 +264,22 @@ impl PlaybackSource {
         let skip = self.lead.min(self.filled / self.channels);
         self.lead -= skip;
         self.cursor = skip * self.channels;
+        self.apply_player_volume();
         self.cursor < self.filled
+    }
+
+    fn apply_player_volume(&mut self) {
+        let Some(live) = &self.state.live else { return };
+        if let Some(gain) = live.player_volume.try_get() {
+            self.volume.set(gain.into());
+        }
+        if self.volume.settled() && self.volume.value() == 1.0 {
+            return;
+        }
+        for pair in self.block[self.cursor..self.filled].as_chunks_mut::<2>().0 {
+            let gain = self.volume.next() as f32;
+            *pair = pair.map(|sample| sample * gain);
+        }
     }
     pub(super) fn sample_rate(&self) -> u32 {
         self.audio.sample_rate()

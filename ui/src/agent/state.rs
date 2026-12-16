@@ -84,6 +84,13 @@ impl MixJamApp {
     }
 
     fn open_windows(&self) -> Vec<String> {
+        if self.session.is_player_mode() {
+            let mut windows = vec!["Player".into()];
+            if self.visualizer.open {
+                windows.push("Visualizer".into());
+            }
+            return windows;
+        }
         let eq = self.eq_track.map(|track| format!("Track {} EQ", track + 1));
         [
             (self.help.main, "Help"),

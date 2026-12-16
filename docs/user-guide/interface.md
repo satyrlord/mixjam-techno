@@ -1,5 +1,69 @@
 # Interface
 
+## Player
+
+MixJam Techno starts in Player. Select **Load**, press **Ctrl+O**, or drop a
+`.mix` or `.mixjam` file on the window. **Recent files** lists up to ten
+recent songs. New songs join at the top, and a song that you open keeps its
+row. Each row shows the song name and the last two folders of its path; hold
+the pointer over a row for the whole path. The list hides missing files.
+Select a row to load it. If a song plays, the new song starts once it loads.
+
+- **Add** puts one or more songs on the list without opening them. The list
+  keeps the ten most recent entries.
+- Select **Remove**, then select a row to remove it. Press **Esc** to cancel.
+- **Clear** empties the list. Removing or clearing entries leaves the files
+  on disk and keeps the current song playing.
+- For ten seconds after Remove or Clear, select **Undo** or press **Ctrl+Z**
+  to put the songs back.
+
+The display shows the song title. If the file has a different name, the
+display also shows the file name when there is space. Hold the pointer over
+a shortened file name to see the full name.
+
+Select the lit **Play** key or press **Space** to start or pause. The two
+**1 bar** keys move back or forward by one bar. Use the slider below the
+title to seek. Hold the pointer over it to see the time and bar at that
+point. The outer transport keys select the previous and next song in the
+list. Previous restarts the song after its first 3 seconds. Playback ignores
+the loop saved in the Editor. At the end of a song, the Player opens and
+plays the next song in the list. After the last song, it stops at the start
+of that song. **Volume** changes only what you hear in Player.
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause. |
+| Left, Right | Move one bar back or forward. |
+| Home, End | Go to the start or the end of the song. |
+| Up, Down | Change the volume in steps of 5%. |
+| Page Up, Page Down | Select the previous or next song. |
+| Ctrl+O | Open a song. |
+| Ctrl+Z | Undo the last Remove or Clear. |
+
+An error appears in a strip under the transport; select **Dismiss** to hide
+it. If samples are missing, the strip says how many. Select **Find samples**
+to open the Editor with Libraries.
+
+The two needles show left and right levels. **Spectrum** shows low frequencies
+on the left and high frequencies on the right. The bright marks briefly hold
+the peaks. Select **Visualizer** on that panel to open or close the full
+Visualizer. The Player spectrum stays live in both cases. Enlarge the window
+to give the title, seek slider and spectrum more space. The transport keys
+keep their size.
+
+Use the theme menu beside **Load** to switch between Studio, Aero, and
+Vintage. The setting applies immediately to Player and the Editor and stays
+for the next start.
+
+Select **Edit** to load the full libraries and open the current song in the
+Editor. With no song loaded, the Editor opens an empty mix. If a song uses
+WAV files that moved, the Editor can scan for them and resolve missing audio.
+
+Select **Player** on the Editor status bar to return to the last Player
+window size in this session. Save or discard unsaved
+changes, or select **Cancel** to stay in the Editor. Player opens the file
+from disk. Discarding a new mix that has no file returns to an empty Player.
+
 ## Themes
 
 The application has three themes:

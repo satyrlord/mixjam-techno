@@ -169,6 +169,8 @@ fn check_rail_state(names: bool, size: Vec2) {
             "{label} leads the status bar ({state}): {rect:?}."
         );
     }
+    let player = screen(&output).text("Player");
+    assert!(player.whole() && !player.shape().galley.elided, "{state}");
     let fits = |rect: Rect| rail.shrink(6.0).contains_rect(rect);
     // Icons alone, and the compact form, fit every tool from a 768-point
     // window up.

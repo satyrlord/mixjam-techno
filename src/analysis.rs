@@ -18,7 +18,7 @@ pub struct SoundEvidence {
 }
 
 pub(crate) use bands::{BandAnalyzer, FeatureTimeline};
-pub use bands::{BandFeatures, PARTY_BINS};
+pub use bands::{BandFeatures, PARTY_BINS, PLAYER_BINS};
 pub use beat::BeatClock;
 pub use clip_envelope::{
     ClipEnvelopeKey, WAVE_FLOOR, clip_fade_gain, clip_scaled_peak_range, clip_sound_span,

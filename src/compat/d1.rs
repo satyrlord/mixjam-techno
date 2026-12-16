@@ -23,9 +23,24 @@ const KIT_REGIONS: [(u16, u16); 3] = [(3400, 3899), (3900, 4499), (4500, 5199)];
 
 pub fn load(path: &Path, library: &Library) -> Result<Project, String> {
     let bytes = super::song_file::read_song_file(path)?;
+    load_grid(path, library, &bytes)
+}
+
+pub(crate) fn load_player(path: &Path, library: &mut Library) -> Result<Project, String> {
+    let bytes = super::song_file::read_song_file(path)?;
+    let (events, _) = read_grid(&bytes)?;
+    let ids = events
+        .iter()
+        .map(|event| Product::D1.global_sample_id(u32::from(event.sample_id)))
+        .collect::<Result<_, _>>()?;
+    library.load_song_ids(&ids, &[]);
+    load_grid(path, library, &bytes)
+}
+
+fn load_grid(path: &Path, library: &Library, bytes: &[u8]) -> Result<Project, String> {
     let wav_product = library.is_wav_product(Product::D1);
     let installed = library.has_original_provider(Product::D1);
-    convert(&bytes, path, library, |native_id| {
+    convert(bytes, path, library, |native_id| {
         let id = Product::D1.global_sample_id(u32::from(native_id))?;
         let sample = library.sample_by_id(id).ok_or_else(|| {
             library.describe_missing_with(Product::D1, u32::from(native_id), installed)
@@ -76,7 +91,9 @@ fn convert_with_catalog<'a>(
     );
     let base = path.parent().unwrap_or(Path::new("."));
     for (source_id, fields) in footer.imports {
-        import_wave(&mut grid, source_id, fields, base, library)?;
+        if grid.needs_import(source_id, library) {
+            import_wave(&mut grid, source_id, fields, base, library)?;
+        }
     }
     grid.resolve_remaining(events.iter().map(|event| event.sample_id), |grid, id| {
         resolve_source(grid, id, &footer.regions, &mut resolve, &identity)

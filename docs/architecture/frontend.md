@@ -181,7 +181,7 @@ draft and no footer. A successful scan adopts its folder changes. Add library
 folder and Scan again use the fallback BPM. The options draft and its Cancel
 action cannot commit, stop, or undo these operations.
 
-With an empty library at startup, the window opens by itself. It closes after
+When Edit opens an empty Editor, this window opens by itself. It closes after
 the initial scan fills the library, unless the scan failed. If the user opens
 the window manually, the automatic close stops.
 

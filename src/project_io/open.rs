@@ -20,18 +20,32 @@ pub fn open(path: &Path, library: &Library) -> Result<(Project, Library), String
 /// The flag says whether Save can replace the file: a `.mixjam` song of format
 /// version 8 or later. Imports and earlier JSON projects need a new `.mixjam` path.
 pub fn open_song(path: &Path, library: &Library) -> Result<(Project, Library, bool), String> {
-    let candidate = library.clone();
+    open_from(path, library.clone())
+}
+
+/// The player starts each open with a fresh set of sources. Never reuse
+/// imports, bindings or palette entries from a previous song.
+pub(crate) fn open_player_song(
+    path: &Path,
+    roots: &[PathBuf],
+) -> Result<(Project, Library, bool), String> {
+    if !has_song_extension(path)
+        && !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mix"))
+    {
+        return Err("Select a .mix or .mixjam file.".into());
+    }
+    open_from(path, Library::for_song(roots))
+}
+
+fn open_from(path: &Path, mut candidate: Library) -> Result<(Project, Library, bool), String> {
     let (project, song) = if path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("mix"))
     {
         let product = detect_product(path)?;
-        let mut project = match product {
-            Product::T2 => crate::legacy_mix::load(path, &candidate)?,
-            Product::T1 => crate::compat::t1::load(path, &candidate)?,
-            Product::D1 => crate::compat::d1::load(path, &candidate)?,
-            _ => crate::compat::chunks::load(path, product, &candidate)?,
-        };
+        let mut project = load_mix(path, product, &mut candidate)?;
         project.libraries = candidate.bindings().to_vec();
         let notices = catalog_notices(&project, &candidate);
         project.source_notices.extend(notices);
@@ -43,6 +57,18 @@ pub fn open_song(path: &Path, library: &Library) -> Result<(Project, Library, bo
     };
     let (project, library) = resolve(project, &candidate)?;
     Ok((project, library, song))
+}
+
+fn load_mix(path: &Path, product: Product, library: &mut Library) -> Result<Project, String> {
+    match (product, library.is_song_lookup()) {
+        (Product::T1, true) => crate::compat::t1::load_player(path, library),
+        (Product::D1, true) => crate::compat::d1::load_player(path, library),
+        (_, true) => crate::compat::chunks::load_player(path, product, library),
+        (Product::T2, false) => crate::legacy_mix::load(path, library),
+        (Product::T1, false) => crate::compat::t1::load(path, library),
+        (Product::D1, false) => crate::compat::d1::load(path, library),
+        (_, false) => crate::compat::chunks::load(path, product, library),
+    }
 }
 
 /// Name the products whose catalogs lack native samples that an imported song
@@ -64,7 +90,22 @@ pub(super) fn catalog_notices(project: &Project, library: &Library) -> Vec<Strin
 /// Resolve a loaded song's sounds against a copy of the library. The song's
 /// saved providers are registered first, then its imports and missing samples
 /// are restored, and any native sound the library cannot read becomes missing.
-pub fn resolve(mut project: Project, library: &Library) -> Result<(Project, Library), String> {
+pub fn resolve(project: Project, library: &Library) -> Result<(Project, Library), String> {
+    resolve_sources(project, library, false)
+}
+
+pub(crate) fn edit_player_song(
+    project: Project,
+    library: &Library,
+) -> Result<(Project, Library), String> {
+    resolve_sources(project, library, true)
+}
+
+fn resolve_sources(
+    mut project: Project,
+    library: &Library,
+    keep_imports: bool,
+) -> Result<(Project, Library), String> {
     project.validate()?;
     project.prune_sample_conflicts();
     let mut candidate = library.clone();
@@ -79,7 +120,7 @@ pub fn resolve(mut project: Project, library: &Library) -> Result<(Project, Libr
             canonical_data_root: fs::canonicalize(&data_root).ok(),
             data_root,
         };
-        restore_imports(&mut project, library, &mut restoration)?;
+        restore_imports(&mut project, library, &mut restoration, keep_imports)?;
         restore_missing_samples(&mut project, &mut restoration)?;
         restoration.checked_imports
     };
@@ -87,9 +128,13 @@ pub fn resolve(mut project: Project, library: &Library) -> Result<(Project, Libr
     // palette entries receive fresh IDs if the saved project uses those numbers.
     candidate.apply_checked_imports(&project.imported_samples, &checked_imports)?;
     candidate.reserve_missing_samples(&project.missing_samples);
-    project
-        .imported_samples
-        .extend(candidate.restore_wav_palette(library)?);
+    if candidate.is_song_lookup() {
+        candidate.finish_song_lookup(&used);
+    } else {
+        project
+            .imported_samples
+            .extend(candidate.restore_wav_palette(library)?);
+    }
     report_unreadable_natives(&mut project, &candidate)?;
     project.libraries = merged_bindings(&project, &candidate, &saved_supplements);
     project.validate()?;
@@ -136,6 +181,12 @@ fn register_saved_providers(
     used: &HashSet<u32>,
 ) -> HashSet<Product> {
     let mut saved_supplements = HashSet::new();
+    if candidate.is_song_lookup() {
+        let mut sources = used.clone();
+        crate::compat::chunks::add_saved_sources(&mut sources, &project.missing_samples);
+        candidate.load_song_ids(&sources, &project.libraries);
+        return saved_supplements;
+    }
     for binding in project.libraries.clone() {
         if !crate::safe_path::is_safe_local_path(&binding.root) {
             continue;
@@ -233,12 +284,12 @@ fn restore_imports(
     project: &mut Project,
     library: &Library,
     restoration: &mut Restoration<'_>,
+    keep_imports: bool,
 ) -> Result<(), String> {
     let imports = std::mem::take(&mut project.imported_samples);
     for imported in imports {
         let mut resolved = imported.clone();
-        let selected = conflict_selection(project, imported.id, restoration.candidate);
-        let rebased = rebase_asset(&mut resolved, restoration, selected.as_deref());
+        let rebased = rebase_import(project, &mut resolved, restoration, keep_imports);
         if let Ok(paths) = &rebased {
             crate::library::record_wav_conflict(
                 project,
@@ -265,6 +316,24 @@ fn restore_imports(
         }
     }
     Ok(())
+}
+
+/// A valid WAV already heard in Player takes precedence over a file
+/// with the same name elsewhere in the editor palette.
+fn rebase_import(
+    project: &Project,
+    imported: &mut ImportedSample,
+    restoration: &mut Restoration<'_>,
+    keep_imports: bool,
+) -> Result<Vec<PathBuf>, String> {
+    if keep_imports
+        && restoration.candidate.allows_import_path(&imported.path)
+        && imported.path.is_file()
+    {
+        return Ok(Vec::new());
+    }
+    let selected = conflict_selection(project, imported.id, restoration.candidate);
+    rebase_asset(imported, restoration, selected.as_deref())
 }
 
 /// The missing sample that stands in for an import that cannot be read.
@@ -623,6 +692,13 @@ fn rebase_wav(
     reference: &str,
     is_retained: bool,
 ) -> Result<Vec<PathBuf>, String> {
+    if library.is_song_lookup()
+        && !crate::compat::chunks::requires_library_match(reference, imported.origin)
+        && library.allows_import_path(&imported.path)
+        && imported.path.is_file()
+    {
+        return Ok(Vec::new());
+    }
     if !library.wav_roots().is_empty() && !is_retained {
         let paths = library.find_wav_candidates(reference)?;
         if let Some(path) = paths.first() {
