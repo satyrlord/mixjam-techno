@@ -55,8 +55,8 @@ The lamp shares its latch with Mastering. A click on either clears it. Under
 the meter sits an 80 by 24-point Bypass button, aligned with the return-strip
 Edit buttons. In Studio, Bypass is a backlit hardware key that lights amber
 while bypassed. Elsewhere, it shows a lamp bar over its label and fills amber
-while bypassed. A Mastering board on bypass draws at 45% opacity and stays
-usable.
+while bypassed. Bypass dims the input and optional pedals. The Limiter
+and output stay at full opacity.
 
 ### Channel Strip window
 

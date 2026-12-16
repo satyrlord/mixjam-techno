@@ -121,9 +121,18 @@ pub struct ScanProgress {
     files_done: AtomicUsize,
     files_total: AtomicUsize,
     cancelled: AtomicBool,
+    background: bool,
 }
 
 impl ScanProgress {
+    /// Keep a scan that runs alongside the live Editor from using all cores.
+    pub(crate) fn background() -> Self {
+        Self {
+            background: true,
+            ..Default::default()
+        }
+    }
+
     /// Files probed so far and the total once the folder has been listed.
     pub fn counts(&self) -> (usize, usize) {
         (
@@ -445,18 +454,55 @@ pub(super) fn probe_all(
         progress.files_total.store(paths.len(), Ordering::Relaxed);
         progress.files_done.store(0, Ordering::Relaxed);
     }
-    // Reading each file's size and time is most of a cached scan; the file
-    // system answers several requests at once.
-    let threads = std::thread::available_parallelism()
+    let threads = probe_threads(progress);
+    let stamps = file_stamps(paths, threads, progress);
+    if progress.is_some_and(ScanProgress::is_cancelled) {
+        return Err(SCAN_CANCELLED.into());
+    }
+    let mut probes = cached_probes(paths, &stamps, cache.as_deref(), progress);
+    let pending: Vec<_> = (0..paths.len()).filter(|i| probes[*i].is_none()).collect();
+    for (index, probe) in probe_uncached(paths, &pending, threads, progress) {
+        if let (Some(cache), Some(stamp), Ok(probe)) = (cache.as_deref_mut(), stamps[index], &probe)
+        {
+            cache.insert(&paths[index], stamp, probe.clone());
+        }
+        probes[index] = Some(probe);
+    }
+    if progress.is_some_and(ScanProgress::is_cancelled) {
+        return Err(SCAN_CANCELLED.into());
+    }
+    probes
+        .into_iter()
+        .map(|probe| probe.ok_or_else(|| SCAN_CANCELLED.to_string()))
+        .collect()
+}
+
+fn probe_threads(progress: Option<&ScanProgress>) -> usize {
+    let limit = if progress.is_some_and(|p| p.background) {
+        2
+    } else {
+        8
+    };
+    std::thread::available_parallelism()
         .map_or(1, usize::from)
-        .clamp(1, 8);
-    let stamps: Vec<Option<(u64, u128)>> = std::thread::scope(|scope| {
+        .clamp(1, limit)
+}
+
+/// Reading the size and time dominates a cached scan. Stop at a file
+/// boundary when the Editor no longer needs this catalog.
+fn file_stamps(
+    paths: &[PathBuf],
+    threads: usize,
+    progress: Option<&ScanProgress>,
+) -> Vec<Option<(u64, u128)>> {
+    std::thread::scope(|scope| {
         let jobs: Vec<_> = paths
             .chunks(paths.len().div_ceil(threads).max(1))
             .map(|chunk| {
                 scope.spawn(|| {
                     chunk
                         .iter()
+                        .take_while(|_| !progress.is_some_and(ScanProgress::is_cancelled))
                         .map(|p| ScanCache::stamp(p))
                         .collect::<Vec<_>>()
                 })
@@ -468,13 +514,20 @@ pub(super) fn probe_all(
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
             .collect()
-    });
-    let mut probes: Vec<Option<Result<WavProbe, String>>> = paths
+    })
+}
+
+fn cached_probes(
+    paths: &[PathBuf],
+    stamps: &[Option<(u64, u128)>],
+    cache: Option<&ScanCache>,
+    progress: Option<&ScanProgress>,
+) -> Vec<Option<Result<WavProbe, String>>> {
+    paths
         .iter()
-        .zip(&stamps)
+        .zip(stamps)
         .map(|(path, stamp)| {
             let hit = cache
-                .as_deref()
                 .zip(*stamp)
                 .and_then(|(cache, stamp)| cache.get(path, stamp).cloned());
             if hit.is_some()
@@ -484,8 +537,15 @@ pub(super) fn probe_all(
             }
             hit.map(Ok)
         })
-        .collect();
-    let pending: Vec<usize> = (0..paths.len()).filter(|i| probes[*i].is_none()).collect();
+        .collect()
+}
+
+fn probe_uncached(
+    paths: &[PathBuf],
+    pending: &[usize],
+    threads: usize,
+    progress: Option<&ScanProgress>,
+) -> Vec<(usize, Result<WavProbe, String>)> {
     let workers = threads.min(pending.len().max(1));
     let next = AtomicUsize::new(0);
     // Each worker streams validated samples and retains only its reader buffer.
@@ -513,21 +573,8 @@ pub(super) fn probe_all(
             });
         }
     });
-    for (index, probe) in results
+
+    results
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-    {
-        if let (Some(cache), Some(stamp), Ok(probe)) = (cache.as_deref_mut(), stamps[index], &probe)
-        {
-            cache.insert(&paths[index], stamp, probe.clone());
-        }
-        probes[index] = Some(probe);
-    }
-    if progress.is_some_and(ScanProgress::is_cancelled) {
-        return Err(SCAN_CANCELLED.into());
-    }
-    probes
-        .into_iter()
-        .map(|probe| probe.ok_or_else(|| SCAN_CANCELLED.to_string()))
-        .collect()
 }

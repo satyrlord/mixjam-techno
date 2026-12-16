@@ -1,6 +1,52 @@
 use super::*;
 
 #[test]
+fn limiter_keeps_signed_gain_and_retires_the_old_power_switch() {
+    let mut project = project();
+    project.master.bypass = true;
+    project.master.limiter.ceiling = -1.5;
+    for db in [-60.0, -23.7, 0.0, 12.0] {
+        project.master.limiter.gain = db;
+        let document = Document::new(&project, "2020-01-02T03:04:05Z".into(), timestamp(0));
+        let mut saved = serde_json::to_value(document).unwrap();
+        let read = |value: &serde_json::Value| parse(&serde_json::to_vec(value).unwrap());
+        assert_eq!(read(&saved).unwrap().master, project.master);
+        saved["master"]["limiter"]["on"] = false.into();
+        saved["master"]["limiter"]["key"] = 1.into();
+        let loaded = read(&saved).unwrap().master;
+        assert!(loaded.bypass && loaded.limiter.on && loaded.runs(PedalKind::Limiter));
+        assert_eq!((loaded.limiter.gain, loaded.limiter.key), (0.0, 0));
+        assert_eq!(loaded.limiter.ceiling, -1.5);
+        saved["master"]["limiter"]["gain"] = (-61.0).into();
+        assert!(read(&saved).is_err());
+    }
+}
+
+#[test]
+fn bypassed_limiter_keeps_its_key_unless_it_would_need_a_ninth_track() {
+    let mut song = Project::default();
+    song.master.bypass = true;
+    song.master.limiter.gain = -5.0;
+    for (index, track) in song.tracks.iter_mut().take(8).enumerate() {
+        track.ducker.on = true;
+        track.ducker.key = index as u8 + 2;
+    }
+    let read = |song: &Project| {
+        let doc = Document::new(song, "2020-01-02T03:04:05Z".into(), timestamp(0));
+        parse(&serde_json::to_vec(&doc).unwrap())
+    };
+    song.master.limiter.key = 9;
+    assert_eq!(read(&song).unwrap().master, song.master);
+    song.master.limiter.key = 10;
+    let loaded = read(&song).unwrap();
+    assert_eq!(loaded.master.limiter.key, 0);
+    assert_eq!(loaded.master.limiter.gain, -5.0);
+    assert_eq!(loaded.tracks, song.tracks);
+    song.master.bypass = false;
+    assert!(read(&song).is_err());
+}
+
+#[test]
 fn version_17_ducker_thresholds_move_by_the_master_gain() {
     // A version 17 key held the master gain. From version 18 it leaves
     // it out, 6.02 dB hotter at a master gain of 0.5, so the threshold
@@ -462,7 +508,7 @@ fn version_11_songs_open_with_their_booster_pedals_first_and_the_rest_off() {
     assert!(
         PedalKind::ALL
             .iter()
-            .filter(|kind| !kind.is_booster())
+            .filter(|kind| !kind.is_booster() && kind.movable())
             .all(|kind| !master.is_on(*kind))
     );
     assert_eq!(master.trim, 0.0);

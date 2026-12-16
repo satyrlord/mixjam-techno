@@ -181,9 +181,14 @@ fn mastering_deep_edit_tape_speed_dial_matches_its_compact_neighbours() {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     click_named(&ctx, &mut app, "Edit Booster EQ");
     click_named(&ctx, &mut app, "Deep edit select Limiter");
-    // Off Mastering pedals allow pre-dialing in Deep Edit without switching on.
-    assert!(!app.session.project().master.is_on(PedalKind::Limiter));
+    click_named(&ctx, &mut app, "Deep edit bypass all");
+    assert!(app.session.project().master.bypass);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let power = accessible_node(&output, "Deep edit pedal power").1;
+    assert!(power.is_disabled());
+    assert_eq!(power.toggled(), Some(egui::accesskit::Toggled::True));
+    assert!(!screen(&output).shows("Limiter · Chain bypassed"));
+    assert!(!screen(&output).shows("CHAIN BYPASSED"));
     assert!(
         !accessible_node(&output, "Deep edit Limiter gain")
             .1
@@ -193,15 +198,22 @@ fn mastering_deep_edit_tape_speed_dial_matches_its_compact_neighbours() {
     frame(
         &ctx,
         &mut app,
-        vec![key_event(egui::Key::ArrowUp, egui::Modifiers::NONE)],
+        vec![key_event(egui::Key::Home, egui::Modifiers::NONE)],
         egui::Modifiers::NONE,
     );
-    assert_ne!(
-        app.session.project().master.limiter.gain,
-        MasterChain::default().limiter.gain
+    assert_eq!(app.session.project().master.limiter.gain, -60.0);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        accessible_node(&output, "Deep edit Limiter gain value")
+            .1
+            .value(),
+        Some("Mute")
     );
-    assert!(!app.session.project().master.is_on(PedalKind::Limiter));
+    assert!(app.session.project().master.runs(PedalKind::Limiter));
     assert!(app.session.history_step(false).unwrap());
+    assert_eq!(app.session.project().master.limiter.gain, 0.0);
+    assert!(app.session.project().master.bypass);
+    click_named(&ctx, &mut app, "Deep edit bypass all");
 
     click_named(&ctx, &mut app, "Deep edit select Tape");
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);

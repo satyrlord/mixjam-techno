@@ -427,3 +427,57 @@ fn save_replaces_the_project_beside_an_existing_temporary_file() {
     assert_eq!(fs::read(&temp).unwrap(), b"unrelated existing file");
     assert_eq!(Project::load(&path).unwrap(), p);
 }
+
+#[test]
+fn earlier_json_projects_activate_the_output_limiter_safely() {
+    for (schema, slots) in [(0, 16), (1, 32), (2, 64), (3, 64), (4, 64)] {
+        let mut value = serde_json::to_value(Project::default()).unwrap();
+        if schema == 0 {
+            value.as_object_mut().unwrap().remove("schema_version");
+        } else {
+            value["schema_version"] = schema.into();
+        }
+        value["tracks"].as_array_mut().unwrap().truncate(slots);
+        value["master"]["limiter"]["on"] = false.into();
+        value["master"]["limiter"]["gain"] = 4.0.into();
+        value["master"]["limiter"]["key"] = 3.into();
+        let migrated = Project::parse_json(&serde_json::to_vec(&value).unwrap()).unwrap();
+        assert_eq!(migrated.schema_version, PROJECT_SCHEMA_VERSION);
+        assert!(migrated.master.limiter.on);
+        assert_eq!(migrated.master.limiter.gain, 0.0);
+        assert_eq!(migrated.master.limiter.key, 0);
+
+        value["master"]["limiter"]["ceiling"] = 0.5.into();
+        assert!(Project::parse_json(&serde_json::to_vec(&value).unwrap()).is_err());
+    }
+
+    let mut bypassed = Project::default();
+    bypassed.master.bypass = true;
+    bypassed.master.limiter.key = 9;
+    for (bus, key) in bypassed.fx.buses.iter_mut().zip(1..=4_u8) {
+        bus.module = crate::fx::Module::EmberformDrive(crate::fx::Emberform {
+            duck_key: key,
+            ..Default::default()
+        });
+    }
+    for (track, key) in bypassed.tracks.iter_mut().zip(5..=8_u8) {
+        track.ducker.on = true;
+        track.ducker.key = key;
+    }
+    let mut json = serde_json::to_value(&bypassed).unwrap();
+    let opened = Project::parse_json(&serde_json::to_vec(&json).unwrap()).unwrap();
+    assert_eq!(opened.master.limiter.key, 0);
+    json["master"]["limiter"]["key"] = 8.into();
+    let kept = Project::parse_json(&serde_json::to_vec(&json).unwrap()).unwrap();
+    assert_eq!(kept.master.limiter.key, 8);
+
+    let mut imported = Project::default();
+    imported.tracks.truncate(16);
+    imported.master.limiter.on = false;
+    imported.master.limiter.gain = 4.0;
+    imported.master.limiter.key = 2;
+    let normalized = normalize_import(imported).unwrap();
+    assert!(normalized.master.limiter.on);
+    assert_eq!(normalized.master.limiter.gain, 0.0);
+    assert_eq!(normalized.master.limiter.key, 0);
+}

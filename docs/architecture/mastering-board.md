@@ -16,7 +16,9 @@ lamp, dials, arrow buttons, and switch. The dynamics pedals also show their
 gain-reduction lamps. The board dims a pedal that is off. A drag of the header
 of a pedal moves the pedal, with an insertion marker during the drag. The row
 scrolls near its ends. The arrow buttons give the same move to the keyboard,
-screen readers, and agents.
+screen readers, and agents. The fixed Limiter stays active under bypass.
+Its power indicator stays on and cannot be toggled. Its Gain control and the
+Player slider both adjust the same limiter.
 
 Each card shows its main controls. Its Edit button opens the selected pedal in
 the floating Mastering deep edit window. That window groups the full set of

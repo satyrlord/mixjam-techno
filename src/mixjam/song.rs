@@ -10,10 +10,10 @@
 //!   signed lane gains migrate without changing their effective amplitude.
 //! - Version 10 adds lane Mute and Solo. Earlier songs open with both off.
 //! - Version 11 adds `master`, the master pedalboard with the Booster pedals.
-//!   Earlier songs open with every pedal off, so they sound as they did.
+//!   Earlier songs open with only the output limiter at unity gain.
 //! - Version 12's `master` adds the input trim and the mastering pedals.
 //!   Version 11 songs open with their Booster pedals first, in their saved
-//!   order, and the mastering pedals off after them.
+//!   order, followed by the output limiter.
 //! - Version 13 adds `fxBuses`, the four FX buses with their effects, and
 //!   each lane's `sends` to them, as version 7 saved them. Earlier songs
 //!   open with every bus empty and every send at 0.

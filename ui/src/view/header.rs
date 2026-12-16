@@ -168,12 +168,16 @@ impl MixJamApp {
     fn loop_button(&mut self, ui: &mut egui::Ui, button: f32) {
         let sections = self.session.options().show_section_bookmarks
             && !self.session.project().sections.is_empty();
+        let active = self.session.playback_loop().is_some();
+        let saved = self.session.project().loop_region;
         if transport_button(
             ui,
             button,
             TransportIcon::Loop,
-            self.session.project().loop_region.is_some(),
-            if sections {
+            active,
+            if !active && saved.is_some() {
+                "Activate the saved loop for this playback."
+            } else if sections {
                 "Loop the section at the playhead. Drag the bar ruler to loop a range."
             } else {
                 "Loop the whole song. Drag the bar ruler to loop a range."
@@ -182,8 +186,10 @@ impl MixJamApp {
         .clicked()
         {
             let project = self.session.project();
-            let region = if project.loop_region.is_some() {
+            let region = if active {
                 None
+            } else if saved.is_some() {
+                saved
             } else if sections {
                 project.section_span(self.session.cursor_tick())
             } else {

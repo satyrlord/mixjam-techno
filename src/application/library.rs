@@ -47,9 +47,43 @@ impl<'a> LibraryView<'a> {
 impl Session {
     pub(super) fn set_library(&mut self, library: Library) {
         self.master.reset_compressors();
+        self.install_catalog(library);
+    }
+
+    pub(super) fn install_catalog(&mut self, library: Library) {
         self.cancel_stretch();
         self.library = Arc::new(library);
         self.catalog_revision += 1;
+    }
+
+    /// Adding the Editor palette does not start a new playback run. A
+    /// repaired source belongs to the next Play or seek. The device owns
+    /// the decoded audio, processors and clock for the current run.
+    pub(super) fn attach_editor_library(
+        &mut self,
+        mut project: super::Project,
+        history: crate::engine::PaletteHistory,
+        library: Library,
+    ) {
+        // Save As can rename this mix during a scan without an undo step.
+        project.title.clone_from(&self.project().title);
+        self.unsaved |= self.project().clips != project.clips;
+        self.editor.attach_palette(project, history, |id| {
+            library.sample_by_id(id).map(|s| s.sample_rate)
+        });
+        self.install_catalog(library);
+        // A path and its metadata cannot establish PCM equality. Invalidate
+        // only the cache for future runs. The device retains its own Arc.
+        let pending_play = self.wants_playback && self.requested_revision.is_some();
+        self.revision = self.revision.wrapping_add(1);
+        self.render = None;
+        self.loading_audio_for = None;
+        self.requested_revision = None;
+        if pending_play {
+            self.start_playback();
+        } else {
+            self.prepare_ahead();
+        }
     }
     /// A count that advances whenever the sample catalog is replaced. Views
     /// can keep work derived from `library()` until it changes.
@@ -133,7 +167,7 @@ impl Session {
         if self.is_recording() {
             return Err("Stop recording before you change the sample libraries.".into());
         }
-        if self.wave_scan.is_some() {
+        if self.wave_scan.is_some() || self.editor_loading() {
             return Err(
                 "Wait for the sample folder scan to finish before you change the sample libraries."
                     .into(),
@@ -158,16 +192,11 @@ impl Session {
         roots: &[PathBuf],
         source_bpm: f64,
     ) -> Result<Vec<String>, String> {
-        let mut warnings = scan_warnings(&library);
-        for binding in self.library.bindings() {
-            if optional_provider(&self.library, binding)
-                && let Err(error) = self.keep_optional_provider(&mut library, binding)
-            {
-                warnings.push(error);
-            }
-        }
+        let warnings =
+            Self::merge_providers(&mut library, &self.library, &self.preferred_providers);
         let (project, library) = crate::project_io::resolve(self.project().clone(), &library)?;
         crate::project_io::save_wave_config_in(&self.settings_root, roots, source_bpm)?;
+        self.window.set_folders(library.wav_roots(), source_bpm);
         self.stop();
         // New sample sources are not an edit: a saved or untouched mix stays
         // so. A resolve that changed the song itself, such as its clips, is a
@@ -188,15 +217,33 @@ impl Session {
         Ok(warnings)
     }
 
-    fn keep_optional_provider(
-        &self,
+    pub(super) fn merge_providers(
         scanned: &mut Library,
+        providers: &Library,
+        preferred: &[Product],
+    ) -> Vec<String> {
+        let mut warnings = scan_warnings(scanned);
+        for binding in providers.bindings() {
+            if optional_provider(providers, binding)
+                && let Err(error) =
+                    Self::keep_optional_provider(scanned, providers, binding, preferred)
+            {
+                warnings.push(error);
+            }
+        }
+        warnings
+    }
+
+    fn keep_optional_provider(
+        scanned: &mut Library,
+        providers: &Library,
         binding: &LibraryBinding,
+        preferred: &[Product],
     ) -> Result<(), String> {
         let product = binding.product;
         let scanned_root = scanned.source_root(product);
-        let rescanned_original = self.original_provider_shares_wav_root(binding, scanned);
-        if self.prefer_scanned_provider(scanned, binding, rescanned_original) {
+        let rescanned_original = original_shares_root(providers, binding, scanned);
+        if Self::prefer_scanned_provider(scanned, binding, rescanned_original, preferred) {
             return Ok(());
         }
         let mut candidate = scanned.clone();
@@ -204,9 +251,8 @@ impl Session {
             candidate.remove_product(product);
         }
         // Read the provider from disk only when its folder is gone, to report that.
-        let packed_only =
-            rescanned_original || self.original_provider_shares_wav_root(binding, &self.library);
-        if !candidate.register_loaded(product, &self.library, packed_only)? {
+        let packed_only = rescanned_original || original_shares_root(providers, binding, providers);
+        if !candidate.register_loaded(product, providers, packed_only)? {
             candidate.register(
                 product,
                 &binding.root,
@@ -220,20 +266,11 @@ impl Session {
         Ok(())
     }
 
-    fn original_provider_shares_wav_root(
-        &self,
-        binding: &LibraryBinding,
-        wav_library: &Library,
-    ) -> bool {
-        wav_library.is_wav_root(&binding.root)
-            && self.library.has_original_provider(binding.product)
-    }
-
     fn prefer_scanned_provider(
-        &self,
         scanned: &Library,
         binding: &LibraryBinding,
         rescanned_original: bool,
+        preferred: &[Product],
     ) -> bool {
         let product = binding.product;
         let competing_wavs = scanned
@@ -241,10 +278,12 @@ impl Session {
             .is_some_and(|root| !rescanned_original || root != binding.root);
         // A folder that merely shares some audio with this product does not
         // displace its provider.
-        competing_wavs
-            && !self.preferred_providers.contains(&product)
-            && !scanned.is_sparse_wav_product(product)
+        competing_wavs && !preferred.contains(&product) && !scanned.is_sparse_wav_product(product)
     }
+}
+
+fn original_shares_root(providers: &Library, binding: &LibraryBinding, wavs: &Library) -> bool {
+    wavs.is_wav_root(&binding.root) && providers.has_original_provider(binding.product)
 }
 
 fn optional_provider(library: &Library, binding: &LibraryBinding) -> bool {

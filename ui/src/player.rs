@@ -22,7 +22,7 @@ pub(super) struct PlayerView {
     playlist: playlist::Playlist,
     player_size: Option<Vec2>,
     editor_size: Option<Vec2>,
-    /// A song opened while another played; it starts once it has loaded.
+    /// Start this song once its file and audio are ready.
     resume: Option<PathBuf>,
 }
 
@@ -73,7 +73,7 @@ impl MixJamApp {
         self.capture(ctx);
     }
 
-    /// Space plays, the arrows move one bar or step the volume, Home and End
+    /// Space plays, the arrows move one bar or step the gain, Home and End
     /// jump, Page Up and Page Down change the song, and Ctrl+Z puts back the
     /// last Remove or Clear. A focused control keeps its own keys.
     fn player_keys(&mut self, ctx: &egui::Context) {
@@ -91,7 +91,7 @@ impl MixJamApp {
         if !self.session.project().clips.is_empty() {
             self.player_transport_keys(ctx);
         }
-        self.player_volume_keys(ctx);
+        self.player_gain_keys(ctx);
         self.player_song_keys(ctx);
     }
 
@@ -107,6 +107,12 @@ impl MixJamApp {
         if input::pressed_once(ctx, egui::Key::Space) {
             self.toggle_play_pause_command();
         }
+        if ctx.memory(|memory| memory.focused().is_none()) {
+            self.player_seek_keys(ctx);
+        }
+    }
+
+    fn player_seek_keys(&mut self, ctx: &egui::Context) {
         let key = |key| ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
         let cursor = self.session.cursor_tick();
         if key(egui::Key::ArrowLeft) {
@@ -120,12 +126,14 @@ impl MixJamApp {
         }
     }
 
-    fn player_volume_keys(&mut self, ctx: &egui::Context) {
+    fn player_gain_keys(&mut self, ctx: &egui::Context) {
         let key = |key| ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
         let step = f32::from(key(egui::Key::ArrowUp)) - f32::from(key(egui::Key::ArrowDown));
         if step != 0.0 {
-            let volume = (self.session.player_volume() * 20.0).round() / 20.0;
-            self.session.set_player_volume(volume + step * 0.05);
+            // egui queues navigation before the focused slider consumes the key.
+            ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+            self.session
+                .set_player_gain_db(self.session.limiter_gain_db() + step);
         }
     }
 
@@ -154,8 +162,7 @@ impl MixJamApp {
         if edit {
             self.edit_from_player(ctx);
             if find_samples && !self.session.is_player_mode() {
-                self.libraries.open = true;
-                self.libraries.close_after_scan = false;
+                self.open_sample_libraries(ctx);
             }
         }
     }
@@ -257,7 +264,26 @@ impl MixJamApp {
         }
     }
 
-    /// Open `song`; it plays once loaded when another song was playing.
+    /// Double-click and Enter always play from the beginning. Seeking a
+    /// running song already restarts playback using its prepared mix.
+    fn activate_playlist_song(&mut self, song: PathBuf, ctx: &egui::Context) {
+        if self
+            .session
+            .song_source()
+            .is_some_and(|open| same_recent_file(open, &song))
+        {
+            self.player.resume = None;
+            let playing = self.session.wants_playback();
+            self.seek(0);
+            if !playing && !self.session.project().clips.is_empty() {
+                self.start_playback();
+            }
+        } else {
+            self.start_player_song(song, true, ctx);
+        }
+    }
+
+    /// Previous and Next preserve the current playback state.
     fn play_song(&mut self, song: PathBuf, ctx: &egui::Context) {
         self.start_player_song(song, self.session.wants_playback(), ctx);
     }
@@ -406,10 +432,10 @@ impl MixJamApp {
         self.player.spectrum = Default::default();
         self.player.playlist = Default::default();
         self.forget_song_views();
+        self.overview.target = (!empty).then(|| self.session.cursor_tick() as f32);
         self.message(DEFAULT_STATUS);
         self.set_fallback_bpm(bpm);
-        self.libraries.open = empty && self.session.library().samples.is_empty();
-        self.libraries.close_after_scan = self.libraries.open && self.session.wave_scan().is_some();
+        self.libraries.offer_folder_after_load = empty;
         if let Err(error) = apply_starting_module(&mut self.session, "") {
             messages.push(error);
         }
@@ -427,10 +453,20 @@ impl MixJamApp {
         if let Err(error) = self.session.enter_player() {
             return self.error(error);
         }
+        if self.session.is_player_mode() {
+            self.show_player(ctx);
+        }
+    }
+
+    pub(super) fn show_player(&mut self, ctx: &egui::Context) {
+        self.player.resume = None;
+        self.sounds.cache = None;
         self.player.editor_size = Some(ctx.viewport_rect().size());
         self.forget_song_views();
         self.libraries.open = false;
         self.libraries.close_after_scan = false;
+        self.libraries.offer_folder_after_load = false;
+        self.libraries.scan_status = None;
         self.score = Default::default();
         self.gestures = Default::default();
         self.commands = None;

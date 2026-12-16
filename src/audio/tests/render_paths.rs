@@ -18,6 +18,8 @@ fn digest(samples: &[f32]) -> u64 {
 /// not duck but still measures the master pedals' key.
 fn fixture(later_ducker: bool) -> (Project, HashMap<u32, Pcm>) {
     let (mut project, samples) = super::playback::busy_song();
+    // Keep the reference song's mastering independent of new song defaults.
+    project.master.limiter.gain = 4.0;
     project.tracks[1].drive = crate::drive::Drive {
         on: true,
         amount: 18.0,

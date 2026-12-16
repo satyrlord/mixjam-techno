@@ -34,7 +34,7 @@ fn the_master_bus_plays_through_the_mastering_pedals() {
     assert_eq!(
         plain.master,
         MasterChain::default(),
-        "A bypassed bus imports with every pedal off."
+        "A bypassed bus imports with only the output limiter active."
     );
 
     let mut order: Vec<&str> = PROCESSORS.to_vec();

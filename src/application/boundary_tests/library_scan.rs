@@ -540,7 +540,8 @@ fn a_playback_quality_apply_keeps_an_opening_song_job() {
         .with_settings_root(dir.join("settings"));
     let (sender, receiver) = mpsc::channel();
     session.open_job = Some(crate::application::files::OpenJob {
-        record_recent: true,
+        action: crate::application::files::OpenAction::Open,
+        discarded_take: None,
         path: song.clone(),
         project_token: session.project_change_token(),
         catalog_revision: session.catalog_revision,
@@ -555,14 +556,15 @@ fn a_playback_quality_apply_keeps_an_opening_song_job() {
             .unwrap()
     );
     sender
-        .send(Ok((
-            Project {
+        .send(Ok(crate::application::files::Opened {
+            project: Project {
                 title: "Opening song".into(),
                 ..Project::default()
             },
-            Library::empty(),
-            false,
-        )))
+            library: Library::empty(),
+            replaceable: false,
+            prepared: None,
+        }))
         .unwrap();
     session.poll();
     assert_eq!(session.project().title, "Opening song");

@@ -57,6 +57,22 @@ class SongProjectionTests(unittest.TestCase):
         self.assertEqual(projected['fx'][0]['module'], module)
         self.assertEqual(projected['return_automation'][0], throw)
 
+    def test_only_a_ninth_bypassed_limiter_key_reverts_to_own(self):
+        document = self.document(28)
+        default = self.project(self.document())
+        document['master'] = default['master']
+        document['fxBuses'] = default['fx']
+        document['lanes'] = [dict(document['lanes'][0], ducker=dict(on=True, key=key))
+                             for key in range(2, 10)]
+        document['master']['bypass'] = True
+        limiter = document['master']['limiter']
+        limiter.update(key=9, gain=-5.0)
+        self.assertEqual(self.project(document)['master']['limiter'], limiter)
+        limiter['key'] = 10
+        loaded = self.project(document)['master']['limiter']
+        self.assertNotIn('key', loaded)
+        self.assertEqual(loaded['gain'], -5.0)
+
     def test_version_28_projects_master_settings_and_earlier_versions_reject_them(self):
         document = self.document(28)
         earlier = self.project(self.document())
@@ -142,7 +158,7 @@ class SongProjectionTests(unittest.TestCase):
                         self.project(document)
             del record[key]
 
-    def test_version_11_preserves_booster_and_adds_disabled_pedals(self):
+    def test_version_11_preserves_booster_and_adds_unity_limiter(self):
         document = self.document(11)
         defaults = self.project(self.document())['master']
         (eq, booster_eq), (compressor, booster_compressor), (wide, booster_wide) = BOOSTER_KEYS
@@ -157,7 +173,7 @@ class SongProjectionTests(unittest.TestCase):
         self.assertEqual(result['trim'], 0.0)
         for key in defaults['order'][3:]:
             self.assertEqual(result[key], defaults[key])
-            self.assertFalse(result[key]['on'])
+            self.assertEqual(result[key]['on'], key == 'limiter')
 
     def test_earlier_songs_keep_signed_gain_and_default_mute_semantics(self):
         for version in (8, 9, 10):
@@ -168,8 +184,26 @@ class SongProjectionTests(unittest.TestCase):
             self.assertEqual(project['tracks'][0]['gain'], 0.5)
             self.assertEqual(project['tracks'][0]['polarity_inverted'], version == 8)
             self.assertFalse(project['tracks'][0]['muted'])
-            self.assertTrue(all(not project['master'][key]['on']
-                                for key in project['master']['order']))
+            self.assertEqual([key for key in project['master']['order']
+                              if project['master'][key]['on']], ['limiter'])
+            self.assertEqual(project['master']['limiter']['gain'], 0.0)
+
+    def test_disabled_limiter_drops_only_dormant_gain_and_key(self):
+        earlier = self.project(self.document())
+        document = self.document(FORMAT_VERSION)
+        document.update(master=earlier['master'], fxBuses=earlier['fx'])
+        document['master']['bypass'] = True
+        limiter = document['master']['limiter']
+        limiter.update(on=False, gain=11, key=4, ceiling=-2.5, style='modern')
+        self.assertEqual(self.project(document)['master']['limiter'],
+                         dict(on=True, gain=0.0, ceiling=-2.5, style='modern'))
+        limiter.update(on=True, gain=-11)
+        self.assertEqual(self.project(document)['master']['limiter'], limiter)
+        for field, value in (('gain', -60.1), ('gain', 12.1), ('key', 65)):
+            limiter.update(on=False, gain=0, key=1)
+            limiter[field] = value
+            with self.assertRaisesRegex(RuntimeError, 'Limiter'):
+                self.project(document)
 
     def test_version_13_keeps_sends_and_fx_buses_and_earlier_songs_default_them(self):
         document = self.document(13)

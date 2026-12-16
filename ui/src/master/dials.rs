@@ -12,6 +12,12 @@ fn band_db(band: usize, value: f64) -> f64 {
     value / f64::from(EQ_BAND_MAX) * 2.0 * range - range
 }
 
+fn read_band(band: usize, text: &str, high: f64) -> Option<f64> {
+    let number = read_number(text, "dB")?;
+    let range = band_range_db(band);
+    Some(((number + range) / (2.0 * range) * high).round())
+}
+
 fn band_label(hz: f64) -> String {
     if hz >= 1000.0 {
         format!("{} kHz", hz / 1000.0)
@@ -20,9 +26,68 @@ fn band_label(hz: f64) -> String {
     }
 }
 
+fn show_number(value: f64, unit: &str, decimals: usize, signed: bool) -> String {
+    let number = if signed {
+        format!("{value:+.decimals$}")
+    } else {
+        format!("{value:.decimals$}")
+    };
+    match unit {
+        "" => number,
+        "%" | ":1" => format!("{number}{unit}"),
+        _ => format!("{number} {unit}"),
+    }
+}
+
+fn read_number(text: &str, unit: &str) -> Option<f64> {
+    let number = if !unit.is_empty() && text.to_lowercase().ends_with(&unit.to_lowercase()) {
+        &text[..text.len() - unit.len()]
+    } else {
+        text
+    };
+    number.trim().parse().ok()
+}
+
+fn show_frequency(hz: f64) -> String {
+    if hz >= 10_000.0 {
+        format!("{:.1} kHz", hz / 1000.0)
+    } else if hz >= 1000.0 {
+        format!("{:.2} kHz", hz / 1000.0)
+    } else {
+        format!("{hz:.0} Hz")
+    }
+}
+
+fn read_frequency(text: &str) -> Option<f64> {
+    let lower = text.to_lowercase();
+    let (number, scale) = match lower.strip_suffix("khz").or(lower.strip_suffix('k')) {
+        Some(number) => (number, 1000.0),
+        None => (lower.strip_suffix("hz").unwrap_or(&lower), 1.0),
+    };
+    Some(number.trim().parse::<f64>().ok()? * scale)
+}
+
+fn show_limiter_gain(db: f64) -> String {
+    if db <= decimal(Knob::LimiterGain.range().low) {
+        "Mute".into()
+    } else {
+        show_number(db, "dB", 1, true)
+    }
+}
+
+fn read_limiter_gain(text: &str) -> Option<f64> {
+    if text.eq_ignore_ascii_case("mute") || text.eq_ignore_ascii_case("-inf") {
+        Some(decimal(Knob::LimiterGain.range().low))
+    } else {
+        read_number(text, "dB")
+    }
+}
+
 /// How a dial's value reads in its window.
 #[derive(Clone, Copy)]
 pub(crate) enum Format {
+    /// Signed dB with silence at the limiter's minimum setting.
+    LimiterGain,
     /// The Booster pedals' 0 to 1000 positions.
     Plain,
     /// The gain of a Booster equaliser band, shown in decibels.
@@ -62,79 +127,35 @@ impl Format {
             signed: false,
         }
     }
-    fn unit(self) -> &'static str {
-        match self {
-            Self::Plain | Self::Key => "",
-            Self::Band(_) => "dB",
-            Self::Unit { unit, .. } => unit,
-            Self::Speed => "ips",
-            Self::Hertz => "Hz",
-        }
-    }
-    pub(super) fn show(self, value: f64) -> String {
+    pub(crate) fn show(self, value: f64) -> String {
         // Rounding can leave a negative zero.
         let value = value + 0.0;
         match self {
-            Self::Plain => format!("{value:.0}"),
+            Self::LimiterGain => show_limiter_gain(value),
+            Self::Key if value < 0.5 => "Own".into(),
+            Self::Plain | Self::Key => format!("{value:.0}"),
             Self::Band(band) => format!("{:+.1}", band_db(band, value) + 0.0),
             Self::Speed => format!("{value:.0} ips"),
-            Self::Hertz if value >= 10_000.0 => format!("{:.1} kHz", value / 1000.0),
-            Self::Hertz if value >= 1000.0 => format!("{:.2} kHz", value / 1000.0),
-            Self::Hertz => format!("{value:.0} Hz"),
-            Self::Key if value < 0.5 => "Own".into(),
-            Self::Key => format!("{value:.0}"),
+            Self::Hertz => show_frequency(value),
             Self::Unit {
                 unit,
                 decimals,
                 signed,
-            } => {
-                let number = if signed {
-                    format!("{value:+.decimals$}")
-                } else {
-                    format!("{value:.decimals$}")
-                };
-                match unit {
-                    "" => number,
-                    "%" | ":1" => format!("{number}{unit}"),
-                    _ => format!("{number} {unit}"),
-                }
-            }
+            } => show_number(value, unit, decimals, signed),
         }
     }
     /// A typed value, with or without its unit.
     pub(super) fn read(self, text: &str, high: f64) -> Option<f64> {
         let text = text.trim();
-        if let Self::Key = self
-            && text.eq_ignore_ascii_case("own")
-        {
-            return Some(0.0);
+        match self {
+            Self::LimiterGain => read_limiter_gain(text),
+            Self::Key if text.eq_ignore_ascii_case("own") => Some(0.0),
+            Self::Hertz => read_frequency(text),
+            Self::Band(band) => read_band(band, text, high),
+            Self::Plain | Self::Key => text.parse().ok(),
+            Self::Speed => read_number(text, "ips"),
+            Self::Unit { unit, .. } => read_number(text, unit),
         }
-        if let Self::Hertz = self {
-            let lower = text.to_lowercase();
-            let (number, scale) = match lower.strip_suffix("khz").or(lower.strip_suffix('k')) {
-                Some(number) => (number, 1000.0),
-                None => (lower.strip_suffix("hz").unwrap_or(&lower), 1.0),
-            };
-            return number
-                .trim()
-                .parse::<f64>()
-                .ok()
-                .map(|number| number * scale);
-        }
-        let unit = self.unit();
-        let text = if !unit.is_empty() && text.to_lowercase().ends_with(&unit.to_lowercase()) {
-            &text[..text.len() - unit.len()]
-        } else {
-            text
-        };
-        let number: f64 = text.trim().parse().ok()?;
-        Some(match self {
-            Self::Band(band) => {
-                let range = band_range_db(band);
-                ((number + range) / (2.0 * range) * high).round()
-            }
-            _ => number,
-        })
     }
 }
 
@@ -438,8 +459,8 @@ fn output_face(knob: Knob) -> Lettering {
         Knob::LimiterGain => (
             "Gain",
             "Limiter gain",
-            "Gain into the limiter.",
-            Format::db(true),
+            "Gain into the limiter. Enter Mute for silence.",
+            Format::LimiterGain,
         ),
         Knob::LimiterCeiling => (
             "Ceiling",

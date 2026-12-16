@@ -7,11 +7,14 @@ MixJam Techno starts in Player. Select **Load**, press **Ctrl+O**, or drop a
 recent songs. New songs join at the top, and a song that you open keeps its
 row. Each row shows the song name and the last two folders of its path; hold
 the pointer over a row for the whole path. The list hides missing files.
-Select a row to load it. If a song plays, the new song starts once it loads.
+Click a row once to select it. Double-click a row to load the song and
+start playback. The dot marks the loaded song. Double-click that row to
+play from 00:00 without reopening the file, even if playback is paused.
 
 - **Add** puts one or more songs on the list without opening them. The list
   keeps the ten most recent entries.
-- Select **Remove**, then select a row to remove it. Press **Esc** to cancel.
+- **Remove** removes the selected song from the list. If no row is selected,
+  the list stays as it is. Press **Esc** to clear the selection.
 - **Clear** empties the list. Removing or clearing entries leaves the files
   on disk and keeps the current song playing.
 - For ten seconds after Remove or Clear, select **Undo** or press **Ctrl+Z**
@@ -28,15 +31,25 @@ point. The outer transport keys select the previous and next song in the
 list. Previous restarts the song after its first 3 seconds. Playback ignores
 the loop saved in the Editor. At the end of a song, the Player opens and
 plays the next song in the list. After the last song, it stops at the start
-of that song. **Volume** changes only what you hear in Player.
+of that song.
+
+**Gain** controls the Limiter at the end of the mix. It stays on even when
+you bypass Mastering. Each song opens at its saved Gain. Drag left to reduce
+the level or all the way left to mute. The default is 0 dB and the maximum
+is +12 dB. Keep the device volume low when you increase Gain.
+
+Player leaves the file unchanged. Loading another song drops your adjustment.
+Select **Edit** to keep it as one change in the Editor. **Undo** restores
+the original Gain. Saving or exporting uses the current Gain.
 
 | Key | Action |
 | --- | --- |
 | Space | Play or pause. |
+| Enter | Play the focused playlist row from the start. |
 | Left, Right | Move one bar back or forward. |
 | Home, End | Go to the start or the end of the song. |
-| Up, Down | Change the volume in steps of 5%. |
-| Page Up, Page Down | Select the previous or next song. |
+| Up, Down | Change Limiter Gain in steps of 1 dB. |
+| Page Up, Page Down | Load the previous or next song. |
 | Ctrl+O | Open a song. |
 | Ctrl+Z | Undo the last Remove or Clear. |
 
@@ -55,14 +68,40 @@ Use the theme menu beside **Load** to switch between Studio, Aero, and
 Vintage. The setting applies immediately to Player and the Editor and stays
 for the next start.
 
-Select **Edit** to load the full libraries and open the current song in the
-Editor. With no song loaded, the Editor opens an empty mix. If a song uses
-WAV files that moved, the Editor can scan for them and resolve missing audio.
+Select **Edit** to open the Editor. The song continues to play while the
+libraries load in the background. A paused song keeps its position. You
+can edit the arrangement, use the mixer and play the song's samples
+immediately. The **Sounds** panel shows the progress. Select **Cancel scan**
+to keep the current sounds and edits. To change the library folders, wait
+for loading to finish or cancel it first.
 
-Select **Player** on the Editor status bar to return to the last Player
-window size in this session. Save or discard unsaved
-changes, or select **Cancel** to stay in the Editor. Player opens the file
-from disk. Discarding a new mix that has no file returns to an empty Player.
+In the Editor, use **Gain** on the **Limiter** in **Mastering**. During
+playback or after you move the playhead, the saved loop stays off until
+you select **Loop**,
+stop playback, or reach the end of the song.
+
+The Editor can find missing WAV files during the scan. The current playback
+keeps its original audio. Play again or seek to hear the updated sources.
+With no song loaded, **Edit** opens an empty mix. If loading finishes
+without any sounds, the **Sample libraries** window opens.
+
+Select **Player** on the Editor status bar to return to the compact window.
+The current song keeps playing at the same volume. A paused song stays
+paused. An active loop plays through its end and continues into the rest of
+the song. The saved loop stays in the project. Player stops sample previews
+and clears temporary FX solos.
+
+If you have unsaved changes, choose one of these actions.
+
+- **Save changes** saves the song and continues playback in Player.
+- **Discard changes** loads the saved file. Playback switches to the saved
+  version at the current bar and beat. If that position is past the end,
+  playback stops. If the file cannot open, the Editor keeps your changes.
+  Discarding a new mix that has no file returns to an empty Player.
+- **Cancel** keeps the Editor open with your changes.
+
+Returning to Player clears Undo and Redo and keeps only the song's samples.
+Select **Edit** again to load the full libraries.
 
 ## Themes
 

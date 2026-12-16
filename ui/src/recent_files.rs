@@ -122,7 +122,7 @@ fn row_names(path: &Path) -> (String, String) {
 /// One song: its file name over its folder. The accessible name holds both,
 /// so two songs with one file name stay apart.
 fn recent_row(ui: &mut egui::Ui, path: &Path) -> Response {
-    let (response, name, folder) = song_row(ui, path, "", 38.0);
+    let (response, name, folder) = song_row(ui, path, None, 38.0);
     paint_row_text(ui, response.rect, response.enabled(), &name, folder);
     response
 }
@@ -130,7 +130,7 @@ fn recent_row(ui: &mut egui::Ui, path: &Path) -> Response {
 pub(super) fn song_row(
     ui: &mut egui::Ui,
     path: &Path,
-    prefix: &str,
+    selected: Option<bool>,
     height: f32,
 ) -> (Response, String, String) {
     let enabled = ui.is_enabled();
@@ -140,9 +140,15 @@ pub(super) fn song_row(
         response.scroll_to_me(None);
     }
     let (name, folder) = row_names(path);
-    let label = format!("{prefix}{name} in {folder}");
+    let label = format!("{name} in {folder}");
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &label));
-    if enabled && (response.hovered() || response.has_focus()) {
+    if let Some(selected) = selected {
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_selected(selected));
+    }
+    if selected == Some(true) {
+        ui.painter().rect_filled(rect, 4.0, roles().selection);
+    } else if enabled && (response.hovered() || response.has_focus()) {
         ui.painter().rect_filled(rect, 4.0, roles().hover);
     }
     focus_outline(ui, &response, roles().accent);

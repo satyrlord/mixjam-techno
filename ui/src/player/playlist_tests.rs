@@ -16,6 +16,13 @@ fn player_playlist_checks_files_without_erasing_history() {
     }
     assert_eq!(list.available, paths[1..]);
     assert_eq!(list.recent, paths);
+    list.selected = Some(paths[1].clone());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    list.pending = Some(receiver);
+    sender.send(Vec::new()).unwrap();
+    list.refresh(&ctx, &paths);
+    assert!(list.selected.is_none());
+    assert_eq!(list.recent, paths);
 }
 
 #[test]

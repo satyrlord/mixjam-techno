@@ -28,6 +28,84 @@ fn mixer(channels: u16, rate: u32) -> (DeviceMixer, MixerInput) {
 }
 
 #[test]
+fn limiter_gain_matches_the_db_scale_and_drains_short_songs() {
+    for (position, gain) in [
+        (-60.0, 0.0),
+        (-20.0, 0.1),
+        (-6.0, 0.5011872),
+        (0.0, 1.0),
+        (6.0, 1.9952623),
+        (12.0, 3.9810717),
+    ] {
+        let mut chain = crate::master::MasterChain::default();
+        chain.limiter.gain = position;
+        let control = MasterControl::new(&chain);
+        let samples = [0.05, -0.02, 0.0, 0.0, -0.01, 0.1];
+        let source = PlaybackSource::new(pcm(2, samples.to_vec()), 0, None, Some(control));
+        let (mut mixer, mut input) = mixer(2, Mix::SAMPLE_RATE);
+        let _song = input.start(source, 1.0).unwrap();
+        let mut played = [0.0_f32; 16];
+        for chunk in played.chunks_mut(4) {
+            mixer.fill(chunk, &mut ());
+        }
+        for (sample, original) in played.iter().zip(samples) {
+            assert!(
+                (sample - original * gain).abs() < 1e-6,
+                "{position}: {sample}"
+            );
+        }
+        assert!(played[samples.len()..].iter().all(|s| *s == 0.0));
+    }
+}
+
+#[test]
+fn player_limits_the_device_sum_even_with_master_bypassed() {
+    use crate::master::dsp::{TruePeak, db_to_gain};
+    let device_ceiling = db_to_gain(-1.0) as f32;
+    for (rate, channels, position) in [(44_100, 2, 6.0), (48_000, 1, 12.0), (48_000, 4, 12.0)] {
+        let (mut mixer, mut input) = mixer(channels, rate);
+        let mut chain = crate::master::MasterChain {
+            bypass: true,
+            trim: -24.0,
+            ..Default::default()
+        };
+        chain.limiter.gain = position;
+        chain.limiter.ceiling = -1.5;
+        let control = MasterControl::new(&chain);
+        // The first and last samples are hot, even at unity. Two voices
+        // overlap briefly when playback restarts.
+        let samples = (0..4097)
+            .flat_map(|i| {
+                let x = (i as f32 * std::f32::consts::FRAC_PI_4).cos();
+                [x, -x * 0.5]
+            })
+            .collect();
+        let audio = pcm(2, samples);
+        let voice = || PlaybackSource::new(audio.clone(), 0, None, Some(control.clone()));
+        let _one = input.start(voice(), 1.0).unwrap();
+        let _two = input.start(voice(), 1.0).unwrap();
+        let mut detector = TruePeak::ZERO;
+        let mut peak = 0.0_f32;
+        let mut out = vec![0.0_f32; 127 * channels as usize];
+        for _ in 0..40 {
+            mixer.fill(&mut out, &mut ());
+            for frame in out.chunks_exact(channels as usize) {
+                assert!(frame[0].is_finite());
+                peak = peak.max(detector.push(frame[0]));
+                if channels > 1 {
+                    assert!((frame[1] + frame[0] * 0.5).abs() < 1e-6);
+                    assert!(frame[2..].iter().all(|s| *s == 0.0));
+                }
+            }
+        }
+        assert!(
+            (0.8..=device_ceiling).contains(&peak),
+            "{rate} Hz, peak {peak}"
+        );
+    }
+}
+
+#[test]
 fn a_playback_plays_through_the_mixer_and_silence_follows_it() {
     let (mut mixer, mut input) = mixer(2, Mix::SAMPLE_RATE);
     let mut idle = [1.0_f32; 4];
@@ -41,7 +119,7 @@ fn a_playback_plays_through_the_mixer_and_silence_follows_it() {
     mixer.fill(&mut out, &mut ());
     assert_eq!(out, [0.25, -0.5, 0.75, -0.25, 0.0, 0.0, 0.0, 0.0]);
     assert!(!playback.is_playing());
-    assert_eq!(playback.played_frames(), 2);
+    assert_eq!(playback.cursor().played_frames(), 2);
     let mut tail = [1_i16; 64];
     mixer.fill(&mut tail, &mut ());
     assert_eq!(tail, [0; 64]);
@@ -85,7 +163,7 @@ fn volume_and_pause_take_effect_at_the_next_buffer() {
     assert!(!playback.is_playing());
     mixer.fill(&mut out, &mut ());
     assert_eq!(out, [0.0; 20]);
-    assert_eq!(playback.played_frames(), 20);
+    assert_eq!(playback.cursor().played_frames(), 20);
     // A stopped paused playback ends at once.
     playback.end();
     mixer.fill(&mut out, &mut ());
@@ -236,8 +314,12 @@ fn the_callback_neither_allocates_nor_frees_after_warm_up() {
     project.tracks[0].gain = 0.05;
     control.set_levels(&project);
     first.set_volume(0.5);
-    control.player_volume.set(0.75);
+    chain.limiter.gain = -6.0;
+    control.set(&chain);
     device.quiet("live edits", 100);
+    chain.limiter.gain = 12.0;
+    control.set(&chain);
+    device.quiet("live boost", 50);
 
     // A replacement: the old voice plays out its block and is retired.
     first.end();
@@ -251,6 +333,9 @@ fn the_callback_neither_allocates_nor_frees_after_warm_up() {
         .start(play(44_100, Some([44_100, 44_100 + 8_820])), 1.0)
         .unwrap();
     device.quiet("a loop", 200);
+    looping.release_loop();
+    device.quiet("leaving the loop", 40);
+    assert!(looping.is_playing());
     looping.pause();
     device.quiet("a pause", 20);
 

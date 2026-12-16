@@ -119,9 +119,38 @@ class SongTests(unittest.TestCase):
 
     def test_explicit_pedal_power_overrides_the_named_pedal_default(self):
         for enabled in (False, True):
-            board = mixjam.board(limiter={'on': enabled, 'gain': 3.0})
-            self.assertIs(board['limiter']['on'], enabled)
-            self.assertEqual(board['limiter']['gain'], 3.0)
+            board = mixjam.board(tube={'on': enabled, 'drive': 3.0})
+            self.assertIs(board['tube']['on'], enabled)
+            self.assertEqual(board['tube']['drive'], 3.0)
+
+    def test_master_limiter_is_always_on_and_accepts_negative_gain(self):
+        song = mixjam.Song('Limiter')
+        self.assertEqual(song.master['limiter'],
+                         dict(on=True, gain=0.0, ceiling=-1.0, style='transparent'))
+        for gain in (-60, -59.9, -3.4, 0, 12):
+            song.master = mixjam.board(limiter=dict(gain=gain))
+            song.master['bypass'] = True
+            self.assertEqual(song.document()['master']['limiter']['gain'], gain)
+        for gain in (-60.1, 12.1):
+            with self.assertRaisesRegex(ValueError, 'Limiter gain'):
+                mixjam.board(limiter=dict(gain=gain))
+            song.master['limiter']['gain'] = gain
+            with self.assertRaisesRegex(ValueError, 'Limiter gain'):
+                song.document()
+
+    def test_old_off_switch_cannot_activate_a_stored_boost_or_key(self):
+        song = mixjam.Song('Limiter')
+        old = dict(on=False, gain=8, ceiling=-2, key=6, style='punchy')
+        active = dict(on=True, gain=0.0, ceiling=-2, style='punchy')
+        song.master['limiter'] = old.copy()
+        self.assertEqual(song.key_tracks(), set())
+        self.assertEqual(song.document()['master']['limiter'], active)
+        self.assertEqual(mixjam.board(limiter=old)['limiter'], active)
+        self.assertEqual(song.master['limiter'], old)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'board.json'
+            path.write_text(json.dumps(song.master), encoding='utf-8')
+            self.assertEqual(mixjam.load_board(path)['limiter'], active)
 
     def test_eq_power_stays_boolean_in_the_song(self):
         for enabled in (False, True):
@@ -331,10 +360,18 @@ class SongTests(unittest.TestCase):
         self.assertFalse(board['tube']['on'])
         off = mixjam.board_off(board)
         self.assertEqual(off['trim'], 0.0)
-        self.assertFalse(any(off[name]['on'] for name in off['order']))
+        self.assertEqual([name for name in off['order'] if off[name]['on']], ['limiter'])
+        self.assertEqual(off['limiter'], mixjam.board()['limiter'])
         self.assertTrue(board['limiter']['on'])
         with self.assertRaises(ValueError):
             mixjam.board(reverb={})
+
+    def test_premaster_limiter_keeps_the_older_song_shape(self):
+        board = mixjam.board(limiter=dict(gain=7, ceiling=-2.5, key=5))
+        del board['limiter']['style']
+        self.assertEqual(mixjam.board_off(board)['limiter'], dict(on=True, gain=0.0, ceiling=-1.0))
+        self.assertEqual(board['limiter']['gain'], 7)
+        self.assertEqual(board['limiter']['key'], 5)
 
     def test_sections_are_saved_in_the_song_in_time_order(self):
         song = mixjam.Song('sections')
@@ -639,8 +676,13 @@ class SongTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'key tracks'):
             song.document()
         premaster = song.document(master=False)
-        self.assertFalse(premaster['master']['limiter']['on'])
+        self.assertEqual(premaster['master']['limiter'], mixjam.board()['limiter'])
         self.assertTrue(song.master['limiter']['on'])
+        song.master['bypass'] = True
+        self.assertEqual(song.key_tracks(), set(range(21, 29)) | {40})
+        with self.assertRaisesRegex(ValueError, 'key tracks'):
+            song.document()
+        song.master = mixjam.board(busCompressor=dict(key=40))
         song.master['bypass'] = True
         self.assertEqual(song.key_tracks(), set(range(21, 29)))
         self.assertTrue(song.document()['master']['bypass'])

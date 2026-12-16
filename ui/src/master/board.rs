@@ -97,6 +97,9 @@ pub(crate) fn preset_selector(
     chosen
 }
 
+pub(super) const BYPASS_HINT: &str =
+    "Skip Trim and all pedals except the Limiter for playback and export.";
+
 /// The module toolbar's Bypass all switch, which the Mixer's Master bypass
 /// mirrors. True when it was clicked.
 pub(crate) fn bypass_switch(ui: &mut egui::Ui, bypass: &mut bool) -> bool {
@@ -104,9 +107,8 @@ pub(crate) fn bypass_switch(ui: &mut egui::Ui, bypass: &mut bool) -> bool {
     let response = controls::toggle_at(ui, rect, "Bypass all pedals", "Bypass all", bypass);
     let clicked = response.clicked();
     name_control(response, "Bypass all pedals").hover_hint(format!(
-        "Bypass all: {}. Skip the whole board, trim included, for playback and export, so you \
-         can master the exported mix elsewhere. The pedals keep their settings and switches; \
-         presets leave this switch alone. The Mixer's Master bypass is the same switch.",
+        "Bypass is {}. {BYPASS_HINT} The pedals keep their settings. \
+         The Mixer's Master bypass is the same switch.",
         if *bypass { "on" } else { "off" }
     ));
     clicked
@@ -150,10 +152,6 @@ fn show_board(
         "Mastering board",
         BOARD_INSET,
     );
-    // A bypassed board stays in reach but steps back: the mix skips it.
-    if chain.bypass {
-        content.multiply_opacity(0.45);
-    }
     // A short section scrolls the board. Every control but the strip's
     // chips lives in the units and the row at its top, so bringing one of
     // them into view returns the board to the top, where all of it shows.
@@ -220,7 +218,12 @@ fn board_content(
     );
     paint_board_frame(panel.painter(), bounds, input, output);
     let mut lamps = Lamps::load(panel.ctx());
+    let opacity = panel.opacity();
+    if chain.bypass {
+        panel.multiply_opacity(0.45);
+    }
     input_unit(&mut panel, input, draft, metering, &mut lamps);
+    panel.set_opacity(opacity);
     output_unit(&mut panel, output, metering, &mut lamps);
     lamps.store(panel.ctx());
 
@@ -355,8 +358,13 @@ fn draw_pedals(
 ) -> (Option<PedalKind>, Option<PedalDrag>) {
     let mut drag = None;
     let mut open = None;
+    let opacity = ui.opacity();
     for (index, &(kind, rect)) in pedals.iter().enumerate() {
+        if draft.bypass && !draft.runs(kind) {
+            ui.multiply_opacity(0.45);
+        }
         let outcome = pedal(ui, draft, kind, rect, index, metering);
+        ui.set_opacity(opacity);
         if let Some(to) = outcome.moved_to {
             draft.move_pedal(index, to);
         }
@@ -542,12 +550,12 @@ fn strip(
             Pos2::new(left + index as f32 * (width + gap), chips_top),
             Vec2::new(width, 22.0),
         );
-        let on = chain.is_on(*kind);
+        let on = chain.runs(*kind);
         let label = format!("Show {}", name(*kind));
         let response = signal_chip(ui, chip, *kind, on, false, &label).hover_hint(format!(
             "{}: {}. Click to show the pedal. Double-click to open Mastering deep edit.",
             name(*kind),
-            if on { "on" } else { "off" }
+            pedal_status(chain, *kind)
         ));
         if response.clicked() {
             chosen = Some(StripClick {
@@ -580,12 +588,16 @@ fn strip(
 
 /// The board's state in a line, and the signal path for its hover text.
 pub(crate) fn status(chain: &MasterChain) -> (String, String) {
-    let status = if chain.bypass {
-        "Bypassed: the mix plays and exports without the trim and pedals.".to_owned()
-    } else if chain.is_active() {
+    if chain.bypass {
+        return (
+            "Bypass on. The Limiter stays active.".to_owned(),
+            "Signal: mixer → Limiter → output.".to_owned(),
+        );
+    }
+    let status = if chain.is_active() {
         active_status(chain)
     } else {
-        "Every pedal is off and the trim is at 0 dB: the mix plays unprocessed.".to_owned()
+        "Only the Limiter is active.".to_owned()
     };
     let path: Vec<String> = chain
         .order
@@ -600,15 +612,18 @@ pub(crate) fn status(chain: &MasterChain) -> (String, String) {
         .collect();
     (
         status,
-        if chain.bypass {
-            format!(
-                "Signal: mixer → output. The bypassed board holds {}.",
-                path.join(" → ")
-            )
-        } else {
-            format!("Signal: mixer → {} → output.", path.join(" → "))
-        },
+        format!("Signal: mixer → {} → output.", path.join(" → ")),
     )
+}
+
+pub(super) fn pedal_status(chain: &MasterChain, kind: PedalKind) -> &'static str {
+    if chain.runs(kind) {
+        "on"
+    } else if chain.bypass {
+        "bypassed"
+    } else {
+        "off"
+    }
 }
 
 fn active_status(chain: &MasterChain) -> String {

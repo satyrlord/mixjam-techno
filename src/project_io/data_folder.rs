@@ -186,9 +186,41 @@ pub fn save_wave_config_in(
     roots: &[PathBuf],
     source_bpm: f64,
 ) -> Result<(), String> {
+    stage_wave_config(data_root, roots, source_bpm)?.publish()
+}
+
+pub(crate) fn stage_wave_config(
+    data_root: &Path,
+    roots: &[PathBuf],
+    source_bpm: f64,
+) -> Result<crate::atomic_file::StagedFile, String> {
+    let bytes = wave_config_bytes(roots, source_bpm)?;
+    fs::create_dir_all(data_root).map_err(|e| e.to_string())?;
+    crate::atomic_file::StagedFile::prepare(data_root.join("sample-folder.json"), &bytes)
+}
+
+pub(crate) fn wave_config_matches(data_root: &Path, roots: &[PathBuf], source_bpm: f64) -> bool {
+    let Ok(roots) = canonical_wave_roots(roots) else {
+        return false;
+    };
+    load_wave_config_in(data_root)
+        .is_ok_and(|saved| saved.is_some_and(|s| s.roots == roots && s.source_bpm == source_bpm))
+}
+
+fn wave_config_bytes(roots: &[PathBuf], source_bpm: f64) -> Result<Vec<u8>, String> {
     if !source_bpm.is_finite() || source_bpm <= 0.0 {
         return Err("The source tempo must be finite and positive.".into());
     }
+    let roots = canonical_wave_roots(roots)?;
+    let bytes = serde_json::to_vec_pretty(&WaveFolderConfig { roots, source_bpm })
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_WAVE_CONFIG_BYTES {
+        return Err("The sample folder settings exceed the size limit.".into());
+    }
+    Ok(bytes)
+}
+
+fn canonical_wave_roots(roots: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     crate::library::check_library_folders(roots)?;
     let roots = roots
         .iter()
@@ -199,13 +231,7 @@ pub fn save_wave_config_in(
         })
         .collect::<Result<Vec<_>, _>>()?;
     crate::library::check_library_folders(&roots)?;
-    let bytes = serde_json::to_vec_pretty(&WaveFolderConfig { roots, source_bpm })
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_WAVE_CONFIG_BYTES {
-        return Err("The sample folder settings exceed the size limit.".into());
-    }
-    fs::create_dir_all(data_root).map_err(|e| e.to_string())?;
-    crate::atomic_file::write(&data_root.join("sample-folder.json"), &bytes)
+    Ok(roots)
 }
 
 /// The folder of the song last chosen in a file dialog, while that folder exists.

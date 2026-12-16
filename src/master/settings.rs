@@ -329,7 +329,7 @@ impl Default for Multiband {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Limiter {
     pub on: bool,
-    /// Gain before limiting, in dB.
+    /// Gain before limiting, in dB. The minimum position mutes both channels.
     pub gain: f32,
     /// The highest true peak out, in dBTP.
     pub ceiling: f32,
@@ -344,7 +344,7 @@ pub struct Limiter {
 impl Default for Limiter {
     fn default() -> Self {
         Self {
-            on: false,
+            on: true,
             gain: Knob::LimiterGain.range().default,
             ceiling: Knob::LimiterCeiling.range().default,
             key: 0,

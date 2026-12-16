@@ -415,6 +415,18 @@ impl Session {
         }
     }
 
+    /// Keep a current clip map and its director analysis across compaction.
+    pub(super) fn update_player_map(&mut self, previous: &Arc<Library>, same_song: bool) {
+        if same_song
+            && let Some(map) = &mut self.visualizer.track_map
+            && Arc::ptr_eq(&map.library, previous)
+        {
+            map.library = self.library.clone();
+        } else {
+            self.visualizer.track_map = None;
+        }
+    }
+
     /// Latest non-blocking spectrum analysis snapshot.
     pub fn visualizer_snapshot(&self) -> Arc<VisualizerSnapshot> {
         self.visualizer.worker.as_ref().map_or_else(

@@ -248,11 +248,11 @@ pub(super) const MIXER: &[Block] = &[
     Heading("Sends and export"),
     Facts(&[
         "The four small knobs under the fader send the track, after its fader and pan, to FX 1 to FX 4.",
-        "Bypass, on the Master strip, skips the master pedalboard for playback and export, as Mastering's Bypass all does.",
+        "Bypass on the Master strip skips Trim and the optional pedals. The Limiter stays on.",
         "The Master strip's meter shows the output's true peak and the playback's highest one. OVER lights above -1 dBTP until you click it, here or on Mastering.",
         "Export tracks…, in the Mixer's toolbar, writes each track that plays, and each FX return that it feeds, to its own WAV file in a folder.",
         "A track's file holds the track after its EQ, automation, fader, pan, and outputs, without its sends; the FX returns hold the sends. The master pedalboard is left out.",
-        "Every file is as long as the mix export. The files sum to the mix with the board bypassed when that sum does not clip.",
+        "The files have the same length as the mix export. They contain the tracks and returns before Mastering and the Limiter.",
     ]),
 ];
 
@@ -292,8 +292,8 @@ pub(super) const MASTERING: &[Block] = &[
     ]),
     Heading("Pedals"),
     Facts(&[
-        "Each pedal has an on/off switch at its foot and a lamp beside its name. A pedal that is off keeps its settings and passes the signal on.",
-        "With every pedal off and Trim at 0 dB, the mix plays exactly as the tracks sum.",
+        "The Limiter stays on. Use the switches on the other pedals to turn them on or off.",
+        "Limiter Gain also controls the level in Player. Set Gain to Mute for silence.",
         "The Booster pedals reproduce the master effects of three original releases: a ten-band EQ, a compressor, and stereo wide. Their EQ bands show decibels; Drive, Speed, Gain, and Width use the original 0 to 1000 scale.",
     ]),
     Terms(&[
@@ -330,9 +330,9 @@ pub(super) const MASTERING: &[Block] = &[
     ]),
     Heading("Bypass and songs"),
     Facts(&[
-        "Bypass all, beside Preset, skips the whole board, Trim included, for playback and export, so you can master the mix elsewhere. The pedals keep their settings, and the board dims.",
+        "Bypass all skips Trim and the other pedals. The Limiter stays active during playback and export.",
         "Switching Bypass all during playback crossfades over 30 ms. Presets leave it as it is. The Mixer's Master strip has the same switch.",
-        "Songs open with every pedal off unless their file switched one on. A legacy .mix song applies its saved Booster settings; a MixJam v7 project applies its master bus.",
+        "If a song had its Limiter off, it opens with 0 dB Gain and the Limiter key set to Own.",
     ]),
     Heading("Knobs"),
     KNOBS,

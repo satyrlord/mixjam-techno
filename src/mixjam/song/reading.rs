@@ -150,8 +150,7 @@ impl Document {
             fx,
             return_automation,
         };
-        project.validate()?;
-        Ok(project)
+        finish_import(project)
     }
 
     fn validate_document_header(&self) -> Result<(), String> {
@@ -247,6 +246,12 @@ fn read_master_board(
         ));
     }
     Ok(board)
+}
+
+fn finish_import(mut project: Project) -> Result<Project, String> {
+    project.migrate_master_limiter()?;
+    project.validate()?;
+    Ok(project)
 }
 
 fn decode_saved_master(version: u32, saved: Saved<MasterChain>) -> Result<MasterChain, String> {

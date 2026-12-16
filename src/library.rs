@@ -303,6 +303,11 @@ impl Library {
         self.reserved_import_id = Self::last_missing_id(samples);
     }
 
+    /// A redo step may still own IDs that do not appear in the current mix.
+    pub(crate) fn reserve_history_ids(&mut self, last_id: u32) {
+        self.reserved_import_id = self.reserved_import_id.max(last_id);
+    }
+
     /// Whether `reserve_missing_samples` would change nothing.
     pub(crate) fn has_reserved_missing_samples(
         &self,

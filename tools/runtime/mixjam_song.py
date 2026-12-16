@@ -11,6 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 
 FORMAT_VERSION = 30
+LIMITER_GAIN_RANGE = (-60.0, 12.0)  # src/master/knobs.rs
 MAX_LANE_GROUP_NAME = 32  # src/engine/groups.rs
 LANE_ROLES = ('bass', 'drum', 'orchestra', 'voice', 'effect', 'keys', 'sphere', 'sequence', 'loop')
 _GROUP_SWITCHES = ('muted', 'solo', 'collapsed')
@@ -37,6 +38,27 @@ def _current_booster_keys(master):
     return board
 
 
+def with_active_limiter(master):
+    """Migrate an inactive limiter without applying its dormant gain or key."""
+    limiter = master.get('limiter')
+    if limiter is None:  # Version 11 has only the Booster pedals.
+        return master
+    if type(limiter.get('on')) is not bool:
+        raise ValueError('Limiter on must be a boolean.')
+    gain = limiter.get('gain')
+    low, high = LIMITER_GAIN_RANGE
+    if type(gain) not in (int, float) or not low <= gain <= high:
+        raise ValueError(f'Limiter gain must be from {low:g} to {high:g} dB.')
+    key = limiter.get('key', 0)
+    if type(key) is not int or not 0 <= key <= 64:
+        raise ValueError('Limiter key must be an integer from 0 to 64.')
+    if limiter['on']:
+        return master
+    active = dict(limiter, on=True, gain=0.0)
+    active.pop('key', None)
+    return dict(master, limiter=active)
+
+
 def _saved_master(document, version):
     master = document['master']
     if not isinstance(master, dict):
@@ -51,10 +73,28 @@ def _saved_master(document, version):
     return master if version >= 16 else _current_booster_keys(master)
 
 
+def _bypassed_limiter_exceeds_keys(document, master):
+    """A bypassed board previously used no key slots."""
+    key = master['limiter'].get('key')
+    if not master.get('bypass') or not key:
+        return False
+    keys = {lane['ducker']['key'] for lane in document['lanes']
+            if lane.get('ducker', {}).get('on')}
+    keys.update(bus['module']['duckKey'] for bus in document.get('fxBuses', [])
+                if bus['module'].get('duckKey'))
+    return key not in keys and len(keys) == 8
+
+
 def _master(document):
     version = document['formatVersion']
     if version >= 12:
-        return _saved_master(document, version)
+        try:
+            master = with_active_limiter(_saved_master(document, version))
+            if _bypassed_limiter_exceeds_keys(document, master):
+                master['limiter'].pop('key')
+            return master
+        except ValueError as error:
+            raise RuntimeError(str(error)) from error
     # Match MasterChain::default and the version-11 migration in src/mixjam/song/migration.rs.
     # Keep this projection usable as a schema-4 JSON input to the executable.
     pedals = {
@@ -71,7 +111,7 @@ def _master(document):
         'tape': {'on': False, 'drive': 2.0, 'speed': 30},
         'imaging': {'on': False, 'width': 105.0, 'monoBelow': 120.0},
         'multiband': {'on': False, 'low': 20.0, 'mid': 15.0, 'high': 20.0},
-        'limiter': {'on': False, 'gain': 4.0, 'ceiling': -1.0},
+        'limiter': {'on': True, 'gain': 0.0, 'ceiling': -1.0},
     }
     master = {'trim': 0.0, 'order': list(pedals), **pedals}
     if version == 11:

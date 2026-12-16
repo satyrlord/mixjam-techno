@@ -82,8 +82,7 @@ fn show_mixer(
                 (
                     "Master",
                     summary.as_str(),
-                    "The master pedalboard, after the mix. Mastering edits its pedals; \
-                     Bypass skips them.",
+                    "Mastering edits the pedals after the mix. Bypass keeps the Limiter active.",
                 ),
                 master,
                 None,
@@ -289,9 +288,7 @@ pub(crate) struct MasterState<'a> {
 /// The Master strip's summary line: the state of the master pedalboard.
 fn master_summary(bypass: bool, pedals: usize) -> String {
     match (bypass, pedals) {
-        (true, _) => "Bypassed".into(),
-        (false, 0) => "No pedals on".into(),
-        (false, 1) => "1 pedal on".into(),
+        (true, _) | (false, 1) => "Limiter only".into(),
         (false, count) => format!("{count} pedals on"),
     }
 }

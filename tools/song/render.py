@@ -3,7 +3,8 @@
 python -I tools/song/render.py SONG.mixjam OUT_DIR [--fit-gain DBFS] [--jobs N] [--no-master]
     [--cache DIR | --no-cache]
 
-The tool renders each lane with its twin and its FX returns, without the board.
+The tool renders each lane with its twin and FX returns. The lane board
+uses only the unity-gain limiter.
 It writes each lane to OUT_DIR/lane-NN.wav, --jobs N lanes at a time. The default is
 half the number of processors, with a maximum of 4 concurrent renders. From these
 files, it makes OUT_DIR/premaster.wav, one OUT_DIR/stem-ROLE.wav per named role,
@@ -67,7 +68,7 @@ from lanes import add, lane_groups, lane_roles, mix_down, read_meta, song_end_ti
 from mixjam import (FORMAT_VERSION, IMPORTED_ID_START, MAX_BARS, TICKS_PER_BAR,
                     atomic_write_text, board_off as _board_off, read_wav, valid_section_name,
                     write_wav)  # noqa: E402
-from mixjam_song import saved_lane_groups  # noqa: E402
+from mixjam_song import saved_lane_groups, with_active_limiter  # noqa: E402
 
 # Lane renders kept for later rounds; the lanes of a 7-minute song take about 1.6 GB.
 CACHE_LIMIT = 4 * 2 ** 30
@@ -186,7 +187,7 @@ def run_stems(song_path, folder, data):
 
 
 def board_off(document):
-    """The premaster: the mix before the board, so the trim is off too."""
+    """Use only the unity-gain limiter on each lane render."""
     document['master'] = _board_off(document['master'])
     return document
 
@@ -696,6 +697,8 @@ def fit_gain(song, peak, target_db, part_peaks=()):
             raise SystemExit(f'The fitted {name} exceeds full scale. '
                              'Lower the gain target or adjust the lane gains.')
     document['song']['masterGain'] = fitted
+    if 'master' in document:
+        document['master'] = with_active_limiter(document['master'])
     atomic_write_text(song, json.dumps(document, indent=1))
     return scale
 

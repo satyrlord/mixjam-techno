@@ -45,13 +45,18 @@ that the song needs. [Player controls](docs/user-guide/interface.md#player)
 include a live spectrum, a recent files playlist, a theme selector, and
 the full Visualizer.
 
-Select **Edit** to load the sample libraries and open the Editor. Without a
-song or a configured library, the **Sample libraries** window opens. Select
+Select **Edit** to open the Editor. Playback continues while sample libraries
+load in the background. The **Sounds** panel shows the progress. If you have
+no song or samples, the **Sample libraries** window opens after loading. Select
 **Add library folder**, then select a folder of WAV files. To open it later,
 select the **Options** gear on the status bar, or press **Ctrl+,**.
 Then select **Files** and **Open sample libraries**. Settings, the scan cache,
 and generated audio use `%LOCALAPPDATA%\MixJam Techno`. To use another writable
 folder, set `MIXJAM_TECHNO_DATA_DIR`.
+
+Select **Player** on the Editor status bar to return to the compact window.
+Playback continues when you return with a saved song. If the song has
+unsaved changes, you can save, discard, or stay in the Editor.
 
 ## Documentation
 

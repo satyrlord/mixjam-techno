@@ -205,6 +205,16 @@ class MeasureTests(unittest.TestCase):
         self.assertEqual(board['limiter']['gain'], gains[-1])
         self.assertEqual(result['loud_rms'], readings[-1])
 
+    def test_limiter_fit_can_attenuate_and_never_uses_mute_as_a_level(self):
+        for start in (0.0, -60.0):
+            source = mixjam.board(limiter=dict(gain=start))
+            with mock.patch.object(master, 'render_board', return_value='unused.wav'), \
+                    mock.patch.object(master, 'read_wav', return_value=(44100, np.ones((8, 2)))), \
+                    mock.patch.object(master, 'measure', side_effect=[{'loud_rms': -8}, {'loud_rms': -10.1}]):
+                board, _ = master.fit('unused.wav', source, Path('.'), -10.1, 140, None)
+            self.assertEqual(board['limiter']['gain'], -3.0)
+            self.assertEqual(source['limiter']['gain'], start)
+
     def test_gain_fit_does_not_replace_a_song_with_an_invalid_gain(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

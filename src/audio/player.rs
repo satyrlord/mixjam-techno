@@ -38,15 +38,32 @@ impl PlaybackClock {
         if !self.is_playing() {
             return None;
         }
-        let cursor = self.cursor.as_ref()?;
-        let played = cursor.played_frames().saturating_add_signed(offset);
-        let pos = self.start_frame.saturating_add(played);
-        Some(wrap_loop_frame(pos, self.total_frames, self.loop_region))
+        Some(song_frame(
+            self.cursor.as_ref()?,
+            self.start_frame,
+            self.total_frames,
+            self.loop_region,
+            offset,
+        ))
     }
 }
 
-fn wrap_loop_frame(pos: u64, total_frames: u64, loop_region: Option<[u64; 2]>) -> u64 {
+/// Even after releasing a loop, offsets into earlier device buffers must
+/// still follow the wraps rendered before the final pass.
+fn song_frame(
+    cursor: &PlaybackCursor,
+    start_frame: u64,
+    total_frames: u64,
+    loop_region: Option<[u64; 2]>,
+    offset: i64,
+) -> u64 {
+    let played = cursor.played_frames().saturating_add_signed(offset);
+    let pos = start_frame.saturating_add(played);
     if let Some([a, b]) = loop_region {
+        let exit = cursor.loop_exit();
+        if exit != u64::MAX && pos >= exit {
+            return b.saturating_add(pos - exit).min(total_frames);
+        }
         if pos >= b && b > a {
             a + (pos - b) % (b - a)
         } else {
@@ -195,6 +212,14 @@ impl Player {
             current.pause();
         }
     }
+    /// Leave the Editor loop without replacing the voice or its processors.
+    pub(crate) fn release_loop(&mut self) {
+        if self.loop_region.is_some()
+            && let Some(current) = &self.current
+        {
+            current.release_loop();
+        }
+    }
     pub fn stop(&mut self) {
         if let Some(current) = self.current.take() {
             current.end();
@@ -211,9 +236,15 @@ impl Player {
         is_clock_playing(cursor.as_ref(), Some(&flight))
     }
     pub fn position_frames(&self) -> u64 {
-        let elapsed = self.current.as_ref().map_or(0, Playback::played_frames);
-        let pos = self.start_frame.saturating_add(elapsed);
-        wrap_loop_frame(pos, self.total_frames, self.loop_region)
+        self.current.as_ref().map_or(self.start_frame, |current| {
+            song_frame(
+                &current.cursor(),
+                self.start_frame,
+                self.total_frames,
+                self.loop_region,
+                0,
+            )
+        })
     }
 
     pub(crate) fn clock(&self) -> PlaybackClock {
@@ -256,6 +287,90 @@ fn validated_start(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::{Mix, Pcm, device_mixer::device_mixer};
+
+    #[test]
+    fn released_loop_matches_the_device_and_clock_through_master_read_ahead() {
+        // A loop shorter than the master delay can wrap many times before
+        // the device sees even one frame. Each sample identifies its frame.
+        let samples: Vec<_> = (0..95)
+            .flat_map(|frame| {
+                let value = frame as f32 / 128.0;
+                [value, -value]
+            })
+            .collect();
+        let pcm = Arc::new(Pcm {
+            sample_rate: Mix::SAMPLE_RATE,
+            channels: 2,
+            samples,
+        });
+        for master in [None, Some(MasterControl::new(&Default::default()))] {
+            let region = Some([11, 23]);
+            let source = PlaybackSource::new(pcm.clone(), 4, region, master);
+            let before = 67;
+            let wraps = (4 + before + source.lead - 1 - 11) / 12;
+            let mut frames: Vec<usize> = (4..23).collect();
+            frames.extend((11..23).cycle().take(12 * wraps));
+            let exit = frames.len();
+            frames.extend(23..95);
+            let (mut mixer, mut input) = device_mixer(2, Mix::SAMPLE_RATE, Arc::default());
+            let playback = input.start(source, 1.0).unwrap();
+            let clock = || PlaybackClock {
+                cursor: Some(playback.cursor()),
+                start_frame: 4,
+                total_frames: pcm.frames(),
+                loop_region: region,
+                ..Default::default()
+            };
+            let old = clock();
+            let mut output = vec![0.0_f32; 2 * frames.len()];
+            mixer.fill(&mut output[..2 * before], &mut ());
+            playback.release_loop();
+            let after = exit + 5;
+            mixer.fill(&mut output[2 * before..2 * after], &mut ());
+            for handle in [old, clock()] {
+                assert_eq!(handle.position_frames(), Some(28));
+                for (i, &frame) in frames.iter().enumerate() {
+                    let offset = i as i64 - after as i64;
+                    assert_eq!(handle.position_frames_at(offset), Some(frame as u64));
+                }
+                assert_eq!(handle.position_frames_at(i64::MAX), Some(pcm.frames()));
+            }
+            playback.release_loop();
+            mixer.fill(&mut output[2 * after..], &mut ());
+            for (pair, frame) in output.as_chunks::<2>().0.iter().zip(frames) {
+                assert_eq!(pair, &pcm.samples[2 * frame..2 * frame + 2]);
+            }
+            mixer.fill(&mut [0.0_f32; 2], &mut ());
+            assert!(!playback.is_playing());
+        }
+    }
+
+    #[test]
+    fn loop_release_is_local_to_one_playback_and_safe_before_the_first_callback() {
+        let (mut mixer, mut input) = device_mixer(1, Mix::SAMPLE_RATE, Arc::default());
+        let pcm = Arc::new(Pcm {
+            sample_rate: Mix::SAMPLE_RATE,
+            channels: 1,
+            samples: vec![0.1, 0.2, 0.3, 0.4],
+        });
+        let region = Some([1, 3]);
+        for looping in [None, region] {
+            let source = PlaybackSource::new(pcm.clone(), 0, looping, None);
+            let playback = input.start(source, 1.0).unwrap();
+            playback.release_loop();
+            let mut output = [0.0_f32; 5];
+            mixer.fill(&mut output, &mut ());
+            assert_eq!(output, [0.1, 0.2, 0.3, 0.4, 0.0]);
+            assert!(!playback.is_playing());
+        }
+        let source = PlaybackSource::new(pcm, 0, region, None);
+        let playback = input.start(source, 1.0).unwrap();
+        let mut output = [0.0_f32; 5];
+        mixer.fill(&mut output, &mut ());
+        assert_eq!(output, [0.1, 0.2, 0.3, 0.2, 0.3]);
+        assert!(playback.is_playing());
+    }
 
     #[test]
     fn playback_clock_stops_reporting_playing_after_stream_error() {

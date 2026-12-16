@@ -81,6 +81,12 @@ impl Session {
     pub fn layout(&self) -> crate::options::WorkspaceLayout {
         self.layout
     }
+
+    /// Apply the starting module when entering the Editor. Only an explicit
+    /// layout change needs to persist the resulting panel choices.
+    pub fn set_starting_layout(&mut self, layout: crate::options::WorkspaceLayout) {
+        self.layout = layout;
+    }
     /// Adopt the layout at once; a failed write only loses it for later sessions.
     pub fn set_layout(&mut self, layout: crate::options::WorkspaceLayout) -> Result<(), String> {
         if layout == self.layout {

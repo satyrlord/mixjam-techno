@@ -16,14 +16,18 @@ pub(super) struct RenderResult {
 }
 
 pub(super) struct RenderWorker {
-    pub(super) sender: mpsc::Sender<RenderRequest>,
+    /// None releases the decoded source cache without scheduling a render.
+    pub(super) sender: mpsc::Sender<Option<RenderRequest>>,
     pub(super) receiver: mpsc::Receiver<RenderResult>,
     pub(super) deferred_error: Option<RenderResult>,
     pub(super) current_revision: Option<u64>,
     pub(super) pending: Option<RenderRequest>,
 }
 
-type Channels = (mpsc::Sender<RenderRequest>, mpsc::Receiver<RenderResult>);
+type Channels = (
+    mpsc::Sender<Option<RenderRequest>>,
+    mpsc::Receiver<RenderResult>,
+);
 
 impl RenderWorker {
     pub(super) fn new() -> Result<Self, String> {
@@ -38,7 +42,7 @@ impl RenderWorker {
     }
 
     fn spawn() -> Result<Channels, String> {
-        let (sender, requests) = mpsc::channel::<RenderRequest>();
+        let (sender, requests) = mpsc::channel::<Option<RenderRequest>>();
         let (results, receiver) = mpsc::channel();
         std::thread::Builder::new()
             .name("mixjam-techno-render".into())
@@ -48,6 +52,10 @@ impl RenderWorker {
                 let mut decoded = std::collections::HashMap::new();
                 let mut decoded_from = std::sync::Weak::new();
                 while let Ok(request) = requests.recv() {
+                    let Some(request) = request else {
+                        decoded.clear();
+                        continue;
+                    };
                     let library = Arc::downgrade(&request.library);
                     if !decoded_from.ptr_eq(&library) {
                         decoded.clear();
@@ -77,7 +85,7 @@ impl RenderWorker {
 
     fn start_render(&mut self, request: RenderRequest) -> Result<(), String> {
         let revision = request.revision;
-        if let Err(mpsc::SendError(request)) = self.sender.send(request) {
+        if let Err(mpsc::SendError(request)) = self.sender.send(Some(request)) {
             (self.sender, self.receiver) = Self::spawn()?;
             self.sender
                 .send(request)
@@ -127,5 +135,10 @@ impl RenderWorker {
 
     pub(super) fn cancel_pending(&mut self) {
         self.pending = None;
+    }
+
+    pub(super) fn release_decoded(&self) {
+        // The device's playback source owns its own decoded data.
+        let _ = self.sender.send(None);
     }
 }

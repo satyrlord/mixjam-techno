@@ -14,9 +14,8 @@
 //!   the sound; export removes the delay, and playback starts that much
 //!   further into the mix.
 //!
-//! A board with every pedal off and the trim at 0 dB leaves the mix
-//! untouched, and so does a bypassed board, whatever its settings: Bypass
-//! skips the trim and every pedal, and the pedals keep their switches.
+//! Bypass skips the trim and optional pedals. The output limiter always
+//! runs and retains its gain, ceiling, style and key.
 //! During playback, switching or moving a pedal, or the bypass, crossfades
 //! from the old board to the new one, and meters read the input after the
 //! trim and the output after the last pedal (see `meters`).

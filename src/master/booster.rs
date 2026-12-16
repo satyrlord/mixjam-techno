@@ -657,7 +657,8 @@ mod tests {
         chain.booster_wide.spread = 1000;
         let control = MasterControl::new(&chain);
         let mut processor = MasterProcessor::live(control.clone());
-        let mut block = [0.5, -0.5].repeat(64);
+        // Keep the widened signal below the output limiter's threshold.
+        let mut block = [0.125, -0.125].repeat(64);
         processor.process(&mut block);
         assert!(processor.board.wide.buffer.iter().any(|v| *v != 0));
 

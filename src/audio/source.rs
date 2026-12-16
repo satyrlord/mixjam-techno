@@ -24,13 +24,14 @@ pub(super) struct PlaybackSource {
     end: u64,
     /// The frame where a loop resumes.
     loop_start: Option<u64>,
+    /// Distance already travelled backwards by the renderer at loop wraps.
+    wrapped_frames: u64,
     pub(super) block: Vec<f32>,
     /// The next sample in `block`, and the count of valid samples in it.
     pub(super) cursor: usize,
     pub(super) filled: usize,
     /// The master pedalboard of a stereo mix. Its state runs on through loops.
     master: Option<MasterProcessor>,
-    volume: crate::master::dsp::Smoothed,
     /// The FX buses of a song mix, with the block of their feeds. Their
     /// tails ring on after the song, as in export.
     returns: Option<ReturnsProcessor>,
@@ -87,11 +88,6 @@ impl PlaybackSource {
         )
     }
 
-    fn initial_volume(control: Option<&MasterControl>) -> crate::master::dsp::Smoothed {
-        let gain = control.map_or(1.0, |control| control.player_volume.get());
-        crate::master::dsp::Smoothed::new(gain.into())
-    }
-
     pub(super) fn with_quality_block(
         audio: Arc<dyn Frames>,
         start: u64,
@@ -103,7 +99,6 @@ impl PlaybackSource {
         let channels = audio.channels() as usize;
         let master = master.filter(|_| channels == 2);
         let live = master.clone();
-        let volume = Self::initial_volume(live.as_deref());
         let returns = master
             .as_ref()
             .zip(audio.tempo())
@@ -140,11 +135,11 @@ impl PlaybackSource {
             frame: start,
             end: loop_region.map_or(audio.frames(), |[_, b]| b),
             loop_start: loop_region.map(|[a, _]| a),
+            wrapped_frames: 0,
             block: vec![0.0; block_frames * channels],
             cursor: 0,
             filled: 0,
             master,
-            volume,
             lead: latency,
             keyed: 0,
             raised: false,
@@ -171,6 +166,18 @@ impl PlaybackSource {
         false
     }
 
+    /// Continue with the rest of the same mix. The renderer can be a
+    /// block and the master latency ahead of the device, so only it knows
+    /// how many wraps have already gone into the queued sound. Return the
+    /// final loop end on the unwrapped song timeline for the clock.
+    pub(super) fn release_loop(&mut self) -> Option<u64> {
+        self.loop_start.take()?;
+        let exit = self.end.saturating_add(self.wrapped_frames);
+        self.state.loop_region = None;
+        self.end = self.audio.frames();
+        Some(exit)
+    }
+
     fn next_block(&mut self) -> Option<(Phase, usize)> {
         if self.frame >= self.end
             && let Some(start) = self.loop_start
@@ -179,6 +186,7 @@ impl PlaybackSource {
             if self.frame >= self.end {
                 return None;
             }
+            self.wrapped_frames = self.wrapped_frames.saturating_add(self.end - start);
         }
         // As in export: the song, the buses' tail, then the pedals' delay.
         self.schedule.next(self.end.saturating_sub(self.frame), || {
@@ -264,22 +272,7 @@ impl PlaybackSource {
         let skip = self.lead.min(self.filled / self.channels);
         self.lead -= skip;
         self.cursor = skip * self.channels;
-        self.apply_player_volume();
         self.cursor < self.filled
-    }
-
-    fn apply_player_volume(&mut self) {
-        let Some(live) = &self.state.live else { return };
-        if let Some(gain) = live.player_volume.try_get() {
-            self.volume.set(gain.into());
-        }
-        if self.volume.settled() && self.volume.value() == 1.0 {
-            return;
-        }
-        for pair in self.block[self.cursor..self.filled].as_chunks_mut::<2>().0 {
-            let gain = self.volume.next() as f32;
-            *pair = pair.map(|sample| sample * gain);
-        }
     }
     pub(super) fn sample_rate(&self) -> u32 {
         self.audio.sample_rate()

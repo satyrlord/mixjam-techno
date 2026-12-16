@@ -143,8 +143,7 @@ fn bypass_all_control(ui: &mut egui::Ui, bypass: &mut bool) {
                 "Deep edit bypass all",
             )
         });
-        name_control(resp, "Deep edit bypass all")
-            .hover_hint("Skip the whole mastering board, trim included, for playback and export.");
+        name_control(resp, "Deep edit bypass all").hover_hint(BYPASS_HINT);
         return;
     }
     let (bypass_rect, _) = ui.allocate_exact_size(Vec2::new(94.0, 20.0), Sense::hover());
@@ -156,7 +155,7 @@ fn bypass_all_control(ui: &mut egui::Ui, bypass: &mut bool) {
             "Deep edit bypass all",
             "Bypass all",
             bypass,
-            "Skip the whole mastering board, trim included, for playback and export.",
+            BYPASS_HINT,
             false,
         );
     });
@@ -334,21 +333,12 @@ fn header_reorder_and_power(
         label_ink,
     );
     header_move_buttons(ui, active, chain, rect);
-    let mut on = chain.is_on(active);
     let sw_rect = Rect::from_min_size(
         Pos2::new(rect.right() - 112.0, cy - 10.0),
         Vec2::new(56.0, 20.0),
     );
-    controls::instrument::bat_toggle(
-        ui,
-        sw_rect,
-        "Deep edit pedal power",
-        if on { "On" } else { "Off" },
-        &mut on,
-        "Switch the active mastering pedal in or out of the chain.",
-        false,
-    );
-    chain.set_on(active, on);
+    let label = if chain.is_on(active) { "On" } else { "Off" };
+    pedal_switch(ui, sw_rect, chain, active, "Deep edit pedal power", label);
     let can_reset = !pedal_matches_default(chain, active);
     let reset_rect = Rect::from_min_size(
         Pos2::new(rect.right() - 50.0, cy - 12.0),
@@ -413,17 +403,12 @@ fn chain_ribbon(ui: &mut egui::Ui, rect: Rect, active: &mut PedalKind, chain: &M
             ),
             Vec2::new(chip_w, rect.height() - 6.0),
         );
-        let on = chain.is_on(*kind);
         let selected = *kind == *active;
         let label = format!("Deep edit select {}", name(*kind));
-        let resp = signal_chip(ui, chip, *kind, on, selected, &label);
+        let resp = signal_chip(ui, chip, *kind, chain.runs(*kind), selected, &label);
         chip_ids.push(resp.id);
-        let state = format!(
-            "Slot {} of {}, {}",
-            i + 1,
-            count,
-            if on { "on" } else { "off" }
-        );
+        let status = pedal_status(chain, *kind);
+        let state = format!("Slot {} of {}, {status}", i + 1, count);
         resp.ctx.accesskit_node_builder(resp.id, |node| {
             node.set_selected(selected);
             node.set_value(state);
@@ -436,7 +421,7 @@ fn chain_ribbon(ui: &mut egui::Ui, rect: Rect, active: &mut PedalKind, chain: &M
             .hover_hint(format!(
                 "{} ({}, slot {} of {}). Inspect and edit in Mastering deep edit.",
                 name(*kind),
-                if on { "on" } else { "off" },
+                status,
                 i + 1,
                 count
             ))
@@ -531,12 +516,12 @@ fn deep_scope_state(
     accent: Color32,
 ) -> controls::instrument::ScopeState<'static> {
     let active = chain.runs(kind);
-    let status = if chain.bypass {
-        Some("CHAIN BYPASSED")
-    } else if !chain.is_on(kind) {
-        Some("OFF")
-    } else {
+    let status = if active {
         None
+    } else if chain.bypass {
+        Some("CHAIN BYPASSED")
+    } else {
+        Some("OFF")
     };
     controls::instrument::ScopeState {
         active,

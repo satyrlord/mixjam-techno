@@ -36,6 +36,10 @@ const SWEEP: Duration = Duration::from_millis(20);
 struct Shared {
     stop: AtomicBool,
     paused: AtomicBool,
+    release_loop: AtomicBool,
+    /// The unwrapped song frame at which the last loop ends, or MAX
+    /// while no release has reached this voice.
+    loop_exit: AtomicU64,
     /// The gain, as f32 bits.
     volume: AtomicU32,
     /// Frames that the voice has read from its source.
@@ -53,7 +57,13 @@ impl PlaybackCursor {
     }
 
     pub(crate) fn played_frames(&self) -> u64 {
-        self.0.played.load(Ordering::Relaxed)
+        // A position beyond the exit must see the boundary published
+        // before the mixer advanced the played count.
+        self.0.played.load(Ordering::Acquire)
+    }
+
+    pub(super) fn loop_exit(&self) -> u64 {
+        self.0.loop_exit.load(Ordering::Relaxed)
     }
 
     #[cfg(test)]
@@ -61,6 +71,8 @@ impl PlaybackCursor {
         Self(Arc::new(Shared {
             stop: AtomicBool::new(false),
             paused: AtomicBool::new(!playing),
+            release_loop: AtomicBool::new(false),
+            loop_exit: AtomicU64::new(u64::MAX),
             volume: AtomicU32::new(1.0_f32.to_bits()),
             played: AtomicU64::new(played),
             ended: AtomicBool::new(false),
@@ -89,6 +101,10 @@ impl Playback {
         self.shared.paused.store(true, Ordering::Relaxed);
     }
 
+    pub(super) fn release_loop(&self) {
+        self.shared.release_loop.store(true, Ordering::Relaxed);
+    }
+
     #[cfg(test)]
     pub(super) fn is_paused(&self) -> bool {
         self.shared.paused.load(Ordering::Relaxed)
@@ -98,11 +114,6 @@ impl Playback {
     #[cfg(test)]
     pub(super) fn is_playing(&self) -> bool {
         !self.shared.ended.load(Ordering::Acquire) && !self.is_paused()
-    }
-
-    /// Frames of the source played so far.
-    pub(super) fn played_frames(&self) -> u64 {
-        self.shared.played.load(Ordering::Relaxed)
     }
 
     /// Stop the playback: it plays out the block it is in and ends.
@@ -215,10 +226,19 @@ impl Voice {
         )
     }
 
-    /// Add this voice's next frames to `mixed`, interleaved in `channels`.
-    fn add_to(&mut self, mixed: &mut [f32], channels: usize) {
+    fn apply_loop_release(&mut self) {
+        if self.shared.release_loop.load(Ordering::Relaxed) {
+            self.shared.release_loop.store(false, Ordering::Relaxed);
+            if let Some(exit) = self.source.release_loop() {
+                self.shared.loop_exit.store(exit, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Return the number of frames contributed by this voice.
+    fn add_to(&mut self, mixed: &mut [f32], channels: usize, overlap: usize) -> usize {
         if self.ended {
-            return;
+            return 0;
         }
         let stopping = self.shared.stop.load(Ordering::Acquire);
         if self.shared.paused.load(Ordering::Relaxed) {
@@ -226,27 +246,33 @@ impl Voice {
             if stopping {
                 self.end();
             }
-            return;
+            return 0;
         }
+        self.apply_loop_release();
         let volume = f32::from_bits(self.shared.volume.load(Ordering::Relaxed));
+        let mut written = 0;
         for frame in mixed.chunks_exact_mut(channels) {
             let Some([left, right]) = self.next_frame() else {
                 self.end();
                 break;
             };
-            // The first channel takes the left, the second the right, and
-            // any others stay silent; a mono device takes the left.
-            frame[0] += left * volume;
+            // A seek can overlap the last block of the old voice. Blend
+            // those frames so two limited signals cannot double the peak.
+            let weight = if written < overlap { 0.5 } else { 1.0 };
+            // Mono takes the left. Channels beyond stereo stay silent.
+            frame[0] = (frame[0] + left * volume) * weight;
             if let Some(second) = frame.get_mut(1) {
-                *second += right * volume;
+                *second = (*second + right * volume) * weight;
             }
+            written += 1;
         }
-        self.shared.played.store(self.played, Ordering::Relaxed);
+        self.shared.played.store(self.played, Ordering::Release);
+        written
     }
 
     fn end(&mut self) {
         self.ended = true;
-        self.shared.played.store(self.played, Ordering::Relaxed);
+        self.shared.played.store(self.played, Ordering::Release);
         self.shared.ended.store(true, Ordering::Release);
     }
 }
@@ -330,6 +356,8 @@ impl MixerInput {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             paused: AtomicBool::new(false),
+            release_loop: AtomicBool::new(false),
+            loop_exit: AtomicU64::new(u64::MAX),
             volume: AtomicU32::new(volume.to_bits()),
             played: AtomicU64::new(0),
             ended: AtomicBool::new(false),
@@ -357,8 +385,9 @@ impl DeviceMixer {
             for chunk in output.chunks_mut(self.mixed.len()) {
                 let mixed = &mut self.mixed[..chunk.len()];
                 mixed.fill(0.0);
+                let mut overlap = 0;
                 for voice in self.voices.iter_mut().flatten() {
-                    voice.add_to(mixed, self.channels);
+                    overlap = overlap.max(voice.add_to(mixed, self.channels, overlap));
                 }
                 fill_into(chunk, &mut mixed.iter().copied(), tap);
             }

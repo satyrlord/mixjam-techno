@@ -21,6 +21,9 @@ pub(super) struct LibrariesState {
     /// Close the window that opened at startup once its scan fills the
     /// library, unless the person used it first.
     pub(super) close_after_scan: bool,
+    /// Edit started without a song. Offer to add a folder only if loading
+    /// finishes with no sounds and the user has not already opened this tool.
+    pub(super) offer_folder_after_load: bool,
     /// The scan progress line last written to the status, while a scan runs.
     pub(super) scan_status: Option<String>,
 }
@@ -32,6 +35,7 @@ impl Default for LibrariesState {
             product: Product::T1,
             fallback_bpm: SOURCE_BPM,
             close_after_scan: false,
+            offer_folder_after_load: false,
             scan_status: None,
         }
     }
@@ -87,6 +91,7 @@ impl MixJamApp {
         }
         self.libraries.open = true;
         self.libraries.close_after_scan = false;
+        self.libraries.offer_folder_after_load = false;
         dialog::expand(ctx, TITLE);
         ctx.move_to_top(egui::LayerId::new(
             egui::Order::Middle,
@@ -211,7 +216,9 @@ impl MixJamApp {
 
     fn scan_progress(&mut self, ui: &mut egui::Ui, scan: &WaveScanStatus) {
         ui.horizontal_wrapped(|ui| {
-            let (text, fraction) = if scan.files_total == 0 {
+            let (text, fraction) = if let Some(load) = self.session.editor_progress() {
+                (load.detail, load.fraction)
+            } else if scan.files_total == 0 {
                 ("Listing files…".to_string(), None)
             } else {
                 (
@@ -228,10 +235,12 @@ impl MixJamApp {
                 self.sync_notice();
             }
         });
-        ui.small(format!(
-            "Scanning {}",
-            display_paths(&scan_subject(&scan.roots))
-        ));
+        if !scan.roots.is_empty() {
+            ui.small(format!(
+                "Scanning {}",
+                display_paths(&scan_subject(&scan.roots))
+            ));
+        }
     }
 
     fn library_folders(

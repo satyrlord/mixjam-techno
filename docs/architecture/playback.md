@@ -50,6 +50,24 @@ rebuilding the prepared mix when each track keeps the same routing and gain.
 
 ## The prepared mix
 
+Selecting **Edit** keeps the playback source, clock, Limiter Gain and live
+processors. The Editor attaches its catalog without calling Stop or starting
+a new playback run. A saved loop stays inactive for a run from Player until
+Stop, the natural end, or an explicit loop command. The device keeps its own
+decoded sources for this run. The session invalidates its cached mix so
+that a later Play or seek uses the newly resolved sources.
+
+Returning to Player with a saved song keeps the device voice and its clock.
+For a loop, the callback lets the queued audio play out and extends the
+current pass to the end of the song. It publishes the final loop boundary
+in elapsed song frames. The transport and Visualizer clocks use that boundary
+to account for every wrap, including those already in the master delay.
+
+Discarding edits restores the file on the open worker. During playback the
+worker also prepares the replacement mix. The session samples the current
+position just before switching to the saved arrangement. This can change the
+sound and resets effect history. An open failure leaves the Editor active.
+
 `audio::Mix` is a project that the application prepares for rendering. It
 resolves the clips to output frames, with their decoded sources. It mixes any
 range of the song on demand. The player reads it in blocks on the audio thread,
@@ -81,6 +99,11 @@ Sample identity and digests read `Library::read_original_pcm`, which keeps the
 data as stored.
 
 ## Output device and the audio thread
+
+Player changes the Gain of the live output limiter. Playback, pause and seek
+keep that setting. Opening a song replaces it with the song's saved Gain.
+Selecting Edit transfers the live setting to the project as one discrete
+master edit. The Editor can then undo, save or export that change.
 
 `Player` owns a cpal stream through `src/audio/output.rs`. The stream callback
 plays the device mixer of the application (`src/audio/device_mixer.rs`). Options
@@ -166,8 +189,9 @@ The callback never locks, waits, allocates, or frees:
   straight line between source frames. It reduces the source-to-device ratio to
   whole numbers, so the blocks have no seam. A mono source plays on the first
   two channels. A mono device takes the left channel, and other channels stay
-  silent. The mixer adds the voices into a buffer that it allocates when it
-  starts. It then writes the sample format of the device. It writes a non-finite
+  silent. The mixer blends overlapping frames at equal weights to avoid
+  doubling peaks during a seek. It then writes the sample format of the
+  device. It writes a non-finite
   sample as silence and gives each sample to the flight recorder.
 - The settings of the master pedalboard and of the FX buses reach playback
   through `audio::Latest`, a lock-free latest-value cell. The window writes a

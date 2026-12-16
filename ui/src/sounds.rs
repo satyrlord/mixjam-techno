@@ -131,10 +131,14 @@ impl MixJamApp {
             .resizable(false)
             .frame(egui::Frame::new().fill(roles().panel))
             .show(ctx, |ui| {
+                let progress = self
+                    .session
+                    .editor_progress()
+                    .map(|load| format!("SOUNDS    {} · {}", load.title, load.detail));
                 if panel_bar(
                     ui,
                     "Show the Sounds panel",
-                    "SOUNDS",
+                    progress.as_deref().unwrap_or("SOUNDS"),
                     "Show the Sounds panel. In a small window the lower panel's board folds to \
                      make room.",
                 )
@@ -153,6 +157,7 @@ impl MixJamApp {
         ui.style_mut().always_scroll_the_only_direction = true;
         self.sounds_header(ui, samples.len(), total, &groups);
         self.sounds_category_chips(ui);
+        self.editor_library_progress(ui);
         if samples.is_empty() {
             self.no_sounds(ui);
             return;
@@ -164,6 +169,24 @@ impl MixJamApp {
             self.handle_sound_list_keys(ui, list_id, &samples);
         }
         self.sound_list_scroll(ui, list_id, &samples, focused);
+    }
+
+    /// Keep the current song's tiles available while the rest of the
+    /// library loads. This row leaves room for a tile at minimum height.
+    fn editor_library_progress(&mut self, ui: &mut egui::Ui) {
+        let Some(load) = self.session.editor_progress() else {
+            return;
+        };
+        ui.horizontal(|ui| {
+            controls::spinner(ui, 8.0);
+            ui.label(heading(&load.title, 13.0));
+            controls::progress(ui, &load.detail, load.fraction, 300.0);
+            if controls::button(ui, "Cancel scan", controls::ButtonRole::Secondary).clicked() {
+                self.libraries.offer_folder_after_load = false;
+                self.session.cancel_wave_scan();
+                self.sync_notice();
+            }
+        });
     }
 
     fn sounds_header(&mut self, ui: &mut egui::Ui, shown: usize, total: usize, groups: &[String]) {
@@ -440,6 +463,9 @@ impl MixJamApp {
     /// The empty list: no library at all, or no sound that the filters let through.
     fn no_sounds(&mut self, ui: &mut egui::Ui) {
         let empty = self.session.library().samples.is_empty();
+        if empty && self.session.editor_loading() {
+            return;
+        }
         ui.label(heading(
             if empty {
                 "No sounds"

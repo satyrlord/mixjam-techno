@@ -10,7 +10,7 @@ mod tests;
 pub(crate) use data_folder::save_section_bookmarks;
 pub(crate) use data_folder::{
     RECENT_FILES_LIMIT, add_recent_file, is_recent_file_path, load_recent_files,
-    remove_recent_file, update_recent_files,
+    remove_recent_file, stage_wave_config, update_recent_files, wave_config_matches,
 };
 pub use data_folder::{
     WaveFolderConfig, data_root, load_library_config, load_scan_cache, load_section_bookmarks,

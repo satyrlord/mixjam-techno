@@ -1,18 +1,21 @@
 //! Playback, preview, the prepared mix that the player reads, and playback captures.
 use super::render_worker::RenderRequest;
-use super::{MeterReading, Pcm, Session};
+use super::{Knob, MeterReading, Pcm, Session};
 use crate::audio::{self, Player};
 use std::{path::PathBuf, sync::Arc};
 
 impl Session {
-    /// Player volume is independent of song edits and exports.
-    pub fn player_volume(&self) -> f32 {
-        self.master.player_volume.get()
+    /// Player and the Editor read the same live limiter.
+    pub fn limiter_gain_db(&self) -> f32 {
+        self.master.get().limiter.gain
     }
 
-    pub fn set_player_volume(&self, volume: f32) {
-        if volume.is_finite() {
-            self.master.player_volume.set(volume.clamp(0.0, 1.0));
+    /// Keep the project untouched until Edit commits the live setting.
+    pub fn set_player_gain_db(&self, db: f32) {
+        if self.is_player_mode() && self.song_source.is_some() && db.is_finite() {
+            let mut chain = self.project().master;
+            Knob::LimiterGain.set(&mut chain, db);
+            self.master.set(&chain);
         }
     }
 
@@ -111,7 +114,7 @@ impl Session {
             if self.requested_revision != Some(self.revision)
                 && let Err(error) = self.request_render()
             {
-                self.drop_playback_request();
+                self.fail_playback_request();
                 self.error(error);
                 return;
             }
@@ -165,11 +168,23 @@ impl Session {
         self.visualizer.preserve_run = false;
     }
 
+    /// A failed seek after a catalog switch can leave the original source
+    /// running. Follow its device clock again instead of showing a stuck seek.
+    fn fail_playback_request(&mut self) {
+        self.seek_pending = false;
+        if self.playing_mix() && !self.render_dirty {
+            self.visualizer.preserve_run = false;
+            self.sync_cursor_tick();
+        } else {
+            self.pause();
+        }
+    }
+
     /// Player plays the whole song once and preserves the Editor's selection.
-    fn playback_loop(&self) -> Option<[u32; 2]> {
+    pub fn playback_loop(&self) -> Option<[u32; 2]> {
         self.project()
             .loop_region
-            .filter(|_| !self.is_player_mode())
+            .filter(|_| !self.is_player_mode() && !self.bypass_saved_loop)
     }
 
     fn apply_playback_buffer(&mut self) {
@@ -180,7 +195,8 @@ impl Session {
         let region = self
             .playback_loop()
             .map(|[a, b]| [self.tick_to_frame(a, rate), self.tick_to_frame(b, rate)]);
-        self.sync_master(true);
+        // A seek or replay must keep the live Gain chosen in Player.
+        self.master.set_levels(self.project());
         let master = Some(self.master.clone());
         match self.player.as_mut().unwrap().play_with_quality(
             mix,
@@ -197,7 +213,7 @@ impl Session {
                 self.message("Playing mix.");
             }
             Err(error) => {
-                self.drop_playback_request();
+                self.fail_playback_request();
                 self.error(format!("Cannot start audio: {error}"));
             }
         }
@@ -234,7 +250,7 @@ impl Session {
             Err(error) => {
                 self.failed_revision = Some(result.revision);
                 if self.wants_playback {
-                    self.drop_playback_request();
+                    self.fail_playback_request();
                     self.error(format!("Cannot render this mix: {error}"));
                 }
             }
@@ -242,6 +258,9 @@ impl Session {
     }
 
     pub fn pause(&mut self) {
+        if self.is_player_mode() && self.wants_playback {
+            self.bypass_saved_loop = self.project().loop_region.is_some();
+        }
         self.cancel_playback_request();
         if let Some(player) = &mut self.player {
             player.pause();
@@ -299,6 +318,7 @@ impl Session {
         }
     }
     pub fn stop(&mut self) {
+        self.bypass_saved_loop = false;
         self.master.reset_compressors();
         self.cancel_playback_request();
         if let Some(player) = &mut self.player {
@@ -344,7 +364,7 @@ impl Session {
             "transport": {
                 "player_mode": self.is_player_mode(),
                 "loop_region": self.playback_loop(),
-                "monitor_volume": self.player_volume(),
+                "limiter_gain_db": self.limiter_gain_db(),
                 "playing_mix": self.playing_mix(),
                 "previewing": self.is_previewing(),
                 "recording": self.is_recording(),

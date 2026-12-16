@@ -431,9 +431,8 @@ pub(super) fn bypass_button(ui: &mut egui::Ui, rect: Rect, scale: f32, bypass: &
         response,
         "Master bypass",
         bypass,
-        "Bypass skips the master pedalboard, trim included, for playback and export, so you can \
-         master the exported mix elsewhere. The pedals keep their settings. Mastering's Bypass \
-         all is the same switch.",
+        "Skip Trim and all pedals except the Limiter for playback and export. \
+         Mastering's Bypass all is the same switch.",
     )
 }
 

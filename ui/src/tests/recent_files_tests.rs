@@ -26,10 +26,10 @@ fn player_deck_and_spectrum_grow_while_transport_keys_stay_aligned() {
             assert_eq!(key.center().y, play.center().y);
             assert!(view.within(key).shows("1 bar"));
         }
-        let volume = view.node("Player volume").rect();
+        let volume = view.node("Limiter gain").rect();
         assert!(volume.left() > view.node("Next song (Page Down)").rect().right());
         assert!(volume.width() >= 80.0 && volume.width() < 400.0);
-        assert!(view.text("100%").rect().right() <= size.x - 10.0);
+        assert!(view.text("+0.0 dB").rect().right() <= size.x - 10.0);
         assert!(view.shows("second"));
         assert!(!view.shows("File  second.mixjam"));
     }
@@ -45,6 +45,53 @@ fn player_shows_the_source_file_when_the_project_title_differs() {
     let view = screen(&output);
     assert!(view.shows("second"));
     assert!(view.shows("File  Final.mixjam"));
+}
+
+#[test]
+fn displaying_saved_limiter_gain_does_not_round_it_into_an_edit() {
+    let (ctx, mut app, _root, [_, path]) = two_songs();
+    let mut chain = app.session.project().master;
+    chain.bypass = true;
+    chain.limiter.gain = -7.34;
+    app.session.edit(EditCommand::SetMaster(chain)).unwrap();
+    app.session.save(&path).unwrap();
+    click_named(&ctx, &mut app, "Player");
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(app.session.limiter_gain_db(), -7.34);
+    click_named(&ctx, &mut app, "Edit");
+    assert_eq!(app.session.project().master, chain);
+    assert!(!app.session.unsaved());
+}
+
+#[test]
+fn player_gain_becomes_one_edit_on_the_existing_limiter() {
+    let (ctx, mut app, _root, _) = two_songs();
+    click_named(&ctx, &mut app, "Player");
+    app.session.seek(63);
+    let output = press(&ctx, &mut app, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    let (_, gain) = accessible_node(&output, "Limiter gain");
+    assert_eq!(gain.min_numeric_value(), Some(-60.0));
+    assert_eq!(gain.max_numeric_value(), Some(12.0));
+    assert_eq!(app.session.limiter_gain_db(), -1.0);
+    focus_control(&ctx, &mut app, &output, "Limiter gain");
+    press(&ctx, &mut app, egui::Key::ArrowUp, egui::Modifiers::NONE);
+    assert_eq!(app.session.limiter_gain_db(), 0.0);
+    press(&ctx, &mut app, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    assert_eq!(app.session.limiter_gain_db(), -1.0);
+    app.session.set_player_gain_db(-60.0);
+    let output = press(&ctx, &mut app, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    assert!(screen(&output).shows("Mute"));
+    app.session.set_player_gain_db(-8.5);
+    assert!(!app.session.unsaved());
+    click_named(&ctx, &mut app, "Edit");
+    assert_eq!(app.session.cursor_tick(), 63);
+    assert_eq!(app.session.project().master.limiter.gain, -8.5);
+    assert!(app.session.unsaved());
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(screen(&output).find("Monitor volume").is_none());
+    assert!(app.session.history_step(false).unwrap());
+    assert_eq!(app.session.project().master.limiter.gain, 0.0);
+    assert!(!app.session.has_history_step(false));
 }
 
 #[test]
@@ -70,24 +117,124 @@ fn player_restores_its_size_after_editing() {
     );
 }
 
-#[test]
-fn player_playlist_controls_leave_the_loaded_song_alone() {
-    let (ctx, mut app, _root, [first, second]) = two_songs();
-    click_named(&ctx, &mut app, "Player");
+fn wait_for_row(ctx: &egui::Context, app: &mut MixJamApp, path: &Path) -> egui::FullOutput {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
-        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        if screen(&output).find_node(&row(&first)).is_some() {
-            break;
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        if screen(&output).find_node(&row(path)).is_some() {
+            return output;
         }
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+}
+
+fn selected(output: &egui::FullOutput, path: &Path) -> bool {
+    screen(output)
+        .node(&row(path))
+        .node()
+        .is_selected()
+        .unwrap()
+}
+
+#[test]
+fn player_playlist_selects_once_and_only_opens_on_a_double_click_of_the_same_row() {
+    let (ctx, mut app, _root, [first, second]) = two_songs();
+    click_named(&ctx, &mut app, "Player");
+    let output = wait_for_row(&ctx, &mut app, &first);
+    let at = |path: &Path| screen(&output).node(&row(path)).rect().center();
+    let before = app.session.recent_files().to_vec();
+    app.session.seek(63);
+    click(&ctx, &mut app, at(&second), egui::Modifiers::NONE);
+    click(&ctx, &mut app, at(&first), egui::Modifiers::NONE);
+    let shown = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(selected(&shown, &first));
+    assert!(!selected(&shown, &second));
+    assert_eq!(app.session.cursor_tick(), 63);
+    assert_eq!(app.session.recent_files(), before);
+    assert_eq!(app.session.song_source(), Some(second.as_path()));
+    click(&ctx, &mut app, at(&first), egui::Modifiers::NONE);
+    assert_eq!(app.session.song_source(), Some(first.as_path()));
+    assert_eq!(app.session.cursor_tick(), 0);
+    assert!(!app.session.wants_playback());
+}
+
+#[test]
+fn player_double_click_requests_play_and_restarts_the_same_song_without_reopening() {
+    let (ctx, mut app, root, [first, second]) = two_songs();
+    let wav = root.join("beat.wav");
+    Pcm {
+        sample_rate: 44_100,
+        channels: 1,
+        samples: vec![0.1; 44100],
+    }
+    .write_wav(&wav)
+    .unwrap();
+    let id = app.session.register_file(&wav, "Drum", 140.0).unwrap();
+    app.session.place(id, 0, 0).unwrap();
+    app.session.save(&first).unwrap();
+    app.session.open(&second).unwrap();
+    click_named(&ctx, &mut app, "Player");
+    let output = wait_for_row(&ctx, &mut app, &first);
+    let at = screen(&output).node(&row(&first)).rect().center();
+    let double_click = |app: &mut MixJamApp| {
+        click(&ctx, app, at, egui::Modifiers::NONE);
+        click(&ctx, app, at, egui::Modifiers::NONE);
+        // A headless fixture reports the playback request without opening a device.
+        assert!(
+            app.status.contains("Audio output is unavailable"),
+            "{}",
+            app.status
+        );
+        assert_eq!(app.session.cursor_tick(), 0);
+    };
+    double_click(&mut app);
+    assert_eq!(app.session.song_source(), Some(first.as_path()));
+    let catalog = app.session.catalog_revision();
+    let token = app.session.project_change_token();
+    app.session.seek(63);
+    app.message("Paused.");
+    std::fs::write(&first, b"Reopening this file would fail.").unwrap();
+    double_click(&mut app);
+    assert_eq!(app.session.catalog_revision(), catalog);
+    assert_eq!(app.session.project_change_token(), token);
+}
+
+#[test]
+fn enter_opens_a_keyboard_focused_player_row() {
+    let (ctx, mut app, _root, [first, second]) = two_songs();
+    click_named(&ctx, &mut app, "Player");
+    let output = wait_for_row(&ctx, &mut app, &first);
+    focus_control(&ctx, &mut app, &output, &row(&first));
+    assert_eq!(app.session.song_source(), Some(second.as_path()));
+    press(&ctx, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(app.session.song_source(), Some(first.as_path()));
+}
+
+#[test]
+fn player_playlist_controls_leave_the_loaded_song_alone() {
+    let (ctx, mut app, _root, [first, second]) = two_songs();
+    click_named(&ctx, &mut app, "Player");
+    let output = wait_for_row(&ctx, &mut app, &first);
+    assert!(!selected(&output, &second));
+    let status = app.status.clone();
+    let before = app.session.recent_files().to_vec();
     click_named(&ctx, &mut app, "Remove");
-    click_named(&ctx, &mut app, "Cancel");
+    assert_eq!(app.session.recent_files(), before);
+    assert_eq!(app.status, status);
+    let output = click_named(&ctx, &mut app, &row(&first));
+    assert!(selected(&output, &first));
     click_named(&ctx, &mut app, "Remove");
-    click_named(&ctx, &mut app, &format!("Remove {}", row(&first)));
     assert_eq!(app.session.recent_files(), std::slice::from_ref(&second));
+    click_named(&ctx, &mut app, "Remove");
+    assert_eq!(app.session.recent_files(), std::slice::from_ref(&second));
+    click_named(&ctx, &mut app, "Undo");
+    assert_eq!(app.session.recent_files(), before);
+    click_named(&ctx, &mut app, &row(&second));
+    click_named(&ctx, &mut app, "Remove");
+    assert_eq!(app.session.recent_files(), std::slice::from_ref(&first));
+    assert_eq!(app.session.song_source(), Some(second.as_path()));
+    assert!(first.is_file() && second.is_file());
     click_named(&ctx, &mut app, "Clear");
     assert!(app.session.recent_files().is_empty());
     app.finish_path(FileRequest::Song(SongFile::AddRecent), Some(first.clone()));
@@ -149,10 +296,16 @@ fn player_opens_the_next_row_when_a_song_ends_and_stops_after_the_last() {
 #[test]
 fn player_save_before_return_keeps_the_saved_song_and_cannot_edit_it() {
     let (ctx, mut app, _root, [_, path]) = two_songs();
+    app.session.seek(63);
     app.session.edit(EditCommand::SetTempo(160.0)).unwrap();
+    click_named(&ctx, &mut app, "Player");
+    click_named(&ctx, &mut app, "Cancel");
+    assert_eq!(app.session.cursor_tick(), 63);
+    assert!(app.session.unsaved());
     click_named(&ctx, &mut app, "Player");
     click_named(&ctx, &mut app, "Save changes");
     assert!(app.session.is_player_mode());
+    assert_eq!(app.session.cursor_tick(), 63);
     assert_eq!(app.session.song_source(), Some(path.as_path()));
     assert_eq!(app.session.project().bpm, 160.0);
     assert!(!app.session.unsaved());
@@ -161,6 +314,25 @@ fn player_save_before_return_keeps_the_saved_song_and_cannot_edit_it() {
     click_named(&ctx, &mut app, "Edit");
     assert_eq!(app.session.file(), Some(path.as_path()));
     assert_eq!(app.session.project().bpm, 160.0);
+}
+
+#[test]
+fn player_discard_keeps_position_and_reports_a_missing_file_in_the_editor() {
+    let (ctx, mut app, root, [_, path]) = two_songs();
+    app.session.seek(52);
+    app.session.edit(EditCommand::SetTempo(160.0)).unwrap();
+    let moved = root.join("moved.mixjam");
+    std::fs::rename(&path, &moved).unwrap();
+    click_named(&ctx, &mut app, "Player");
+    click_named(&ctx, &mut app, "Discard changes");
+    assert!(app.status_error && app.session.unsaved());
+    assert!(!app.session.is_player_mode());
+    std::fs::rename(moved, path).unwrap();
+    click_named(&ctx, &mut app, "Player");
+    click_named(&ctx, &mut app, "Discard changes");
+    assert!(app.session.is_player_mode());
+    assert_eq!(app.session.cursor_tick(), 52);
+    assert!(!app.session.unsaved());
 }
 
 #[test]
@@ -182,6 +354,7 @@ fn player_return_prompts_before_discard_and_edit_opens_an_empty_editor() {
     click_named(&ctx, &mut app, "Edit");
     assert!(!app.session.is_player_mode());
     assert!(app.session.project().clips.is_empty());
+    super::libraries_tests::finish_scan(&ctx, &mut app);
     assert!(app.sample_libraries_open());
 }
 
@@ -344,20 +517,12 @@ fn player_respects_tooltip_option_and_yields_escape_to_open_modals() {
         .apply_options(options, app.session.options_revision(), false)
         .unwrap();
     click_named(&ctx, &mut app, "Player");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        if screen(&output).find_node(&row(&first)).is_some() {
-            break;
-        }
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_for_row(&ctx, &mut app, &first);
     assert_eq!(
         ctx.data(|data| data.get_temp::<bool>(egui::Id::new("show-hover-hints"))),
         Some(false)
     );
-    click_named(&ctx, &mut app, "Remove");
+    click_named(&ctx, &mut app, &row(&first));
     app.files.path_prompt = Some(PathPrompt {
         request: FileRequest::Song(SongFile::Open),
         open_token: None,
@@ -367,17 +532,14 @@ fn player_respects_tooltip_option_and_yields_escape_to_open_modals() {
     });
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(app.blocking_modal(&ctx), Some("Choose path"));
-    assert!(screen(&output).shows("SELECT A SONG TO REMOVE"));
+    assert!(selected(&output, &first));
     press(&ctx, &mut app, egui::Key::Escape, egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(app.files.path_prompt.is_none());
-    assert!(
-        screen(&output).shows("SELECT A SONG TO REMOVE"),
-        "Escape closed Choose path first without cancelling Remove mode."
-    );
+    assert!(selected(&output, &first));
     press(&ctx, &mut app, egui::Key::Escape, egui::Modifiers::NONE);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert!(!screen(&output).shows("SELECT A SONG TO REMOVE"));
+    assert!(!selected(&output, &first));
 }
 
 #[test]
@@ -418,6 +580,12 @@ fn player_blocks_return_during_video_export_and_disables_header_during_prompt() 
 
     click_named(&ctx, &mut app, "Player");
     assert!(app.session.is_player_mode());
+    // Next needs the asynchronous file-existence check to have supplied a row.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.next_song_path().is_none() {
+        assert!(std::time::Instant::now() < deadline);
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
     app.files.path_prompt = Some(PathPrompt {
         request: FileRequest::Song(SongFile::Open),
         open_token: None,

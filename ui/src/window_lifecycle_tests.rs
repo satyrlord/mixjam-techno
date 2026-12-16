@@ -246,3 +246,96 @@ fn dropped_song_opens_and_asks_before_replacing_unsaved_work() {
     assert_eq!(app.session.project().bpm, 135.0);
     assert!(!app.session.unsaved());
 }
+
+fn click_labeled_button(ctx: &egui::Context, app: &mut MixJamApp, label: &str) {
+    let output = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 1000.0))),
+            focused: true,
+            ..Default::default()
+        },
+        |ctx| app.draw(ctx),
+    );
+    let update = output
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let button = agent::nodes(&update)
+        .into_iter()
+        .find(|node| node.label == label)
+        .unwrap_or_else(|| panic!("missing button {label}"));
+    let center = Pos2::new(
+        button.rect[0] + button.rect[2] * 0.5,
+        button.rect[1] + button.rect[3] * 0.5,
+    );
+    frame(
+        ctx,
+        app,
+        vec![
+            egui::Event::PointerMoved(center),
+            egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+}
+
+#[test]
+fn collapsed_sample_libraries_expands_for_player_find_samples_and_empty_edit_offer() {
+    let folder = mixjam_techno::test_folder::TestFolder::new("mixjam-collapsed-libraries");
+    let settings = folder.join("settings");
+    let (ctx, mut app) = fixture();
+    ctx.enable_accesskit();
+    app.session = app.session.with_settings_root(settings);
+
+    // 1. Empty-library startup offer after Edit expands a previously collapsed window.
+    dialog::set_collapsed(&ctx, libraries::TITLE, true);
+    app.session.enter_player().unwrap();
+    app.show_player(&ctx);
+    click_labeled_button(&ctx, &mut app, "Edit");
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while app.session.editor_loading() {
+        assert!(std::time::Instant::now() < deadline);
+        frame(&ctx, &mut app, vec![]);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    frame(&ctx, &mut app, vec![]);
+    assert!(app.libraries.open);
+    assert!(!dialog::is_collapsed(&ctx, libraries::TITLE));
+
+    // 2. Find samples in Player expands a previously collapsed Sample libraries window.
+    let origin = mixjam_techno::test_folder::TestFolder::new("mixjam-missing-find");
+    let wav = origin.join("missing.wav");
+    Pcm {
+        sample_rate: 44_100,
+        channels: 1,
+        samples: vec![0.1; 4410],
+    }
+    .write_wav(&wav)
+    .unwrap();
+    let song = folder.join("missing.mixjam");
+    let id = app.session.register_file(&wav, "Missing", 140.0).unwrap();
+    app.session.place(id, 0, 0).unwrap();
+    app.session.save(&song).unwrap();
+    drop(origin);
+
+    dialog::set_collapsed(&ctx, libraries::TITLE, true);
+    app.session.enter_player().unwrap();
+    app.show_player(&ctx);
+    app.session.open(&song).unwrap();
+    assert_eq!(app.session.missing_samples().len(), 1);
+
+    click_labeled_button(&ctx, &mut app, "Find samples");
+    assert!(!app.session.is_player_mode());
+    assert!(app.libraries.open);
+    assert!(!dialog::is_collapsed(&ctx, libraries::TITLE));
+}

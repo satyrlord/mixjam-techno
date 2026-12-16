@@ -8,8 +8,14 @@ these keys:
 - `trim`, the gain before the first pedal, from -24 to 24 dB.
 - `order`, the signal path from the mixer to the output.
 - One record for each pedal, with `on` and its settings.
-- `bypass`, saved only when it is true. It skips the whole board, the trim
-  included, for playback and export.
+- `bypass`, saved only when it is true. It skips Trim and all pedals except
+  the output limiter during playback and export.
+
+The limiter always runs. Saves set `limiter.on` to true. If an older file
+has it set to false, the reader sets Gain and Key to zero so that dormant
+settings cannot raise the level or activate a sidechain.
+If a bypassed board's limiter key would require a ninth distinct key track,
+the reader uses the mix as the limiter key and preserves Gain.
 
 `order` names each pedal once and ends with `limiter`. From version 16, the
 pedal keys are:
@@ -28,7 +34,7 @@ pedal keys are:
 | `tape` | `drive` from 0 to 10 and `speed`, 15 or 30 inches per second |
 | `imaging` | `width` from 60 to 140 percent and `monoBelow` from 60 to 300 Hz |
 | `multiband` | `low`, `mid`, and `high` from 0 to 100 percent, and `key` |
-| `limiter` | `gain` from 0 to 12 dB, `ceiling` from -3 to 0 dBTP, and `key` |
+| `limiter` | `gain` from -60 (mute) to +12 dB, `ceiling` from -3 to 0 dBTP, and `key` |
 
 `key`, from version 17, is the track from 1 to 64 that the dynamics pedal
 listens to. The value 0 is the own input of the pedal. A pedal whose key is 0

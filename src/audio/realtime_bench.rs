@@ -9,7 +9,10 @@
 //! ```text
 //! cargo test --release --lib realtime_options_bench -- --ignored --nocapture
 //! cargo test --release --lib channel_strip_multitrack_bench -- --ignored --nocapture
+//! cargo test --release --lib mode_switch_audio_bench -- --ignored --nocapture
 //! ```
+mod mode_switch;
+
 use super::{
     Frames, Mix, Pcm,
     device_mixer::{DeviceMixer, MixerInput, Playback, device_mixer},

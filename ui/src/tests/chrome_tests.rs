@@ -295,7 +295,8 @@ fn release(context: &egui::Context, app: &mut MixJamApp, pos: Pos2, size: Vec2) 
 
 #[test]
 fn help_lists_its_pages_and_each_page_reads_and_scrolls() {
-    const LAST: &str = "Every file is as long as the mix export. The files sum to the mix with the board bypassed when that sum does not clip.";
+    const LAST: &str = "The files have the same length as the mix export. They contain the tracks \
+                        and returns before Mastering and the Limiter.";
     for size in [
         Vec2::new(960.0, 720.0),
         Vec2::new(1024.0, 768.0),

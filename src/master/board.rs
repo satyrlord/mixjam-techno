@@ -163,8 +163,6 @@ pub(super) struct Board {
     render_quality: RenderQuality,
     latency: usize,
     pub(super) padding: [dsp::Delay<LIVE_LATENCY>; 2],
-    /// Whether any pedal is on.
-    pub(super) active: bool,
     pub(super) equalizer: booster::Equalizer,
     pub(super) compressor: booster::Compressor,
     pub(super) wide: booster::Wide,
@@ -212,7 +210,6 @@ impl Board {
             key_delays: [[dsp::Delay::ZERO; 2]; 4],
             key_lags: [0; 4],
             key_active_frames: [0; 4],
-            active: false,
             equalizer: booster::Equalizer::new(),
             compressor: booster::Compressor::at_load(),
             wide: booster::Wide::new(),
@@ -241,7 +238,6 @@ impl Board {
             self.clear(kind);
         }
         self.chain = *chain;
-        self.active = PedalKind::ALL.into_iter().any(|kind| chain.runs(kind));
         self.update_timing();
     }
 
@@ -361,7 +357,9 @@ impl Board {
                 delay_right.push_delayed(0.0, lag);
             }
         }
-        let (left, right) = self.run(Frame::Audio(left, right), delayed).audio();
+        let (left, right) = self
+            .run(Frame::Audio(left, right), delayed, self.chain.order)
+            .audio();
         if self.live {
             let padding = LIVE_LATENCY - self.latency;
             (
@@ -584,9 +582,14 @@ impl Board {
     /// neighbouring pedals differ. In the original's order the Booster pedals
     /// are the library's stereo path.
     /// `keys` holds each keyed pedal's key, already lined up with the frame.
-    fn run(&mut self, mut frame: Frame, keys: KeyFrame) -> Frame {
+    fn run(
+        &mut self,
+        mut frame: Frame,
+        keys: KeyFrame,
+        order: impl IntoIterator<Item = PedalKind>,
+    ) -> Frame {
         let [booster_key, compressor_key, multiband_key, limiter_key] = keys;
-        for kind in self.chain.order {
+        for kind in order {
             if !self.chain.runs(kind) {
                 continue;
             }
@@ -614,30 +617,42 @@ impl Board {
                     let (left, right) = self.wide.process(left, right);
                     Frame::Integers(left, right)
                 }
-                _ => {
-                    let (left, right) = frame.audio();
-                    let (left, right) = match kind {
-                        PedalKind::SoftClip => self.soft_clip.process(left, right),
-                        PedalKind::Tube => self.tube.process(left, right),
-                        PedalKind::TrimEq => self.trim_eq.process(left, right),
-                        PedalKind::BusCompressor => {
-                            self.bus_compressor
-                                .process_keyed(left, right, compressor_key)
-                        }
-                        PedalKind::Maximizer => self.maximizer.process(left, right),
-                        PedalKind::LiftEq => self.lift_eq.process(left, right),
-                        PedalKind::Tape => self.tape.process(left, right),
-                        PedalKind::Imaging => self.imaging.process(left, right),
-                        PedalKind::Multiband => {
-                            self.multiband.process_keyed(left, right, multiband_key)
-                        }
-                        _ => self.limiter.process_keyed(left, right, limiter_key),
-                    };
-                    Frame::Audio(left, right)
-                }
+                _ => self.run_master_frame(
+                    kind,
+                    frame.audio(),
+                    [compressor_key, multiband_key, limiter_key],
+                ),
             };
         }
         frame
+    }
+
+    fn run_master_frame(
+        &mut self,
+        kind: PedalKind,
+        (left, right): (f32, f32),
+        [compressor, multiband, limiter]: [Option<(f32, f32)>; 3],
+    ) -> Frame {
+        let (l, r) = match kind {
+            PedalKind::BusCompressor => self.bus_compressor.process_keyed(left, right, compressor),
+            PedalKind::Multiband => self.multiband.process_keyed(left, right, multiband),
+            PedalKind::Limiter => self.limiter.process_keyed(left, right, limiter),
+            _ => self.run_unkeyed_frame(kind, left, right),
+        };
+        Frame::Audio(l, r)
+    }
+
+    fn run_unkeyed_frame(&mut self, kind: PedalKind, left: f32, right: f32) -> (f32, f32) {
+        match kind {
+            PedalKind::SoftClip => self.soft_clip.process(left, right),
+            PedalKind::Tube => self.tube.process(left, right),
+            PedalKind::TrimEq => self.trim_eq.process(left, right),
+            PedalKind::Maximizer => self.maximizer.process(left, right),
+            PedalKind::LiftEq => self.lift_eq.process(left, right),
+            PedalKind::Tape => self.tape.process(left, right),
+            PedalKind::Imaging => self.imaging.process(left, right),
+            _ => unreachable!(),
+        }
     }
 }
 
@@ -649,9 +664,16 @@ impl Board {
         board.settle();
         board
     }
-    /// One frame of 16-bit samples through the pedals, then the clamp.
+    /// Compare only the original Booster path, before the output limiter.
     pub(super) fn process_integers(&mut self, left: i32, right: i32) -> (i16, i16) {
-        let (left, right) = self.run(Frame::Integers(left, right), [None; 4]).integers();
+        let order = self
+            .chain
+            .order
+            .into_iter()
+            .filter(|kind| kind.is_booster());
+        let (left, right) = self
+            .run(Frame::Integers(left, right), [None; 4], order)
+            .integers();
         (clamp16(left), clamp16(right))
     }
 }

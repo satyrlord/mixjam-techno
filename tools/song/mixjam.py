@@ -51,7 +51,7 @@ if _RUNTIME not in sys.path:
 
 from fx_presets import delay, drive, reverb  # noqa: E402
 from wavio import read_wav, write_wav  # noqa: E402
-from mixjam_song import FORMAT_VERSION, validate_lane_groups  # noqa: E402
+from mixjam_song import FORMAT_VERSION, validate_lane_groups, with_active_limiter  # noqa: E402
 
 # Keep this list in step with SUPPORTED_BPMS in src/engine.rs.
 SUPPORTED_SONG_BPMS = (120, 125, 130, 135, 140, 160, 180)
@@ -746,12 +746,13 @@ class Song:
 
     def key_tracks(self, master=True):
         """The tracks that active duckers, active master pedals, and FX effects listen to.
-        A bypassed board, or master=False for the premaster, uses no master keys.
+        Bypass keeps the limiter key. The premaster (master=False) uses no master keys.
         The app allows at most MAX_KEYS together."""
         keys = {lane['ducker']['key'] for lane in self.lanes if lane.get('ducker', {}).get('on')}
-        if master and not self.master.get('bypass', False):
+        if master:
             keys |= {settings['key'] for name, settings in self.master.items()
-                     if name in KEYED_PEDALS and settings.get('on') and settings.get('key')}
+                     if name in KEYED_PEDALS and settings.get('on') and settings.get('key')
+                     and (name == 'limiter' or not self.master.get('bypass', False))}
         keys |= {bus['module']['duckKey'] for bus in self.fx if bus['module'].get('duckKey')}
         return keys
 
@@ -782,7 +783,7 @@ class Song:
             'formatVersion': FORMAT_VERSION, 'appVersion': 'tools-song',
             'createdAt': now, 'modifiedAt': now,
             'song': song_body,
-            'master': self.master if master else board_off(self.master),
+            'master': with_active_limiter(self.master) if master else board_off(self.master),
             'fxBuses': [dict(bus, returnAutomation=lane) if lane else bus
                         for bus, lane in zip(self.fx, self.returns)],
             'lanes': lanes,
@@ -928,7 +929,7 @@ BOOSTER_WIDE = 'boosterWide'
 # Pedals that can monitor a track instead of their own input (`key`).
 KEYED_PEDALS = {BOOSTER_COMPRESSOR, 'busCompressor', 'multiband', 'limiter'}
 
-# The master board of a new song: every pedal off at its default settings, the limiter last.
+# The master board of a new song has only the final limiter on.
 BOARD_ORDER = [BOOSTER_EQ, BOOSTER_COMPRESSOR, BOOSTER_WIDE, 'softClip', 'tube', 'trimEq', 'busCompressor',
                'maximizer', 'liftEq', 'tape', 'imaging', 'multiband', 'limiter']
 PEDAL_DEFAULTS = {
@@ -939,13 +940,13 @@ PEDAL_DEFAULTS = {
                           scHpfHz=20.0, mix=100.0, makeupDb=0.0),
     'maximizer': dict(boost=10.0), 'liftEq': dict(low=1.0, air=1.0), 'tape': dict(drive=2.0, speed=30),
     'imaging': dict(width=105.0, monoBelow=120.0), 'multiband': dict(low=20.0, mid=15.0, high=20.0),
-    'limiter': dict(gain=4.0, ceiling=-1.0, style='transparent'),
+    'limiter': dict(gain=0.0, ceiling=-1.0, style='transparent'),
 }
 
 
 def board(trim=0.0, **pedals):
-    """A master board. Each keyword names a pedal and gives the settings to change; naming a
-    pedal switches it on unless the settings say on=False. Example:
+    """A master board. The limiter stays on. Each other keyword switches on
+    the named pedal unless the settings say on=False. Example:
     board(trim=-3, imaging=dict(width=100, monoBelow=120), limiter=dict(gain=4.5)).
     A dynamics pedal (KEYED_PEDALS) accepts `key`, a track from 1 to 64 that it monitors
     instead of its own input (see `pedal_key`)."""
@@ -954,7 +955,7 @@ def board(trim=0.0, **pedals):
         raise ValueError(f'These pedals are not recognized: {sorted(unknown)}.')
     out = {'trim': _number(trim, -24, 24, 'Master board trim'), 'order': list(BOARD_ORDER)}
     for name, defaults in PEDAL_DEFAULTS.items():
-        out[name] = dict(on=False, **json.loads(json.dumps(defaults)))
+        out[name] = dict(on=name == 'limiter', **json.loads(json.dumps(defaults)))
         if name in pedals:
             settings = dict(pedals[name])
             key = settings.pop('key', None)
@@ -966,7 +967,7 @@ def board(trim=0.0, **pedals):
             out[name].update({'on': True, **settings})
             if key is not None:
                 pedal_key(out, name, key)
-    return out
+    return with_active_limiter(out)
 
 
 def pedal_key(master, pedal, key):
@@ -984,11 +985,18 @@ def pedal_key(master, pedal, key):
 
 
 def board_off(master):
-    """A copy of a board with the trim at 0 and every pedal off: the premaster."""
+    """A premaster board with trim at 0 and only the unity-gain limiter on."""
     master = json.loads(json.dumps(master))
     master['trim'] = 0.0
     for name in master['order']:
-        master[name]['on'] = False
+        master[name]['on'] = name == 'limiter'
+    if 'limiter' not in master:  # Version 11 has only the Booster pedals.
+        return master
+    limiter = master['limiter']
+    limiter.update(gain=0.0, ceiling=-1.0)
+    limiter.pop('key', None)
+    if 'style' in limiter:  # Versions before 28 do not accept this field.
+        limiter['style'] = 'transparent'
     return master
 
 
@@ -997,4 +1005,4 @@ def load_board(path, trim=None):
     master = json.loads(Path(path).read_text(encoding='utf-8'))
     if trim is not None:
         master['trim'] = _number(trim, -24, 24, 'Master board trim')
-    return master
+    return with_active_limiter(master)

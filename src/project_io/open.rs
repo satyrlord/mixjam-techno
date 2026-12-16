@@ -91,54 +91,74 @@ pub(super) fn catalog_notices(project: &Project, library: &Library) -> Vec<Strin
 /// saved providers are registered first, then its imports and missing samples
 /// are restored, and any native sound the library cannot read becomes missing.
 pub fn resolve(project: Project, library: &Library) -> Result<(Project, Library), String> {
-    resolve_sources(project, library, false)
+    resolve_sources(project, library, None)
 }
 
 pub(crate) fn edit_player_song(
     project: Project,
     library: &Library,
+    last_id: u32,
+    active: &Library,
 ) -> Result<(Project, Library), String> {
-    resolve_sources(project, library, true)
+    resolve_sources(project, library, Some((last_id, active)))
 }
 
 fn resolve_sources(
     mut project: Project,
     library: &Library,
-    keep_imports: bool,
+    editor: Option<(u32, &Library)>,
 ) -> Result<(Project, Library), String> {
     project.validate()?;
     project.prune_sample_conflicts();
     let mut candidate = library.clone();
-    let used = prune_unused_samples(&mut project);
+    let used = source_ids(&mut project, editor.map(|(_, active)| active));
     let saved_supplements = register_saved_providers(&project, &mut candidate, &used);
-    let checked_imports = {
-        let data_root = data_root();
-        let mut restoration = Restoration {
-            candidate: &candidate,
-            references: crate::mixjam::ReferenceResolver::new(&candidate),
-            checked_imports: HashMap::new(),
-            canonical_data_root: fs::canonicalize(&data_root).ok(),
-            data_root,
-        };
-        restore_imports(&mut project, library, &mut restoration, keep_imports)?;
-        restore_missing_samples(&mut project, &mut restoration)?;
-        restoration.checked_imports
-    };
-    // Keep the selected folder's palette. Saved imports retain their IDs; unused
-    // palette entries receive fresh IDs if the saved project uses those numbers.
+    let checked_imports = restore_sources(&mut project, library, &candidate, editor.is_some())?;
     candidate.apply_checked_imports(&project.imported_samples, &checked_imports)?;
     candidate.reserve_missing_samples(&project.missing_samples);
+    candidate.reserve_history_ids(editor.map_or(0, |(last_id, _)| last_id));
+    complete_palette(&mut project, &mut candidate, library, &used)?;
+    report_unreadable_natives(&mut project, &candidate)?;
+    project.libraries = merged_bindings(&project, &candidate, &saved_supplements);
+    project.validate()?;
+    Ok((project, candidate))
+}
+
+fn complete_palette(
+    project: &mut Project,
+    candidate: &mut Library,
+    library: &Library,
+    used: &HashSet<u32>,
+) -> Result<(), String> {
+    // Keep the selected folder's palette. Saved imports retain their IDs; unused
+    // palette entries receive fresh IDs if the saved project uses those numbers.
     if candidate.is_song_lookup() {
-        candidate.finish_song_lookup(&used);
+        candidate.finish_song_lookup(used);
     } else {
         project
             .imported_samples
             .extend(candidate.restore_wav_palette(library)?);
     }
-    report_unreadable_natives(&mut project, &candidate)?;
-    project.libraries = merged_bindings(&project, &candidate, &saved_supplements);
-    project.validate()?;
-    Ok((project, candidate))
+    Ok(())
+}
+
+fn restore_sources(
+    project: &mut Project,
+    library: &Library,
+    candidate: &Library,
+    keep_imports: bool,
+) -> Result<HashMap<u32, crate::library::Sample>, String> {
+    let data_root = data_root();
+    let mut restoration = Restoration {
+        candidate,
+        references: crate::mixjam::ReferenceResolver::new(candidate),
+        checked_imports: HashMap::new(),
+        canonical_data_root: fs::canonicalize(&data_root).ok(),
+        data_root,
+    };
+    restore_imports(project, library, &mut restoration, keep_imports)?;
+    restore_missing_samples(project, &mut restoration)?;
+    Ok(restoration.checked_imports)
 }
 
 /// What the restoration of a song's samples shares: the library copy with the
@@ -160,9 +180,15 @@ impl Restoration<'_> {
     }
 }
 
-/// Drop imported and missing samples that no clip uses, and return the used IDs.
-fn prune_unused_samples(project: &mut Project) -> HashSet<u32> {
-    let used: HashSet<_> = project.clips.iter().map(|clip| clip.sample_id).collect();
+/// An open from disk keeps only used IDs. The live Editor also needs
+/// unplaced imports and sources of deleted clips for placement and Undo.
+fn source_ids(project: &mut Project, active: Option<&Library>) -> HashSet<u32> {
+    let mut used: HashSet<_> = project.clips.iter().map(|clip| clip.sample_id).collect();
+    if let Some(active) = active {
+        used.extend(active.samples.iter().map(|sample| sample.id));
+        used.extend(project.missing_samples.iter().map(|sample| sample.id));
+        return used;
+    }
     project
         .imported_samples
         .retain(|sample| used.contains(&sample.id));
@@ -197,7 +223,7 @@ fn register_saved_providers(
             }
             continue;
         }
-        register_fallback_provider(project, candidate, &binding);
+        register_fallback_provider(used, candidate, &binding);
     }
     saved_supplements
 }
@@ -243,7 +269,7 @@ fn supplement_original_provider(
 }
 
 fn register_fallback_provider(
-    project: &Project,
+    used: &HashSet<u32>,
     candidate: &mut Library,
     binding: &crate::products::LibraryBinding,
 ) {
@@ -251,9 +277,9 @@ fn register_fallback_provider(
     // folder saved in the song. A sample folder without the product, or
     // with only part of it, does not hide the saved folder.
     let sparse = candidate.is_sparse_wav_product(binding.product);
-    let clips_use_product = project.clips.iter().any(|clip| {
-        Product::sample_key(clip.sample_id).is_some_and(|(product, _)| product == binding.product)
-    });
+    let clips_use_product = used
+        .iter()
+        .any(|&id| Product::sample_key(id).is_some_and(|(product, _)| product == binding.product));
     if (candidate.source_root(binding.product).is_some() && !sparse) || !clips_use_product {
         return;
     }

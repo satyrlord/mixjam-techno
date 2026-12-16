@@ -8,7 +8,7 @@ earlier song writes version 30, which earlier builds cannot open.
 | 8 | Adapts the version-7 document to this editor. | — |
 | 9 | Separates nonnegative lane amplitude from `polarityInverted`. | Version 8 signed gains split into amplitude and polarity. |
 | 10 | Adds lane `muted` and `solo`. | Mute and Solo off, L/R outputs as saved. |
-| 11 | Adds `master` with the three Booster pedals. | Every pedal off. |
+| 11 | Adds `master` with the three Booster pedals. | Only the output limiter is active, at 0 dB. |
 | 12 | Adds the trim and the mastering pedals to `master`. | Version 11 Booster pedals first in their saved order, the mastering pedals off. |
 | 13 | Adds `fxBuses` and the `sends` of each lane. | Every bus empty and every send at 0. |
 | 14 | Adds clip `fades` and `pitchCents`, and lane `automation`. | No fades, no pitch change, no automation. |

@@ -20,6 +20,20 @@ fn original_house_provider(root: &Path) -> Library {
     original_house_provider_with_id(root, 1)
 }
 
+#[test]
+fn editor_keeps_native_sources_after_their_last_clip_was_deleted_during_setup() {
+    let root = TestFolder::new("editor-history-provider");
+    let player = original_house_provider(&root);
+    let project = Project {
+        libraries: player.bindings().to_vec(),
+        ..Project::default()
+    };
+    let (_, expanded) =
+        crate::project_io::edit_player_song(project, &Library::empty(), 0, &player).unwrap();
+    let id = Product::H1.global_sample_id(1).unwrap();
+    assert_eq!(expanded.read_pcm(id).unwrap().samples, vec![0.0; 5]);
+}
+
 fn original_house_provider_with_id(root: &Path, native_id: u32) -> Library {
     let packed = crate::library::packed_folder(root);
     fs::create_dir_all(&packed).unwrap();

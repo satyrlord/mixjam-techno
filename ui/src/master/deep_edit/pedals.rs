@@ -146,12 +146,12 @@ pub(crate) fn bay_grid_geometry(
 /// The bay's title, with the reason it is silent after it. The status sits
 /// beside the title, because the motif art fills the right of the header.
 pub(crate) fn bay_title(chain: &MasterChain, kind: PedalKind) -> String {
-    if chain.bypass {
-        format!("{} · Chain bypassed", name(kind))
-    } else if !chain.is_on(kind) {
-        format!("{} · Pedal off", name(kind))
-    } else {
+    if chain.runs(kind) {
         name(kind).to_owned()
+    } else if chain.bypass {
+        format!("{} · Chain bypassed", name(kind))
+    } else {
+        format!("{} · Pedal off", name(kind))
     }
 }
 

@@ -140,6 +140,7 @@ impl CaptureState {
         !self.requested
             && self.pass >= 3
             && session.loading_state().is_none()
+            && !session.editor_loading()
             && !session.visible_peaks_pending()
     }
 }
@@ -356,17 +357,31 @@ impl MixJamApp {
 
     pub(super) fn poll_application(&mut self, ctx: &egui::Context) {
         let recording = self.session.is_recording();
+        let was_player = self.session.is_player_mode();
+        let editor_catalog = self.session.editor_loading().then(|| {
+            (
+                self.session.catalog_revision(),
+                self.session.project_change_token(),
+            )
+        });
         if let Some(delay) = self.session.poll() {
             ctx.request_repaint_after(poll_repaint_delay(ctx, self.visualizer.open, delay));
         }
-        self.poll_stretch();
-        if self.session.take_wave_folder_adopted() {
-            self.clear_selection();
-            self.sample_edit.start = 0;
-            self.sample_edit.end = 0;
+        if !was_player && self.session.is_player_mode() {
+            self.show_player(ctx);
         }
+        self.poll_stretch();
+        self.update_catalog_selection(editor_catalog);
         let noticed = self.sync_notice();
         self.update_playback_status(noticed);
+        self.report_opened_song();
+        self.update_scan_status(ctx, noticed);
+        if recording && !self.session.is_recording() && self.session.has_recorded_take() {
+            self.save_recorded_take();
+        }
+    }
+
+    fn report_opened_song(&mut self) {
         let opened_after_scan = self.session.take_opened_after_scan();
         let opened_song = self.session.take_opened_song();
         if let Some(path) = opened_after_scan.or(opened_song) {
@@ -378,9 +393,25 @@ impl MixJamApp {
                 ));
             }
         }
-        self.update_scan_status(noticed);
-        if recording && !self.session.is_recording() && self.session.has_recorded_take() {
-            self.save_recorded_take();
+    }
+
+    fn update_catalog_selection(&mut self, editor_catalog: Option<(u64, (u64, u64))>) {
+        if self.session.take_wave_folder_adopted() {
+            self.clear_selection();
+            self.sample_edit.start = 0;
+            self.sample_edit.end = 0;
+        } else if let Some((revision, token)) = editor_catalog
+            && revision != self.session.catalog_revision()
+        {
+            // The Editor expanded the palette of the same song. Keep the
+            // current selection, including the primary clip and active drag.
+            self.reconcile_sample_selection();
+            if let Some(prompt) = &mut self.files.path_prompt
+                && prompt.open_token == Some(token)
+                && !self.session.needs_save_confirmation()
+            {
+                prompt.open_token = Some(self.session.project_change_token());
+            }
         }
     }
 
@@ -400,9 +431,9 @@ impl MixJamApp {
         }
     }
 
-    fn update_scan_status(&mut self, noticed: bool) {
+    fn update_scan_status(&mut self, ctx: &egui::Context, noticed: bool) {
         let Some(scan) = self.session.wave_scan() else {
-            self.finish_library_scan();
+            self.finish_library_scan(ctx);
             return;
         };
         // Progress owns the status line until another message replaces it.
@@ -416,7 +447,9 @@ impl MixJamApp {
         {
             return;
         }
-        self.status = if scan.files_total == 0 {
+        self.status = if let Some(load) = self.session.editor_progress() {
+            format!("{} · {}", load.title, load.detail)
+        } else if scan.files_total == 0 {
             format!("Listing {}…", scan_subject(&scan.roots))
         } else {
             format!(
@@ -429,14 +462,25 @@ impl MixJamApp {
         self.libraries.scan_status = Some(self.status.clone());
     }
 
-    fn finish_library_scan(&mut self) {
+    fn finish_library_scan(&mut self, ctx: &egui::Context) {
         self.libraries.scan_status = None;
+        if self.should_offer_library_folder() {
+            self.open_sample_libraries(ctx);
+        }
         if std::mem::take(&mut self.libraries.close_after_scan)
             && !self.status_error
             && !self.session.library().samples.is_empty()
         {
             self.libraries.open = false;
         }
+    }
+
+    fn should_offer_library_folder(&mut self) -> bool {
+        std::mem::take(&mut self.libraries.offer_folder_after_load)
+            && self.session.song_source().is_none()
+            && self.session.library().samples.is_empty()
+            && self.session.project().clips.is_empty()
+            && !self.session.is_opening_song()
     }
 
     pub(super) fn message(&mut self, text: impl Into<String>) {
@@ -586,7 +630,12 @@ pub(super) fn apply_starting_module(
             layout.boards = true;
         }
     }
-    session.set_layout(layout)
+    if session.editor_loading() {
+        session.set_starting_layout(layout);
+        Ok(())
+    } else {
+        session.set_layout(layout)
+    }
 }
 
 fn capture_selection_and_panels(

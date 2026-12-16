@@ -210,10 +210,10 @@ fn clipping_and_float_pcm_boundaries() {
             samples: vec![1.0],
         },
     )]);
-    assert_eq!(
-        &render_with_samples(&p, &samples).unwrap().samples[..2],
-        &[1.0, 1.0]
-    );
+    let pcm = render_with_samples(&p, &samples).unwrap();
+    assert_eq!(pcm.samples[0], pcm.samples[1]);
+    let peak = crate::engine::amplitude_to_db(pcm.samples[0]);
+    assert!((peak - (p.master.limiter.ceiling - 0.08)).abs() < 1e-4);
 }
 
 #[test]

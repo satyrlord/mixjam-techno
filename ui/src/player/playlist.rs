@@ -15,7 +15,9 @@ pub(super) struct Playlist {
     available: Vec<PathBuf>,
     pending: Option<mpsc::Receiver<Vec<PathBuf>>>,
     checked: Option<Instant>,
-    removing: bool,
+    /// Selection follows the file through refreshes, independently of playback.
+    selected: Option<PathBuf>,
+    last_row_click: Option<f64>,
     undo: Option<Undo>,
 }
 
@@ -27,9 +29,8 @@ struct Undo {
 }
 
 enum Action {
-    Open(PathBuf),
+    Play(PathBuf),
     Add,
-    ToggleRemove,
     Remove(PathBuf),
     Clear,
     Undo,
@@ -49,13 +50,8 @@ impl MixJamApp {
             until: Instant::now() + Duration::from_secs(UNDO_SECONDS),
         };
         let result = match action {
-            Action::Open(path) => return self.play_song(path, ui.ctx()),
+            Action::Play(path) => return self.activate_playlist_song(path, ui.ctx()),
             Action::Add => return self.ask_path(FileRequest::Song(SongFile::AddRecent)),
-            Action::ToggleRemove => {
-                playlist.removing = !playlist.removing;
-                ui.ctx().request_repaint();
-                return;
-            }
             Action::Undo => return self.undo_playlist(),
             Action::Remove(path) => self.session.remove_recent_file(&path),
             Action::Clear => self.session.clear_recent_files(),
@@ -69,9 +65,9 @@ impl MixJamApp {
         before: Undo,
         ctx: &egui::Context,
     ) {
-        self.player.playlist.removing = false;
         match result {
             Ok(()) => {
+                self.player.playlist.clear_selection();
                 self.player.playlist.undo = Some(before);
                 self.message("Recent files updated.");
             }
@@ -134,6 +130,22 @@ fn song_name(name: &str) -> &str {
 }
 
 impl Playlist {
+    fn clear_selection(&mut self) {
+        self.selected = None;
+        self.last_row_click = None;
+    }
+
+    fn keep_visible_selection(&mut self) {
+        if let Some(selected) = &self.selected
+            && !self
+                .available
+                .iter()
+                .any(|path| same_recent_file(path, selected))
+        {
+            self.clear_selection();
+        }
+    }
+
     /// The songs in the Player's order, those found on disk only.
     pub(super) fn songs(&self) -> &[PathBuf] {
         &self.available
@@ -146,8 +158,8 @@ impl Playlist {
     pub(super) fn refresh(&mut self, ctx: &egui::Context, recent: &[PathBuf]) {
         if recent != self.recent {
             self.pending = None;
-            self.removing = false;
             keep_listed(&mut self.available, recent);
+            self.keep_visible_selection();
         }
         if !self.check_finished() {
             return;
@@ -171,7 +183,7 @@ impl Playlist {
                 Err(mpsc::TryRecvError::Empty) => return false,
                 Err(mpsc::TryRecvError::Disconnected) => {}
             }
-            self.removing &= !self.available.is_empty();
+            self.keep_visible_selection();
             self.pending = None;
             self.checked = Some(Instant::now());
         }
@@ -196,11 +208,11 @@ impl Playlist {
     }
 
     fn update_controls(&mut self, ui: &egui::Ui, escape_free: bool) {
-        if self.removing
+        if self.selected.is_some()
             && escape_free
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
-            self.removing = false;
+            self.clear_selection();
         }
         if let Some(undo) = &self.undo {
             match undo.until.checked_duration_since(Instant::now()) {
@@ -232,11 +244,7 @@ impl Playlist {
 
     fn header(&self, ui: &mut egui::Ui, top: Rect) -> Option<Action> {
         let mut header = horizontal(ui, top, "playlist-header");
-        if self.removing {
-            header.label(heading("Select a song to remove", 13.0).color(roles().coral));
-        } else {
-            header.label(heading("Recent files", 14.0));
-        }
+        header.label(heading("Recent files", 14.0));
         if self.undo.is_some() {
             let key = Rect::from_min_size(
                 top.right_top() + Vec2::new(-62.0, 0.0),
@@ -282,42 +290,37 @@ impl Playlist {
             "playlist-add",
             "Add",
             ButtonRole::Secondary,
-            !self.removing,
+            true,
         )
         .hover_hint("Add up to ten songs without opening them.");
-        let (label, role) = if self.removing {
-            ("Cancel", ButtonRole::Primary)
-        } else {
-            ("Remove", ButtonRole::Secondary)
-        };
         let remove = controls::button_at(
             ui,
             key(1.0),
             "playlist-remove",
-            label,
-            role,
+            "Remove",
+            ButtonRole::Secondary,
             !self.available.is_empty(),
         )
-        .hover_hint("Select a row to remove it from Recent files. Esc cancels.");
+        .hover_hint("Remove the selected song from Recent files. The file stays on disk.");
         let clear = controls::button_at(
             ui,
             key(2.0),
             "playlist-clear",
             "Clear",
             ButtonRole::Secondary,
-            !self.recent.is_empty() && !self.removing,
+            !self.recent.is_empty(),
         )
         .hover_hint("Clear Recent files. The songs stay on disk.");
         if add.clicked() {
             Some(Action::Add)
         } else if remove.clicked() {
-            Some(Action::ToggleRemove)
+            self.selected.clone().map(Action::Remove)
         } else {
             clear.clicked().then_some(Action::Clear)
         }
     }
 
-    fn list(&self, ui: &mut egui::Ui, body: Rect, source: Option<&Path>) -> Option<Action> {
+    fn list(&mut self, ui: &mut egui::Ui, body: Rect, source: Option<&Path>) -> Option<Action> {
         controls::well(ui, body);
         let mut list = ui.new_child(
             egui::UiBuilder::new()
@@ -337,16 +340,10 @@ impl Playlist {
             });
             return None;
         }
-        self.rows(&mut list, source).map(|path| {
-            if self.removing {
-                Action::Remove(path)
-            } else {
-                Action::Open(path)
-            }
-        })
+        self.rows(&mut list, source)
     }
 
-    fn rows(&self, list: &mut egui::Ui, source: Option<&Path>) -> Option<PathBuf> {
+    fn rows(&mut self, list: &mut egui::Ui, source: Option<&Path>) -> Option<Action> {
         let mut choice = None;
         egui::ScrollArea::vertical()
             .id_salt("playlist")
@@ -359,30 +356,57 @@ impl Playlist {
                         .push_id(path, |ui| self.row(ui, path, index, active))
                         .inner;
                     if row.clicked() {
-                        choice = Some(path.clone());
+                        choice = Some((path.clone(), row));
                     }
                 }
             });
         name_scroll_area(list, "playlist", "Recent files");
-        choice
+        let previous = self.last_row_click;
+        if list.input(|i| i.pointer.any_click()) {
+            self.last_row_click = None;
+        }
+        let (path, row) = choice?;
+        self.select_row(path, &row, previous)
+    }
+
+    fn is_selected(&self, path: &Path) -> bool {
+        self.selected
+            .as_deref()
+            .is_some_and(|p| same_recent_file(p, path))
+    }
+
+    fn select_row(
+        &mut self,
+        path: PathBuf,
+        row: &Response,
+        previous: Option<f64>,
+    ) -> Option<Action> {
+        // egui counts clicks across widgets. Only consecutive clicks on
+        // the same file form a double-click in the playlist.
+        let now = row.ctx.input(|i| i.time);
+        let delay = row.ctx.options(|o| o.input_options.max_double_click_delay);
+        let pointer = row.clicked_by(egui::PointerButton::Primary);
+        let double =
+            pointer && self.is_selected(&path) && previous.is_some_and(|at| now - at < delay);
+        let enter = row.has_focus() && input::pressed_once(&row.ctx, egui::Key::Enter);
+        self.last_row_click = (pointer && !double).then_some(now);
+        self.selected = Some(path.clone());
+        row.ctx.request_repaint();
+        (double || enter).then_some(Action::Play(path))
     }
 
     fn row(&self, ui: &mut egui::Ui, path: &Path, index: usize, active: bool) -> Response {
-        let prefix = if self.removing { "Remove " } else { "" };
-        let (row, name, folder) = recent_files::song_row(ui, path, prefix, 33.0);
+        let selected = self.is_selected(path);
+        let (row, name, folder) = recent_files::song_row(ui, path, Some(selected), 33.0);
         // The song that plays shares the deck's lamp, as its clock and keys do.
         let lit = super::deck::lamp();
-        let ink = if self.removing {
-            roles().coral
-        } else if active {
-            lit
-        } else {
-            roles().text
-        };
+        let ink = if active { lit } else { roles().text };
         let rect = row.rect;
-        if active {
+        if active && !selected {
             ui.painter()
                 .rect_filled(rect.shrink(1.0), 2.0, lit.gamma_multiply(0.11));
+        }
+        if active {
             ui.painter()
                 .circle_filled(rect.left_center() + Vec2::new(7.0, 0.0), 3.0, lit);
         }

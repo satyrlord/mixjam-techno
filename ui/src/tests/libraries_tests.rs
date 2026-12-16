@@ -324,7 +324,7 @@ fn adoption_status_and_import_notice_survive_the_next_application_poll() {
 }
 
 /// Wait for the library scan to finish and take its result.
-fn finish_scan(ctx: &egui::Context, app: &mut MixJamApp) {
+pub(super) fn finish_scan(ctx: &egui::Context, app: &mut MixJamApp) {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while app.session.wave_scan().is_some() {
         assert!(std::time::Instant::now() < deadline);
@@ -344,6 +344,112 @@ fn sound_folder(folder: &std::path::Path) {
     }
     .write_wav(&folder.join("sound.wav"))
     .unwrap();
+}
+
+/// Draw the Edit click without polling the new worker, even on an egui
+/// layout retry. This makes the intermediate state deterministic.
+fn begin_edit(ctx: &egui::Context, app: &mut MixJamApp) {
+    app.session.enter_player().unwrap();
+    let player = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let input = click_control(screen(&player).node("Edit").id());
+    let _ = ctx.run(input, |ctx| {
+        if app.session.is_player_mode() {
+            app.draw_player(ctx);
+        }
+    });
+    assert!(app.session.editor_loading());
+    assert_eq!(app.blocking_modal(ctx), None);
+    assert!(!app.sample_libraries_open());
+}
+
+fn click_control(target: egui::accesskit::NodeId) -> egui::RawInput {
+    egui::RawInput {
+        events: vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target,
+                data: None,
+            },
+        )],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn editor_setup_is_non_modal_and_can_be_cancelled_in_sounds() {
+    let (ctx, mut app, _root) = isolated_fixture();
+    begin_edit(&ctx, &mut app);
+    app.open_sounds_panel();
+    let draw = |app: &mut MixJamApp, input| {
+        ctx.run(input, |ctx| {
+            app.header(ctx);
+            let status = app.status_bar_space(ctx);
+            app.measure_room(ctx);
+            app.side_rail(ctx);
+            app.sounds_dock(ctx);
+            app.status_bar(ctx, status);
+            app.loading_overlay(ctx);
+        })
+    };
+    for size in [
+        Vec2::new(960.0, 720.0),
+        Vec2::new(1024.0, 768.0),
+        Vec2::new(1440.0, 1000.0),
+    ] {
+        let output = draw(
+            &mut app,
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                ..Default::default()
+            },
+        );
+        let view = screen(&output);
+        assert!(view.shows("LOADING LIBRARIES"));
+        assert!(!view.shows("No sounds"));
+        assert!(!view.node("Player").node().is_disabled());
+        assert!(!view.node("Play / pause (Space)").node().is_disabled());
+        assert!(view.node("Cancel scan").rect().right() <= size.x);
+    }
+    let output = draw(&mut app, Default::default());
+    draw(
+        &mut app,
+        click_control(screen(&output).node("Cancel scan").id()),
+    );
+    assert!(!app.session.editor_loading());
+    assert_eq!(app.blocking_modal(&ctx), None);
+    app.poll_application(&ctx);
+    assert!(!app.sample_libraries_open());
+}
+
+#[test]
+fn editor_library_expansion_keeps_new_clip_and_sound_selections() {
+    let (ctx, mut app, root) = isolated_fixture();
+    let folder = root.join("samples");
+    sound_folder(&folder);
+    Pcm {
+        sample_rate: 44_100,
+        channels: 1,
+        samples: vec![0.4; 882],
+    }
+    .write_wav(&folder.join("second.wav"))
+    .unwrap();
+    app.try_scan_library_folders(vec![folder], 140.0).unwrap();
+    finish_scan(&ctx, &mut app);
+    let id = app.session.library().samples[0].id;
+    let clip = app.session.place(id, 1, 0).unwrap();
+    app.session.save(&root.join("song.mixjam")).unwrap();
+    begin_edit(&ctx, &mut app);
+    assert_eq!(app.session.library().samples.len(), 1);
+    app.selection.clips.insert(clip);
+    app.selection.clip = Some(clip);
+    app.selection.sample = Some(id);
+    app.session.edit(EditCommand::SetTempo(160.0)).unwrap();
+    finish_scan(&ctx, &mut app);
+    assert!(app.session.library().samples.len() >= 2);
+    assert_eq!(app.session.project().bpm, 160.0);
+    assert_eq!(app.selection.sample, Some(id));
+    assert_eq!(app.selection.clip, Some(clip));
+    assert!(app.selection.clips.contains(&clip));
 }
 
 #[test]

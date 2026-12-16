@@ -114,7 +114,7 @@ impl MixJamApp {
         self.reconcile_sample_selection();
     }
 
-    fn reconcile_sample_selection(&mut self) {
+    pub(super) fn reconcile_sample_selection(&mut self) {
         if let Some(id) = self.selection.sample
             && self.session.library().sample_by_id(id).is_none()
             && self.session.missing_sample(id).is_none()

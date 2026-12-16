@@ -70,12 +70,11 @@ runs the pedals. Thus a lower trim prevents clipping of a hot mix. The mix and
 the FX returns reach it without a clamp. Playback without a board holds the mix
 to full scale. The `Mix::read` test helper also holds it to full scale.
 
-`MasterChain::bypass` skips the trim and each pedal. `MasterChain::runs` is
-false for each pedal, the trim glides to unity, and the board latency is zero.
-Thus export has no pedal delay. During playback, the bypassed board still pads
-to the fixed delay and still feeds the meters. A bypass switch crossfades as a
-pedal switch does. When the board leaves bypass, the pedals that are on start
-from a clear state.
+`MasterChain::bypass` skips the trim and optional pedals. The trim glides
+to unity. The output limiter still processes the mix and its key during
+playback and export. Bypass keeps the limiter delay and the fixed live
+padding. It crossfades as a pedal switch does. When bypass ends, the
+optional pedals that are on start from a clear state.
 
 `MasterChain::latency` is the sum of active offline pedal delays, in frames.
 `MasterChain::latency_ms` gives the export delay in milliseconds. `Mix::to_pcm`

@@ -13,6 +13,58 @@ use std::{
 };
 
 impl Library {
+    /// Copy the exact source records for the playing clips. Going back to
+    /// Player must not probe files or copy the Editor's folder inventory.
+    pub(crate) fn song_subset(&self, project: &mut crate::engine::Project) -> Self {
+        let used: HashSet<_> = project.clips.iter().map(|clip| clip.sample_id).collect();
+        let products: HashSet<_> = used
+            .iter()
+            .filter_map(|&id| Product::sample_key(id).map(|(product, _)| product))
+            .collect();
+        let mut subset = self.selected_sources(&used);
+        subset.bindings = self
+            .bindings
+            .iter()
+            .filter(|binding| products.contains(&binding.product))
+            .cloned()
+            .collect();
+        project
+            .libraries
+            .retain(|binding| products.contains(&binding.product));
+        project.imported_samples = project
+            .imported_samples
+            .iter()
+            .filter(|sample| used.contains(&sample.id))
+            .cloned()
+            .collect();
+        project
+            .missing_samples
+            .retain(|sample| used.contains(&sample.id));
+        project.prune_sample_conflicts();
+        subset.reserve_missing_samples(&project.missing_samples);
+        subset
+    }
+
+    /// Source records in their original order, without caches or folder data.
+    pub(crate) fn selected_sources(&self, used: &HashSet<u32>) -> Self {
+        let mut subset = Self::empty();
+        let mut indices: Vec<_> = used.iter().filter_map(|id| self.by_id.get(id)).collect();
+        indices.sort_unstable();
+        for &index in indices {
+            let sample = &self.samples[index];
+            let id = sample.id;
+            subset.samples.push(sample.clone());
+            if let Some(source) = self.sources.get(&id) {
+                subset.sources.insert(id, source.clone());
+            }
+            if self.verified.contains(&id) {
+                subset.verified.insert(id);
+            }
+        }
+        subset.reindex();
+        subset
+    }
+
     pub(crate) fn for_song(roots: &[PathBuf]) -> Self {
         Self {
             wav_roots: roots.iter().filter_map(|root| local_folder(root)).collect(),

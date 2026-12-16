@@ -21,6 +21,38 @@ const ALBUM_DATA: &[&str] = &["Open review: ", "Artist filter: ", "Genre filter:
 
 /// Approved renames: an old `role<TAB>name` line and the line that replaces it.
 const RENAMED: &[(&str, &str)] = &[
+    // The output limiter stays active during board bypass.
+    (
+        "label\tEach pedal has an on/off switch at its foot and a lamp beside its name. A \
+         pedal that is off keeps its settings and passes the signal on.",
+        "label\tThe Limiter stays on. Use the switches on the other pedals to turn them on \
+         or off.",
+    ),
+    (
+        "label\tWith every pedal off and Trim at 0 dB, the mix plays exactly as the tracks \
+         sum.",
+        "label\tLimiter Gain also controls the level in Player. Set Gain to Mute for \
+         silence.",
+    ),
+    (
+        "label\tBypass all, beside Preset, skips the whole board, Trim included, for \
+         playback and export, so you can master the mix elsewhere. The pedals keep their \
+         settings, and the board dims.",
+        "label\tBypass all skips Trim and the other pedals. The Limiter stays active during \
+         playback and export.",
+    ),
+    (
+        "label\tSongs open with every pedal off unless their file switched one on. A legacy \
+         .mix song applies its saved Booster settings; a MixJam v7 project applies its \
+         master bus.",
+        "label\tIf a song had its Limiter off, it opens with 0 dB Gain and the Limiter key \
+         set to Own.",
+    ),
+    (
+        "label\tEvery pedal is off and the trim is at 0 dB: the mix plays unprocessed.",
+        "label\tOnly the Limiter is active.",
+    ),
+    ("label\tNo pedals on", "label\tLimiter only"),
     // The horizontal Sounds panel's sort menu stands without its caption.
     ("label\tSort", "combo_box\tSort order"),
     // Effect Studio / Step Synth Upgrade Phase 1: 6-bay rack, non-destructive switches,

@@ -115,9 +115,9 @@ track measures every key and keeps the key audio for the returns. The other
 render states measure only the key of their own ducker. Thus each file has the
 same length as the mix export, and the parts skip the master pedalboard. PCM16
 stem export rejects a non-finite or out-of-range part before it publishes files,
-instead of clipping each part separately. The sum of the parts equals the
-bypassed mix when that mix does not clip. `atomic_file::write_many` stages each
-file before it replaces a file.
+instead of clipping each part separately. The parts sum before the master
+limiter, which still processes a bypassed mix. `atomic_file::write_many` stages
+each file before it replaces a file.
 
 The render worker prepares the mix. It keeps the decoded sources of the last
 mix, and discards them when the application replaces the library. With audio

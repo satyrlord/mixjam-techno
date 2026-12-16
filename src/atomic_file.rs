@@ -31,6 +31,35 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     write_with(path, |file| file.write_all(bytes).map_err(error_text))
 }
 
+/// A background writer can stage a setting and let the owner publish it
+/// only after it accepts the matching result.
+pub(crate) struct StagedFile {
+    path: PathBuf,
+    temporary: PathBuf,
+}
+
+impl StagedFile {
+    pub(crate) fn prepare(path: PathBuf, bytes: &[u8]) -> Result<Self, String> {
+        check_destinations(std::slice::from_ref(&path))?;
+        let (temporary, mut file) = sibling(&path, "tmp")?;
+        let staged = Self { path, temporary };
+        let result = file.write_all(bytes).and_then(|_| file.sync_all());
+        drop(file);
+        result.map_err(error_text)?;
+        Ok(staged)
+    }
+
+    pub(crate) fn publish(self) -> Result<(), String> {
+        fs::rename(&self.temporary, &self.path).map_err(error_text)
+    }
+}
+
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.temporary);
+    }
+}
+
 /// Publish a complete new file without replacing an existing destination.
 pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
     check_destinations(&[path.to_path_buf()])?;

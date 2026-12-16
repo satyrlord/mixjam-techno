@@ -255,10 +255,7 @@ fn mastering_shows_its_whole_board_from_1024_by_768() {
         // The toolbar holds the preset, the board's state, and its help.
         let toolbar = text_rect(&output, "MASTERING");
         let preset = screen(&output).node("Mastering preset").rect();
-        let status = text_rect(
-            &output,
-            "Every pedal is off and the trim is at 0 dB: the mix plays unprocessed.",
-        );
+        let status = text_rect(&output, "Only the Limiter is active.");
         let help = screen(&output).node("Mastering help").rect();
         assert!(
             toolbar.right() < preset.left() && preset.right() < status.left(),

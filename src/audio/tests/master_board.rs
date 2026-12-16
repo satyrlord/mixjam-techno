@@ -1,42 +1,30 @@
 use super::*;
 
 #[test]
-fn player_volume_scales_the_master_output_without_affecting_export_or_preview() {
+fn signed_limiter_gain_is_identical_in_playback_and_export_even_during_bypass() {
     let mut project = song();
     project.clips[0].start_tick = 0;
     project.clips[0].offset_frames = 0;
-    project.master.trim = -3.0;
-    let mut source = steady(75_600);
-    for (i, pair) in source.samples.as_chunks_mut::<2>().0.iter_mut().enumerate() {
-        let tone = (i as f32 * std::f32::consts::TAU * 1000.0 / 44_100.0).sin();
-        *pair = [tone, -tone];
-    }
-    let mix = Arc::new(mix_with_samples(&project, &HashMap::from([(5, source)])).unwrap());
+    project.master.bypass = true;
+    project.master.trim = 9.0;
+    project.master.tape.on = true;
+    let mix = Arc::new(mix_with_samples(&project, &HashMap::from([(5, steady(75_600))])).unwrap());
     let control = MasterControl::new(&project.master);
     let play = || PlaybackSource::new(mix.clone(), 0, None, Some(control.clone()));
-    let export = || mix.to_pcm(&project.master, &project.fx).unwrap().samples;
     let preview = || PlaybackSource::new(mix.clone(), 0, None, None).collect::<Vec<_>>();
-    let before = export();
-    let dry = preview();
-    assert!(play().eq(before.iter().copied()));
-
-    control.player_volume.set(0.5);
-    let mut expected = before.clone();
-    for sample in &mut expected {
-        *sample *= 0.5;
+    let original = preview();
+    for db in [-12.0, -60.0, 0.0, 12.0] {
+        project.master.limiter.gain = db;
+        control.set(&project.master);
+        let export = mix.to_pcm(&project.master, &project.fx).unwrap().samples;
+        assert!(play().eq(export.iter().copied()));
+        assert!(preview() == original);
+        if db == -60.0 {
+            assert!(export.iter().all(|sample| *sample == 0.0));
+        } else {
+            assert!(export.iter().any(|sample| *sample != 0.0));
+        }
     }
-    let played = play().collect::<Vec<_>>();
-    assert!(played != before);
-    assert!(played == expected);
-    assert!(export() == before);
-    assert!(preview() == dry);
-
-    let mut live = play();
-    let first = live.by_ref().take(4096).collect::<Vec<_>>();
-    assert!(first == expected[..4096]);
-    control.player_volume.set(1.0);
-    let rest = live.collect::<Vec<_>>();
-    assert!(rest[10_000..] == before[14_096..]);
 }
 
 #[test]
@@ -50,10 +38,14 @@ fn playback_meters_include_the_final_output_frame() {
     });
     let control = MasterControl::new(&MasterChain::default());
     let played: Vec<_> = PlaybackSource::new(audio, 0, None, Some(control.clone())).collect();
-    assert_eq!(played, samples);
+    assert_eq!(played.len(), samples.len());
+    assert!((0.8..0.9).contains(&played[1_023 * 2]));
     let reading = control.meters();
-    assert!(reading.true_peak_max >= 0.0, "{reading:?}");
-    assert!(reading.overs > 0, "{reading:?}");
+    assert!(
+        (-2.0..=-1.0).contains(&reading.true_peak_max),
+        "{reading:?}"
+    );
+    assert_eq!(reading.overs, 0);
     assert_eq!(reading.integrated, f32::NEG_INFINITY);
 }
 
@@ -80,20 +72,21 @@ fn live_pedal_switches_keep_the_timeline_and_final_frame() {
                 channels: 2,
                 samples: samples.clone(),
             });
-            let mut chain = MasterChain::default();
-            chain.limiter.on = initially_on;
-            chain.limiter.gain = 0.0;
+            let mut chain = MasterChain {
+                bypass: initially_on,
+                ..Default::default()
+            };
             let control = MasterControl::new(&chain);
             let mut source = PlaybackSource::new(audio, 0, None, Some(control.clone()));
             let mut played: Vec<_> = source.by_ref().take(2_048 * 2).collect();
-            chain.limiter.on = !initially_on;
+            chain.bypass = !initially_on;
             control.set(&chain);
             played.extend(source);
             assert_eq!(played.len(), samples.len());
             for (index, (played, expected)) in played.iter().zip(&samples).enumerate() {
                 assert_eq!(
                     played, expected,
-                    "{signal}, sample {index}; limiter initially on: {initially_on}"
+                    "{signal}, sample {index}; initially bypassed: {initially_on}"
                 );
             }
         }
@@ -205,7 +198,7 @@ fn bypass_skips_the_trim_and_pedals_for_export_and_playback() {
     assert_ne!(mastered.samples, dry.samples);
     project.master.bypass = true;
     assert!(!project.master.is_active());
-    assert_eq!(project.master.latency(), 0);
+    assert_eq!(project.master.latency(), MasterChain::default().latency());
     let bypassed = render_with_samples(&project, &samples).unwrap();
     assert_eq!(bypassed.samples, dry.samples);
     let mix: Arc<dyn Frames> = Arc::new(mix_with_samples(&project, &samples).unwrap());

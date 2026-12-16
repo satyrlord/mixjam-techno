@@ -42,49 +42,83 @@ impl Project {
         if matches!(project.schema_version, 0..=3) && !valid_gain(project.master_gain) {
             return Err("Legacy master amplitude must be from 0 to 2.".into());
         }
-        match project.schema_version {
-            PROJECT_SCHEMA_VERSION => {
-                project.validate()?;
-                Ok(project)
-            }
-            2 | 3 => {
-                let mut migrated = project;
-                migrated.schema_version = PROJECT_SCHEMA_VERSION;
-                migrated.validate()?;
-                Ok(migrated)
-            }
-            1 => {
-                // Schema 1 already uses the common 256-tick clock and fixed tempos.
-                // Only expand its capacity; do not reinterpret its musical data.
-                if project.tracks.len() != 32 || project.clips.iter().any(|clip| clip.track >= 32) {
-                    return Err("A version 1 project must have 32 track slots.".into());
-                }
-                let mut migrated = project;
-                migrated.schema_version = PROJECT_SCHEMA_VERSION;
-                migrated.tracks.resize(TRACK_COUNT, Track::default());
-                migrated.validate()?;
-                Ok(migrated)
-            }
-            0 => {
-                if project.tracks.len() != 16 {
-                    return Err("A legacy JSON project must have 16 tracks.".into());
-                }
-                if !project.bpm.is_finite()
-                    || !(30.0..=300.0).contains(&project.bpm)
-                    || !project.pitch_ratio.is_finite()
-                    || !(0.25..=4.0).contains(&project.pitch_ratio)
-                {
-                    return Err("The legacy project has invalid tempo or pitch data.".into());
-                }
-                normalize_import(project)
-            }
-            _ => Err("This project version is not supported.".into()),
-        }
+        migrate_json(project)
     }
+
+    /// Activate the output Limiter in an earlier song or JSON project without
+    /// applying dormant gain or exceeding the eight distinct sidechain keys.
+    pub(crate) fn migrate_master_limiter(&mut self) -> Result<(), String> {
+        let board = &mut self.master;
+        let was_off = !board.limiter.on;
+        board.limiter.on = true;
+        board.validate()?;
+        if was_off {
+            board.limiter.gain = 0.0;
+            board.limiter.key = 0;
+        } else if board.bypass && board.limiter.key != 0 && self.validate_keys().is_err() {
+            self.master.limiter.key = 0;
+        }
+        Ok(())
+    }
+}
+
+fn migrate_json(mut project: Project) -> Result<Project, String> {
+    match project.schema_version {
+        PROJECT_SCHEMA_VERSION | 2 | 3 => finish_json(project),
+        1 => {
+            // Schema 1 already uses the common 256-tick clock and fixed tempos.
+            // Only expand its capacity; do not reinterpret its musical data.
+            if project.tracks.len() != 32 || project.clips.iter().any(|clip| clip.track >= 32) {
+                return Err("A version 1 project must have 32 track slots.".into());
+            }
+            project.tracks.resize(TRACK_COUNT, Track::default());
+            finish_json(project)
+        }
+        0 => {
+            validate_legacy_json(&project)?;
+            normalize_import(project)
+        }
+        _ => Err("This project version is not supported.".into()),
+    }
+}
+
+fn finish_json(mut project: Project) -> Result<Project, String> {
+    project.schema_version = PROJECT_SCHEMA_VERSION;
+    project.migrate_master_limiter()?;
+    project.validate()?;
+    Ok(project)
+}
+
+fn validate_legacy_json(project: &Project) -> Result<(), String> {
+    if project.tracks.len() != 16 {
+        return Err("A legacy JSON project must have 16 tracks.".into());
+    }
+    let valid_bpm = project.bpm.is_finite() && (30.0..=300.0).contains(&project.bpm);
+    let valid_pitch =
+        project.pitch_ratio.is_finite() && (0.25..=4.0).contains(&project.pitch_ratio);
+    if !valid_bpm || !valid_pitch {
+        return Err("The legacy project has invalid tempo or pitch data.".into());
+    }
+    Ok(())
 }
 
 /// Preserve valid imported tracks and clips, then apply the current project contract.
 pub fn normalize_import(mut project: Project) -> Result<Project, String> {
+    validate_import_tracks(&project)?;
+    let (source_bpm, target_bpm) = imported_tempo(&project)?;
+    project.bpm = target_bpm;
+    project.pitch_ratio = 1.0;
+    project.tracks.resize(TRACK_COUNT, Track::default());
+    if source_bpm != target_bpm {
+        project.import_notices.push(ImportNotice {
+            source_bpm,
+            target_bpm,
+        });
+    }
+    finish_json(project)
+}
+
+fn validate_import_tracks(project: &Project) -> Result<(), String> {
     if project.schema_version != 0 && project.schema_version != PROJECT_SCHEMA_VERSION {
         return Err("This project version is not supported.".into());
     }
@@ -102,25 +136,16 @@ pub fn normalize_import(mut project: Project) -> Result<Project, String> {
     {
         return Err("An imported clip refers to a track outside its source project.".into());
     }
-    if !project.bpm.is_finite()
-        || project.bpm <= 0.0
-        || !project.pitch_ratio.is_finite()
-        || project.pitch_ratio <= 0.0
-    {
+    Ok(())
+}
+
+fn imported_tempo(project: &Project) -> Result<(f64, f64), String> {
+    let valid_bpm = project.bpm.is_finite() && project.bpm > 0.0;
+    let valid_pitch = project.pitch_ratio.is_finite() && project.pitch_ratio > 0.0;
+    if !valid_bpm || !valid_pitch {
         return Err("The imported project has invalid tempo or pitch data.".into());
     }
     let source_bpm = project.bpm * project.pitch_ratio;
     let target_bpm = nearest_supported_bpm(source_bpm)?;
-    project.schema_version = PROJECT_SCHEMA_VERSION;
-    project.bpm = target_bpm;
-    project.pitch_ratio = 1.0;
-    project.tracks.resize(TRACK_COUNT, Track::default());
-    if source_bpm != target_bpm {
-        project.import_notices.push(ImportNotice {
-            source_bpm,
-            target_bpm,
-        });
-    }
-    project.validate()?;
-    Ok(project)
+    Ok((source_bpm, target_bpm))
 }

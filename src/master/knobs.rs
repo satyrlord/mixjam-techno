@@ -181,9 +181,25 @@ impl Knob {
             Self::SoftClipCeiling => range(-6.0, 0.0, -0.5, 0.1),
             Self::TubeDrive => range(0.0, 10.0, 2.5, 0.1),
             Self::TubeMix => range(0.0, 100.0, 100.0, 1.0),
+            other => other.tone_or_dynamics_range(),
+        }
+    }
+
+    const fn tone_or_dynamics_range(self) -> KnobRange {
+        match self {
             Self::TrimEqHighPass => ratio_range(10.0, 40.0, 20.0, 1.0),
             Self::TrimEqMud => range(-3.0, 0.0, -1.5, 0.1),
             Self::TrimEqHarsh => range(-3.0, 0.0, -1.0, 0.1),
+            Self::LiftLow | Self::LiftAir => range(0.0, 2.0, 1.0, 0.1),
+            Self::TapeDrive => range(0.0, 10.0, 2.0, 0.1),
+            Self::ImagingWidth => range(60.0, 140.0, 105.0, 1.0),
+            Self::ImagingMonoBelow => ratio_range(60.0, 300.0, 120.0, 5.0),
+            other => other.dynamics_range(),
+        }
+    }
+
+    const fn dynamics_range(self) -> KnobRange {
+        match self {
             Self::CompressorThreshold => range(-30.0, 0.0, -16.0, 0.5),
             Self::CompressorRatio => ratio_range(1.5, 10.0, 2.0, 0.1),
             Self::CompressorAttack => ratio_range(0.1, 100.0, 10.0, 0.1),
@@ -191,18 +207,21 @@ impl Knob {
             Self::CompressorScHpf => ratio_range(20.0, 250.0, 20.0, 5.0),
             Self::CompressorMix => range(0.0, 100.0, 100.0, 1.0),
             Self::CompressorMakeup => range(0.0, 12.0, 0.0, 0.1),
+            other => other.output_range(),
+        }
+    }
+
+    const fn output_range(self) -> KnobRange {
+        match self {
             Self::MaximizerBoost => range(0.0, 25.0, 10.0, 1.0),
-            Self::LiftLow | Self::LiftAir => range(0.0, 2.0, 1.0, 0.1),
-            Self::TapeDrive => range(0.0, 10.0, 2.0, 0.1),
-            Self::ImagingWidth => range(60.0, 140.0, 105.0, 1.0),
-            Self::ImagingMonoBelow => ratio_range(60.0, 300.0, 120.0, 5.0),
             Self::MultibandLow | Self::MultibandHigh => range(0.0, 100.0, 20.0, 1.0),
             Self::MultibandMid => range(0.0, 100.0, 15.0, 1.0),
-            Self::LimiterGain => range(0.0, 12.0, 4.0, 0.1),
+            Self::LimiterGain => range(-60.0, 12.0, 0.0, 0.1),
             Self::LimiterCeiling => range(-3.0, 0.0, -1.0, 0.1),
             Self::BoosterKey | Self::CompressorKey | Self::MultibandKey | Self::LimiterKey => {
                 range(0.0, crate::engine::TRACK_COUNT as f32, 0.0, 1.0)
             }
+            _ => unreachable!(),
         }
     }
     /// Whether the knob picks a dynamics pedal's key.

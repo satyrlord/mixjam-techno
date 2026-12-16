@@ -40,7 +40,8 @@ pub struct Project {
     pub source_settings: BTreeMap<String, String>,
     #[serde(default)]
     pub libraries: Vec<crate::products::LibraryBinding>,
-    /// The master pedalboard. Every pedal is off unless the song switched it on.
+    /// The master pedalboard. The output Limiter stays on; the other pedals are
+    /// off unless the song switched them on.
     #[serde(default, deserialize_with = "deserialize_project_master")]
     pub master: crate::master::MasterChain,
     /// The four FX buses that the tracks' sends feed. All are empty unless

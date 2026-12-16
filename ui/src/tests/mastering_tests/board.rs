@@ -71,16 +71,21 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
                 "{label} must fit."
             );
         }
-        // Every pedal starts off, and its knobs wait for its switch.
-        for name in
-            BOOSTER_KNOBS
-                .iter()
-                .chain(&["Soft clip amount", "Limiter ceiling", "Tape speed"])
+        // Optional pedals start off. The Limiter stays on and adjustable.
+        for name in BOOSTER_KNOBS
+            .iter()
+            .chain(&["Soft clip amount", "Tape speed"])
         {
             assert!(
                 accessible_node(&output, name).1.is_disabled(),
                 "{name} starts disabled."
             );
+        }
+        let power = accessible_node(&output, "Limiter").1;
+        assert!(power.is_disabled());
+        assert_eq!(power.toggled(), Some(egui::accesskit::Toggled::True));
+        for name in ["Limiter gain", "Limiter ceiling"] {
+            assert!(!accessible_node(&output, name).1.is_disabled());
         }
         assert!(!accessible_node(&output, "Trim").1.is_disabled());
         assert!(
@@ -101,10 +106,7 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
             accessible_node(&output, "Tape speed value").1.value(),
             Some("30 ips")
         );
-        text_rect(
-            &output,
-            "Every pedal is off and the trim is at 0 dB: the mix plays unprocessed.",
-        );
+        text_rect(&output, "Only the Limiter is active.");
 
         // The row runs left to right in signal order between the units,
         // and every control keeps clear of its pedal's beveled edge.
@@ -376,15 +378,7 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
         // decibel, the tape speed switches between its two speeds, and
         // the trim changes the status line.
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        focus_control(&ctx, &mut app, &output, "Limiter");
-        frame(
-            &ctx,
-            &mut app,
-            vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
-            egui::Modifiers::NONE,
-        );
-        assert!(app.session.project().master.limiter.on);
-        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        assert!(app.session.project().master.runs(PedalKind::Limiter));
         focus_control(&ctx, &mut app, &output, "Limiter ceiling");
         for (key, modifiers, expected) in [
             (egui::Key::ArrowUp, egui::Modifiers::NONE, -0.9),
@@ -429,7 +423,7 @@ fn mastering_switches_and_knobs_edit_the_pedalboard_with_undo() {
             &output,
             "2 of 13 pedals on, trim -0.1 dB. Export removes 4.8 ms of delay.",
         );
-        for _ in 0..5 {
+        for _ in 0..4 {
             assert!(app.session.history_step(false).unwrap());
         }
         assert_eq!(app.session.project().master, MasterChain::default());
@@ -494,7 +488,7 @@ fn opening_mastering_preserves_saved_values_between_dial_steps() {
 fn mastering_value_windows_keep_saved_values_and_apply_typed_values_on_entry() {
     let (ctx, mut app, output) = mastering_fixture(|master| {
         master.trim = 1.04;
-        master.limiter.on = true;
+        master.limiter.gain = 4.0;
     });
     // Focusing a value window and leaving it is no edit, even where the
     // window shows the saved value rounded.
@@ -883,15 +877,19 @@ fn bypass_all_and_master_bypass_are_one_switch() {
     let (context, mut app, port) = agent_fixture();
     let send = |app: &mut MixJamApp, words: &[&str]| agent(&context, app, &port, words);
     let mut chain = app.session.project().master;
-    chain.limiter.on = true;
+    chain.tape.on = true;
     app.session.edit(EditCommand::SetMaster(chain)).unwrap();
     app.boards.module = BottomModule::Mastering;
     let reply = send(&mut app, &["set", "target=Bypass all pedals", "value=true"]);
     assert_eq!(reply["ok"], true, "{reply}");
     assert!(app.session.project().master.bypass);
-    assert!(app.session.project().master.limiter.on);
-    let reply = send(&mut app, &["ui", "all=true", "contains=Bypassed:"]);
+    assert!(app.session.project().master.runs(PedalKind::Limiter));
+    assert!(!app.session.project().master.runs(PedalKind::Tape));
+    let reply = send(&mut app, &["ui", "all=true", "contains=Bypass on."]);
     assert_eq!(reply["nodes"].as_array().unwrap().len(), 1, "{reply}");
+    let reply = send(&mut app, &["set", "target=Limiter gain value", "value=-6"]);
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(app.session.project().master.limiter.gain, -6.0);
     let state = send(&mut app, &["state"]);
     assert_eq!(state["song"]["master_bypass"], true, "{state}");
     app.boards.module = BottomModule::Mixer;
@@ -899,6 +897,8 @@ fn bypass_all_and_master_bypass_are_one_switch() {
     assert_eq!(reply["nodes"][0]["checked"], true, "{reply}");
     send(&mut app, &["click", "target=Master bypass"]);
     assert!(!app.session.project().master.bypass);
+    assert!(app.session.project().master.runs(PedalKind::Tape));
+    assert_eq!(app.session.project().master.limiter.gain, -6.0);
     app.history_step(false);
     assert!(app.session.project().master.bypass);
 }

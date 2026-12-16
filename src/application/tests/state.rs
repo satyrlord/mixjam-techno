@@ -376,24 +376,6 @@ fn player_ignores_saved_loops_and_stops_at_the_end() {
 }
 
 #[test]
-fn player_volume_is_independent_of_edits_and_survives_song_replacement() {
-    let mut session = fixture();
-    let before = session.project().clone();
-    let token = session.project_change_token();
-    assert_eq!(session.player_volume(), 1.0);
-    session.set_player_volume(0.6);
-    assert_eq!(session.project(), &before);
-    assert_eq!(session.project_change_token(), token);
-    assert!(!session.unsaved());
-    assert!(!session.has_history_step(false));
-    session.replace_project(Project::default());
-    session.set_player_volume(f32::NAN);
-    assert_eq!(session.player_volume(), 0.6);
-    session.set_player_volume(-0.5);
-    assert_eq!(session.player_volume(), 0.0);
-}
-
-#[test]
 fn project_change_tokens_track_live_edits_and_project_replacement() {
     let mut app = fixture();
     let initial = app.project_change_token();
@@ -439,7 +421,7 @@ fn render_worker_keeps_only_the_latest_pending_revision_and_cancels_it() {
     worker.request(request(1)).unwrap();
     worker.request(request(2)).unwrap();
     worker.request(request(3)).unwrap();
-    assert_eq!(requests.try_recv().unwrap().revision, 1);
+    assert_eq!(requests.try_recv().unwrap().unwrap().revision, 1);
     assert!(requests.try_recv().is_err());
     results
         .send(RenderResult {
@@ -449,7 +431,7 @@ fn render_worker_keeps_only_the_latest_pending_revision_and_cancels_it() {
         .unwrap();
     assert_eq!(worker.poll().unwrap().revision, 1);
     assert_eq!(
-        requests.try_recv().unwrap().revision,
+        requests.try_recv().unwrap().unwrap().revision,
         3,
         "Intermediate fader revisions must not fill the worker queue."
     );
@@ -635,7 +617,7 @@ fn sections_keep_pending_audio_render() {
             pending: None,
         };
         app.request_render().unwrap();
-        let revision = requests.try_recv().unwrap().revision;
+        let revision = requests.try_recv().unwrap().unwrap().revision;
         app.wants_playback = true;
         let token = app.project_change_token();
         match history {
@@ -677,7 +659,7 @@ fn with_audio_output_each_edit_is_prepared_before_play() {
     };
     app.prepares_ahead = true;
     app.place(1, 2, 0).unwrap();
-    assert_eq!(requests.try_recv().unwrap().revision, app.revision);
+    assert_eq!(requests.try_recv().unwrap().unwrap().revision, app.revision);
     let mix = Arc::new(audio::prepare_project(&Project::default(), &Library::empty()).unwrap());
     results
         .send(RenderResult {
@@ -696,7 +678,7 @@ fn with_audio_output_each_edit_is_prepared_before_play() {
     // A failure waits for Play, which tries again and reports it.
     app.take_notice();
     app.place(1, 3, 0).unwrap();
-    let revision = requests.try_recv().unwrap().revision;
+    let revision = requests.try_recv().unwrap().unwrap().revision;
     results
         .send(RenderResult {
             revision,

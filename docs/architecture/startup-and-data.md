@@ -24,10 +24,13 @@ The readers resolve used IDs from saved references, selected paths, catalog
 metadata, and scan cache hints. They can read individual packed records.
 Uncached relocations can require a scan in the Editor.
 
-**Edit** restores optional providers from `libraries.json` and starts the
-normal deferred folder scan. An explicit source tempo overrides the saved
-value. Editor captures and headless commands scan immediately. A scan failure
-stops a headless command. The window reports it and remains available.
+**Edit** starts a background worker in `workspace/editor_load.rs`. The
+worker reads the catalogs, restores optional providers from `libraries.json`,
+scans the folders and merges the providers. It uses up to two threads to
+probe WAV files during Editor startup. An explicit source tempo overrides
+the saved value. Editor captures and headless commands scan immediately.
+A scan failure stops a headless command. The window reports the failure and
+keeps the active sources.
 
 An explicit provider replaces an earlier provider only after registration
 succeeds. The development root from `--app` applies before `--library`.
@@ -37,13 +40,27 @@ The executable makes `--mix` absolute. The session keeps the source path
 separate from the Save destination because imports require Save As.
 `Workspace::start_session` and New mix use the same empty project
 with the current library bindings and imported WAVs.
-In the Editor, `Session::start_up` starts the scan. Edit keeps the Player
-arrangement and its working WAV paths while the scan runs. If the scan
-fails or the user cancels it, the song still opens with the sources that
-are available. A queued song opens only if no project change or
-unsaved take in the meantime makes a cancellation necessary. An open error shows
-in the window and does not stop startup. A successful folder adoption tells the
-frontend to clear the selections and the active drags.
+
+The Editor shows library progress in the Sounds panel and the status bar.
+Once the scan is ready, the worker resolves a snapshot of the current
+arrangement. If the project or catalog changes before the result arrives,
+the worker resolves a fresh snapshot against the same scan. New folder
+settings publish only when the session accepts the result. Cancellation or
+returning to Player disconnects the worker. Shutdown waits for workers to
+finish any file operations.
+
+The expanded library keeps the song's sample IDs, edit history and current
+selection. A queued song opens only if there are no intervening edits or
+unsaved takes. A separate folder scan from Sample libraries still uses the
+ordinary loading dialog and clears stale selections on adoption.
+
+For an unchanged or saved song, returning to Player copies just the used
+source records and file references from the active library. This keeps
+working sample locations and the import's Save As policy without reopening
+the file. The Editor releases its remaining catalog, waveform tables and
+history on a worker. A mode switch alone does not add a song to Recent files.
+A discard that needs the saved file waits for a successful open before
+switching views.
 
 `src/application/workspace/operations.rs` runs the headless commands:
 

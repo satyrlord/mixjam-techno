@@ -229,10 +229,13 @@ impl DirectorAudio {
         split_long(project, library, &mut placements);
         placements.sort_by_key(|(_, span)| span[0]);
         let crops = group_crops(placements);
+        // A detached Visualizer can outlive the Editor. Its analysis only
+        // needs these clips, never the entire Sounds panel.
+        let used = crops.iter().map(|crop| crop.source.sample_id).collect();
         Self {
             recording: None,
             job: Some(Arc::new(Job {
-                library: Arc::clone(library),
+                library: Arc::new(library.selected_sources(&used)),
                 crops,
                 queued: OnceLock::new(),
                 revision: AtomicUsize::new(0),

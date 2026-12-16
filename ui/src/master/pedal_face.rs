@@ -57,7 +57,7 @@ pub(super) fn pedal(
             });
         }
     });
-    let moved_to = card_footer(ui, rect, chain, kind, index, on);
+    let moved_to = card_footer(ui, rect, chain, kind, index);
     PedalCardOutcome {
         moved_to,
         open_deep_edit,
@@ -393,7 +393,6 @@ fn card_footer(
     chain: &mut MasterChain,
     kind: PedalKind,
     index: usize,
-    on: bool,
 ) -> Option<usize> {
     let moved = if kind.movable() {
         let follow =
@@ -404,7 +403,14 @@ fn card_footer(
     } else {
         None
     };
-    pedal_power(ui, rect, chain, kind, on);
+    let (width, label) = if theme::hardware() {
+        (48.0, "On")
+    } else {
+        (30.0, "")
+    };
+    let center = Pos2::new(rect.center().x, rect.top() + FOOTER_TOP + 16.0);
+    let switch = Rect::from_center_size(center, Vec2::new(width, 22.0));
+    pedal_switch(ui, switch, chain, kind, name(kind), label);
     moved
 }
 
@@ -495,27 +501,30 @@ fn follow_move(
     }
 }
 
-fn pedal_power(ui: &mut egui::Ui, rect: Rect, chain: &mut MasterChain, kind: PedalKind, on: bool) {
-    let mut switch = on;
-    let (width, label) = if theme::hardware() {
-        (48.0, "On")
+/// Both views keep the Limiter's power indicator on and read-only.
+pub(super) fn pedal_switch(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    chain: &mut MasterChain,
+    kind: PedalKind,
+    name: &str,
+    label: &str,
+) {
+    let mut on = chain.is_on(kind);
+    let fixed = kind == PedalKind::Limiter;
+    let hint = if fixed {
+        "The Limiter stays on, including during bypass."
     } else {
-        (30.0, "")
+        "A pedal that is off keeps its settings and passes the signal on."
     };
-    let response = controls::instrument::bat_toggle(
-        ui,
-        Rect::from_center_size(
-            Pos2::new(rect.center().x, rect.top() + FOOTER_TOP + 16.0),
-            Vec2::new(width, 22.0),
-        ),
-        name(kind),
-        label,
-        &mut switch,
-        "A pedal that is off keeps its settings and passes the signal on.",
-        false,
-    );
-    reveal(response);
-    chain.set_on(kind, switch);
+    ui.add_enabled_ui(!fixed, |ui| {
+        let response =
+            controls::instrument::bat_toggle(ui, rect, name, label, &mut on, hint, false);
+        reveal(response);
+    });
+    if !fixed {
+        chain.set_on(kind, on);
+    }
 }
 
 /// Bring a control into view at once when it gains keyboard focus, so Tab

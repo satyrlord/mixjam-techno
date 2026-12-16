@@ -150,6 +150,22 @@ struct MasterBus {
 /// parameter the file leaves out keeps its default.
 fn master_from_bus(bus: &MasterBus) -> MasterChain {
     let mut chain = MasterChain::default();
+    apply_bus_switches(bus, &mut chain);
+    for (id, knob) in PARAMETERS {
+        if let Some(value) = bus.params.get(id) {
+            knob.set(&mut chain, *value as f32);
+        }
+    }
+    if let Some(ips) = bus.params.get("tape.ips") {
+        chain.tape.speed = if *ips == 0.0 { 15 } else { 30 };
+    }
+    if !bus.power.get("lim").copied().unwrap_or(false) {
+        chain.limiter.gain = 0.0;
+    }
+    chain
+}
+
+fn apply_bus_switches(bus: &MasterBus, chain: &mut MasterChain) {
     let pedal = |id: &str| PROCESSORS.iter().position(|p| *p == id).map(|i| PEDALS[i]);
     let movable = bus
         .order
@@ -164,15 +180,6 @@ fn master_from_bus(bus: &MasterBus) -> MasterChain {
             chain.set_on(kind, *on);
         }
     }
-    for (id, knob) in PARAMETERS {
-        if let Some(value) = bus.params.get(id) {
-            knob.set(&mut chain, *value as f32);
-        }
-    }
-    if let Some(ips) = bus.params.get("tape.ips") {
-        chain.tape.speed = if *ips == 0.0 { 15 } else { 30 };
-    }
-    chain
 }
 
 /// The FX buses for validated MixJam return buses. A module of a type this

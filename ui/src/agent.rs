@@ -558,7 +558,7 @@ impl MixJamApp {
         idle: bool,
         steps: &mut VecDeque<Step>,
     ) -> StepFlow {
-        let busy = self.status_busy();
+        let busy = self.status_busy() || self.session.editor_loading();
         let now = Instant::now();
         if (idle && !busy) || (!idle && now >= at) {
             ctx.request_repaint();

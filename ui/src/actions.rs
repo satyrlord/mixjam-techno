@@ -258,7 +258,9 @@ impl MixJamApp {
             return;
         }
         self.files.pending_action = None;
-        self.session.discard_recorded_take();
+        if !matches!(action, PendingAction::Player) {
+            self.session.discard_recorded_take();
+        }
         match action {
             PendingAction::Player => self.return_to_player(ctx),
             PendingAction::New => self.new_mix(),

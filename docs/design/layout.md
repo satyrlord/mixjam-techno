@@ -86,7 +86,7 @@ follows, then the controls of that board:
 
 The preset list puts a rule after Subtle, Revive, and Loud, before the genre
 presets. The list shows 560 points of its rows and scrolls to the others. The
-selector reads Choose a preset while every pedal is off at its defaults. It
+selector reads Choose a preset with the default board. It
 reads Custom when the changed pedals match no preset. The trim belongs to the
 mix and changes neither reading. The board bodies start below the top row.
 

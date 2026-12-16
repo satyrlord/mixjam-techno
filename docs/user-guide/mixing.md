@@ -88,8 +88,8 @@ output, and the text under it gives the highest true peak of the playback.
 **OVER** lights when the true peak passes -1 dBTP, and stays lit until you
 click it, here or on Mastering.
 
-**Bypass** on the Master strip skips the master pedalboard. It does the same
-as **Bypass all** on Mastering. Its lamp lights while the board is bypassed.
+**Bypass** on the Master strip skips Trim and all pedals except the Limiter.
+It does the same as **Bypass all** on Mastering. Its lamp lights during bypass.
 
 To export each track to its own WAV file, for a mix in a different
 application:
@@ -103,9 +103,9 @@ track alone, after its EQ, drive, compressor, width, automation, fader, pan,
 outputs, and ducker, without its sends. The FX return files hold the sends of
 all tracks.
 
-The files do not include the master pedalboard. They have the same length as
-the mix export. If the summed mix does not clip, the files sum to the mix
-with the board bypassed. If one track or FX return goes above the 16-bit
+The files contain the tracks and returns before Mastering and the Limiter.
+They have the same length as the mix export.
+If one track or FX return goes above the 16-bit
 range, the export stops. Make the named track or return quieter, or lower the
 master gain, and then export again.
 
@@ -127,9 +127,11 @@ The board holds 13 pedals:
 - Ten mastering pedals: Soft clip, Tube, Trim EQ, Bus compressor, Maximizer,
   Lift EQ, Tape, Stereo imaging, Multiband, and Limiter.
 
-All pedals start off. To move a pedal, drag it by its name, or use its arrows.
-The Limiter always stays last. To scroll to a pedal, click it in the strip
-below the board.
+The Limiter stays on and always runs last. **Gain** is the same control as
+in Player. Its range is -60 dB (Mute) to +12 dB, in 0.1 dB steps. Enter
+**Mute** in the value window for silence. The other pedals start off.
+Drag a pedal by its name or use its arrows to move it. To scroll to a pedal,
+click it in the strip below the board.
 
 Select **Edit** on a pedal, or click the **Booster EQ** curve, or double-click
 its name in the strip, to open **Mastering deep edit**. Press **Alt+Left** or
@@ -174,7 +176,6 @@ switches the Booster pedals off. It keeps your Trim, so a mix that you lowered
 stays at that level. It also keeps the keys of the pedals. Undo restores the
 board before the preset.
 
-**Bypass all**, beside the selector, skips the full board, Trim included, for
-playback and export. Use it to master the exported mix in a different
-application. The pedals keep their settings and the board dims. Presets do not
-change this switch.
+**Bypass all** skips Trim and the optional pedals for playback and export.
+The Limiter stays active and adjustable. Bypassed pedals keep their settings
+and appear dim. Presets leave the bypass switch unchanged.

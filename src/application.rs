@@ -294,6 +294,9 @@ pub struct Session {
     instance_id: u64,
     library: Arc<Library>,
     catalog_revision: u64,
+    editor_load: Option<workspace::EditorLoad>,
+    /// Cancelled resolvers can still be finishing a retained audio file.
+    editor_workers: Vec<std::thread::JoinHandle<()>>,
     wave_scan: Option<WaveScan>,
     /// Keep a changed catalog pending until a replacement library is adopted.
     catalog_rescan_needed: bool,
@@ -348,6 +351,8 @@ pub struct Session {
     /// A revision whose preparation failed, which waits for Play to try again.
     failed_revision: Option<u64>,
     wants_playback: bool,
+    /// Keep a Player run outside the saved Editor loop through pause and seek.
+    bypass_saved_loop: bool,
     /// Player played a song to its end; the window then opens the next one.
     song_ended: bool,
     /// Whether the window has shown that playback runs without an audio
@@ -393,6 +398,8 @@ impl Session {
             instance_id: NEXT_SESSION_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             library,
             catalog_revision: 0,
+            editor_load: None,
+            editor_workers: Vec::new(),
             wave_scan: None,
             catalog_rescan_needed: false,
             pending_open: None,
@@ -427,6 +434,7 @@ impl Session {
             prepares_ahead: false,
             failed_revision: None,
             wants_playback: false,
+            bypass_saved_loop: false,
             song_ended: false,
             priority_reported: false,
             playback_frames_per_tick: 1.0,
@@ -521,10 +529,19 @@ impl Session {
     /// old project continues into it.
     fn replace_project(&mut self, project: Project) {
         self.editor = Editor::new(project);
+        self.clear_editor_controls();
+        self.reset_project_audio();
+    }
+
+    fn clear_editor_controls(&mut self) {
+        self.bypass_saved_loop = false;
         self.gesture = None;
         self.automation_gesture = None;
         self.return_gesture = None;
         self.master.clear_fx_solos();
+    }
+
+    fn reset_project_audio(&mut self) {
         self.sync_master(true);
         self.revision = self.revision.wrapping_add(1);
         self.render = None;
@@ -590,6 +607,7 @@ impl Session {
             && !self.playing_mix()
         {
             self.wants_playback = false;
+            self.bypass_saved_loop = false;
             if self.is_player_mode() {
                 self.seek(0);
                 self.song_ended = true;

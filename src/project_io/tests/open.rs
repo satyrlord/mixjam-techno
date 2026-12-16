@@ -267,8 +267,13 @@ fn player_uses_saved_audio_without_adopting_a_palette_or_rewriting_the_song() {
     // Unsafe device or network import paths cannot probe the filesystem during Edit.
     let mut unsafe_project = project;
     unsafe_project.imported_samples[0].path = PathBuf::from(r"\\192.0.2.1\share\used.wav");
-    let (checked, _) =
-        crate::project_io::edit_player_song(unsafe_project, &Library::empty()).unwrap();
+    let (checked, _) = crate::project_io::edit_player_song(
+        unsafe_project,
+        &Library::empty(),
+        0,
+        &Library::empty(),
+    )
+    .unwrap();
     assert!(checked.imported_samples.is_empty());
     assert_eq!(checked.missing_samples.len(), 1);
 }

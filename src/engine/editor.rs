@@ -1,5 +1,5 @@
 //! The editor: validated edits to a project with undo and redo.
-use super::{Clip, ImportedSample, MAX_TICKS, Project, TRACK_COUNT};
+use super::{Clip, ImportedSample, ImportedSamples, MAX_TICKS, Project, TRACK_COUNT};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
@@ -10,6 +10,51 @@ pub struct Editor {
     pub(super) undo: VecDeque<Project>,
     pub(super) redo: Vec<Project>,
     generation: u64,
+}
+
+/// Only shared source tables go to the library worker. The arrangements in
+/// the undo and redo stacks stay on the editing thread.
+pub(crate) struct PaletteHistory {
+    tables: Vec<ImportedSamples>,
+    last_missing: u32,
+}
+
+impl PaletteHistory {
+    pub(crate) fn last_id(&self) -> u32 {
+        self.tables
+            .iter()
+            .flatten()
+            .map(|sample| sample.id)
+            .max()
+            .unwrap_or(0)
+            .max(self.last_missing)
+    }
+
+    /// Add just the new folder entries. A sample imported during loading
+    /// must still disappear on Undo and come back on Redo.
+    pub(crate) fn expand(
+        &mut self,
+        current: &ImportedSamples,
+        loaded: &ImportedSamples,
+        last_id: u32,
+    ) {
+        let mut expanded = HashMap::new();
+        for table in &mut self.tables {
+            let key = Arc::as_ptr(&table.0);
+            let result = expanded.entry(key).or_insert_with(|| {
+                if *table == *current
+                    && loaded.starts_with(current)
+                    && loaded[current.len()..].iter().all(|s| s.id > last_id)
+                {
+                    return loaded.clone();
+                }
+                let mut samples = table.clone();
+                samples.extend(loaded.iter().filter(|s| s.id > last_id).cloned());
+                samples
+            });
+            *table = result.clone();
+        }
+    }
 }
 impl Editor {
     pub fn new(project: Project) -> Self {
@@ -145,6 +190,46 @@ impl Editor {
     /// and are not an edit, so history does not change.
     pub fn set_libraries(&mut self, libraries: Vec<crate::products::LibraryBinding>) {
         self.project.libraries = libraries;
+    }
+
+    pub(crate) fn palette_history(&self) -> PaletteHistory {
+        let steps = self.undo.iter().chain(&self.redo);
+        PaletteHistory {
+            tables: steps.clone().map(|s| s.imported_samples.clone()).collect(),
+            last_missing: steps
+                .flat_map(|s| &s.missing_samples)
+                .map(|s| s.id)
+                .max()
+                .unwrap_or(0),
+        }
+    }
+
+    /// The caller checks the edit generation before installing the worker result.
+    pub(crate) fn attach_palette(
+        &mut self,
+        project: Project,
+        history: PaletteHistory,
+        rate: impl Fn(u32) -> Option<u32>,
+    ) {
+        let steps = self.undo.iter_mut().chain(&mut self.redo);
+        let changed = self.project.missing_samples != project.missing_samples
+            || self.project.sample_conflicts != project.sample_conflicts
+            || !project
+                .imported_samples
+                .starts_with(&self.project.imported_samples);
+        for (step, table) in steps.zip(history.tables) {
+            step.libraries.clone_from(&project.libraries);
+            if changed && same_sources(step, &self.project) && retime_step(step, &project, &rate) {
+                step.imported_samples = project.imported_samples.clone();
+                step.missing_samples.clone_from(&project.missing_samples);
+                step.sample_conflicts.clone_from(&project.sample_conflicts);
+                step.prune_sample_conflicts();
+            } else {
+                step.imported_samples = table;
+            }
+        }
+        self.project = project;
+        self.generation += 1;
     }
     /// Take new sample sources: library bindings and the Sounds palette. They
     /// are not an edit, so undo and redo keep their steps when every step's
@@ -325,6 +410,62 @@ impl Editor {
         self.transact(|p| *p = proposed)?;
         Ok(result)
     }
+}
+
+fn same_sources(step: &Project, original: &Project) -> bool {
+    step.missing_samples == original.missing_samples
+        && step.imported_samples == original.imported_samples
+        && step.sample_conflicts == original.sample_conflicts
+}
+
+/// Keep repaired audio on Undo of an unrelated edit. If a historical trim
+/// cannot be converted, keep that step's own source references intact.
+fn retime_step(step: &mut Project, resolved: &Project, rate: &impl Fn(u32) -> Option<u32>) -> bool {
+    let mut trims = Vec::new();
+    for (index, clip) in step
+        .clips
+        .iter()
+        .enumerate()
+        .filter(|(_, clip)| clip.offset_frames != 0)
+    {
+        let id = clip.sample_id;
+        if resolved.missing_sample(id).is_some() {
+            continue;
+        }
+        let Some(new_rate) = rate(id) else { continue };
+        let Some(offset) = resolved_offset(step, resolved, clip, new_rate) else {
+            return false;
+        };
+        trims.push((index, offset));
+    }
+    for (index, offset) in trims {
+        step.clips[index].offset_frames = offset;
+    }
+    true
+}
+
+fn resolved_offset(step: &Project, resolved: &Project, clip: &Clip, rate: u32) -> Option<u32> {
+    let id = clip.sample_id;
+    if let Some(sample) = step.missing_sample(id) {
+        let bpm = resolved
+            .imported_samples
+            .iter()
+            .find(|source| source.id == id)
+            .map_or(sample.source_bpm, |source| source.source_bpm);
+        return super::rescale_trim(
+            clip.offset_frames,
+            sample.preserves_trim_frames(),
+            (sample.sample_rate, sample.source_bpm),
+            (rate, bpm),
+        );
+    }
+    let old = step
+        .imported_samples
+        .iter()
+        .find(|source| source.id == id)
+        .and_then(|source| source.source_sample_rate)
+        .unwrap_or(rate);
+    super::rescale_trim(clip.offset_frames, false, (old, 1.0), (rate, 1.0))
 }
 
 fn history_fits_palette(

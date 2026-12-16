@@ -62,6 +62,52 @@ estimate thread CPU time from a calibrated cycle counter.
 .\tools\runtime\cargo.ps1 -CargoArguments @('test','--release','--locked','--lib','full_13_pedal_live_block_cpu_p99','--','--ignored','--nocapture')
 ~~~
 
+## Player and Editor stress tests
+
+Run these checks separately on a quiet Windows machine. Finish any other
+builds first. The first check uses the mixer without an output device.
+
+~~~powershell
+.\tools\runtime\cargo.ps1 -CargoArguments @('test','--release','--locked','-p','mixjam-techno','--lib','mode_switch_audio_bench','--','--ignored','--nocapture')
+~~~
+
+The test starts on bar 6 with 64 tracks, 8 track Drives, four FX buses and
+five active master pedals. At each rate, 44.1 and 48 kHz, it measures 200
+callbacks per pass with a modeled 10 ms period. Releasing a loop before the
+first wrap must match independent uninterrupted playback sample for sample.
+Releasing it after two wraps must preserve the frame count and continue past
+the loop. The check rejects a silent callback in the sustained mix.
+Record the mean, p99, maximum and counts over budget for all three passes.
+Review the first callback and the release callback separately. Timing is
+reported separately from the correctness assertions.
+
+The second check opens the native application and Visualizer and plays a
+synthetic mix with Limiter Gain set to -26 dB. It needs a working output device,
+Python and NumPy. Keep the test windows free of other input.
+
+~~~powershell
+.\tools\runtime\cargo.ps1 build --release --locked
+python tools/verify_player.py
+~~~
+
+The native check creates a fresh settings folder, a 64-track song with
+1,024 clips and four active FX buses, and 4,096 additional WAV files. It
+returns to Player during library loading, then completes repeated round trips
+with playback running. It checks the playhead, the analyzer run, the size of
+the active library and the song file. It compares callback output against a
+second pass with no mode changes. It also checks loop exit, Save, Cancel,
+Discard and paused playback.
+
+The script prints the evidence folder under `tmp/evidence/player-stress/`.
+It contains the test inputs, diagnostics and `report.json`. Use `--files N`
+to change the number of extra WAVs and `--cycles N` to change the number of
+round trips. Allow enough files to observe a scan. Keep each continuous pass
+within the 30-second capture ring. The timings include agent requests and
+responses. The device counters are cumulative. A late callback means that
+the fill took longer than the duration of its frames. The captures do not
+measure downstream hardware underruns. A passing comparison with a timing
+warning still needs investigation on the target device.
+
 ## Visualizer tests
 
 The Windows workspace tests create hidden WGL windows. They render into

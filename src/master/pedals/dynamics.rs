@@ -665,7 +665,13 @@ impl Limiter {
         }
     }
     pub(in crate::master) fn set(&mut self, settings: &settings::Limiter) {
-        self.gain.set(db_to_gain(f64::from(settings.gain)));
+        self.gain.set(
+            if settings.gain <= settings::Knob::LimiterGain.range().low {
+                0.0
+            } else {
+                db_to_gain(f64::from(settings.gain))
+            },
+        );
         self.ceiling
             .set(db_to_gain(f64::from(settings.ceiling) - LIMITER_MARGIN_DB));
         self.style = settings.style;

@@ -28,8 +28,22 @@ object. The exit code is not zero when a request fails. `agent --port PORT`
 selects the port.
 
 The window starts in Player. Use `click target=Load` to choose a song.
+For a playlist row, use the full name from `ui`. A single click selects
+the row for `click target=Remove`. Use `click target="ROW" double=true`
+to play the song from the start. If it is already loaded, playback restarts
+without reopening the file. With no selection, Remove leaves the playlist
+unchanged.
+
+In Player, `set target="Limiter gain" value=-6` previews -6 dB for the
+loaded song. The minimum, -60, mutes the song. Selecting **Edit** applies
+the current Gain as one undoable edit if it changed. The Limiter stays on
+during Mastering bypass.
+
 Select **Edit** before you change the song, libraries, or reviews, or start
-an export. Use `click target=Player` to return. If the song has unsaved
+an export. During Editor setup, `state` reports progress in `busy.scan`.
+You can edit the current song while it loads. Use `wait idle=true` before
+you select a sound from the full library. Use `click target=Player` to
+return. If the song has unsaved
 changes, answer the **Save your changes?** prompt.
 
 ## Contents

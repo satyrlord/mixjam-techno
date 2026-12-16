@@ -22,6 +22,16 @@ Song scripts can read a saved Mastering board with `mixjam.load_board(path)`.
 Pass `trim` to change the gain of the loaded board. The JSON file holds the
 `master` object of a song.
 
+The final Limiter stays on during Mastering bypass. Its Gain runs from
+−60 dB (mute) to +12 dB. The default is 0 dB. The default ceiling is
+−1 dBTP. If a saved board has the Limiter off, the tools set its Gain to
+0 dB and its key to Own. They keep its ceiling and style.
+`mixjam.board_off(board)` sets zero trim and keeps only the transparent
+Limiter active at 0 dB Gain and the default ceiling. Ordinary lane renders
+use this board. Groups with external keys use the native stem exporter,
+which writes individual parts before Mastering. The final master render
+always uses the full song.
+
 ## Settings
 
 The tools read private paths from `.env.local` at the repository root. Copy
@@ -103,8 +113,10 @@ role stems.
 
 If the necessary master gain is outside the range of the song format, the tool
 stops before it changes the song. Adjust the lane gains and try again.
-A limiter fit takes the board and the measurements from the same render. When
-five attempts do not reach the requested loudness, it reports the error.
+The `master.py --fit` command adjusts Limiter Gain in 0.1 dB steps from
+−59.9 to +12 dB. If the Limiter is muted, the fit starts at 0 dB. The
+board and measurements come from the same render. If five attempts do
+not reach the requested loudness, the tool reports the error.
 
 ## Lane groups with external keys
 

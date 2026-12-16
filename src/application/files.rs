@@ -30,8 +30,9 @@ pub(super) struct OpenJob {
     pub(super) path: PathBuf,
     pub(super) project_token: (u64, u64),
     pub(super) catalog_revision: u64,
-    pub(super) record_recent: bool,
-    pub(super) receiver: mpsc::Receiver<Result<(Project, crate::library::Library, bool), String>>,
+    pub(super) action: OpenAction,
+    pub(super) discarded_take: Option<Arc<audio::Pcm>>,
+    pub(super) receiver: mpsc::Receiver<Result<Opened, String>>,
     pub(super) thread: std::thread::JoinHandle<()>,
 }
 
@@ -46,6 +47,10 @@ pub(super) struct Export {
 impl Drop for Session {
     /// Let an export or a compatibility import finish publishing its files.
     fn drop(&mut self) {
+        self.abandon_editor_load();
+        for worker in self.editor_workers.drain(..) {
+            let _ = worker.join();
+        }
         if let Some(export) = self.export.take() {
             let _ = export.thread.join();
         }
@@ -62,35 +67,47 @@ fn file_label(path: &Path) -> String {
     )
 }
 
-/// Switching views must not add a removed song back to Recent files.
-/// Edit keeps the loaded arrangement and the import's Save As policy.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum PlayerSong {
-    Edit {
-        project: Box<Project>,
-        replaceable: bool,
-    },
-    Return,
+/// Returning to Player must not put a removed song back in Recent files.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum OpenAction {
+    Open,
+    Discard,
+}
+
+pub(super) struct Opened {
+    pub(super) project: Project,
+    pub(super) library: crate::library::Library,
+    pub(super) replaceable: bool,
+    pub(super) prepared: Option<Arc<audio::Mix>>,
 }
 
 fn read_song(
     path: &Path,
     library: &crate::library::Library,
     roots: Option<Vec<PathBuf>>,
-    loaded: Option<PlayerSong>,
-) -> Result<(Project, crate::library::Library, bool), String> {
-    if let Some(PlayerSong::Edit {
-        project,
-        replaceable,
-    }) = loaded
-    {
-        let (project, library) = crate::project_io::edit_player_song(*project, library)?;
-        return Ok((project, library, replaceable));
-    }
-    match roots {
+    prepare: Option<crate::playback_quality::PlaybackQuality>,
+) -> Result<Opened, String> {
+    let (project, library, replaceable) = match roots {
         Some(roots) => crate::project_io::open_player_song(path, &roots),
         None => crate::project_io::open_song(path, library),
-    }
+    }?;
+    // Keep playing the current arrangement during a discard, including
+    // while the saved version's WAVs and effects are being prepared.
+    let prepared = if let Some(quality) = prepare
+        && !project.clips.is_empty()
+    {
+        Some(Arc::new(audio::prepare_project_with_quality(
+            &project, &library, quality,
+        )?))
+    } else {
+        None
+    };
+    Ok(Opened {
+        project,
+        library,
+        replaceable,
+        prepared,
+    })
 }
 
 impl Session {
@@ -102,54 +119,50 @@ impl Session {
         Ok(())
     }
 
-    fn open_now(&mut self, path: &Path, loaded: Option<PlayerSong>) -> Result<(), String> {
-        let record_recent = loaded.is_none();
-        let (project, library, song) = read_song(path, &self.library, self.player_roots(), loaded)?;
-        self.finish_open(path, project, library, song, record_recent);
+    fn open_now(&mut self, path: &Path, action: OpenAction) -> Result<(), String> {
+        let opened = read_song(path, &self.library, self.player_roots(action), None)?;
+        self.abandon_editor_load();
+        self.finish_open(path, opened, action);
         Ok(())
     }
 
     pub fn open(&mut self, path: &Path) -> Result<(), String> {
         self.check_open_allowed()?;
-        self.open_now(path, None)
+        self.open_now(path, OpenAction::Open)
     }
 
     /// Open `path` on a background thread when the session prepares audio ahead
     /// of playback, returning `Ok(false)` while loading continues; headless
     /// sessions open synchronously and return `Ok(true)`.
     pub fn start_open(&mut self, path: &Path) -> Result<bool, String> {
-        self.start_song(path, None)
+        self.start_song(path, OpenAction::Open)
     }
 
-    pub(super) fn start_song(
-        &mut self,
-        path: &Path,
-        loaded: Option<PlayerSong>,
-    ) -> Result<bool, String> {
+    pub(super) fn start_song(&mut self, path: &Path, action: OpenAction) -> Result<bool, String> {
         self.check_open_allowed()?;
-        if self.wave_scan.is_some() {
+        if action == OpenAction::Open && (self.wave_scan.is_some() || self.editor_loading()) {
             self.pending_open = Some(super::wave_scan::PendingOpen {
                 path: path.to_path_buf(),
                 token: self.project_change_token(),
-                player_song: loaded,
             });
             return Ok(false);
         }
         if !self.prepares_ahead {
-            self.open_now(path, loaded)?;
+            self.open_now(path, action)?;
             return Ok(true);
         }
-        self.spawn_open(path, loaded)?;
+        self.spawn_open(path, action)?;
         Ok(false)
     }
 
-    fn spawn_open(&mut self, path: &Path, loaded: Option<PlayerSong>) -> Result<(), String> {
+    fn spawn_open(&mut self, path: &Path, action: OpenAction) -> Result<(), String> {
         let target = path.to_path_buf();
         let project_token = self.project_change_token();
         let catalog_revision = self.catalog_revision;
         let library = self.library.clone();
-        let player_roots = self.player_roots();
-        let record_recent = loaded.is_none();
+        let player_roots = self.player_roots(action);
+        let prepare = (action == OpenAction::Discard && self.wants_playback)
+            .then(|| self.options.playback_quality());
         let (sender, receiver) = mpsc::channel();
         let worker_path = target.clone();
         #[cfg(any(test, feature = "test-support"))]
@@ -159,13 +172,18 @@ impl Session {
             .spawn(move || {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::project_io::inherit_test_data_root(test_root);
-                let result = read_song(&worker_path, &library, player_roots, loaded);
+                let result = read_song(&worker_path, &library, player_roots, prepare);
                 let _ = sender.send(result);
             })
             .map_err(|error| format!("Cannot start loading the song: {error}"))?;
         self.open_job = Some(OpenJob {
             path: target,
-            record_recent,
+            action,
+            discarded_take: if action == OpenAction::Discard {
+                self.recorded_take.clone()
+            } else {
+                None
+            },
             project_token,
             catalog_revision,
             receiver,
@@ -195,14 +213,19 @@ impl Session {
                 cancellable_scan: false,
             });
         }
-        if let Some(scan) = self.wave_scan() {
+        if !self.editor_loading()
+            && let Some(scan) = self.wave_scan()
+        {
             return Some(self.scan_loading_state(&scan));
         }
         self.audio_loading_state()
     }
 
     fn audio_loading_state(&self) -> Option<LoadingState> {
-        let preparing = self.render_dirty || self.render.is_none();
+        // A catalog repair can evict the cache for the next Play while
+        // the device continues to play its own copy of this mix.
+        let preparing =
+            self.render_dirty || (self.render.is_none() && self.requested_revision.is_some());
         if !preparing {
             return None;
         }
@@ -261,14 +284,25 @@ impl Session {
         let job = self.open_job.take()?;
         let OpenJob {
             path,
-            record_recent,
+            action,
+            discarded_take,
             project_token,
             catalog_revision,
             thread,
             ..
         } = job;
         let _ = thread.join();
-        self.finish_open_result(path, project_token, catalog_revision, record_recent, result);
+        let take_changed = self.recorded_take.as_ref().is_some_and(|take| {
+            !discarded_take.is_some_and(|original| Arc::ptr_eq(&original, take))
+        });
+        self.finish_open_result(
+            path,
+            project_token,
+            catalog_revision,
+            action,
+            take_changed,
+            result,
+        );
         None
     }
 
@@ -277,22 +311,23 @@ impl Session {
         path: PathBuf,
         project_token: (u64, u64),
         catalog_revision: u64,
-        record_recent: bool,
-        result: Result<(Project, crate::library::Library, bool), String>,
+        action: OpenAction,
+        take_changed: bool,
+        result: Result<Opened, String>,
     ) {
         match result {
-            Ok((project, library, song)) => {
+            Ok(opened) => {
                 if project_token != self.project_change_token()
                     || catalog_revision != self.catalog_revision
                     || self.is_recording()
-                    || self.has_recorded_take()
+                    || take_changed
                 {
                     self.error(format!(
                         "{} was not opened because the current mix changed or has an unsaved take.",
                         path.display()
                     ));
                 } else {
-                    self.finish_open(&path, project, library, song, record_recent);
+                    self.finish_open(&path, opened, action);
                     self.opened_song = Some(path);
                 }
             }
@@ -300,14 +335,19 @@ impl Session {
         }
     }
 
-    fn finish_open(
-        &mut self,
-        path: &Path,
-        project: Project,
-        library: crate::library::Library,
-        song: bool,
-        record_recent: bool,
-    ) {
+    fn finish_open(&mut self, path: &Path, opened: Opened, action: OpenAction) {
+        let Opened {
+            project,
+            library,
+            replaceable,
+            prepared,
+        } = opened;
+        // Save replaces a song. An import or earlier JSON project asks for a new file.
+        self.file = replaceable.then(|| path.to_path_buf());
+        self.song_source = Some(path.to_path_buf());
+        if action == OpenAction::Discard {
+            return self.restore_player_song(project, library, prepared);
+        }
         self.stop();
         self.set_library(library);
         self.replace_project(project);
@@ -316,12 +356,7 @@ impl Session {
             self.loading_audio_for = Some((path.to_path_buf(), self.revision));
         }
         self.prepare_ahead();
-        // Save replaces a song. An import or earlier JSON project asks for a new file.
-        self.file = song.then(|| path.to_path_buf());
-        self.song_source = Some(path.to_path_buf());
-        if record_recent {
-            self.record_recent_file(path);
-        }
+        self.record_recent_file(path);
     }
     pub fn save(&mut self, path: &Path) -> Result<(), String> {
         if self.is_player_mode() {

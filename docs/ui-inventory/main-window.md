@@ -13,8 +13,8 @@ The main window regions are flat in all themes, except the transport. See
 - **Opens**: starts by default, or from Player on the Editor status bar.
 - **Palette**: workspace roles, with hardware surfaces on the deck and panels.
 - **Holds**: the brand title, the Theme selector, Load, Edit, the song readout,
-  the stereo VU meters, the seek rail, the playback and volume controls, the
-  optional error or missing-sample notice strip, the Recent files playlist,
+  the stereo VU meters, the seek rail, the playback and Limiter gain controls,
+  the optional error or missing-sample notice strip, the Recent files playlist,
   and the live Spectrum panel with its Visualizer button.
 - **Edge**: the detached Visualizer window (V1) and the Editor (M1 to M11).
 - **Code**: `ui/src/player.rs`, `ui/src/player/deck.rs`,

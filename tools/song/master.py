@@ -4,7 +4,7 @@ python -I tools/song/master.py PREMASTER.wav BOARD.json OUT_DIR [--song SONG.mix
                                [--fit DB] [--no-render] [--quiet]
 python -I tools/song/master.py --album [DIR] [--track NAME ...] [--out PROFILE.json]
 
-The premaster is the mix with the board and trim off. render.py writes it. The
+The premaster is the sum of the lane renders from render.py. The
 board is the `master` object of a .mixjam, with the shape of `board()` in
 mixjam.py and with trim included. The tool puts the premaster in one clip on
 track 1. A dynamics pedal with key 1 receives the whole premaster. A pedal with
@@ -55,6 +55,7 @@ import env  # noqa: E402
 from cli import option, options  # noqa: E402
 from measure import db  # noqa: E402
 from mixjam import SUPPORTED_SONG_BPMS, Song, atomic_write_text, read_wav  # noqa: E402
+from mixjam_song import LIMITER_GAIN_RANGE, with_active_limiter  # noqa: E402
 from render import run as run_render  # noqa: E402
 
 BLOCK_BARS = 8
@@ -386,12 +387,14 @@ def album(args):
 
 
 def fit(premaster, board, out, target, bpm, sections):
-    """Move the limiter gain (0-12 dB, 0.1 steps) until the loud blocks read `target` within 0.15 dB.
+    """Move limiter gain in 0.1 dB steps until loud blocks read `target` within 0.15 dB.
 
     Up to five renders; the slope of the last two sets each step. Returns the board and its measurement.
     """
-    board = json.loads(json.dumps(board))
-    board['limiter']['on'] = True
+    board = with_active_limiter(json.loads(json.dumps(board)))
+    mute, maximum = LIMITER_GAIN_RANGE
+    if board['limiter']['gain'] == mute:
+        board['limiter']['gain'] = 0.0
     tried = []
     for _ in range(5):
         rate, audio = read_wav(render_board(premaster, board, out, bpm))
@@ -409,7 +412,7 @@ def fit(premaster, board, out, target, bpm, sections):
             slope = (tried[-1][1] - tried[-2][1]) / (tried[-1][0] - tried[-2][0])
         else:
             slope = 0.7
-        new = round(min(12.0, max(0.0, gain + miss / max(slope, 0.2))), 1)
+        new = round(min(maximum, max(mute + 0.1, gain + miss / max(slope, 0.2))), 1)
         if new == gain:
             print(f'The limiter gain cannot reach {target} dB. It is at {gain} dB. Adjust the trim.',
                   file=sys.stderr)

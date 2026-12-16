@@ -1,6 +1,7 @@
 //! Stereo level meters, song display and playback controls for the compact window.
 use super::*;
 use crate::hardware;
+use mixjam_techno::application::Knob;
 use std::ops::RangeInclusive;
 
 /// The clock, slider fills and current song share the same light.
@@ -84,6 +85,7 @@ impl MixJamApp {
             "player-seek",
             &mut position,
             0.0..=f64::from(end.max(1)),
+            1.0,
             end > 0,
         );
         slider.widget_info(|| egui::WidgetInfo::slider(slider.enabled(), position, "Seek"));
@@ -107,35 +109,44 @@ impl MixJamApp {
         });
         row.add_space((row.available_width() - 460.0).max(16.0));
         row.label(
-            egui::RichText::new("VOLUME")
+            egui::RichText::new("GAIN")
                 .size(11.0)
                 .strong()
                 .color(roles().legend),
         );
-        let mut percent = (f64::from(self.session.player_volume()) * 100.0).round();
+        let range = Knob::LimiterGain.range();
+        let mut gain = f64::from(self.session.limiter_gain_db());
         row.add_space(8.0);
-        let width = (row.available_width() - 63.0).max(80.0);
+        let width = (row.available_width() - 87.0).max(80.0);
         let (_, track) = row.allocate_space(Vec2::new(width, 22.0));
         let (slider, _) = deck_slider(
             &mut row,
             track,
-            "player-volume",
-            &mut percent,
-            0.0..=100.0,
-            true,
+            "limiter-gain",
+            &mut gain,
+            f64::from(range.low)..=f64::from(range.high),
+            master::decimal(range.step),
+            self.session.song_source().is_some(),
         );
-        slider.widget_info(|| egui::WidgetInfo::slider(slider.enabled(), percent, "Player volume"));
-        let _ = slider
-            .clone()
-            .hover_hint("Player volume (Up and Down arrows). Exports keep the song's level.");
+        slider.widget_info(|| egui::WidgetInfo::slider(slider.enabled(), gain, "Limiter gain"));
+        if slider.has_focus() {
+            controls::lock_arrows(&row, slider.id);
+            if slider.changed() {
+                row.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+            }
+        }
+        let _ = slider.clone().hover_hint(
+            "Limiter gain. Use Up and Down for 1 dB steps. Drag fully left to mute.\n\
+             Edit keeps this change for saving or export. Undo restores the original gain.",
+        );
         if slider.changed() {
-            self.session.set_player_volume((percent / 100.0) as f32);
+            self.session.set_player_gain_db(gain as f32);
         }
         row.add_space(8.0);
         row.label(
-            egui::RichText::new(format!("{percent:.0}%"))
+            egui::RichText::new(master::Format::LimiterGain.show(gain))
                 .monospace()
-                .color(roles().legend),
+                .color(if gain > 0.0 { lamp() } else { roles().legend }),
         );
     }
 }
@@ -173,6 +184,7 @@ fn deck_slider(
     id: &str,
     value: &mut f64,
     range: RangeInclusive<f64>,
+    step: f64,
     enabled: bool,
 ) -> (Response, Option<f32>) {
     let (low, high) = (*range.start(), *range.end());
@@ -183,8 +195,10 @@ fn deck_slider(
     let response = row.add_enabled(
         enabled,
         egui::Slider::new(value, range)
+            // Opening a song must not round a saved gain between dial steps.
+            .clamping(egui::SliderClamping::Edits)
             .show_value(false)
-            .step_by(1.0),
+            .step_by(step),
     );
     let inset = controls::horizontal_slider_inset(&row, response.rect.height());
     let (left, right) = (response.rect.left() + inset, response.rect.right() - inset);

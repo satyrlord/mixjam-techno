@@ -114,10 +114,6 @@ impl MasterProcessor {
     pub fn process_keyed(&mut self, block: &mut [f32], keys: crate::ducker::Keys) {
         self.poll_if_steady();
         let trimmed = !(self.trim.settled() && self.trim.value() == 1.0);
-        if !trimmed && !self.board.active && self.fade == 0 && self.meters.is_none() {
-            crate::audio::hold_to_full_scale(block);
-            return;
-        }
         let slots = self.board.key_slots(&keys);
         if self.fade > 0 {
             self.process_crossfade_frames(block, &keys, slots, trimmed);
@@ -150,9 +146,7 @@ impl MasterProcessor {
     ) {
         let mut key_gains = [1.0_f32; 256];
         let gains = self.prepare_chunk_inputs(chunk, trimmed, &mut key_gains);
-        if self.board.active || self.board.live {
-            self.board.process_block(chunk, keys, slots, offset, gains);
-        }
+        self.board.process_block(chunk, keys, slots, offset, gains);
         self.record_chunk_outputs(chunk);
     }
 
@@ -255,10 +249,8 @@ impl MasterProcessor {
     ) -> (f32, f32) {
         if self.fade > 0 {
             self.crossfade(l, r, next_keys, prev_keys)
-        } else if self.board.active || self.board.live {
-            self.board.process(l, r, next_keys)
         } else {
-            (l, r)
+            self.board.process(l, r, next_keys)
         }
     }
 
@@ -288,11 +280,7 @@ impl MasterProcessor {
             } else {
                 [0.0; 3]
             };
-            let limiter = if board.chain.runs(PedalKind::Limiter) {
-                board.limiter.take_reduction()
-            } else {
-                0.0
-            };
+            let limiter = board.limiter.take_reduction();
             meters.publish(&control.meters, compressor, multiband, limiter);
         }
     }

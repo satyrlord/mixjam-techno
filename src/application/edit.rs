@@ -428,8 +428,8 @@ impl Session {
             | EditCommand::SetMaster(_)
             | EditCommand::SetEffects(_)
             | EditCommand::SetLaneGroups(_) => self.apply_control_command(command, continuing),
-            EditCommand::SetLoop(_)
-            | EditCommand::SetSections(_)
+            EditCommand::SetLoop(region) => self.set_playback_loop(region),
+            EditCommand::SetSections(_)
             | EditCommand::SetSwitch { .. }
             | EditCommand::DeleteClips(_) => self.apply_discrete_command(command),
             EditCommand::SetMixer { .. }
@@ -494,9 +494,20 @@ impl Session {
         )
     }
 
+    fn set_playback_loop(&mut self, region: Option<[u32; 2]>) -> Result<(), String> {
+        let unchanged = self.project().loop_region == region;
+        self.editor.transact(|p| p.loop_region = region)?;
+        // Activating a saved region is a transport command. A changed
+        // region goes through the usual undo and render path in edit().
+        if std::mem::take(&mut self.bypass_saved_loop) && unchanged && self.wants_playback {
+            self.sync_cursor_tick();
+            self.start_playback();
+        }
+        Ok(())
+    }
+
     fn apply_discrete_command(&mut self, command: EditCommand) -> Result<(), String> {
         self.editor.transact(|p| match command {
-            EditCommand::SetLoop(region) => p.loop_region = region,
             EditCommand::SetSections(sections) => p.sections = sections,
             EditCommand::SetSwitch { track, switch, on } => set_track_switch(p, track, switch, on),
             EditCommand::DeleteClips(ids) => {

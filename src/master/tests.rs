@@ -36,7 +36,7 @@ fn meter_readings_do_not_depend_on_playbacks_block_size() {
     let read = |block_frames: usize| {
         let control = MasterControl::new(&MasterChain::default());
         let mut processor = MasterProcessor::live(control.clone());
-        // Half a second over the meters' limit, then half a second under it.
+        // Half a second above the limiter ceiling, then half a second below.
         let mut audio: Vec<f32> = (0..44_100)
             .flat_map(|frame| {
                 let level = if frame < 22_050 { 0.99 } else { 0.1 };
@@ -51,7 +51,8 @@ fn meter_readings_do_not_depend_on_playbacks_block_size() {
         control.meters()
     };
     let whole = read(1024);
-    assert!(whole.overs > 10, "{whole:?}");
+    assert_eq!(whole.overs, 0, "{whole:?}");
+    assert!((-2.0..=-1.0).contains(&whole.true_peak_max), "{whole:?}");
     for block_frames in [256, 128, 100, 1536, 4096] {
         assert_eq!(read(block_frames), whole, "{block_frames}-frame blocks");
     }
@@ -70,45 +71,43 @@ fn mastered() -> MasterChain {
 }
 
 #[test]
-fn an_inactive_chain_leaves_the_mix_untouched() {
-    let mut block = vec![0.123_456_7, -0.987_654_3, 1.0, -1.0];
-    let original = block.clone();
+fn the_output_limiter_runs_with_optional_pedals_off_or_bypassed() {
+    fn process(chain: &MasterChain) -> [f32; 2] {
+        let delay = chain.latency() * 2;
+        let mut block = vec![0.0; delay + 2];
+        block[..2].copy_from_slice(&[0.123_456_7, -0.087_654_3]);
+        MasterProcessor::new(chain).process(&mut block);
+        [block[delay], block[delay + 1]]
+    }
+
     let mut chain = MasterChain::default();
-    chain.booster_eq.bands = [100; 10];
-    chain.limiter.gain = 12.0;
-    MasterProcessor::new(&chain).process(&mut block);
-    assert_eq!(block, original);
+    let dry = process(&chain);
+    assert_eq!(dry, [0.123_456_7, -0.087_654_3]);
     assert!(!chain.is_active());
-
-    // Any Booster pedal on gives 16-bit samples, as the original's effects
-    // do; the mastering pedals keep full precision.
-    let mut wide = chain;
-    wide.booster_wide.on = true;
-    wide.booster_wide.spread = 0;
-    MasterProcessor::new(&wide).process(&mut block);
-    assert!(block.iter().all(|v| (v * 32768.0).fract() == 0.0));
-    let mut lift = chain;
-    lift.lift_eq.on = true;
-    let mut quiet = vec![0.123_456_7, -0.087_654_3];
-    MasterProcessor::new(&lift).process(&mut quiet);
-    assert!(quiet.iter().any(|v| (v * 32768.0).fract() != 0.0));
-
-    // The trim alone changes the level.
-    let mut trimmed = chain;
-    trimmed.trim = -6.0;
-    assert!(trimmed.is_active());
-    let mut half = vec![0.5, -0.5];
-    MasterProcessor::new(&trimmed).process(&mut half);
-    assert!((half[0] - 0.5 * db_to_gain(-6.0) as f32).abs() < 1e-6);
+    chain.booster_wide.on = true;
+    chain.booster_wide.spread = 0;
+    assert!(process(&chain).iter().all(|v| (v * 32768.0).fract() == 0.0));
+    chain.booster_wide.on = false;
+    chain.trim = -6.0;
+    assert!(chain.is_active());
+    let trimmed = process(&chain);
+    assert!((trimmed[0] - dry[0] * db_to_gain(-6.0) as f32).abs() < 1e-6);
+    chain.bypass = true;
+    chain.set_on(PedalKind::Limiter, false);
+    assert!(chain.is_on(PedalKind::Limiter) && chain.runs(PedalKind::Limiter));
+    chain.limiter.gain = -6.0;
+    assert_eq!(process(&chain), trimmed);
+    chain.limiter.gain = -60.0;
+    assert_eq!(process(&chain), [0.0; 2]);
 }
 
 #[test]
 fn delaying_pedals_add_up_and_others_add_nothing() {
     let mut chain = MasterChain::default();
-    assert_eq!(chain.latency(), 0);
+    assert_eq!(chain.latency(), pedals::Limiter::LATENCY);
     chain.booster_wide.on = true;
     chain.lift_eq.on = true;
-    assert_eq!(chain.latency(), 0);
+    assert_eq!(chain.latency(), pedals::Limiter::LATENCY);
     chain.soft_clip.on = true;
     chain.limiter.on = true;
     assert_eq!(
@@ -136,7 +135,10 @@ fn delaying_pedals_add_up_and_others_add_nothing() {
 #[test]
 fn the_board_delay_reads_in_milliseconds_at_a_sample_rate() {
     let mut chain = MasterChain::default();
-    assert_eq!(chain.latency_ms(44_100), 0.0);
+    assert_eq!(
+        chain.latency_ms(44_100),
+        pedals::Limiter::LATENCY as f32 * 1000.0 / 44_100.0
+    );
     chain.soft_clip.on = true;
     chain.limiter.on = true;
     let frames = chain.latency() as f32;
@@ -355,7 +357,7 @@ fn playback_measures_the_input_and_output() {
 }
 
 #[test]
-fn mastering_pedals_at_their_defaults_raise_loudness_within_the_ceiling() {
+fn mastering_pedals_with_four_db_limiter_gain_raise_loudness_within_the_ceiling() {
     let program = dsp::program(3 * 44_100);
     let measure = |chain: &MasterChain| {
         let control = MasterControl::new(chain);
@@ -367,7 +369,9 @@ fn mastering_pedals_at_their_defaults_raise_loudness_within_the_ceiling() {
         control.meters()
     };
     let dry = measure(&MasterChain::default());
-    let wet = measure(&mastered());
+    let mut board = mastered();
+    board.limiter.gain = 4.0;
+    let wet = measure(&board);
     let input_power = program
         .iter()
         .map(|(l, r)| (f64::from(*l).powi(2) + f64::from(*r).powi(2)) / 2.0)

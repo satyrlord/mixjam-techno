@@ -14,8 +14,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct MasterChain {
-    /// Skip the whole board, trim included, for playback and export. The
-    /// pedals keep their settings and switches.
+    /// Skip the trim and the optional pedals. The output limiter stays active.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bypass: bool,
     /// The gain before the first pedal, in dB.
@@ -60,15 +59,17 @@ impl Default for MasterChain {
     }
 }
 impl MasterChain {
-    /// Whether the board changes the mix: it is not bypassed, and a pedal is
-    /// on or the trim is not 0 dB.
+    /// Whether the optional board before the output limiter is active.
     pub fn is_active(&self) -> bool {
         !self.bypass
-            && (self.trim != 0.0 || PedalKind::ALL.into_iter().any(|kind| self.is_on(kind)))
+            && (self.trim != 0.0
+                || PedalKind::ALL
+                    .into_iter()
+                    .any(|kind| kind.movable() && self.is_on(kind)))
     }
-    /// Whether a pedal processes the mix: it is on and the board is not bypassed.
+    /// The fixed output stage runs independently of the board's bypass.
     pub fn runs(&self, kind: PedalKind) -> bool {
-        !self.bypass && self.is_on(kind)
+        kind == PedalKind::Limiter || (!self.bypass && self.is_on(kind))
     }
     pub fn is_on(&self, kind: PedalKind) -> bool {
         match kind {
@@ -95,13 +96,19 @@ impl MasterChain {
             PedalKind::SoftClip => self.soft_clip.on = on,
             PedalKind::Tube => self.tube.on = on,
             PedalKind::TrimEq => self.trim_eq.on = on,
+            other => self.set_output_pedal(other, on),
+        }
+    }
+    fn set_output_pedal(&mut self, kind: PedalKind, on: bool) {
+        match kind {
             PedalKind::BusCompressor => self.bus_compressor.on = on,
             PedalKind::Maximizer => self.maximizer.on = on,
             PedalKind::LiftEq => self.lift_eq.on = on,
             PedalKind::Tape => self.tape.on = on,
             PedalKind::Imaging => self.imaging.on = on,
             PedalKind::Multiband => self.multiband.on = on,
-            PedalKind::Limiter => self.limiter.on = on,
+            PedalKind::Limiter => self.limiter.on = true,
+            _ => unreachable!(),
         }
     }
     /// A pedal's key: 0, its own input, for a pedal without one.
@@ -186,6 +193,9 @@ impl MasterChain {
         }
         if self.order.last() != Some(&PedalKind::Limiter) {
             return Err("The limiter must be the last master pedal.".into());
+        }
+        if !self.limiter.on {
+            return Err("The output limiter must stay on.".into());
         }
         if !Knob::all().all(|knob| knob.range().contains(knob.get(self))) {
             return Err("A master pedal setting is out of range.".into());
