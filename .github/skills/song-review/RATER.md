@@ -59,13 +59,16 @@ notes".
 
 ## Evidence
 
-Measure the renders with the tools or with your own numpy analysis when needed.
+Listen to the whole song as [Listening](ROLE-RULES.md#listening) sets. When a
+claim needs a number, measure the renders with the tools or with your own numpy
+analysis.
 
 ## Output
 
 ```markdown
 # Rating: SONG, pass N
 
+Listened: by ear | by analysis | both.
 Evidence read: the files.
 
 ## Part scores

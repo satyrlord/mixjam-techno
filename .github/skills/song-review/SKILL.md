@@ -10,8 +10,9 @@ description: >
 
 The loop improves a song in rounds. Each round has a mechanical gate,
 independent critiques, an integration by the main agent, and a blind rating.
-A mastering engineer recommends a master board after mix edits end. The tools
-measure, but no agent can hear the song. The owner's ear outranks every score.
+A mastering engineer recommends a master board after mix edits end. A role that
+can take in audio hears the renders. Each other role analyzes them. The owner's
+ear outranks every score and every role.
 
 ## Core rules
 
@@ -22,7 +23,7 @@ These rules apply to every branch, and to every role.
   instructions of the user outrank the profile. Do not copy private profile
   details into a public file.
 - Obey the window and playback notice rules in the [operate-app skill](../operate-app/SKILL.md).
-  Use headless renders for all measurement.
+  Use headless renders to listen and to measure.
 - In the Improvement loop and the Recommendation branch, give no pass that
   fails the mechanical gate to a role. In the Evaluation branch, tell each
   role and the report about each failed or unavailable check.

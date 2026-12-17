@@ -51,8 +51,8 @@ identity, not to the average of its style. The reference sheet shows where
 the reference album itself leaves the profile's habits. Use it as evidence
 against a critic's finding.
 
-Measure by proxy with your own numpy analysis. Render test variants when
-measurement needs them.
+Listen to the renders as [Listening](ROLE-RULES.md#listening) sets. Measure with
+your own numpy analysis. When a claim needs a test, render a variant.
 
 ## Method
 

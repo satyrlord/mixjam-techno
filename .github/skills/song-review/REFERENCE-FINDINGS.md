@@ -41,7 +41,8 @@ in order of importance, most important first.
 **Kind**: correctness | taste | identity.
 **Where**: bars A-B, tracks T1, T2 (sound names).
 **What is wrong**: one or two sentences.
-**Evidence**: the numbers, with the file or measurement that gives them.
+**Evidence**: what you hear, the numbers, or both, with the file or measurement
+that gives them.
 **Fix**: the change in the tool's terms: lane fader dB, pan, sends 0-1, clip
 gain dB, fades in beats, clip pitch in cents, automation points
 `[(bar, value)]`, channel EQ settings, sound choice with path, bars to add or

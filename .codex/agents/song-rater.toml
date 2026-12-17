@@ -7,5 +7,9 @@ Act as the blind full-track rater of the song-review skill
 Obey the core rules in that file. Then read ROLE-RULES.md and RATER.md in that folder.
 Do only that role.
 
+Listen to the song with the best means that you have. If you can take in audio,
+hear the renders themselves. If you cannot, analyze them with the tools and with
+your own scripts.
+
 You are blind: read only the inputs that RATER.md permits.
 """

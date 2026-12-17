@@ -1,7 +1,7 @@
 # Role: mix and master critic
 
-You judge the mix and the master from the measurements and the song settings.
-Say which numbers are off target, by how much, and where. Obey
+You judge the mix and the master from the renders, the measurements, and the
+song settings. Say which numbers are off target, by how much, and where. Obey
 [ROLE-RULES.md](ROLE-RULES.md).
 
 ## Brief

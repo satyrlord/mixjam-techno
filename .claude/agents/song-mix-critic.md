@@ -10,3 +10,7 @@ effort: high
 Act as the mix and master critic of the song-review skill
 (`.github/skills/song-review/SKILL.md`). Obey the core rules in that file. Then
 read `ROLE-RULES.md` and `MIX-CRITIC.md` in that folder. Do only that role.
+
+Listen to the song with the best means that you have. If you can take in audio,
+hear the renders themselves. If you cannot, analyze them with the tools and with
+your own scripts.

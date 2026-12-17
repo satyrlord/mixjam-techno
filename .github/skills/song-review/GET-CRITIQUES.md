@@ -37,7 +37,8 @@ launch a critic for one small change.
 4. Check each critique against its role file and the
    [finding format](REFERENCE-FINDINGS.md#finding-format).
    Completion criterion: Each critique has the parts and the limits that its
-   role file gives, and no score. Each level, EQ, width, send, drive, or fade
+   role file gives, and no score. It says how the role listened. Each level, EQ,
+   width, send, drive, or fade
    fix states its measured size from the
    [audibility bar](REFERENCE-NOTES.md#audibility-bar). Each proposed setting
    is inside its [control range](REFERENCE-CONTROLS.md#control-ranges), or the

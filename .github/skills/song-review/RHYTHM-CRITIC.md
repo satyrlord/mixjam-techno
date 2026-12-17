@@ -32,9 +32,9 @@ Read your inputs in [Role inputs](REFERENCE-INPUTS.md#role-inputs). Also read:
   lanes, clip pitch, fades and reverse, the lane EQ, drive, compressor and
   ducker, and the FX buses.
 
-Measure by proxy with your own numpy analysis. Make short test renders of a
-lane or an excerpt when measurement needs them. `drumfamily.py` compares the
-rhythm and tone of drum loops.
+Listen to the renders as [Listening](ROLE-RULES.md#listening) sets. Measure with
+your own numpy analysis. When a claim needs a test, make a short render of a lane
+or an excerpt. `drumfamily.py` compares the rhythm and tone of drum loops.
 
 ## Output
 

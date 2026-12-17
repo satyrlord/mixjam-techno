@@ -33,3 +33,7 @@ of [deslop/PROSE.md](deslop/PROSE.md).
 Each song-review role also has an agent definition for each harness:
 `.claude/agents/` for Claude Code and `.codex/agents/` for Codex. Each
 definition is a thin wrapper that points to the song-review skill.
+
+The `first-time-listener` agent is in the same folders. It rates a song with no
+background, so it is not a song-review role and reads no skill. Give it only the
+path of the song and the genre.

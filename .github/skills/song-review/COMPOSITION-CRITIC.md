@@ -24,7 +24,8 @@ Otherwise judge them against the artist profile:
 
 ## Evidence
 
-Read your inputs in [Role inputs](REFERENCE-INPUTS.md#role-inputs).
+Read your inputs in [Role inputs](REFERENCE-INPUTS.md#role-inputs). Listen to the
+renders as [Listening](ROLE-RULES.md#listening) sets.
 
 Use the tools to check a claim:
 
