@@ -12,6 +12,7 @@ os.environ["OPENBLAS_NUM_THREADS"] = "1"
 import numpy as np
 from scipy.optimize import minimize
 from scipy.special import log_softmax
+import calls
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -385,6 +386,8 @@ def main():
                         help="JSON object mapping training PCM digests to instrument roles")
     parser.add_argument("--field-sources", type=Path, help="Source manifest from wildlife.py")
     parser.add_argument("--field-mixes", type=Path, help="Additional four-rate field crops and mixes")
+    parser.add_argument("--calls", type=Path, required=True,
+                        help="Training WAV manifest for calls in mixed recordings")
     parser.add_argument("--corrections", type=Path)
     parser.add_argument("--examples", type=Path, default=HERE / "direction.csv")
     parser.add_argument("--output", type=Path, required=True)
@@ -400,9 +403,10 @@ def main():
                 mixes = dict(extra)
         encoder = train_sound(examples, manifest, mixes)
         roles = fit_roles(examples, json.loads(args.roles.read_text(encoding="utf-8-sig")))
+        temporal = calls.train(examples, args.calls)
         report(encoder, data)
     policy = fit_policy(args.examples, args.preferences)
-    weights = np.concatenate([a.ravel() for a in (*encoder, *roles, *policy)]).astype("<f4")
+    weights = np.concatenate([a.ravel() for a in (*encoder, *roles, *temporal, *policy)]).astype("<f4")
     if not np.isfinite(weights).all():
         raise ValueError("Training produced nonfinite weights.")
     raw = weights.tobytes()

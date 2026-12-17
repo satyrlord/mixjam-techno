@@ -98,6 +98,16 @@ destination. A project export waits for clip analysis before frame zero.
 An external WAV supplies its own sound evidence during audio preparation.
 Project tempo and section bookmarks still apply.
 
+For a complete four-second window at 44.1 or 48 kHz, the director
+also tracks [narrow peaks over time](../../src/application/visualizer/director_audio/calls.rs).
+This can increase nature evidence for a quiet bird or insect over music.
+Other rates and short tails keep the original spectral analysis.
+The same processing applies when a project has one eligible placement
+longer than eight bars. The worker takes up to 256 four-second windows
+across that source. It spaces them farther apart for recordings longer
+than 1,024 seconds. A new sound within the placement can trigger a cue.
+Ordinary arrangements keep the separate sample and section analysis.
+
 The director combines the environmental sound estimates at each arrival
 with title, section and clip tags, energy and brightness. The same
 spectrum supplies evidence for drums, bass, pads, leads and voices.

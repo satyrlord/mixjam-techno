@@ -83,7 +83,8 @@ fn opaque_audio_is_trimmed_shared_and_reused_only_in_its_windows() {
     assert_eq!(replay.director_audio_revision(), 1);
     let all = replay.director_events(0, 5 * TICKS_PER_BAR);
     assert_eq!(all.len(), 1);
-    let features = spectrum::extract(&library, job.crops[0].source).unwrap();
+    let (mono, rate) = spectrum::read_source(&library, job.crops[0].source).unwrap();
+    let features = spectrum::describe(&mono, rate).unwrap();
     assert!(features[10] > 0.99);
     let (probabilities, share, entering) = all[0];
     assert!(entering);
@@ -153,6 +154,252 @@ fn adjacent_placements_cover_one_contiguous_span() {
     let events = source.director_events(0, TICKS_PER_BAR);
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].1, 1.0);
+}
+
+#[test]
+fn recording_features_match_the_training_sweep_and_preserve_instrument_confidence() {
+    for (rate, expected) in [
+        (
+            44100,
+            [
+                -70.75157, 12.05945, 9.02518, 2.34586, 2.81668, -38.60289, 2.30160,
+            ],
+        ),
+        (
+            48000,
+            [
+                -69.93871, 11.97283, 9.46902, 2.29750, 3.31675, -38.02308, 2.25684,
+            ],
+        ),
+    ] {
+        let mono: Vec<_> = (0..4 * rate)
+            .map(|i: u32| {
+                let t = f64::from(i) / f64::from(rate);
+                let wave = |cycles: f64| (std::f64::consts::TAU * cycles).sin();
+                let ramp = i.wrapping_mul(1664525).wrapping_add(1013904223) & 65535;
+                (0.15 * wave(440. * t)
+                    + 0.06 * wave(2600. * t + 600. * t * t)
+                    + 0.012 * (f64::from(ramp) / 65536. - 0.5)) as f32
+            })
+            .collect();
+        let features = calls::describe(&mono, rate).unwrap();
+        for (index, reference) in [0, 12, 13, 43, 70, 99, 103].into_iter().zip(expected) {
+            assert!(
+                (features[index] - reference).abs() < 0.002,
+                "{rate} Hz, {index}: {}",
+                features[index]
+            );
+        }
+        let mut instrument = SoundEvidence {
+            events: [0.02, 0.01, 0.01],
+            ..Default::default()
+        };
+        super::super::director::include_calls(&mut instrument, &features);
+        assert!(instrument.events[0] <= 0.121);
+        let sound = classify(&mono, rate, true).unwrap();
+        assert!(sound.events[0] > 0.85);
+        assert!(sound.events.iter().sum::<f32>() <= 1.00001);
+    }
+}
+
+#[test]
+fn broadband_noise_and_partial_windows_keep_the_original_result() {
+    let mut state = 1u32;
+    let noise: Vec<_> = (0..192000)
+        .map(|_| {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state as f32 / 4294967296.0 - 0.5) * 0.1
+        })
+        .collect();
+    assert!(calls::describe(&noise, 48000).is_none());
+    assert!(calls::describe(&noise[..191999], 48000).is_none());
+    assert!(calls::describe(&noise, 96000).is_none());
+    assert_eq!(
+        classify(&noise, 48000, true),
+        classify(&noise, 48000, false)
+    );
+}
+
+#[test]
+fn non_finite_and_overflowing_call_windows_preserve_valid_probabilities() {
+    let rate = 48_000_u32;
+    let sweep: Vec<_> = (0..4 * rate)
+        .map(|i| {
+            let t = f64::from(i) / f64::from(rate);
+            let wave = |cycles: f64| (std::f64::consts::TAU * cycles).sin();
+            (0.15 * wave(440. * t) + 0.06 * wave(2600. * t + 600. * t * t)) as f32
+        })
+        .collect();
+    assert!(calls::describe(&sweep, rate).is_some());
+
+    // Sample 1100 sits between frame 0 (0..1024) and frame 1 (1201..2225).
+    let mut gap_nan = sweep.clone();
+    gap_nan[1100] = f32::NAN;
+    assert!(calls::describe(&gap_nan, rate).is_none());
+
+    // Samples 6100..=6102 sit inside calls frame 5 (6005..7029) and between
+    // spectrum::describe's 48 windows (4063..5087 and 8126..9150), overflowing FFT to NaN.
+    let mut overflow = sweep;
+    overflow[6100] = 3e38;
+    overflow[6102] = 3e38;
+    assert!(calls::describe(&overflow, rate).is_none());
+    assert_eq!(
+        classify(&overflow, rate, true),
+        classify(&overflow, rate, false)
+    );
+
+    let mut base = SoundEvidence {
+        events: [0.2, 0.2, 0.2],
+        ..Default::default()
+    };
+    super::super::director::include_calls(
+        &mut base,
+        &[f32::NAN; super::super::director::CALL_FEATURES],
+    );
+    assert_eq!(base.events, [0.2, 0.2, 0.2]);
+}
+
+#[test]
+fn single_long_placement_and_external_recording_detect_mid_clip_quiet_calls() {
+    let rate = 48_000_u32;
+    let window = 4 * rate as usize;
+    let total = 9 * rate as usize * 2; // 9 bars = 18 seconds at 120 BPM
+    let mut samples: Vec<f32> = (0..total)
+        .map(|i| (std::f64::consts::TAU * 440.0 * i as f64 / f64::from(rate)).sin() as f32 * 0.15)
+        .collect();
+    for i in 0..window {
+        let t = i as f64 / f64::from(rate);
+        let wave = |cycles: f64| (std::f64::consts::TAU * cycles).sin();
+        let ramp = (i as u32).wrapping_mul(1664525).wrapping_add(1013904223) & 65535;
+        samples[3 * window + i] = (0.15 * wave(440. * t)
+            + 0.06 * wave(2600. * t + 600. * t * t)
+            + 0.012 * (f64::from(ramp) / 65536. - 0.5)) as f32;
+    }
+    let pcm = Pcm {
+        sample_rate: rate,
+        channels: 1,
+        samples,
+    };
+    let end = 9 * TICKS_PER_BAR;
+    let onset = 6 * TICKS_PER_BAR;
+    let external = SampleTrackMap::recording(
+        DirectorAudio::analyze_recording(&pcm, 120.0, &AtomicBool::new(false)).unwrap(),
+    );
+    assert_eq!(external.next_director_cue(0, end), Some(onset));
+
+    let root = TestFolder::new("mixjam-single-call-wav");
+    let path = root.join("master.wav");
+    pcm.write_wav(&path).unwrap();
+    let library = Arc::new(Library::fixture(vec![Sample {
+        id: 1,
+        code: String::new(),
+        name: String::new(),
+        group_name: String::new(),
+        bars: 9,
+        offset: 0,
+        length: total as u64,
+        frame_count: total as u32,
+        sample_rate: rate,
+        source_bpm: 120.0,
+        channels: 1,
+        wav_path: Some(path),
+        digest: None,
+    }]));
+    let placed = map(
+        &library,
+        vec![Clip {
+            offset_frames: 0,
+            length_ticks: end,
+            ..clip(1, 0)
+        }],
+    );
+    placed.wait_for_director_audio();
+    assert_eq!(placed.next_director_cue(0, end), Some(onset));
+    let events = placed.director_events(onset, 8 * TICKS_PER_BAR);
+    assert_eq!(events.len(), 1);
+    assert!(events[0].0.events[0] > 0.85);
+    assert_eq!(events[0].1, 1.0);
+    assert!(!events[0].2);
+    assert!(
+        recording_windows(
+            Source {
+                sample_id: 1,
+                offset: 0,
+                length: 0,
+                channels: [true, true],
+                reverse: false,
+                recording: false,
+            },
+            [0, 0],
+            0,
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn one_long_placement_uses_its_source_clock_and_can_cue_inside_the_clip() {
+    let root = TestFolder::new("mixjam-single-song");
+    let library = fixture(&root);
+    let original = Source {
+        sample_id: 1,
+        offset: 100,
+        length: 60 * 44100,
+        channels: [true, true],
+        reverse: false,
+        recording: false,
+    };
+    let end = 32 * TICKS_PER_BAR;
+    let mut placements = vec![(
+        Source {
+            length: 60 * 48000,
+            ..original
+        },
+        [0, end],
+    )];
+    split_long(&Project::default(), &library, &mut placements);
+    assert_eq!(placements.len(), 15);
+    assert_eq!(placements[3].0.offset, 100 + 12 * 48000);
+    assert_eq!(placements[3].1[0], (end + 2) / 5);
+    assert_eq!(placements.last().unwrap().1[1], end);
+    let reversed = recording_windows(
+        Source {
+            reverse: true,
+            ..original
+        },
+        [0, end],
+        44100,
+    );
+    assert_eq!(reversed[0].0.offset, 100 + 56 * 44100);
+    assert_eq!(reversed.last().unwrap().0.offset, 100);
+    let long = recording_windows(
+        Source {
+            length: 3600 * 44100,
+            ..original
+        },
+        [0, 1000 * TICKS_PER_BAR],
+        44100,
+    );
+    assert_eq!(long.len(), MAX_CROPS);
+    assert!(long.last().unwrap().0.offset > 3500 * 44100);
+    let job = Job {
+        library,
+        crops: group_crops(placements),
+        queued: OnceLock::new(),
+        revision: AtomicUsize::new(0),
+        complete: OnceLock::new(),
+    };
+    for (i, crop) in job.crops.iter().enumerate() {
+        crop.evidence
+            .set(SoundEvidence {
+                events: [if i >= 3 { 0.91 } else { 0.1 }, 0., 0.],
+                ..Default::default()
+            })
+            .unwrap();
+    }
+    let onset = job.crops[3].spans[0][0];
+    assert_eq!(job.first_onset(0, end), Some(onset));
+    assert_eq!(job.first_onset(onset + 1, end), None);
 }
 
 #[test]
@@ -336,7 +583,10 @@ fn section_bookmark_split_preserves_sustained_cue_and_ignores_sub_fft_pickup() {
     let job = source.audio.job.as_ref().unwrap();
     job.queued.get_or_init(|| {});
     for crop in &job.crops {
-        if spectrum::extract(&job.library, crop.source).is_some() {
+        if spectrum::read_source(&job.library, crop.source)
+            .and_then(|(mono, rate)| spectrum::describe(&mono, rate))
+            .is_some()
+        {
             let tail_fade = crop.spans.iter().any(|s| s[0] == 41 * t);
             let p = if tail_fade { 0.1 } else { 0.92 };
             let _ = crop.evidence.set(SoundEvidence {

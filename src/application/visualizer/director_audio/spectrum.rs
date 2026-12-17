@@ -7,7 +7,7 @@ pub(super) const SIZE: usize = 1024;
 const BANDS: usize = 32;
 const MAX_WINDOWS: usize = 48;
 
-pub(super) fn extract(library: &Library, source: Source) -> Option<Features> {
+pub(super) fn read_source(library: &Library, source: Source) -> Option<(Vec<f32>, u32)> {
     let sample = library.sample_by_id(source.sample_id)?;
     let mut mono = if let Some(path) = &sample.wav_path {
         read_crop(path, sample, source)?
@@ -21,7 +21,7 @@ pub(super) fn extract(library: &Library, source: Source) -> Option<Features> {
     if source.reverse {
         mono.reverse();
     }
-    describe(&mono, sample.sample_rate)
+    Some((mono, sample.sample_rate))
 }
 
 fn read_crop(
@@ -76,21 +76,26 @@ fn hann() -> &'static [f32; SIZE] {
     })
 }
 
-pub(super) fn describe(mono: &[f32], rate: u32) -> Option<Features> {
+pub(super) fn transform(mono: &[f32]) -> ([f32; SIZE], [f32; SIZE]) {
     static TWIDDLES: OnceLock<Vec<(f32, f32)>> = OnceLock::new();
+    let taper = hann();
+    let twiddles = TWIDDLES.get_or_init(|| fft::twiddles(SIZE));
+    let mut re = std::array::from_fn(|i| mono[i] * taper[i]);
+    let mut im = [0.0; SIZE];
+    fft::fft(&mut re, &mut im, twiddles);
+    (re, im)
+}
+
+pub(super) fn describe(mono: &[f32], rate: u32) -> Option<Features> {
     let count = (mono.len() / SIZE).min(MAX_WINDOWS);
     if count == 0 || !mono.iter().all(|v| v.is_finite()) {
         return None;
     }
-    let taper = hann();
-    let twiddles = TWIDDLES.get_or_init(|| fft::twiddles(SIZE));
     let bins = frequency_bins(rate);
     let mut peaks = vec![[0.0_f32; BANDS]; count];
     for (j, row) in peaks.iter_mut().enumerate() {
         let start = j * (mono.len() - SIZE) / (count - 1).max(1);
-        let mut re: [f32; SIZE] = std::array::from_fn(|i| mono[start + i] * taper[i]);
-        let mut im = [0.0; SIZE];
-        fft::fft(&mut re, &mut im, twiddles);
+        let (re, im) = transform(&mono[start..]);
         for &(k, band) in &bins {
             row[band] = row[band].max((re[k] * re[k] + im[k] * im[k]).sqrt());
         }

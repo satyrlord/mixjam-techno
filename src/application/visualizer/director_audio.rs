@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak, mpsc};
 
+mod calls;
 mod spectrum;
 #[cfg(test)]
 mod tests;
@@ -77,6 +78,7 @@ struct Source {
     length: u32,
     channels: [bool; 2],
     reverse: bool,
+    recording: bool,
 }
 
 pub(super) fn active_channels(project: &Project, audible: &[bool]) -> Vec<[bool; 2]> {
@@ -130,6 +132,7 @@ fn placement(
             length: frames,
             channels,
             reverse: clip.reverse,
+            recording: false,
         },
         [start, start + ticks],
     ))
@@ -146,17 +149,60 @@ fn next_split_stop(project: &Project, start: u32, end: u32, is_first: bool, extr
         .min(start.saturating_add(8 * TICKS_PER_BAR))
 }
 
+// A single long placement can be a finished song. Use its source clock so that
+// rounding a window to whole project ticks never accumulates across the song.
+fn recording_windows(source: Source, [start, end]: [u32; 2], rate: u32) -> Vec<(Source, [u32; 2])> {
+    let limit = rate.saturating_mul(4);
+    let stride = limit.max(source.length.div_ceil(MAX_CROPS as u32)).max(1);
+    let tick = |frame: u32| {
+        let length = u64::from(source.length);
+        start + ((u64::from(frame) * u64::from(end - start) + length / 2) / length) as u32
+    };
+    (0..source.length)
+        .step_by(stride as usize)
+        .map(|frame| {
+            let length = limit.min(source.length - frame);
+            let offset = source.offset
+                + if source.reverse {
+                    source.length - frame - length
+                } else {
+                    frame
+                };
+            let crop = Source {
+                length,
+                offset,
+                recording: true,
+                ..source
+            };
+            (
+                crop,
+                [
+                    tick(frame),
+                    tick(frame.saturating_add(stride).min(source.length)),
+                ],
+            )
+        })
+        .collect()
+}
+
 // Re-sample long clips at section boundaries and every eight bars. Bound
 // the extra work separately so that it cannot displace later placements.
 fn split_long(project: &Project, library: &Library, placements: &mut Vec<(Source, [u32; 2])>) {
     let mut extra = Vec::new();
+    if let &[(source, span)] = placements.as_slice()
+        && span[1] - span[0] > 8 * TICKS_PER_BAR
+        && let Some(sample) = library.sample_by_id(source.sample_id)
+    {
+        *placements = recording_windows(source, span, sample.sample_rate);
+        return;
+    }
     for (source, span) in placements.iter_mut() {
         let Some(sample) = library.sample_by_id(source.sample_id) else {
             continue;
         };
         let limit = sample.sample_rate.saturating_mul(4);
-        let original = *source;
         let [first, end] = *span;
+        let original = *source;
         let mut start = first;
         while start < end {
             let is_first = start == first;
@@ -269,9 +315,9 @@ impl DirectorAudio {
             let mono = spectrum::downmix(samples, pcm.channels, [true; 2]);
             let span = [ticks(start), ticks(end)];
             if span[1] > span[0]
-                && let Some(values) = spectrum::describe(&mono, pcm.sample_rate)
+                && let Some(sound) = classify(&mono, pcm.sample_rate, true)
             {
-                events.push((span, super::director::sound(&values)));
+                events.push((span, sound));
             }
             start = end;
         }
@@ -320,14 +366,24 @@ fn enqueue(work: Work) {
     }
 }
 
+fn classify(mono: &[f32], rate: u32, recording: bool) -> Option<SoundEvidence> {
+    let mut sound = super::director::sound(&spectrum::describe(mono, rate)?);
+    if recording && let Some(features) = calls::describe(mono, rate) {
+        super::director::include_calls(&mut sound, &features);
+    }
+    Some(sound)
+}
+
 fn analyze(weak: &Weak<Job>) {
     for index in 0.. {
         let Some(job) = weak.upgrade() else { break };
         let Some(crop) = job.crops.get(index) else {
             break;
         };
-        if let Some(features) = spectrum::extract(&job.library, crop.source) {
-            let _ = crop.evidence.set(super::director::sound(&features));
+        if let Some((mono, rate)) = spectrum::read_source(&job.library, crop.source)
+            && let Some(sound) = classify(&mono, rate, crop.source.recording)
+        {
+            let _ = crop.evidence.set(sound);
             job.revision.fetch_add(1, Ordering::Release);
         }
     }
@@ -357,7 +413,12 @@ impl SampleTrackMap {
             return None;
         }
         if let Some(events) = self.audio.recording.as_ref() {
-            return recording_onset(events, first, last);
+            let begin = events.partition_point(|(span, _)| span[0] < first);
+            return recording_onset(
+                events[begin.saturating_sub(1)..].iter().copied(),
+                first,
+                last,
+            );
         }
         self.audio.start()?.first_onset(first, last)
     }
@@ -437,29 +498,38 @@ fn prominent_change(sound: SoundEvidence, previous: [f32; 3]) -> bool {
         .any(|(&p, old)| p >= 0.85 && old < 0.5)
 }
 
-fn recording_onset(events: &ExternalEvents, first: u32, last: u32) -> Option<u32> {
-    let begin = events.partition_point(|(span, _)| span[0] < first);
-    for (i, &([start, end], sound)) in events.iter().enumerate().skip(begin) {
+fn recording_onset(
+    events: impl Iterator<Item = ([u32; 2], SoundEvidence)>,
+    first: u32,
+    last: u32,
+) -> Option<u32> {
+    let mut previous = (0, [0.; 3]);
+    for ([start, end], sound) in events {
         if start > last {
             break;
         }
-        if end - start < TICKS_PER_BAR {
-            continue;
-        }
-        let previous = i
-            .checked_sub(1)
-            .map(|k| events[k])
-            .filter(|(span, _)| span[1] == start);
-        let before = previous.map_or([0.; 3], |(_, s)| s.events);
-        if prominent_change(sound, before) {
+        let before = if previous.0 == start {
+            previous.1
+        } else {
+            [0.; 3]
+        };
+        if start >= first && end - start >= TICKS_PER_BAR && prominent_change(sound, before) {
             return Some(start);
         }
+        previous = (end, sound.events);
     }
     None
 }
 
 impl Job {
     fn first_onset(&self, first: u32, last: u32) -> Option<u32> {
+        if self.crops.first()?.source.recording {
+            let events = self
+                .crops
+                .iter()
+                .filter_map(|crop| Some((crop.spans[0], *crop.evidence.get()?)));
+            return recording_onset(events, first, last);
+        }
         let mut next = None;
         for crop in &self.crops {
             if crop.is_prominent()

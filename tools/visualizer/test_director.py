@@ -95,11 +95,12 @@ class TrainingTests(unittest.TestCase):
 
     def test_packaged_action_weights_and_tag_order(self):
         raw = np.fromfile(ASSETS / "director.bin", dtype="<f4")
-        self.assertEqual(raw.size, 4971)
+        self.assertEqual(raw.size, 5284)
         self.assertTrue(np.isfinite(raw).all())
+        self.assertTrue((raw[3745:3849] > 0).all())
         policy, travel = fit_policy(HERE / "direction.csv", None)
         np.testing.assert_array_equal(raw[-525:], travel.astype("<f4").ravel())
-        packaged = raw[3641:4446].reshape(23, 35)
+        packaged = raw[3954:4759].reshape(23, 35)
         np.testing.assert_array_equal(packaged[:, 9:], policy[:, 9:].astype("<f4"))
         np.testing.assert_allclose(packaged[:, 30:].mean(axis=1), 0, atol=1e-7)
         for i, tag in enumerate(TAGS):

@@ -31,7 +31,12 @@ const EVENTS: usize = BIAS + HIDDEN;
 const EVENT_BIAS: usize = EVENTS + 4 * HIDDEN;
 const ROLES: usize = EVENT_BIAS + 4;
 const ROLE_BIAS: usize = ROLES + 5 * 64;
-const LANDSCAPE: usize = ROLE_BIAS + 5;
+pub(super) const CALL_FEATURES: usize = 104;
+const CALL_MEAN: usize = ROLE_BIAS + 5;
+const CALL_SCALE: usize = CALL_MEAN + CALL_FEATURES;
+const CALL_WEIGHT: usize = CALL_SCALE + CALL_FEATURES;
+const CALL_BIAS: usize = CALL_WEIGHT + CALL_FEATURES;
+const LANDSCAPE: usize = CALL_BIAS + 1;
 const TRAVEL: usize = LANDSCAPE + 23 * 35;
 const COUNT: usize = TRAVEL + 21 * 25;
 // Check the model size at build time. No path lookup or runtime model setup.
@@ -44,6 +49,11 @@ static WEIGHTS: [f32; COUNT] = {
         let j = 4 * i;
         result[i] = f32::from_le_bytes([bytes[j], bytes[j + 1], bytes[j + 2], bytes[j + 3]]);
         assert!(result[i].is_finite());
+        i += 1;
+    }
+    i = CALL_SCALE;
+    while i < CALL_WEIGHT {
+        assert!(result[i] > 0.0);
         i += 1;
     }
     result
@@ -69,6 +79,26 @@ pub(super) fn sound(x: &[f32; 64]) -> SoundEvidence {
     SoundEvidence {
         events: [classes[0], classes[1], classes[2]],
         music: probabilities(project(ROLES, x), ROLE_BIAS),
+    }
+}
+
+// A mixed recording can contain a call even when music dominates the spectrum.
+// Discount outlying features and require a clear margin over instrument controls.
+pub(super) fn include_calls(sound: &mut SoundEvidence, features: &[f32; CALL_FEATURES]) {
+    let mut score = WEIGHTS[CALL_BIAS];
+    for (i, value) in features.iter().enumerate() {
+        let z = (value - WEIGHTS[CALL_MEAN + i]) / WEIGHTS[CALL_SCALE + i];
+        score += z.clamp(-4.0, 4.0) * WEIGHTS[CALL_WEIGHT + i] - 0.1 * (z.abs() - 4.0).max(0.0);
+    }
+    let support = 1.0 / (1.0 + (4.0 * (2.4 - score)).exp());
+    // A very confident instrument should not become a call on motion alone.
+    let limit = 3.0 * sound.events.iter().sum::<f32>();
+    let [nature, water, urban] = sound.events;
+    if support > nature && limit > nature {
+        let support = support.min(limit);
+        // Preserve the relative shares of water, urban and the implicit music class.
+        let remaining = (1.0 - support) / (1.0 - nature);
+        sound.events = [support, water * remaining, urban * remaining];
     }
 }
 

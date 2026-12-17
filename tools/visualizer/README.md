@@ -1,7 +1,7 @@
 # Train the MixJam Visualizer director
 
 The native app uses one [weight file](../../assets/visualizer/director.bin).
-The file contains 4,971 little-endian 32-bit floats. The Rust build checks
+The file contains 5,284 little-endian 32-bit floats. The Rust build checks
 the length and rejects nonfinite weights. Training and tests use Python
 3.12, NumPy and SciPy. Keep recordings, source paths and votes in a
 private folder.
@@ -33,6 +33,12 @@ private folder.
    the evaluation. The trainer fits the five role probabilities together
    with regularized logistic regression. Each role has equal total weight.
    Within a role each source has equal weight. The app needs no names.
+7. Prepare a calls JSON array. For each distinct training recording,
+   give the WAV path in `wav`, its PCM digest in `key` and its class in
+   `label`. Use `nature` for bird and insect recordings. Supply `water`,
+   `urban` and isolated `music` controls. Use `bed` for full training
+   songs with no known wildlife. These must have the music label in
+   the original training split. Exclude all feedback and test sources.
 
 ## Prepare training mixes
 
@@ -58,7 +64,7 @@ Run these commands from the repository root. Set the paths first.
 $work = 'local-data/director'
 python -B tools/visualizer/collect_audio.py $library $work --project "A=$project"
 python -B tools/visualizer/augment_audio.py "$work/audio.npz" $library "$work/music.json" "$work/training.npz" --corrections "$work/labels.json"
-python -B tools/visualizer/train_director.py "$work/training.npz" --roles "$work/roles.json" --preferences "$work/preferences.json" --output "$work/director.bin"
+python -B tools/visualizer/train_director.py "$work/training.npz" --roles "$work/roles.json" --calls "$work/calls.json" --preferences "$work/preferences.json" --output "$work/director.bin"
 python -B -m unittest discover -s tools/visualizer
 ~~~
 
@@ -125,7 +131,7 @@ No evaluation source enters this update.
 
 ~~~powershell
 python -B tools/visualizer/field_mixes.py "$fields/audio.npz" "$work/music.json" "$work/extended.json" "$work/mixes.npz"
-python -B tools/visualizer/train_director.py "$fields/audio.npz" --roles "$work/roles.json" --field-sources "$fields/sources.json" --field-mixes "$work/mixes.npz" --preferences "$work/preferences.json" --output "$work/director.bin"
+python -B tools/visualizer/train_director.py "$fields/audio.npz" --roles "$work/roles.json" --calls "$work/calls.json" --field-sources "$fields/sources.json" --field-mixes "$work/mixes.npz" --preferences "$work/preferences.json" --output "$work/director.bin"
 ~~~
 
 The tool mixes field sounds at 9, 6 and 3 dB above the music. The
@@ -133,6 +139,30 @@ trainer adjusts both audio layers. It penalizes differences in class
 scores across rates and large changes to the earlier weights. Compare
 the results for isolated instruments, field sounds and mixed recordings.
 Check the selected scenes separately from the sound labels.
+
+## Quiet calls in mixed recordings
+
+The [trainer](calls.py) measures changes in four frequency ranges between
+1.5 and 10.5 kHz. A four-second excerpt supplies 160 FFT frames. The
+features include local peak contrast, motion between adjacent bins,
+changes over several frames and the level of the background. The director
+learns one additional input to its nature score. The 313 floats before
+the landscape weights contain 104 means, scales and coefficients plus
+one bias. No recordings or instrument names enter the weight file.
+
+Training mixes calls with music at equal RMS and at 6 and 12 dB below
+the music. The 15 dB check uses the same sources and stays out of the
+fit. The trainer gives music controls double weight. The runtime limits
+the effect of unusual spectra and requires a distinct peak or persistent
+line. It limits the extra nature score to three times the original total
+environmental probability, then preserves the relative shares of the
+other classes. The 0.85 recording onset threshold stays unchanged.
+
+Test on different calls, music and isolated instruments. Compare each
+mixture with the same music excerpt alone. Count false alarms on full
+four-second instrument clips separately. Short tails retain the original
+spectral scores. Check actual arrivals and report any delay from a known
+sound entrance. A nature tag alone cannot confirm recognition.
 
 ## Validate arrivals on separate songs
 
