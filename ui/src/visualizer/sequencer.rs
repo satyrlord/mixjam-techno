@@ -10,8 +10,8 @@
 
 use super::semantic::{SemanticContext, SemanticPlan, same_sample_map};
 use super::shaders::{
-    ABSTRACT_3D_CYCLE, GATE_CYCLE, LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS, PresetKind, RealmGate,
-    all_landscapes_excluded,
+    ABSTRACT_3D_CYCLE, GATE_CYCLE, GATE_MASK, LANDSCAPE_CYCLE, LANDSCAPE_MASK, PRESET_COUNT,
+    PRESETS, PresetKind, RealmGate, all_landscapes_excluded, mixed_destinations, voyage,
 };
 use mixjam_techno::application::SampleTrackMap;
 use mixjam_techno::application::analysis::BeatClock;
@@ -66,7 +66,7 @@ pub(super) struct AutoAdvanceConfig {
     pub(super) cadence: PartyCadence,
     /// Bit `1 << preset` skips that preset during auto-advance cycles.
     pub(super) excluded_mask: u128,
-    /// Match landscapes by tags and mood, or abstract shaders by energy and tempo.
+    /// Match destinations and passages by tags, mood and motion.
     pub(super) semantic: bool,
 }
 
@@ -260,6 +260,11 @@ pub(super) struct PartySequencer {
     pub(super) outgoing: Option<usize>,
     pub(super) outgoing_snapshot_id: Option<u64>,
     snapshot_serial: u64,
+    // Preserve each side of a transition when a manual choice interrupts a tour.
+    integrated: bool,
+    manual_scene: bool,
+    original_requested: bool,
+    outgoing_slot: Option<usize>,
     transition: Option<TransitionKind>,
     pub(super) blend: f32,
     cadence: u32,
@@ -296,8 +301,8 @@ pub(super) struct PartySequencer {
     last_gate: Option<usize>,
     abstract_seen: u128,
     excluded_mask: u128,
-    recent_landscapes: Vec<usize>,
-    landscape_history: history::LandscapeHistory,
+    recent_destinations: Vec<usize>,
+    history: history::SceneHistory,
     direction: direction::DirectedTrip,
     semantic_timing: Option<direction::Timing>,
     semantic_plan: Option<SemanticPlan>,
@@ -323,6 +328,10 @@ impl Default for PartySequencer {
             outgoing: None,
             outgoing_snapshot_id: None,
             snapshot_serial: 0,
+            integrated: false,
+            manual_scene: false,
+            original_requested: false,
+            outgoing_slot: None,
             transition: None,
             blend: 1.0,
             cadence: 16,
@@ -354,8 +363,8 @@ impl Default for PartySequencer {
             last_gate: None,
             abstract_seen: 0,
             excluded_mask: 0,
-            recent_landscapes: Vec::new(),
-            landscape_history: history::LandscapeHistory::default(),
+            recent_destinations: Vec::new(),
+            history: history::SceneHistory::default(),
             direction: direction::DirectedTrip::default(),
             semantic_timing: None,
             semantic_plan: None,
@@ -370,7 +379,7 @@ fn kind_of(preset: usize) -> PresetKind {
 }
 
 pub(super) fn gate_of(preset: usize) -> Option<RealmGate> {
-    PRESETS[preset % PRESET_COUNT].gate
+    voyage::preset(preset).gate
 }
 
 fn hold_bars_for(preset: usize, cadence: u32) -> u32 {

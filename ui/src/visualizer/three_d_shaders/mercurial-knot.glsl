@@ -7,14 +7,11 @@ vec3 mk_knot(float a, float t) {
     return vec3(p.x, rot(0.37 * sin(t * 1.39)) * p.yz);
 }
 
-vec3 scene() {
-    vec2 uv_p = scene_pos();
+vec3 trefoil(vec2 uv_p) {
     vec4 b = u_band_energy;
     vec4 bp = u_band_phase;
     float kk = kick();
     float t = u_time * 0.85 + 0.42 * bp.y;
-
-    vec3 trail_bg = prev_at(warp_from(uv_p, 1.003 + 0.005 * kk, 0.0), 0.56);
 
     vec3 ro;
     vec3 rd;
@@ -85,9 +82,18 @@ vec3 scene() {
         float size = 0.0017 + 0.0011 * cos(t * 3.41 + f);
         c += tint * td_star(delta, rd, size) * star_drive;
     }
+    return c;
+}
+
+#ifndef INHABITED
+vec3 scene() {
+    vec2 uv_p = scene_pos();
+    vec3 trail_bg = prev_at(warp_from(uv_p, 1.003 + 0.005 * kick(), 0.0), 0.56);
+    vec3 c = trefoil(uv_p);
     return mix(c, max(c, trail_bg * 0.32), keep(0.20));
 }
 
 vec3 comp() {
     return td_comp_srgb(v_uv, 0.34, 0.90 + 0.22 * energy());
 }
+#endif

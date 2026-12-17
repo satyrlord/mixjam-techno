@@ -13,7 +13,7 @@ vec3 comp() {
     vec3 base_srgb = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
 
     float rip = sin(c.b_uv.y * 135.0 - c.t * 2.8 + vnoise(c.b_uv * 20.0 + vec2(0.0, c.t * 0.9)) * 4.5);
-    vec3 reflection = exp_river(c, rip, 0.0012 + 0.0016 * c.e, 0.74, base_srgb);
+    vec3 reflection = exp_river(c, 0.0, rip, 0.0012 + 0.0016 * c.e, 0.74, base_srgb);
 
     float fall = exp_flow_bands(c.b_uv, vec2(0.0, -1.0), c.m.b, 24.0, c.t * 3.40);
     float boil = exp_surf(c.b_uv, c.m.g, c.t * 1.15, c.e);

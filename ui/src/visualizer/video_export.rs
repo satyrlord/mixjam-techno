@@ -510,12 +510,12 @@ struct VideoExportGpu {
 impl VideoExportGpu {
     fn new(mut plan: VideoAudioPlan, request: VideoExportRequest) -> Self {
         let mut host = PartyGlHost::default();
-        host.jump_preset(request.start_preset);
         if request.semantic {
             host.reload_tags();
-            if !request.auto_pick_start {
-                host.keep_start_preset();
-            }
+        }
+        host.jump_preset(request.start_preset);
+        if request.semantic && !request.auto_pick_start {
+            host.keep_start_preset();
         }
         let adaptive = request.options.party_auto_advance
             && request.options.party_auto_advance_cadence() == PartyCadence::Semantic;

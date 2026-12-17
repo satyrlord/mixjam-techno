@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::visualizer::sequencer::{AutoAdvanceConfig, PartySequencer};
-use crate::visualizer::shaders::PresetKind;
 use mixjam_techno::application::analysis::BeatClock;
 use mixjam_techno::application::options::PartyCadence;
 use serde_json::{Value, json};
@@ -36,11 +35,13 @@ impl Recorder {
         bars: [f32; 2],
         recent: &[usize],
         mask: u128,
+        mixed: bool,
         id: usize,
         narrative: usize,
     ) {
         self.rows.lock().unwrap().push(json!({
-            "bars": bars, "recent": recent, "excluded": mask.to_string(), "inputs": [],
+            "bars": bars, "recent": recent, "excluded": mask.to_string(),
+            "mixed": mixed, "inputs": [],
             "narrative": narrative,
             "evidence": "no choice", "candidates": {}, "winner": PRESETS[id].name,
         }));
@@ -59,6 +60,7 @@ pub(super) fn begin<'a>(
     mut scores: WindowScores,
     recent: &[usize],
     mask: u128,
+    mixed: bool,
     narrative: usize,
 ) -> (WindowScores, Trace<'a>) {
     let Some(recorder) = ctx.catalog.replay.as_deref() else {
@@ -76,7 +78,7 @@ pub(super) fn begin<'a>(
         "applied"
     };
     let row = json!({
-        "bars": bars, "recent": recent, "excluded": mask.to_string(),
+        "bars": bars, "recent": recent, "excluded": mask.to_string(), "mixed": mixed,
         "inputs": inputs, "narrative": narrative,
         "evidence": reason, "text": scores.tag_weights, "delta": delta,
         "mood": [scores.mood.energy, scores.mood.brightness], "candidates": {}
@@ -186,7 +188,7 @@ impl Song {
                 current: seq.current,
                 upcoming: seq.upcoming(),
                 // Compare at the same shader clock (zero) on both paths.
-                tint: seq.tunnel_tint(|id| PRESETS[id].gate.unwrap().color),
+                tint: seq.tunnel_tint(|id| crate::visualizer::party::gate_color(id, 0.0)),
             });
         }
         frames
@@ -223,9 +225,11 @@ fn replay_director_project() {
         bpm,
         live_mood: WindowMood::default(),
     };
-    let first = initial.pick_opening_landscape(
-        initial.next_bookmark_after(0.).unwrap_or(16.),
+    let first = initial.pick_destination(
+        [0., initial.next_bookmark_after(0.).unwrap_or(16.)],
         0,
+        true,
+        &[],
         LANDSCAPE_CYCLE[0],
     );
     let request = start.elapsed();
@@ -482,11 +486,7 @@ fn replay_uses_only_the_arrival_interval_for_injected_evidence() {
     assert_eq!(rows[1]["delta"][id], 0.375);
     assert_ne!(rows[1]["winner"], control[1]["winner"]);
     assert_eq!(rows[2]["evidence"], "no overlapping evidence");
-    assert!(
-        frames
-            .iter()
-            .any(|f| PRESETS[f.current].kind == PresetKind::Gate)
-    );
+    assert!(frames.iter().any(|f| voyage::PASSAGES.contains(&f.current)));
 }
 
 #[test]

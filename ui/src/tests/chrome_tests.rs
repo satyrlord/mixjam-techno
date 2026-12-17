@@ -472,6 +472,18 @@ fn every_help_page_has_text_and_every_tool_has_its_page() {
     for term in ["dBFS", "dBTP", "LUFS", "VU"] {
         assert!(mastering.contains(&term), "Mastering must explain {term}");
     }
+    let visualizer_help = help::Topic::Visualizer.text().join("\n");
+    let non_landscapes = mixjam_techno::application::options::VISUALIZER_PRESETS - 60;
+    let expected_party =
+        format!("60 landscapes and {non_landscapes} tunnel, abstract and 3D scenes");
+    assert!(
+        visualizer_help.contains(&expected_party),
+        "Visualizer Help must match scene count: {visualizer_help}"
+    );
+    assert!(
+        visualizer_help.contains("frame blending"),
+        "Visualizer Help must name frame blending: {visualizer_help}"
+    );
 }
 
 /// Paint the real Help shell at a user-selected size without the workspace.

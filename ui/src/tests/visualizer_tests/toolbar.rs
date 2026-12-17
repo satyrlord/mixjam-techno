@@ -445,6 +445,7 @@ fn the_scene_list_opens_at_the_current_scene() {
         let mut opts = VisualizerOptions {
             mode: VisualizerMode::Party,
             party_preset: 30,
+            party_auto_advance: false,
             ..VisualizerOptions::default()
         };
         let (ctx, output) = mode_test_frame(size, theme, &mut opts);

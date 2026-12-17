@@ -16,7 +16,8 @@ fn preset_menus_group_all_presets_into_five_thematic_groups() {
         groups[0].1,
         &[
             0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66,
-            67, 68, 69, 70, 71, 72, 73, 74, 75
+            67, 68, 69, 70, 71, 72, 73, 74, 75, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
+            104
         ]
     );
     for (heading, ids) in &groups[1..] {
@@ -26,9 +27,12 @@ fn preset_menus_group_all_presets_into_five_thematic_groups() {
             .unwrap();
         assert_eq!(*ids, crate::visualizer::shaders::voyage_landscapes(voyage));
     }
-    let per_voyage = (PRESET_COUNT - 32) / 4;
+    let per_voyage = crate::visualizer::shaders::LANDSCAPE_CYCLE.len() / 4;
     assert_eq!(groups[0].0, "Tunnels & Abstract");
-    assert_eq!(groups[0].1.len(), 32);
+    assert_eq!(
+        groups[0].1.len(),
+        crate::visualizer::shaders::ABSTRACT_3D_CYCLE.len()
+    );
     assert_eq!(groups[1].0, "Wild Earth");
     assert_eq!(groups[1].1.len(), per_voyage);
     assert_eq!(groups[2].0, "Ancient Realms");

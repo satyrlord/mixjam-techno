@@ -1,7 +1,7 @@
 use super::*;
 use crate::visualizer::sequencer::{AutoAdvanceConfig, PartySequencer, Passage};
 use crate::visualizer::shaders::{
-    ARCTIC_CYCLE, LANDSCAPE_CYCLE, NEON_FUTURE_CYCLE, PRESETS, PresetKind, WILD_EARTH_CYCLE,
+    ARCTIC_CYCLE, LANDSCAPE_CYCLE, NEON_FUTURE_CYCLE, PRESETS, WILD_EARTH_CYCLE,
     voyage_excluded_mask,
 };
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
@@ -43,17 +43,23 @@ fn scene_tags(catalog: &SceneTagCatalog, preset: usize) -> Vec<usize> {
 }
 
 #[test]
-fn runtime_scene_tags_json_parses_and_covers_all_landscapes() {
+fn runtime_scene_tags_cover_every_preset_with_known_attributes() {
     let catalog = SceneTagCatalog::load_runtime();
     assert!(!catalog.tag_scales.is_empty(), "catalog failed to load");
-    for &id in &LANDSCAPE_CYCLE {
+    let file = read_visualizer_scene_tags().unwrap();
+    assert_eq!(file.scenes.len(), PRESET_COUNT);
+    for (id, preset) in PRESETS.iter().enumerate() {
         let profile = catalog
             .scene_profile(id)
-            .unwrap_or_else(|| panic!("missing scene-tags profile for {}", PRESETS[id].name));
+            .unwrap_or_else(|| panic!("missing scene-tags profile for {}", preset.name));
         assert!(
-            !profile.tags.is_empty(),
-            "scene {} has no semantic tags",
-            PRESETS[id].name
+            !profile.tags.is_empty()
+                && profile
+                    .tags
+                    .iter()
+                    .all(|&tag| catalog.model_tags[tag].is_some()),
+            "scene {} needs tags supported by the model",
+            preset.name
         );
     }
 }
@@ -229,7 +235,7 @@ fn muted_tracks_and_drum_one_shots_do_not_override_audible_ambience() {
         bpm: 120.0,
         live_mood: WindowMood::default(),
     };
-    let picked = ctx.pick_opening_landscape(16.0, 0, LANDSCAPE_CYCLE[0]);
+    let picked = ctx.pick_destination([0.0, 16.0], 0, true, &[], LANDSCAPE_CYCLE[0]);
     assert!(
         ARCTIC_CYCLE.contains(&picked),
         "expected an Arctic ice scene, got {}",
@@ -272,15 +278,8 @@ fn dsp_mood_fallback_separates_calm_and_peak_for_abstract_sample_names() {
         bpm: 120.0,
         live_mood: WindowMood::default(),
     };
-    let calm_pick = ctx.pick_landscape(0.0, 16.0, 0, None, &[], LANDSCAPE_CYCLE[0]);
-    let peak_pick = ctx.pick_landscape(
-        16.0,
-        32.0,
-        0,
-        Some(calm_pick),
-        &[calm_pick],
-        LANDSCAPE_CYCLE[1],
-    );
+    let calm_pick = ctx.pick_destination([0.0, 16.0], 0, true, &[], LANDSCAPE_CYCLE[0]);
+    let peak_pick = ctx.pick_destination([16.0, 32.0], 0, true, &[calm_pick], LANDSCAPE_CYCLE[1]);
     assert_eq!(
         catalog.scene_profile(calm_pick).unwrap().energy,
         SceneEnergyTier::Calm,
@@ -325,11 +324,10 @@ fn semantic_respects_excluded_mask_and_anti_repeat_recency() {
     let mut last = None;
     for step in 0..4 {
         let start = (step * 16) as f32;
-        let pick = ctx.pick_landscape(
-            start,
-            start + 16.0,
+        let pick = ctx.pick_destination(
+            [start, start + 16.0],
             wild_mask,
-            last,
+            super::super::shaders::mixed_destinations(wild_mask),
             &recent,
             WILD_EARTH_CYCLE[0],
         );
@@ -400,7 +398,7 @@ fn sequencer_semantic_lookahead_locks_upcoming_tint_and_exit() {
             BeatClock::from_ticks(f64::from(bar) * f64::from(TICKS_PER_BAR), 120.0, &sections)
                 .with_song_bounds(Some(48.0), 0.0, 0.0);
         seq.update_beat(&mut preset, auto, &mut changed, &beat, true, Some(ctx));
-        if PRESETS[seq.current].kind == PresetKind::Gate {
+        if voyage::PASSAGES.contains(&seq.current) {
             let up = seq.upcoming();
             if planned_during_tunnel.is_none() {
                 planned_during_tunnel = up;

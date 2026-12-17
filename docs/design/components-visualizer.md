@@ -50,7 +50,7 @@ plot.
 
 ## Sample mode
 
-Sample mode shares the OpenGL stage, 92 scenes, Stargate auto-advance, and
+Sample mode shares the OpenGL stage, 105 scenes, Stargate auto-advance, and
 toolbar controls of Party mode. It adds only live floating sample labels:
 
 - Left and right slots show a compact white two-letter category chip beside the
@@ -65,10 +65,11 @@ toolbar controls of Party mode. It adds only live floating sample labels:
 
 ## Party mode
 
-Party mode renders 92 audio-reactive scenes on the GPU. The scene list, the
+Party mode renders 105 audio-reactive scenes on the GPU. The scene list, the
 arrow keys, and `[` and `]` use the order of these groups:
 
-- **Tunnels & Abstract** (`0`–`5`, `10`–`13`, `54`–`75`): five trail shaders
+- **Tunnels & Abstract** (`0`–`5`, `10`–`13`, `54`–`75`, `92`–`104`):
+  five trail shaders
   (`Event Horizon`, `Mandala Engine`, `Ink Flow`, `Harmonograph`,
   `Faceted Crystal`), five 2D Stargate wormhole shaders (`Celestial Vortex`,
   `Stargate Wormhole`, `Astral Conduit`, `Chromatic Slipstream`,
@@ -78,7 +79,13 @@ arrow keys, and `[` and `]` use the order of these groups:
   `Mercurial Knot`, `Reverberation`, `Solar Eclipse`, `Starbirth Nebula`,
   `Kilonova`, `Fire Prism`, `Vital Helix`, `Volumetric Thunderclouds`,
   `Chladni Plate`, `Crossed Volumetric Lasers`, `Mercury Singularity`, and
-  `Supernova Light Echo`).
+  `Supernova Light Echo`). The final 13 entries are `Tidal Silk`,
+  `Orbital Dial`, `Blue Shoal`, `Violet Smoke`, `Iris Reflex`, `Solar Arc`,
+  `Afterglow`, `Countercurrent`, `Ember Passage`, `Rose Window`,
+  `Water Dragon`, `Sun Flock`, and `Jade Cyclone`. In ordered tours, `Water Dragon`
+  and `Jade Cyclone` serve as passages between landscapes. The Semantic
+  Voyage also uses [adaptations](../architecture/visualizer-rendering.md#the-edit)
+  of the other effects.
 - **Wild Earth**: `Emerald Falls`, `Canyon Falls`, `Mossy Creek`,
   `Pine Passage`, `Golden Bend`, `Prairie Wind`, `Rainbow Basin`, `Salt Mirror`,
   `Azure Cliffs`, `Basalt Surf`, `Corona Arch`, `Red Mesa`, `Storm Crag`,
@@ -100,7 +107,7 @@ All 60 landscapes keep their 4K backgrounds sharp while they animate
 skies, water, stars, auroras, portals, lightning, weather, and embers with
 the music. Each landscape has a measured **Realm Gate** with a 3D parallax
 constellation throat. The **Voyage** control beside Auto-advance selects all
-scenes, **Semantic** matching, **Abstract & 3D** (all 32 pure-shader scenes
+scenes, **Semantic** matching, **Abstract & 3D** (all 45 pure-shader scenes
 without photographs), or one landscape group.
 The separate **Advance timing** list includes **Semantic**. This option
 lets the director choose the cadence for any Voyage. In **Abstract & 3D**,
@@ -142,8 +149,11 @@ the default filter when Auto-advance is on, and turns on **Semantic matching**
 for `Semantic` or for `Abstract & 3D` with `Semantic` timing. Its own scene
 edits stay in the dialog.
 **Semantic matching** stays independent of the Voyage buttons so exports
-can match sections inside any checked subset of landscapes. With **Abstract
-& 3D**, matching selects from the included shaders. If all
+can match sections inside any checked subset of landscapes. When landscapes
+from multiple themes are checked and matching is on, **Landscape variants**
+lists 13 effects and **Tunnels** lists 32 passages. Excluding the host
+disables its variant. Ordered tours and single themes have 19 tunnels. With
+**Abstract & 3D**, matching selects from the included shaders. If all
 gate tunnels were excluded, restoring landscapes also restores the first
 tunnel. A Voyage button is selected when the checked landscapes match it.
 The dialog shows the active output path and progress during the export.

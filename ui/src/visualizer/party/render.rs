@@ -446,7 +446,7 @@ impl PartyGlResources {
             shown
                 .iter()
                 .flatten()
-                .any(|&id| PRESETS[id % PRESET_COUNT].backdrop == Some(files))
+                .any(|&id| voyage::preset(id).backdrop == Some(files))
         });
         self.ensure_preset_ready(gl, frame.active_preset, &shown, blocking);
         if let Some(preset) = secondary_preset_to_load(&self.scene.presets, frame) {
@@ -461,11 +461,10 @@ impl PartyGlResources {
     pub(super) fn ensure_preset_ready(
         &mut self,
         gl: &glow::Context,
-        preset_idx: usize,
+        idx: usize,
         keep: &[Option<usize>],
         blocking: bool,
     ) {
-        let idx = preset_idx % PRESET_COUNT;
         self.use_counter = self.use_counter.wrapping_add(1);
         let tick = self.use_counter;
         let slot = &mut self.scene.presets[idx];
@@ -483,13 +482,7 @@ impl PartyGlResources {
 
     /// Compile the next preset and decode its backdrop before its swap, and
     /// upload the backdrop once its thread has it.
-    pub(super) fn load_ahead(
-        &mut self,
-        gl: &glow::Context,
-        preset_idx: usize,
-        keep: &[Option<usize>],
-    ) {
-        let idx = preset_idx % PRESET_COUNT;
+    pub(super) fn load_ahead(&mut self, gl: &glow::Context, idx: usize, keep: &[Option<usize>]) {
         let slot = &mut self.scene.presets[idx];
         compile_preset_slot(gl, &mut self.scene_objects, idx, slot);
         let Some(files) = slot.wanted_backdrop() else {
@@ -526,7 +519,7 @@ impl PartyGlResources {
             Err(error) => {
                 slot.backdrop_error = Some(format!(
                     "Preset {} backdrop unavailable: {error}",
-                    PRESETS[idx].name
+                    voyage::preset(idx).name
                 ));
             }
         }
@@ -591,7 +584,7 @@ impl PartyGlResources {
             side,
             feedback: prev_tex,
         } = layer;
-        let slot = &self.scene.presets[preset_idx % PRESET_COUNT];
+        let slot = &self.scene.presets[preset_idx];
         let Some(programs) = &slot.compiled else {
             // SAFETY: Caller guarantees an active GL 3.3 context and a live `display.fbo`.
             unsafe {
@@ -650,6 +643,19 @@ impl PartyGlResources {
             programs.scene.bind(gl, size, backdrop_size, &view, frame);
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
 
+            if let Some(detail) = &programs.detail {
+                // Compose will overwrite this target after both layers finish.
+                // The previous frame, snapshots and both feedback streams stay intact.
+                let scratch = &self.targets.composed[1 - self.read_idx];
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(scratch.fbo));
+                gl.use_program(Some(detail.program));
+                detail.bind(gl, size, backdrop_size, &view, frame);
+                gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                gl.active_texture(glow::TEXTURE2);
+                gl.bind_texture(glow::TEXTURE_2D, Some(scratch.tex));
+                gl.active_texture(glow::TEXTURE0);
+            }
+
             // The comp and the next frame's scene blur with the mipmaps.
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(display.fbo));
             gl.bind_texture(glow::TEXTURE_2D, Some(scene_target.tex));
@@ -667,7 +673,7 @@ impl PartyGlResources {
         frame: &PartyUniformFrame,
     ) -> GateUniforms {
         let backdrop_size = preset
-            .and_then(|idx| self.scene.presets[idx % PRESET_COUNT].backdrop.as_ref())
+            .and_then(|idx| self.scene.presets[idx].backdrop.as_ref())
             .map_or(BACKDROP_SIZE, |backdrop| backdrop.size);
         GateUniforms::of(preset, self.targets.size, backdrop_size, side, frame)
     }
@@ -786,10 +792,7 @@ pub(super) fn secondary_preset_to_load(
     slots: &[PresetSlot],
     frame: &PartyUniformFrame,
 ) -> Option<usize> {
-    if slots[frame.active_preset % PRESET_COUNT]
-        .wanted_backdrop()
-        .is_some()
-    {
+    if slots[frame.active_preset].wanted_backdrop().is_some() {
         return None;
     }
     if frame.outgoing_snapshot_id.is_none() && frame.outgoing_preset.is_some() {

@@ -12,7 +12,7 @@ vec3 comp() {
     RealmCtx c = realm_ctx();
     vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
     float rip = sin(c.b_uv.y * 115.0 + c.t * 2.26 + vnoise(c.b_uv * 21.0) * 4.0);
-    vec3 melt = exp_river(c, rip, 0.0014 + c.e * 0.0012, 0.66, base);
+    vec3 melt = exp_river(c, 0.0, rip, 0.0014 + c.e * 0.0012, 0.66, base);
     vec3 vapor = depth_sliced_mist(c.p, c.b_uv, c.d, c.m.a, c.t, c.e,
         vec3(0.11, 0.38, 0.73), vec3(0.19, 0.71, 0.98), 0.10, 0.13, 0.11);
     vec3 foam = vec3(0.39, 0.87, 1.0) * exp_surf(c.b_uv, c.m.g, c.t, c.e) * 0.25;

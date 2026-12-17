@@ -2,13 +2,8 @@ use super::*;
 
 #[test]
 fn export_filter_and_starting_scene_can_return_to_semantic_selection() {
-    use mixjam_techno::application::options::PartyVoyage;
     let (ctx, mut app, _root) = isolated_fixture();
-    let options = VisualizerOptions {
-        party_auto_advance: true,
-        party_voyage: PartyVoyage::Semantic,
-        ..Default::default()
-    };
+    let options = VisualizerOptions::default();
     app.session
         .remember_visualizer_options(options.clone())
         .unwrap();
@@ -30,12 +25,19 @@ fn export_filter_and_starting_scene_can_return_to_semantic_selection() {
         .find(|label| label.starts_with("Filter auto-advance scenes"))
         .unwrap();
     click_named(&ctx, &mut app, &filter);
+    click_named(&ctx, &mut app, "Blue Shoal");
+    assert!(app.visualizer.export_dialog.is_excluded(94));
+    click_named(&ctx, &mut app, "Water Dragon");
+    assert!(app.visualizer.export_dialog.is_excluded(102));
     click_named(&ctx, &mut app, "Aurora");
     assert!(app.visualizer.export_dialog.is_excluded(6));
     click_named(&ctx, &mut app, "Include all");
     assert_eq!(app.visualizer.export_dialog.excluded_mask, 0);
     click_named(&ctx, &mut app, "Semantic matching");
     assert!(!app.visualizer.export_dialog.semantic);
+    let unlinked = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(!has_control(&unlinked, "Blue Shoal"));
+    assert!(has_control(&unlinked, "Water Dragon"));
     assert_eq!(stored(&app), &options);
 }
 

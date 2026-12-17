@@ -460,6 +460,53 @@ vec3 depth_sliced_mist(
         + gnd_col * (n_gnd * w_gnd * ground_gain)) * drive;
 }
 
+// Rain Mirror. Adapted from Gökay Aydoğan's glsl-studies, liquids/14, MIT.
+// Drops stay attached to the photograph while the camera approaches the gate.
+// Only the 28 most recent drops can still contribute to the 1.32-second tail.
+vec2 rain_slope(vec2 buv) {
+    vec2 p = buv * vec2(5.2, 8.6);
+    float clock = mod(u_time * 10.0, 60.0);
+    vec2 slope = vec2(0.0);
+    for (int i = 0; i < 28; i++) {
+        float k = mod(floor(clock) - float(i), 60.0);
+        float age = (fract(clock) + float(i) - 0.62 * hash21(vec2(k, 9.0))) * 0.05;
+        if (age <= 0.0 || age >= 1.32) {
+            continue;
+        }
+        vec2 delta = p - hash22(vec2(k, 14.0)) * vec2(5.2, 3.2);
+        float r = length(delta);
+        float x = r - 0.91 * age;
+        float width = 0.056 + 0.144 * age;
+        if (abs(x) > 3.0 * width) {
+            continue;
+        }
+        float wave = exp(-x * x / (width * width)) * cos(49.0 * x + 22.0 * x * x + 2.8 * age);
+        float lip = (r - 0.034) / 0.024;
+        float splash = exp(-lip * lip - age * 16.0);
+        float fade = smoothstep(0.0, 0.048, age) * fade_out(0.55, 1.32, age);
+        float amp = 0.62 + 0.66 * hash21(vec2(k, 5.0));
+        slope += delta / max(r, 0.01) * amp * fade * (0.123 * wave / (1.0 + 3.7 * age) + 0.43 * splash);
+    }
+    return slope;
+}
+
+// Keep the existing water sample if a drop would refract a dry bank into it.
+// The channel is local to the landscape: R for Zen, A for New Town, G elsewhere.
+vec3 rain_mirror(vec2 buv, float water, int channel, inout vec2 sample_uv) {
+    float wet = smoothstep(0.15, 0.83, water) * fade_out(0.32, 0.40, buv.y);
+    if (wet <= 0.0) {
+        return vec3(0.0);
+    }
+    vec2 slope = rain_slope(buv);
+    vec2 offset = slope * vec2(0.033, 0.065) * wet * (0.83 + 0.44 * u_slow.x);
+    vec2 displaced = clamp(sample_uv + offset, vec2(0.002), vec2(0.998));
+    if (textureLod(u_scene_mask, displaced, 0.0)[channel] > 0.58) {
+        sample_uv = displaced;
+    }
+    float shine = max(0.0, dot(slope, vec2(0.31, 0.92)));
+    return vec3(0.14, 0.26, 0.38) * wet * shine * (0.74 + u_slow.w);
+}
+
 // Shimmering wave-broken reflection column and subtle caustic shimmer on water below the portal.
 vec3 portal_water_reflection(vec2 buv, float water_m, vec2 wave_n, float t, float e) {
     if (water_m < 0.01 || u_gate_light.a < 0.01 || buv.y > u_cam_gate.y + 0.05) {
@@ -748,10 +795,21 @@ void main() {
 }
 "#;
 
+pub(super) const DETAIL_MAIN: &str = r#"
+void main() {
+    vec4 layer = detail(backdrop_uv(v_uv));
+    bool bad = any(isnan(layer)) || any(isinf(layer));
+    frag_color = bad ? vec4(0.0) : clamp(layer, 0.0, 1.0);
+}
+"#;
+
 pub(super) const COMP_MAIN: &str = r#"
 uniform bool u_dither;
 void main() {
     vec3 c = comp();
+#ifdef INHABITED
+    c = inhabit(v_uv, backdrop_uv(v_uv), c);
+#endif
     bool bad = any(isnan(c)) || any(isinf(c));
     c = bad ? vec3(0.0) : clamp(c, 0.0, 1.0);
     vec3 graded = luma(c) * u_tint.rgb / max(luma(u_tint.rgb), 0.05);

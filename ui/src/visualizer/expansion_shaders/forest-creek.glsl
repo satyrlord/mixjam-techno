@@ -13,7 +13,7 @@ vec3 comp() {
     vec3 base_srgb = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
 
     float rip = sin(c.b_uv.y * 120.0 - c.t * 2.4 + vnoise(c.b_uv * 18.0 + vec2(0.0, c.t * 0.6)) * 4.5);
-    vec3 reflection = exp_river(c, rip, 0.0011 + 0.0014 * c.e, 0.72, base_srgb);
+    vec3 reflection = exp_river(c, c.m.g, rip, 0.0011 + 0.0014 * c.e, 0.72, base_srgb);
 
     float flow = exp_surf(c.b_uv, c.m.g, c.t * 0.85, c.e);
     float rays = realm_sunbeams(c.b_uv, c.t, c.e, 0.42, 0.24 + sin(c.t * 0.16) * 0.14);

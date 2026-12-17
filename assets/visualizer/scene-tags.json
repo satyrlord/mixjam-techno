@@ -492,6 +492,231 @@
       "tags": ["industrial", "urban", "neon", "drive"],
       "energy": "peak",
       "brightness": "bright"
+    },
+    "event-horizon": {
+      "tags": ["cosmos", "night", "drive"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "mandala-engine": {
+      "tags": ["ancient", "neon", "calm"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "ink-flow": {
+      "tags": ["water", "mist", "calm"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "celestial-vortex": {
+      "tags": ["cosmos", "mist", "neon"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "harmonograph": {
+      "tags": ["neon", "mist", "calm"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "faceted-crystal": {
+      "tags": ["ice", "ancient", "neon"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "stargate-wormhole": {
+      "tags": ["cosmos", "water", "neon", "drive"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "astral-conduit": {
+      "tags": ["cosmos", "mist", "night", "epic"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "chromatic-slipstream": {
+      "tags": ["neon", "urban", "cosmos", "drive"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "quantum-aperture": {
+      "tags": ["cosmos", "ancient", "industrial"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "starlight-rush": {
+      "tags": ["cosmos", "night", "epic", "drive"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "tesseract": {
+      "tags": ["cosmos", "neon", "industrial"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "kaleidoscope": {
+      "tags": ["ice", "neon", "epic"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "singularity": {
+      "tags": ["cosmos", "night", "storm"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "ball-lightning": {
+      "tags": ["storm", "neon", "drive"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "night-rift": {
+      "tags": ["cosmos", "night", "mist", "melancholy"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "cymatic-seal": {
+      "tags": ["ancient", "calm", "industrial"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "pulsar": {
+      "tags": ["cosmos", "neon", "drive"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "chronoshatter": {
+      "tags": ["ice", "storm", "drive"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "flux-gyroscope": {
+      "tags": ["industrial", "neon", "drive"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "mercurial-knot": {
+      "tags": ["industrial", "water", "neon"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "reverberation": {
+      "tags": ["mist", "neon", "drive"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "solar-eclipse": {
+      "tags": ["fire", "cosmos", "night", "epic"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "starbirth-nebula": {
+      "tags": ["cosmos", "mist", "calm", "epic"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "kilonova": {
+      "tags": ["cosmos", "fire", "storm", "epic"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "fire-prism": {
+      "tags": ["fire", "ice", "industrial"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "vital-helix": {
+      "tags": ["nature", "neon", "drive"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "volumetric-thunderclouds": {
+      "tags": ["storm", "mist", "night", "epic"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "chladni-plate": {
+      "tags": ["desert", "industrial", "calm"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "crossed-volumetric-lasers": {
+      "tags": ["neon", "mist", "night", "drive"],
+      "energy": "peak",
+      "brightness": "dark"
+    },
+    "mercury-singularity": {
+      "tags": ["water", "cosmos", "industrial"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "supernova-light-echo": {
+      "tags": ["cosmos", "mist", "epic", "drive"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "tidal-silk": {
+      "tags": ["ocean", "water", "fire"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "orbital-dial": {
+      "tags": ["cosmos", "industrial", "neon", "drive"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "blue-shoal": {
+      "tags": ["ocean", "water", "nature", "night", "calm"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "violet-smoke": {
+      "tags": ["mist", "neon", "melancholy"],
+      "energy": "calm",
+      "brightness": "bright"
+    },
+    "iris-reflex": {
+      "tags": ["nature", "night", "melancholy"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "solar-arc": {
+      "tags": ["fire", "cosmos", "epic"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "afterglow": {
+      "tags": ["neon", "night", "calm", "melancholy"],
+      "energy": "calm",
+      "brightness": "dark"
+    },
+    "countercurrent": {
+      "tags": ["water", "ocean", "mist", "drive"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "ember-passage": {
+      "tags": ["ancient", "fire", "night", "epic"],
+      "energy": "mid",
+      "brightness": "dark"
+    },
+    "rose-window": {
+      "tags": ["ancient", "ice", "epic"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "water-dragon": {
+      "tags": ["water", "ocean", "storm", "drive"],
+      "energy": "peak",
+      "brightness": "bright"
+    },
+    "sun-flock": {
+      "tags": ["nature", "fire", "epic"],
+      "energy": "mid",
+      "brightness": "bright"
+    },
+    "jade-cyclone": {
+      "tags": ["nature", "storm", "drive"],
+      "energy": "peak",
+      "brightness": "dark"
     }
   }
 }

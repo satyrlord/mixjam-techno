@@ -138,23 +138,43 @@ against the last start of each landscape. Starts must be at least 180 seconds
 apart. The filter applies before scoring and to ordered tours. A manual
 choice bypasses this filter and counts as a start.
 
-In Abstract & 3D, the director ranks the 17 travel scenes and maps the 15
-other shaders to related motion. Each included scene plays once before the
-next cycle. Live lookahead estimates energy from clip density and categories. Export
+For directed playback and export, the same 180-second rule applies to
+each of the 32 travel passages. The sequencer checks the first frame of
+the entry dissolve separately from the destination arrival. If no tunnel
+is eligible, it preserves the arrival time and uses a direct morph.
+In directed **Abstract & 3D**, a tunnel also counts when shown as a
+full scene. An exhausted selection waits for a later change. A pause or
+filter change preserves history. Rewinding or starting a new song clears
+it. Ordered tours keep their tunnel sequence.
+
+Each of the 105 scene profiles uses the same 18 model tags and the same
+energy and brightness tiers. A section name that matches a scene name adds
+a preference before the recency penalty. Filters still apply. The Semantic
+Voyage ranks 60 landscapes and 13 landscape variants as destinations.
+Each variant has its own profile. It shares the host landscape's exclusion
+and 180-second cooldown. Excluding just the variant leaves the host available.
+
+For the 32 passages, the director combines the outgoing section's profile
+scores with 17 learned motion scores. Water Dragon shares the motion score
+of Celestial Vortex. Jade Cyclone shares the motion score of Astral Conduit.
+Their individual profiles let the director distinguish them. In Abstract
+& 3D, all 45 shaders use the arrival window for profile scoring and each
+included scene plays once per cycle.
+Live lookahead estimates energy from clip density and categories. Export
 uses measured audio per bar. Only **Semantic** timing uses the predicted
 hold. Live frames can refine it once after the first bar. **Each section**
 and fixed intervals override the prediction. The **Semantic** Voyage
 updates the travel decision until ignition with any timing choice.
-With both settings on **Semantic**, the sequencer can move a landscape
+With both settings on **Semantic**, the sequencer can move a scene
 arrival to a prominent new sound. It checks up to six bars beyond the
 planned arrival, leaves time for ignition and travel, and keeps the
-180-second landscape cooldown. It skips a cue if the gate is committed.
+180-second cooldowns. It skips a cue if the gate is committed.
 Fixed and section timing retain their schedules.
 
 ## Semantic replay tests
 
 The [director replay](../../ui/src/visualizer/director_replay_tests.rs) compares
-confirmed landscape arrivals with the scheduled windows. It uses the
+confirmed scene arrivals with the scheduled windows. It uses the
 export analyzer for external WAVs and, on request, for rendered projects.
 Project runs can hide the names and categories while retaining the
 placed audio. See the [training guide](../../tools/visualizer/README.md)

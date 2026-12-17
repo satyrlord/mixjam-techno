@@ -118,7 +118,7 @@ fn completed(song: &Song, frames: &[Frame], rows: &[Value]) -> Vec<Value> {
             .iter()
             .rev()
             .map(|f| f.current)
-            .find(|&p| PRESETS[p].kind == PresetKind::Gate)
+            .find(|p| voyage::PASSAGES.contains(p))
             .map(|p| PRESETS[p].name);
         let sound = arrival_sound(&song.map, bar, end);
         arrivals.push(json!({

@@ -626,7 +626,7 @@ pub(super) const VISUALIZER: &[Block] = &[
         ),
         (
             "Party",
-            "60 landscapes and 32 tunnel, abstract and 3D scenes move with the music.",
+            "60 landscapes and 45 tunnel, abstract and 3D scenes move with the music.",
         ),
     ]),
     Heading("Keys"),
@@ -668,6 +668,6 @@ pub(super) const VISUALIZER: &[Block] = &[
         "Before Auto-advance leaves a landscape, its gate lights up and the camera flies through it.",
         "A manual change starts on the next beat during playback, or at once during a transition.",
         "The scenes follow the sound that you hear, also through the delay of the audio device.",
-        "Options, Visualizer sets the frame rate, film grain, motion blur, and the FPS counter.",
+        "Options, Visualizer sets the frame rate, film grain, frame blending, and the FPS counter.",
     ]),
 ];

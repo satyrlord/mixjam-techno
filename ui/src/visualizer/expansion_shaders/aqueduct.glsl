@@ -13,7 +13,7 @@ vec3 comp() {
     vec3 base_srgb = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
 
     float rip = sin(c.b_uv.y * 140.0 + c.t * 2.1 + vnoise(c.b_uv * 22.0 + vec2(c.t * 0.5, 0.0)) * 4.0);
-    vec3 reflection = exp_river(c, rip, 0.0012 + 0.0015 * c.e, 0.78, base_srgb);
+    vec3 reflection = exp_river(c, c.m.g, rip, 0.0012 + 0.0015 * c.e, 0.78, base_srgb);
 
     float rays = realm_sunbeams(c.b_uv, c.t, c.e, 0.58, -0.26 + sin(c.t * 0.14) * 0.10);
     float sparkle = exp_flicker(c.b_uv, c.m.g, c.t * 1.25, c.e, vec2(36.0, 20.0));

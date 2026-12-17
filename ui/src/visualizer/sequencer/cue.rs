@@ -110,7 +110,7 @@ impl PartySequencer {
         {
             return plan;
         }
-        let landscape = kind_of(self.current) == PresetKind::Landscape;
+        let landscape = self.is_tour_scene();
         if landscape && let (Some(ctx), Some(swap)) = (frame.semantic, plan.swap) {
             self.refresh_cue(frame, ctx, swap);
         }
@@ -163,7 +163,7 @@ impl PartySequencer {
     fn can_land(&self, times: PassageTimes, now: f32, bpm: f64) -> bool {
         let plan = times.hold(true);
         let first_frame = times.land - plan.dissolve * 0.5;
-        let blocked = self.landscape_history.mask_at(first_frame, bpm);
+        let blocked = self.history.mask_at(first_frame, bpm);
         times.enter >= now + plan.push_bars + 2.0
             && !all_landscapes_excluded(self.excluded_mask | blocked)
     }

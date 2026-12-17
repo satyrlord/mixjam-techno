@@ -26,6 +26,7 @@ vec2 cs_stone(vec3 p) {
     return (rim < top) ? vec2(rim, 2.0) : vec2(top, 1.0);
 }
 
+#ifndef INHABITED
 vec3 scene() {
     vec2 p = scene_pos();
     vec4 b = u_band_energy;
@@ -135,3 +136,4 @@ vec3 scene() {
 vec3 comp() {
     return td_comp(v_uv, 0.44, 1.02);
 }
+#endif

@@ -1,6 +1,7 @@
 //! Original GLSL fragment shaders for Visualizer Party mode.
 //!
-//! Each preset has two passes, which are one source with two entry points.
+//! Each preset has scene and comp passes. Landscape variants also draw
+//! their moving detail separately so it can soften without blurring the host.
 //! `scene()` draws into the preset's feedback: it moves and fades the last
 //! frame and draws the new marks over it. `comp()` puts that feedback on the
 //! screen: bloom, color, and lens effects that never go back into it.
@@ -47,6 +48,7 @@ pub(super) struct RealmGate {
     pub(super) hue_drift: f32,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct PartyPreset {
     pub(super) name: &'static str,
     pub(super) kind: PresetKind,
@@ -59,15 +61,15 @@ pub(super) struct PartyPreset {
 /// Gate-travel sequence of the presets that move forward like a tunnel, 3D
 /// space passage, volumetric light field, or storm sky. The remaining focal
 /// ornaments and 3D sculptures are toured in `Abstract & 3D` or picked by hand.
-pub(super) const GATE_CYCLE: [usize; 17] = [
-    10, 65, 54, 0, 67, 57, 11, 71, 59, 3, 73, 55, 12, 75, 56, 13, 58,
+/// The first 17 entries are in the director's trained output order.
+pub(super) const GATE_CYCLE: [usize; 19] = [
+    10, 65, 54, 0, 67, 57, 11, 71, 59, 3, 73, 55, 12, 75, 56, 13, 58, 102, 104,
 ];
 
-/// Pure-shader sequence toured by the `Abstract & 3D` voyage (all 32 non-landscape
-/// presets, leading with the 22 3D/volumetric showcase scenes).
-pub(super) const ABSTRACT_3D_CYCLE: [usize; 32] = [
+/// Pure-shader sequence toured by the `Abstract & 3D` voyage.
+pub(super) const ABSTRACT_3D_CYCLE: [usize; 45] = [
     54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 10, 0,
-    11, 3, 12, 13, 1, 2, 4, 5,
+    11, 3, 12, 13, 1, 2, 4, 5, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104,
 ];
 
 /// Narrative 4-act landscape journey touring all 60 scenes:
@@ -92,8 +94,7 @@ pub(super) const ARCTIC_CYCLE: [usize; 15] =
 pub(super) const NEON_FUTURE_CYCLE: [usize; 15] =
     [8, 23, 88, 37, 27, 31, 41, 90, 32, 33, 45, 89, 49, 91, 53];
 
-/// The manual scene menu includes every gate. Auto-advance uses GATE_CYCLE
-/// (or ABSTRACT_3D_CYCLE when all landscapes are excluded).
+/// The manual scene menu includes every shader, in stable preset order.
 pub(super) fn preset_groups() -> impl Iterator<Item = (&'static str, &'static [usize])> {
     static GATES: LazyLock<Vec<usize>> = LazyLock::new(|| {
         PRESETS
@@ -139,6 +140,24 @@ const fn scene_mask(scenes: &[usize]) -> u128 {
 }
 
 pub(super) const LANDSCAPE_MASK: u128 = scene_mask(&LANDSCAPE_CYCLE);
+pub(super) const GATE_MASK: u128 = scene_mask(&GATE_CYCLE);
+
+#[cfg(test)]
+pub(super) fn standalone_scenes() -> &'static [usize] {
+    static SCENES: LazyLock<Vec<usize>> = LazyLock::new(|| {
+        ABSTRACT_3D_CYCLE
+            .into_iter()
+            .filter(|id| !GATE_CYCLE.contains(id))
+            .collect()
+    });
+    &SCENES
+}
+
+/// A selection confined to one landscape theme keeps that theme.
+pub(super) fn mixed_destinations(excluded: u128) -> bool {
+    let included = LANDSCAPE_MASK & !excluded;
+    landscape_groups().all(|(_, group)| included & !scene_mask(group) != 0)
+}
 
 pub(super) fn all_landscapes_excluded(excluded_mask: u128) -> bool {
     excluded_mask & LANDSCAPE_MASK == LANDSCAPE_MASK
@@ -151,17 +170,20 @@ pub(super) fn voyage_excluded_mask(voyage: PartyVoyage) -> u128 {
     LANDSCAPE_MASK & !scene_mask(voyage_landscapes(voyage))
 }
 
-/// Which of a preset's two passes a program runs.
+/// Which preset pass a program runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Pass {
     Scene,
+    Detail,
     Comp,
 }
 
 pub(super) fn preset_fragment_source(index: usize, pass: Pass) -> String {
-    let preset = &PRESETS[index % PRESET_COUNT];
+    let preset = voyage::preset(index);
+    let [prefix, common, geometry, finish, subject, detail] = voyage::fragments(index, pass);
     let (dither, main) = match pass {
         Pass::Scene => ("", SCENE_MAIN),
+        Pass::Detail => ("", DETAIL_MAIN),
         Pass::Comp => (DITHER, COMP_MAIN),
     };
     let realm = if preset.helpers == expansion_shaders::HELPERS {
@@ -183,7 +205,17 @@ pub(super) fn preset_fragment_source(index: usize, pass: Pass) -> String {
         realm,
         three_d,
         preset.helpers,
-        preset.body,
+        prefix,
+        common,
+        geometry,
+        finish,
+        subject,
+        detail,
+        if pass == Pass::Detail {
+            ""
+        } else {
+            preset.body
+        },
         dither,
         main,
     ]
@@ -488,6 +520,8 @@ mod presets;
 #[path = "shaders/trails.rs"]
 mod trails;
 pub(super) use presets::PRESETS;
+#[path = "voyage.rs"]
+pub(super) mod voyage;
 
 #[cfg(test)]
 #[path = "shaders/tests.rs"]

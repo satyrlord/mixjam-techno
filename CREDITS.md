@@ -77,13 +77,13 @@ setting for a gate that appears during playback.
 The [backdrop guide](assets/visualizer/README.md) describes the runtime
 effects and the maps that control them.
 
-## 3D and volumetric shader effects
+## Procedural shader effects
 
-Seventeen 3D presets (`Starlight Rush`, `Tesseract`, `Kaleidoscope`,
+Nineteen 3D presets (`Starlight Rush`, `Tesseract`, `Kaleidoscope`,
 `Singularity`, `Ball Lightning`, `Night Rift`, `Cymatic Seal`, `Pulsar`,
 `Chronoshatter`, `Flux Gyroscope`, `Mercurial Knot`, `Reverberation`,
-`Solar Eclipse`, `Starbirth Nebula`, `Kilonova`, `Fire Prism`, and
-`Vital Helix`), shared 3D GLSL helpers, the deterministic `64x64x64` 3D noise
+`Solar Eclipse`, `Starbirth Nebula`, `Kilonova`, `Fire Prism`, `Vital Helix`,
+`Rose Window`, and `Sun Flock`), shared 3D GLSL helpers, the `64x64x64` 3D noise
 generator, and the 1-LSB screen dither are adapted from
 [`octopus7/rustlab`](https://github.com/octopus7/rustlab) (`sfxlab/effects/*`,
 `sfxlab/src/common.wgsl`, `sfxlab/src/light.wgsl`, `sfxlab/src/screen.wgsl`,
@@ -114,10 +114,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-Four physical and volumetric presets (`Chladni Plate`,
-`Crossed Volumetric Lasers`, `Mercury Singularity`, and `Supernova Light Echo`)
+The presets `Tidal Silk`, `Blue Shoal`, `Iris Reflex`, `Solar Arc`,
+`Countercurrent`, `Ember Passage`, `Water Dragon`, `Jade Cyclone`,
+`Chladni Plate`, `Crossed Volumetric Lasers`, `Mercury Singularity`, and
+`Supernova Light Echo` and the `Rain Mirror` water effect
 are adapted from [`gokayfem/glsl-studies`](https://github.com/gokayfem/glsl-studies)
-(`resonance/lib/03_chladni_plate.glsl`, `volumes/lib/00_common.glsl`,
+(the studies identified in `ui/src/visualizer/procedural/`,
+`liquids/lib/14_rain_rings_on_a_pond.glsl`,
+`resonance/lib/03_chladni_plate.glsl`, `volumes/lib/00_common.glsl`,
 `volumes/lib/11_crossed_aerosol_beams.glsl`,
 `vfx_animated/lib/09_morphing_liquid_mercury_singularity.glsl`, and
 `astronomy/lib/09_supernova_light_echo.glsl`), used under the MIT License:
@@ -146,6 +150,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+The effects `Orbital Dial`, `Violet Smoke`, and `Afterglow` draw on the
+Astrolabe, Drift, and Iris designs in Fosfora.
+
 One volumetric sky preset (`Volumetric Thunderclouds`) is adapted from
 [`kevinraymond/fosfora`](https://github.com/kevinraymond/fosfora)
 (`assets/shaders/storm.wgsl`, dual-licensed `MIT OR Apache-2.0`), used under
@@ -173,4 +180,59 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### Shader helpers
+
+The [GLSL Studies notices](https://github.com/gokayfem/glsl-studies/blob/fbd8580b87b6b29578f3a4a0f9249128a7de64c9/THIRD_PARTY_NOTICES.md)
+identify the following contributions. The filmic curve uses Krzysztof
+Narkowicz's ACES fit under CC0. The interleaved gradient noise in Ember
+Passage follows Jorge Jimenez's method.
+
+David Hoskins supplied Hash without Sine.
+
+```text
+Copyright (c)2014 David Hoskins.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Inigo Quilez supplied distance functions and smooth distance blends.
+
+```text
+MIT License
+Copyright(c) 2013 Inigo Quilez
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the Software), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is furnished
+to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS
+OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```

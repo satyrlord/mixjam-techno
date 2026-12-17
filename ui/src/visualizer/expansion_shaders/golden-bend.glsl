@@ -12,7 +12,7 @@ vec3 comp() {
     RealmCtx c = realm_ctx();
     vec3 base = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
     float rip = sin(c.b_uv.y * 143.0 + c.t * 2.1 + vnoise(c.b_uv * 21.0) * 5.0);
-    vec3 stream = exp_river(c, rip, 0.0016 + 0.0011 * c.e, 0.71, base);
+    vec3 stream = exp_river(c, c.m.g, rip, 0.0016 + 0.0011 * c.e, 0.71, base);
     vec3 haze = realm_depth_clouds_mist(c.p, c.b_uv, c.d, c.m.r, c.m.a, c.t, c.e,
         vec3(0.83, 0.93, 1.0), vec3(0.88, 0.77, 0.59), 0.17, 0.15);
     vec3 flecks = vec3(1.0, 0.83, 0.43) * exp_surf(c.b_uv, c.m.g, c.t, c.e) * 0.18;

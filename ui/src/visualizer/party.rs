@@ -10,7 +10,7 @@ use super::sequencer::{
 };
 use super::shaders::{
     BackdropFiles, COMPOSE_FRAG, FULLSCREEN_VERT, PRESET_COUNT, PRESETS, Pass, PresetKind,
-    present_fragment_source, preset_fragment_source, preset_groups, voyage_excluded_mask,
+    present_fragment_source, preset_fragment_source, preset_groups, voyage, voyage_excluded_mask,
 };
 use super::{VisualizerAction, draw_mode_tabs, draw_transport_group, toolbar};
 use eframe::egui::{self, Color32, Rect, Sense, Vec2};
@@ -78,7 +78,7 @@ impl PartyGlHost {
     }
 
     fn preset_failure(&self, preset: usize) -> Option<String> {
-        let slot = &self.gl_res.as_ref()?.scene.presets[preset % PRESET_COUNT];
+        let slot = &self.gl_res.as_ref()?.scene.presets[preset];
         slot.failure_message()
     }
 
@@ -99,6 +99,10 @@ impl PartyGlHost {
         self.sequencer.reset_for_song();
     }
 
+    pub(super) fn request_original(&mut self, id: usize, opening: bool) {
+        self.sequencer.request_original(id, opening);
+    }
+
     pub(super) fn keep_start_preset(&mut self) {
         self.sequencer.keep_start_preset();
     }
@@ -106,7 +110,7 @@ impl PartyGlHost {
     fn backdrop_size(&self, preset: usize) -> [f32; 2] {
         self.gl_res
             .as_ref()
-            .and_then(|res| res.scene.presets[preset % PRESET_COUNT].backdrop.as_ref())
+            .and_then(|res| res.scene.presets[preset].backdrop.as_ref())
             .map_or(BACKDROP_SIZE, |backdrop| backdrop.size)
     }
 }
@@ -200,7 +204,7 @@ impl PartyUniformFrame {
 }
 
 /// A realm's gate tint at the shader clock's `time`.
-fn gate_color(preset: usize, time: f32) -> [f32; 3] {
+pub(super) fn gate_color(preset: usize, time: f32) -> [f32; 3] {
     let Some(gate) = gate_of(preset) else {
         return [0.25, 0.78, 1.0];
     };
@@ -312,7 +316,7 @@ pub(super) fn draw_backdrop_stage(
 ) {
     if !stage.fullscreen {
         toolbar::show(ctx, "visualizer-backdrop-bar", |ui| {
-            draw_backdrop_toolbar(
+            let selected = draw_backdrop_toolbar(
                 ui,
                 stage.playing_mix,
                 stage.video_export_active,
@@ -320,6 +324,9 @@ pub(super) fn draw_backdrop_stage(
                 opts_changed,
                 action,
             );
+            if selected {
+                super::lock_ok(host).request_original(opts.party_preset, false);
+            }
         });
     }
 
@@ -504,7 +511,16 @@ impl PartyGlHost {
         let dt = self.sequencer.last_dt as f32;
         let sequencer = &self.sequencer;
         let time = time_sec as f32;
-        let tunnel_tint = sequencer.tunnel_tint(|preset| gate_color(preset, time));
+        let tunnel_tint = sequencer.tunnel_tint(|preset| {
+            gate_color(
+                if preset == sequencer.current {
+                    sequencer.active_slot()
+                } else {
+                    sequencer.render_slot(preset)
+                },
+                time,
+            )
+        });
         PartyUniformFrame {
             generation: stage.generation,
             time,
@@ -514,8 +530,8 @@ impl PartyGlHost {
                 + (stage.beat.bar_phase * 4.0).floor().clamp(0.0, 3.0),
             drivers,
             slow: bands.slow,
-            active_preset: sequencer.current,
-            outgoing_preset: sequencer.outgoing,
+            active_preset: sequencer.active_slot(),
+            outgoing_preset: sequencer.outgoing_slot(),
             outgoing_snapshot_id: sequencer.outgoing_snapshot_id,
             blend: sequencer.blend,
             fade: sequencer.fade_visibility,
@@ -529,7 +545,7 @@ impl PartyGlHost {
                 light: sequencer.light,
             },
             tunnel_tint,
-            upcoming: sequencer.upcoming(),
+            upcoming: sequencer.upcoming_slot(),
             spectrum_bytes: pack_spectrum_rgba(&bands.spectrum_64),
             frame_scale: if timing.is_offline() {
                 (dt * 60.0).max(0.25)
@@ -583,24 +599,25 @@ fn draw_backdrop_toolbar(
     opts: &mut VisualizerOptions,
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
-) {
+) -> bool {
     draw_mode_tabs(ui, &mut opts.mode, opts_changed);
-    draw_scene_controls(ui, &mut opts.party_preset, opts_changed);
+    let selected = draw_scene_controls(ui, &mut opts.party_preset, opts_changed);
     draw_auto_advance_controls(ui, opts, opts_changed);
     draw_transport_group(ui, playing_mix, video_export_active, action);
+    selected
 }
 
-fn draw_scene_controls(ui: &mut egui::Ui, scene: &mut usize, opts_changed: &mut bool) {
+fn draw_scene_controls(ui: &mut egui::Ui, scene: &mut usize, opts_changed: &mut bool) -> bool {
     let current = *scene % PRESET_COUNT;
     let name = PRESETS[current].name;
     let width = toolbar::choice_width(ui, name, 150.0);
     toolbar::group(ui, &[toolbar::KEY_HEIGHT, width, toolbar::KEY_HEIGHT]);
-    let mut chosen = current;
+    let mut chosen = None;
     if toolbar::arrow(ui, "Previous scene", Vec2::LEFT)
         .hover_hint("Previous scene ([)")
         .clicked()
     {
-        chosen = step_scene(current, -1);
+        chosen = Some(step_scene(current, -1));
     }
     toolbar::choice(ui, "Scene", name, width, |ui, opened| {
         draw_scene_menu(ui, current, opened, &mut chosen);
@@ -609,20 +626,21 @@ fn draw_scene_controls(ui: &mut egui::Ui, scene: &mut usize, opts_changed: &mut 
         .hover_hint("Next scene (])")
         .clicked()
     {
-        chosen = step_scene(current, 1);
+        chosen = Some(step_scene(current, 1));
     }
-    if chosen != current {
-        *scene = chosen;
-        *opts_changed = true;
+    if let Some(id) = chosen {
+        *scene = id;
+        *opts_changed |= id != current;
     }
+    chosen.is_some()
 }
 
-fn draw_scene_menu(ui: &mut egui::Ui, current: usize, opened: bool, chosen: &mut usize) {
+fn draw_scene_menu(ui: &mut egui::Ui, current: usize, opened: bool, chosen: &mut Option<usize>) {
     for (group, (heading, scenes)) in preset_groups().enumerate() {
         toolbar::menu_heading(ui, heading, group == 0);
         for &scene in scenes {
             if toolbar::menu_row(ui, PRESETS[scene].name, current == scene, opened) {
-                *chosen = scene;
+                *chosen = Some(scene);
             }
         }
     }
@@ -668,7 +686,7 @@ fn draw_auto_advance_controls(
     })
     .hover_hint(
         "Semantic timing sets scene length. In Abstract & 3D it also matches scenes \
-         to energy and tempo.",
+         to tags, energy and tempo.",
     );
     let current = opts.party_voyage;
     let label = current.label();

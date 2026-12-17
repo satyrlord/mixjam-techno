@@ -1,8 +1,16 @@
 use super::*;
 
 fn sources() -> impl Iterator<Item = (&'static str, String)> {
-    PRESETS.iter().enumerate().flat_map(|(index, preset)| {
-        [Pass::Scene, Pass::Comp].map(|pass| (preset.name, preset_fragment_source(index, pass)))
+    (0..voyage::SLOT_COUNT).flat_map(|slot| {
+        let name = voyage::preset(slot).name;
+        let passes: &[Pass] = if voyage::has_detail(slot) {
+            &[Pass::Scene, Pass::Detail, Pass::Comp]
+        } else {
+            &[Pass::Scene, Pass::Comp]
+        };
+        passes
+            .iter()
+            .map(move |&pass| (name, preset_fragment_source(slot, pass)))
     })
 }
 
@@ -95,7 +103,16 @@ fn presets_keep_glsl_reserved_identifiers_available() {
             let words = code.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
             for word in words {
                 assert!(
-                    !matches!(word, "active" | "common" | "partition"),
+                    !matches!(
+                        word,
+                        "active"
+                            | "common"
+                            | "partition"
+                            | "input"
+                            | "output"
+                            | "filter"
+                            | "sample"
+                    ),
                     "{name}: {word}"
                 );
             }
@@ -135,13 +152,20 @@ fn nothing_that_follows_the_sound_scales_the_clock() {
     ];
     for (name, source) in sources() {
         for clock in clocks {
-            for pat in [format!("* {clock}"), format!("{clock}*")] {
-                for rest in source.split(&pat).skip(1) {
-                    assert!(
-                        pat.starts_with("* ") && is_ident_cont(rest),
-                        "{name}: {clock}"
-                    );
+            let tight = format!("{clock}*");
+            assert!(!source.contains(&tight), "{name}: {tight}");
+            let left_mul = format!("* {clock}");
+            let parts: Vec<&str> = source.split(&left_mul).collect();
+            for pair in parts.windows(2) {
+                if is_ident_cont(pair[1]) {
+                    continue;
                 }
+                let factor = pair[0]
+                    .trim_end()
+                    .rsplit([' ', '(', ',', '+', '-', '=', '/'])
+                    .next()
+                    .unwrap();
+                assert!(factor.parse::<f32>().is_ok(), "{name}: {factor} * {clock}");
             }
             for after in source.split(&format!("{clock} * ")).skip(1) {
                 let factor = match after.strip_prefix('(') {
@@ -177,6 +201,14 @@ fn every_feedback_steps_with_the_frame_length() {
             !preset.body.contains("atan("),
             "{}: use polar_angle(p) so (0, 0) cannot produce NaN",
             preset.name
+        );
+    }
+    for (name, source) in sources() {
+        let (_, body) = source.split_once(SCENE_HELPERS).expect(name);
+        assert!(!body.contains("u_prev"), "{name}: direct u_prev read");
+        assert!(
+            !body.contains("atan("),
+            "{name}: use polar_angle(p) so (0, 0) cannot produce NaN"
         );
     }
 }
@@ -252,7 +284,7 @@ fn the_tribal_mask_is_sampled_without_a_branch_and_composited_premultiplied() {
 
 #[test]
 fn winter_scenes_and_morph_transition_are_wired() {
-    assert_eq!(PRESET_COUNT, 92);
+    assert_eq!(PRESET_COUNT, 105);
     for (idx, name) in [
         (6, "Aurora"),
         (7, "Old Town"),
@@ -269,6 +301,20 @@ fn winter_scenes_and_morph_transition_are_wired() {
         (31, "Hyperway"),
         (32, "Cyber Canyon"),
         (33, "Spire Horizon"),
+        (91, "Silver Current"),
+        (92, "Tidal Silk"),
+        (93, "Orbital Dial"),
+        (94, "Blue Shoal"),
+        (95, "Violet Smoke"),
+        (96, "Iris Reflex"),
+        (97, "Solar Arc"),
+        (98, "Afterglow"),
+        (99, "Countercurrent"),
+        (100, "Ember Passage"),
+        (101, "Rose Window"),
+        (102, "Water Dragon"),
+        (103, "Sun Flock"),
+        (104, "Jade Cyclone"),
     ] {
         assert_eq!(PRESETS[idx].name, name);
     }
@@ -319,6 +365,17 @@ fn stargate_trip_cycles_cover_all_presets_without_duplicates() {
         "Vital Helix",
         "Chladni Plate",
         "Mercury Singularity",
+        "Tidal Silk",
+        "Orbital Dial",
+        "Blue Shoal",
+        "Violet Smoke",
+        "Iris Reflex",
+        "Solar Arc",
+        "Afterglow",
+        "Countercurrent",
+        "Ember Passage",
+        "Rose Window",
+        "Sun Flock",
     ] {
         assert!(!GATE_CYCLE.contains(&preset_index(name)), "{name}");
     }
@@ -644,6 +701,8 @@ fn three_d_presets_use_glsl_helpers_and_volume_noise_without_wgsl_leftovers() {
         "Volumetric Thunderclouds",
         "Crossed Volumetric Lasers",
         "Supernova Light Echo",
+        "Water Dragon",
+        "Jade Cyclone",
     ] {
         assert!(GATE_CYCLE.contains(&preset_index(name)), "{name}");
     }

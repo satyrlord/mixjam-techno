@@ -310,10 +310,13 @@ vec3 comp() {
         float amp = (0.0066 + 0.0058 * e) * water;
         vec2 w_uv = clamp(buv + wn * amp, vec2(0.002), vec2(0.998));
         float dst_w = textureLod(u_scene_mask, w_uv, 0.0).g;
-        vec3 water_srgb = textureLod(u_backdrop, mix(buv, w_uv, smoothstep(0.12, 0.58, dst_w)), 0.0).rgb;
+        vec2 safe_uv = mix(buv, w_uv, smoothstep(0.12, 0.58, dst_w));
+        // The green channel extends above the far bank on the left.
+        vec3 rain = rain_mirror(buv, water * fade_out(0.17, 0.19, buv.y), 1, safe_uv);
+        vec3 water_srgb = textureLod(u_backdrop, safe_uv, 0.0).rgb;
         bg_srgb = mix(bg_srgb, water_srgb, water);
         float crest = pow(clamp(wn.y * 1.85 + h0 * 0.14, 0.0, 1.0), 3.0);
-        lake_glint = vec3(0.76, 0.86, 0.96) * crest * water * (0.14 + 0.24 * e + 0.16 * u_slow.w)
+        lake_glint = rain + vec3(0.76, 0.86, 0.96) * crest * water * (0.14 + 0.24 * e + 0.16 * u_slow.w)
             + portal_water_reflection(buv, water, wn, t, e);
     }
 
@@ -680,9 +683,10 @@ vec3 comp() {
         vec2 water_uv = clamp(buv + wave_n * vec2(amp * 1.15, amp * 0.72), vec2(0.002), vec2(0.998));
         float sample_w = textureLod(u_scene_mask, water_uv, 0.0).a;
         vec2 safe_uv = mix(buv, water_uv, smoothstep(0.12, 0.62, sample_w));
+        vec3 rain = rain_mirror(buv, water, 3, safe_uv);
 
         vec3 water_srgb = textureLod(u_backdrop, safe_uv, 0.0).rgb;
-        vec3 water_lin = pow(max(water_srgb, 0.0), vec3(2.2));
+        vec3 water_lin = rain + pow(max(water_srgb, 0.0), vec3(2.2));
 
         // Mirror-reflect the live fireworks, searchlights, and 3D drone swarm across the river.
         const float HORIZON_Y = 0.406;
@@ -826,10 +830,12 @@ vec3 comp() {
         float amp = (0.0064 + 0.0058 * e) * pond;
         vec2 w_uv = clamp(buv + wn * amp, vec2(0.002), vec2(0.998));
         float dst_p = textureLod(u_scene_mask, w_uv, 0.0).r;
-        vec3 water_srgb = textureLod(u_backdrop, mix(buv, w_uv, smoothstep(0.14, 0.60, dst_p)), 0.0).rgb;
+        vec2 safe_uv = mix(buv, w_uv, smoothstep(0.14, 0.60, dst_p));
+        vec3 rain = rain_mirror(buv, pond, 0, safe_uv);
+        vec3 water_srgb = textureLod(u_backdrop, safe_uv, 0.0).rgb;
         bg_srgb = mix(bg_srgb, water_srgb, pond);
         float crest = pow(clamp(wn.y * 1.9 + h0 * 0.14, 0.0, 1.0), 3.2);
-        pond_glint = vec3(0.88, 0.94, 0.76) * crest * pond * (0.14 + 0.26 * e + 0.20 * u_slow.w)
+        pond_glint = rain + vec3(0.88, 0.94, 0.76) * crest * pond * (0.14 + 0.26 * e + 0.20 * u_slow.w)
             + portal_water_reflection(buv, pond, wn, t, e);
     }
 

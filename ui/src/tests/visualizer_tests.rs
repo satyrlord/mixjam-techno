@@ -229,7 +229,7 @@ fn agent_video_export_rejects_conflicting_scene_filters_before_preparation() {
     let range_msg = format!("Use 0 through {last}");
     for (exclude, message) in [
         (
-            "[0,3,10,11,12,13,54,55,56,57,58,59,65,67,71,73,75]",
+            "[0,1,2,3,4,10,11,12,13,54,55,56,57,58,59,61,62,63,65,67,68,70,71,73,75,93,95,97,98,99,102,104]",
             "Keep at least one tunnel scene",
         ),
         (all_scenes.as_str(), "Keep at least one Abstract & 3D scene"),

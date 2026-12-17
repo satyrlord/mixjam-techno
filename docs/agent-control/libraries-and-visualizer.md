@@ -35,7 +35,7 @@ and gives the reason.
 ## Visualizer
 
 - `visualizer [action=open|close] [mode=analyzer|sample|party]
-  [fullscreen=true|false] [preset=0..91]`: opens, closes, or configures the
+  [fullscreen=true|false] [preset=0..104]`: opens, closes, or configures the
   separate **Visualizer** window. `preset` selects a scene.
 - `ui window=Visualizer` lists the controls in that window. Use `click` or
   `set` with `window=Visualizer`. In Party or Sample mode, turn on
@@ -48,7 +48,7 @@ and gives the reason.
   dialog in the main window. You can also open it from **All commands**
   (`Ctrl+K`). Use `ui window="Export MP4"` to inspect the dialog.
 - `export_video path=FILE.mp4 [audio=FILE.wav] [width=2560] [height=1440]
-  [fps=N] [preset=0..91] [exclude=[...]]` renders a Party Visualizer MP4.
+  [fps=N] [preset=0..104] [exclude=[...]]` renders a Party Visualizer MP4.
   Give full paths.
   The export uses the current project mix unless you supply a WAV. It uses
   the Visualizer picture settings and frame rate unless you override the rate
@@ -58,7 +58,12 @@ and gives the reason.
   exclude all landscapes (6 to 9, 14 to 53, and 76 to 91). Keep at least one
   other scene. Include any explicit starting scene. If you omit `preset`,
   **Semantic** with **Auto-advance** on matches the opening among included
-  landscapes. With only abstract scenes included, the director selects from
+  landscapes and their variants. A mixed Semantic tour supports 32 passages.
+  A variant requires its host landscape even for an explicit start. See the
+  [effect and host table](../architecture/visualizer-rendering.md#the-edit).
+  If the landscapes belong to one theme, only that theme supplies destinations
+  and the 19 regular tunnels remain available for travel.
+  With only abstract scenes included, the director selects from
   them if the Voyage or timing is **Semantic** and Auto-advance is on.
   Otherwise the export starts with the saved scene or, if
   excluded, the first available scene in the cycle.

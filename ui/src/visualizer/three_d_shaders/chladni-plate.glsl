@@ -41,6 +41,7 @@ vec3 cp_mode(vec2 u, float r, float f) {
     return vec3(wave * angular + 0.34 * cos(subphase) + 0.07 * four.y, dr * u + da * vec2(-u.y, u.x));
 }
 
+#ifndef INHABITED
 vec3 scene() {
     vec2 uv = scene_pos();
     vec4 b = u_band_energy;
@@ -196,3 +197,4 @@ vec3 scene() {
 vec3 comp() {
     return td_comp_srgb(v_uv, 0.22, 1.15 + 0.18 * energy());
 }
+#endif

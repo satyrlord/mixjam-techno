@@ -222,8 +222,7 @@ vec3 lm_eval_ring(
         + lm_ring_layer(rro, rrd, orb_center, ring_mat_inv, phase, ring_drive, -0.085, t_max, false, 2.0);
 }
 
-vec3 scene() {
-    vec2 uv = scene_pos();
+vec3 mercury(vec2 uv) {
     vec4 b = u_band_energy;
     vec4 bp = u_band_phase;
     float kk = kick();
@@ -231,8 +230,6 @@ vec3 scene() {
     float t = TAU * phase;
     float open_v = clamp(0.15 + 0.58 * b.x + 0.38 * kk, 0.0, 1.0);
     float ring_drive = 0.85 + 0.45 * b.z + 0.30 * b.w;
-
-    vec3 trail_bg = prev_at(warp_from(uv, 1.003 + 0.005 * kk, 0.0), 0.52);
 
     vec3 orb_center = vec3(0.0, 1.52 + 0.032 * sin(t), 0.0);
     mat2 rx = rot(0.38);
@@ -298,6 +295,7 @@ vec3 scene() {
         vec3 c = lm_studio(refl)
             + lm_eval_ring(hit_p + 0.004 * n, refl, 12.0, orb_center, ring_mat, ring_mat_inv, phase, ring_drive);
         col = c * mix(0.73, 0.99, f) + f * vec3(0.07, 0.10, 0.14);
+#ifndef INHABITED
     } else if (end < 32.0) {
         vec3 hit_p = ro + rd * end;
         vec2 fx = hit_p.xz;
@@ -315,6 +313,7 @@ vec3 scene() {
             float diff = 0.045 * (0.40 + 0.60 * td_fbm(fx * vec2(1.0, 8.0))) * smoothstep(0.05, 1.6, dl);
             col = mix(lm_haze(rd), vec3(0.005, 0.007, 0.013) + spill * diff + 0.19 * mirror, fog);
         }
+#endif
     } else {
         col = lm_haze(rd);
     }
@@ -325,9 +324,18 @@ vec3 scene() {
     vec3 halo_col = mix(vec3(0.06, 0.72, 0.95), vec3(0.68, 0.22, 0.98), smoothstep(-0.35, 0.35, uv.x));
     col += halo_col * exp(-d_ray_orb * 2.15) * (0.036 + 0.024 * b.x);
     vec3 res = max(col, vec3(0.00075, 0.00085, 0.00125));
+    return res;
+}
+
+#ifndef INHABITED
+vec3 scene() {
+    vec2 uv = scene_pos();
+    vec3 trail_bg = prev_at(warp_from(uv, 1.003 + 0.005 * kick(), 0.0), 0.52);
+    vec3 res = mercury(uv);
     return mix(res, max(res, trail_bg * 0.30), keep(0.18));
 }
 
 vec3 comp() {
     return td_comp_srgb(v_uv, 0.28, 0.90 + 0.20 * energy());
 }
+#endif

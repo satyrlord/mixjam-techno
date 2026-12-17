@@ -7,7 +7,7 @@
 //! density and categories for mood. MP4 export uses analyzed audio.
 
 use super::sequencer::is_excluded;
-use super::shaders::{LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS};
+use super::shaders::{LANDSCAPE_CYCLE, PRESET_COUNT, PRESETS, voyage};
 use mixjam_techno::application::analysis::{BandFeatures, SoundEvidence};
 pub(super) use mixjam_techno::application::visualizer_director::Direction;
 use mixjam_techno::application::visualizer_director::{self, Landscape};
@@ -151,14 +151,11 @@ fn compile_scenes(
 ) -> Vec<Option<SceneProfile>> {
     let mut scenes = vec![None; PRESET_COUNT];
     for (idx, preset) in PRESETS.iter().enumerate() {
-        let Some(backdrop) = preset.backdrop else {
-            continue;
+        let key = match preset.backdrop {
+            Some(files) => files.color.trim_end_matches(".png").to_owned(),
+            None => preset.name.to_ascii_lowercase().replace(' ', "-"),
         };
-        let stem = backdrop
-            .color
-            .strip_suffix(".png")
-            .unwrap_or(backdrop.color);
-        let Some(raw) = raw_scenes.get(stem) else {
+        let Some(raw) = raw_scenes.get(&key) else {
             continue;
         };
         let mut tags = Vec::new();
@@ -328,6 +325,7 @@ pub(super) fn same_sample_map(
 struct Prediction {
     weights: Vec<f32>,
     landscape: Landscape,
+    named: Option<usize>,
 }
 
 struct WindowScores {
@@ -336,30 +334,25 @@ struct WindowScores {
 }
 
 impl<'a> SemanticContext<'a> {
-    /// Choose the best eligible landscape for Section 0 / opening window `[0.0, end_bar)`.
-    pub(super) fn pick_opening_landscape(
+    /// Rank full-length scenes separately from travel passages. Only the
+    /// user's filter determines the pool. Recently seen landscapes are
+    /// temporarily unavailable without changing the scope of the tour.
+    pub(super) fn pick_destination(
         &self,
-        end_bar: f32,
+        [start_bar, end_bar]: [f32; 2],
         excluded_mask: u128,
-        narrative_first: usize,
-    ) -> usize {
-        self.pick_landscape(0.0, end_bar, excluded_mask, None, &[], narrative_first)
-    }
-
-    /// Choose the best eligible landscape for `[start_bar, end_bar)`.
-    pub(super) fn pick_landscape(
-        &self,
-        start_bar: f32,
-        end_bar: f32,
-        excluded_mask: u128,
-        last_landscape: Option<usize>,
+        mixed: bool,
         recent: &[usize],
         narrative_next: usize,
     ) -> usize {
+        let places: &[usize] = if mixed { &voyage::DESTINATIONS } else { &[] };
         let candidates: Vec<usize> = LANDSCAPE_CYCLE
             .iter()
+            .chain(places)
             .copied()
-            .filter(|&id| !is_excluded(excluded_mask, id))
+            .filter(|&id| {
+                !is_excluded(excluded_mask, id) && !is_excluded(excluded_mask, voyage::host(id))
+            })
             .collect();
         if candidates.len() <= 1 {
             let only = candidates.first().copied().unwrap_or(narrative_next);
@@ -369,6 +362,7 @@ impl<'a> SemanticContext<'a> {
                     [start_bar, end_bar],
                     recent,
                     excluded_mask,
+                    mixed,
                     only,
                     narrative_next,
                 );
@@ -383,13 +377,14 @@ impl<'a> SemanticContext<'a> {
             scores,
             recent,
             excluded_mask,
+            mixed,
             narrative_next,
         );
         let prediction = self.predict(&scores, start_bar, end_bar);
         let mut best_id = narrative_next;
         let mut best_score = f32::NEG_INFINITY;
         for id in candidates {
-            if Some(id) == last_landscape {
+            if Some(&id) == recent.last() {
                 continue;
             }
             let total = self.score_candidate(id, &prediction, recent, narrative_next);
@@ -450,7 +445,48 @@ impl<'a> SemanticContext<'a> {
                 *weight = landscape.tag(*i);
             }
         }
-        Prediction { weights, landscape }
+        // A bookmark that names a scene distinguishes otherwise similar profiles.
+        // Only eligible scenes take part, even when the name matches exactly.
+        let named = section_name_at(self.active_sections(), ticks_at_bar(start)).and_then(|name| {
+            PRESETS
+                .iter()
+                .position(|p| p.name.eq_ignore_ascii_case(name.trim()))
+        });
+        Prediction {
+            weights,
+            landscape,
+            named,
+        }
+    }
+
+    /// Compute once per planned window, never in the per-frame gate lookup.
+    pub(super) fn affinities<const N: usize>(
+        &self,
+        ids: &[usize; N],
+        [start, end]: [f32; 2],
+    ) -> [f32; N] {
+        let prediction = self.predict(&self.score_window(start, end), start, end);
+        ids.map(|id| self.profile_score(id, &prediction))
+    }
+
+    fn profile_score(&self, preset: usize, prediction: &Prediction) -> f32 {
+        self.catalog.scene_profile(preset).map_or(0.0, |profile| {
+            let tags = profile
+                .tags
+                .iter()
+                .map(|&i| prediction.weights[i])
+                .sum::<f32>();
+            let name_match = if prediction.named == Some(preset) {
+                SECTION_TAG_WEIGHT
+            } else {
+                0.0
+            };
+            name_match
+                + tags / (profile.tags.len().max(1) as f32).sqrt()
+                + prediction
+                    .landscape
+                    .appearance(profile.energy, profile.brightness)
+        })
     }
 
     fn score_candidate(
@@ -460,17 +496,7 @@ impl<'a> SemanticContext<'a> {
         recent: &[usize],
         narrative_next: usize,
     ) -> f32 {
-        let score = self.catalog.scene_profile(preset).map_or(0.0, |profile| {
-            let tags = profile
-                .tags
-                .iter()
-                .map(|&i| prediction.weights[i])
-                .sum::<f32>();
-            tags / (profile.tags.len().max(1) as f32).sqrt()
-                + prediction
-                    .landscape
-                    .appearance(profile.energy, profile.brightness)
-        });
+        let score = self.profile_score(preset, prediction);
         let recency = recency_penalty(preset, recent);
         let tiebreak = if preset == narrative_next {
             NARRATIVE_TIEBREAK

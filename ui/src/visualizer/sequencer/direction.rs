@@ -54,6 +54,7 @@ pub(super) struct DirectedTrip {
     pub(super) hold: Option<u32>,
     pub(super) arrival_hold: Option<u32>,
     pub(super) travel: Option<Direction>,
+    gate_affinity: [f32; voyage::PASSAGES.len()],
     pub(super) revision: usize,
     pub(super) cue: cue::CuePlan,
     live: LiveEnergy,
@@ -135,13 +136,17 @@ impl DirectedTrip {
     }
 
     pub(super) fn gate(&self, last: Option<usize>, excluded: u128) -> usize {
-        let fallback = next_in_cycle(&GATE_CYCLE, last, excluded);
+        let fallback = next_in_cycle(&voyage::PASSAGES, last, excluded);
         let Some(direction) = self.travel else {
             return fallback;
         };
         let mut best = fallback;
         let mut high = f32::NEG_INFINITY;
-        for (gate, score) in GATE_CYCLE.into_iter().zip(direction.gate_scores) {
+        for (gate, affinity) in voyage::PASSAGES.into_iter().zip(self.gate_affinity) {
+            let Some((score, _)) = abstract_tour::score(&direction, gate) else {
+                continue;
+            };
+            let score = score + affinity;
             if !is_excluded(excluded, gate) && Some(gate) != last && score > high {
                 best = gate;
                 high = score;
@@ -150,17 +155,21 @@ impl DirectedTrip {
         best
     }
 
+    pub(super) fn match_passage(&mut self, ctx: SemanticContext<'_>, window: [f32; 2]) {
+        self.gate_affinity = ctx.affinities(&voyage::PASSAGES, window);
+    }
+
     pub(super) fn speed(&self) -> f64 {
         self.travel.map_or(1.0, |d| f64::from(d.speed))
     }
 }
 
 impl PartySequencer {
-    // In Abstract & 3D the shaders are full scenes. In the other Voyages
-    // they are passages between landscapes.
+    // Only the travel cycle uses a short hold in a directed mixed tour.
     pub(super) fn is_tour_scene(&self) -> bool {
         kind_of(self.current) == PresetKind::Landscape
             || all_landscapes_excluded(self.excluded_mask)
+            || (self.semantic_timing.is_some_and(|t| t.match_scenes) && !self.is_passage())
     }
 
     pub(super) fn clear_direction(&mut self) {

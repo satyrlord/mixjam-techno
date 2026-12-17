@@ -28,18 +28,25 @@ image.
 
 ## Semantic scene tags (`scene-tags.json`)
 
-`assets/visualizer/scene-tags.json` (`schema: 1`) drives the **Semantic**
-Voyage and Export MP4 semantic matching. The application reads it at run time
-when the Visualizer opens or an MP4 export starts, so you can add trigger words
-or edit scene profiles without recompiling:
+`assets/visualizer/scene-tags.json` (`schema: 1`) supplies the AI director with
+profiles for all 105 scenes during playback and MP4 export. The application
+reads the file when the Visualizer opens or an export starts. Changes to
+trigger words and profiles do not require a new build.
 
-- `tags`: maps each semantic tag name (`nature`, `water`, `ocean`, `desert`,
+- `tags` maps each semantic tag name (`nature`, `water`, `ocean`, `desert`,
   `fire`, `storm`, `ice`, `ancient`, `urban`, `neon`, `industrial`, `night`,
   `cosmos`, `mist`, `calm`, `melancholy`, `epic`, `drive`) to whole-word and
   multi-word trigger phrases matched against section bookmarks, unmuted sample
   names, library groups, pack folder names, and song titles.
-- `scenes`: maps each of the 60 landscape file stems to its `tags`, `energy`
-  (`calm`, `mid`, or `peak`), and `brightness` (`dark` or `bright`).
+- `scenes` maps each scene key to its `tags`, `energy` (`calm`, `mid`, or
+  `peak`), and `brightness` (`dark` or `bright`). Each tag must appear in
+  the top-level `tags` map.
+
+For the 60 landscapes, use the color image filename without `.png`, such as
+`realm-harbor-keep`. For the 45 procedural scenes, use the lowercase scene
+name with each space replaced by a hyphen, such as `rose-window`. The 19
+travel tunnels use this same naming rule. Each tunnel has one profile, even
+when the director uses it for both a passage and a full scene.
 
 ## Winter scenes
 

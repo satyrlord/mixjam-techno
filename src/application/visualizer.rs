@@ -20,7 +20,7 @@ pub use director_audio::DirectorAudio;
 const VISUALIZER_ASSET_FOLDER: &str = "visualizer";
 const SCENE_TAGS_ASSET: &str = "scene-tags.json";
 
-/// Energy tier of a landscape backdrop in `assets/visualizer/scene-tags.json`.
+/// Energy tier of a Visualizer scene in `assets/visualizer/scene-tags.json`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SceneEnergyTier {
@@ -29,7 +29,7 @@ pub enum SceneEnergyTier {
     Peak,
 }
 
-/// Visual brightness tier of a landscape backdrop in `assets/visualizer/scene-tags.json`.
+/// Visual brightness tier of a Visualizer scene.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SceneBrightnessTier {
@@ -37,7 +37,7 @@ pub enum SceneBrightnessTier {
     Bright,
 }
 
-/// Semantic tag profile of one landscape backdrop stem.
+/// Semantic tag profile of one landscape, abstract scene or tunnel.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SceneTagProfile {
     pub tags: Vec<String>,
@@ -661,7 +661,14 @@ mod tests {
         let catalog = read_visualizer_scene_tags().unwrap();
         assert_eq!(catalog.schema, 1);
         assert!(!catalog.tags.is_empty());
-        assert_eq!(catalog.scenes.len(), 60);
+        assert_eq!(catalog.scenes.len(), crate::options::VISUALIZER_PRESETS);
+        for (key, profile) in &catalog.scenes {
+            assert!(!profile.tags.is_empty(), "{key}");
+            for tag in &profile.tags {
+                assert!(catalog.tags.contains_key(tag), "{key}: {tag}");
+                assert!(director::TAGS.contains(&tag.as_str()), "{key}: {tag}");
+            }
+        }
     }
 
     #[test]

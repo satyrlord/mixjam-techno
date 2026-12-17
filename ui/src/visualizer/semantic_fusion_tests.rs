@@ -190,11 +190,10 @@ pub(super) fn fixed_history(
     for row in baseline {
         let recent: Vec<usize> = serde_json::from_value(row["recent"].clone()).unwrap();
         let [start, end]: [f32; 2] = serde_json::from_value(row["bars"].clone()).unwrap();
-        ctx.pick_landscape(
-            start,
-            end,
+        ctx.pick_destination(
+            [start, end],
             row["excluded"].as_str().unwrap().parse().unwrap(),
-            recent.last().copied(),
+            row["mixed"].as_bool().unwrap(),
             &recent,
             row["narrative"].as_u64().unwrap() as usize,
         );

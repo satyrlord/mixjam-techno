@@ -78,13 +78,14 @@ float exp_sweep(vec2 b_uv, float mask_w, float phase, float width) {
 }
 
 // Keep ripples inside the water mask, including at the far end of each sample.
-vec3 exp_river(RealmCtx c, float ripple, float amplitude, float strength, inout vec3 base) {
+vec3 exp_river(RealmCtx c, float rain_mask, float ripple, float amplitude, float strength, inout vec3 base) {
     if (c.m.g < 0.01) {
         return vec3(0.0);
     }
     vec2 wave = vec2(ripple, 0.0);
     vec2 uv = clamp(c.b_uv + wave * amplitude * c.m.g, vec2(0.002), vec2(0.998));
+    vec3 rain = rain_mirror(c.b_uv, rain_mask, 1, uv);
     float wet = smoothstep(0.12, 0.58, textureLod(u_scene_mask, uv, 0.0).g);
     base = mix(base, textureLod(u_backdrop, uv, 0.0).rgb, wet * c.m.g * strength);
-    return portal_water_reflection(c.b_uv, c.m.g, wave * 0.05, c.t, c.e);
+    return rain + portal_water_reflection(c.b_uv, c.m.g, wave * 0.05, c.t, c.e);
 }

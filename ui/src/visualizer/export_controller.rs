@@ -42,18 +42,18 @@ impl MixJamApp {
         }
         let mut options = self.session.options().visualizer.clone();
         options.fps_counter = false;
-        let start_preset =
-            resolve_export_start_preset(preset, options.party_preset, excluded_mask)?;
-        let auto_pick_start = preset.is_none();
         let semantic = semantic && options.party_auto_advance;
-        // The travel head needs only the export's bar energies and tempo.
-        let analyze_events = semantic && !shaders::all_landscapes_excluded(excluded_mask);
+        let start_preset =
+            resolve_export_start_preset(preset, options.party_preset, excluded_mask, semantic)?;
+        let auto_pick_start = preset.is_none();
+        // All directed scenes use the export soundtrack. External WAVs supply
+        // their own evidence instead of the open project's clips.
         let sample_map =
-            (analyze_events && config.audio.is_none()).then(|| self.session.sample_track_map());
+            (semantic && config.audio.is_none()).then(|| self.session.sample_track_map());
         let output = config.output.clone();
         let prep =
             self.session
-                .prepare_directed_video_export(config, replace_existing, analyze_events)?;
+                .prepare_directed_video_export(config, replace_existing, semantic)?;
         let request = video_export::VideoExportRequest {
             options,
             start_preset,
@@ -150,6 +150,9 @@ impl MixJamApp {
 
     fn submit_video_export(&mut self, ctx: &egui::Context, confirm: bool) -> Result<(), String> {
         self.commit_visualizer_edits();
+        self.visualizer
+            .export_dialog
+            .sync_live_options(&self.session.options().visualizer);
         let config = match self.visualizer.export_dialog.build_config() {
             Ok(config) => config,
             Err(error) => {
@@ -219,11 +222,15 @@ fn resolve_export_start_preset(
     requested: Option<usize>,
     default: usize,
     excluded_mask: u128,
+    semantic: bool,
 ) -> Result<usize, String> {
     let (cycle, label) = if shaders::all_landscapes_excluded(excluded_mask) {
         (shaders::ABSTRACT_3D_CYCLE.as_slice(), "Abstract & 3D")
     } else {
-        (shaders::GATE_CYCLE.as_slice(), "tunnel")
+        (
+            shaders::voyage::travel_choices(semantic, excluded_mask),
+            "tunnel",
+        )
     };
     if cycle
         .iter()
@@ -232,18 +239,24 @@ fn resolve_export_start_preset(
         return Err(format!("Keep at least one {label} scene in the export."));
     }
     let Some(preset) = requested else {
-        return Ok(if sequencer::is_excluded(excluded_mask, default) {
-            export_dialog::first_included_scene(excluded_mask)
-                .expect("an export with a valid filter has an included scene")
-        } else {
-            default
-        });
+        return Ok(
+            if sequencer::is_excluded(excluded_mask, default)
+                || !shaders::voyage::available(default, semantic, excluded_mask)
+            {
+                export_dialog::first_included_scene(excluded_mask)
+                    .expect("an export with a valid filter has an included scene")
+            } else {
+                default
+            },
+        );
     };
     if preset >= shaders::PRESET_COUNT {
         let last = shaders::PRESET_COUNT - 1;
         return Err(format!("Unknown scene \"{preset}\". Use 0 through {last}."));
     }
-    if sequencer::is_excluded(excluded_mask, preset) {
+    if sequencer::is_excluded(excluded_mask, preset)
+        || !shaders::voyage::available(preset, semantic, excluded_mask)
+    {
         return Err(format!(
             "Starting preset {preset} is excluded. Select an included preset."
         ));
@@ -257,11 +270,34 @@ mod tests {
 
     #[test]
     fn export_uses_an_included_scene_when_the_saved_start_is_excluded() {
-        assert_eq!(resolve_export_start_preset(None, 8, 0), Ok(8));
+        assert_eq!(resolve_export_start_preset(None, 8, 0, true), Ok(8));
         assert_eq!(
-            resolve_export_start_preset(None, 8, 1 << 8),
+            resolve_export_start_preset(None, 8, 1 << 8, true),
             Ok(shaders::LANDSCAPE_CYCLE[0])
         );
-        assert_eq!(resolve_export_start_preset(Some(14), 8, 1 << 8), Ok(14));
+        assert_eq!(
+            resolve_export_start_preset(Some(14), 8, 1 << 8, true),
+            Ok(14)
+        );
+    }
+
+    #[test]
+    fn directed_start_requires_the_host_and_accepts_a_new_passage_alone() {
+        use mixjam_techno::application::options::PartyVoyage;
+        let arctic = shaders::voyage_excluded_mask(PartyVoyage::Arctic);
+        for excluded in [1 << 28, arctic] {
+            assert!(resolve_export_start_preset(Some(94), 8, excluded, true).is_err());
+            assert_eq!(
+                resolve_export_start_preset(Some(94), 8, excluded, false),
+                Ok(94)
+            );
+        }
+        let dial = shaders::voyage::PASSAGE_MASK & !(1 << 93);
+        assert_eq!(resolve_export_start_preset(Some(93), 8, dial, true), Ok(93));
+        assert!(resolve_export_start_preset(Some(93), 8, dial, false).is_err());
+        assert_eq!(
+            resolve_export_start_preset(Some(94), 8, shaders::LANDSCAPE_MASK, true),
+            Ok(94)
+        );
     }
 }

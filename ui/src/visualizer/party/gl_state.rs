@@ -191,10 +191,12 @@ pub(super) struct BackdropTextures {
     pub(super) size: [f32; 2],
 }
 
-/// Compiled scene + comp passes for one lazily initialized preset.
+/// Programs for one lazily initialized preset.
 pub(super) struct CompiledPreset {
     /// Draws the feedback frame from the last one.
     pub(super) scene: SceneProgram,
+    /// Only landscape variants render an independent layer for soft focus.
+    pub(super) detail: Option<SceneProgram>,
     /// Grades the feedback frame for the screen; it is not fed back.
     pub(super) comp: SceneProgram,
 }
@@ -224,8 +226,8 @@ impl PresetSlot {
     }
 
     pub(super) fn unloaded_all() -> Vec<Self> {
-        PRESETS
-            .iter()
+        (0..voyage::SLOT_COUNT)
+            .map(voyage::preset)
             .map(|preset| Self {
                 compiled: None,
                 compile_error: None,
@@ -247,7 +249,7 @@ pub(super) fn compile_preset_slot(
     if slot.compiled.is_some() || slot.compile_error.is_some() {
         return;
     }
-    // Publish both passes together. A failed comp must release the scene program.
+    // Publish all passes together. A failed pass must release the earlier programs.
     // SAFETY: `compile_preset_slot` is only called while the visualizer GL 3.3 context is current.
     let result = unsafe { create_all(gl, |pair| CompiledPreset::create(gl, pair, idx)) };
     match result {
@@ -261,18 +263,27 @@ pub(super) fn compile_preset_slot(
 
 impl CompiledPreset {
     unsafe fn create(gl: &glow::Context, pair: &mut GlObjects, idx: usize) -> Result<Self, String> {
-        let name = PRESETS[idx].name;
+        let name = voyage::preset(idx).name;
         // SAFETY: Caller guarantees an active GL 3.3 context; `pair` tracks allocated programs
         // for cleanup.
         unsafe {
             let scene = pair
                 .program(gl, &preset_fragment_source(idx, Pass::Scene))
                 .map_err(|err| format!("Preset {name} compile error: {err}"))?;
+            let detail = if voyage::has_detail(idx) {
+                let program = pair
+                    .program(gl, &preset_fragment_source(idx, Pass::Detail))
+                    .map_err(|err| format!("Preset {name} detail compile error: {err}"))?;
+                Some(SceneProgram::new(gl, program))
+            } else {
+                None
+            };
             let comp = pair
                 .program(gl, &preset_fragment_source(idx, Pass::Comp))
                 .map_err(|err| format!("Preset {name} comp compile error: {err}"))?;
             Ok(Self {
                 scene: SceneProgram::new(gl, scene),
+                detail,
                 comp: SceneProgram::new(gl, comp),
             })
         }
@@ -351,7 +362,7 @@ impl ViewUniforms {
         let view = [view[0] as f32, view[1] as f32];
         let cam = camera(gate, view, backdrop_size, side.shot);
         let [r, g, b] = tunnel_tint;
-        let graded = PRESETS[preset % PRESET_COUNT].kind == PresetKind::Gate;
+        let graded = voyage::preset(preset).kind == PresetKind::Gate;
         Self {
             cam: [cam.center[0], cam.center[1], cam.zoom],
             cam_gate: gate.map_or([0.5, 0.5], |gate| gate.uv),
@@ -374,6 +385,8 @@ impl SceneProgram {
                     ("u_prev", 0),
                     ("u_spectrum", 1),
                     ("u_mask", 2),
+                    // Landscape comps do not use the tribal mask.
+                    ("u_detail", 2),
                     ("u_backdrop", 3),
                     ("u_scene_mask", 4),
                     ("u_depth_map", 5),

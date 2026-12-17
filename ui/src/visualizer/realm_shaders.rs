@@ -119,9 +119,10 @@ float realm_calm_height(vec2 b_uv, float t, float e) {
 }
 
 // Serene low-frequency water ripples preserving crisp reflections with zero kick jitter.
-vec3 realm_calm_water_pass(
+vec3 realm_surface_pass(
     vec2 b_uv,
     float water_mask,
+    float rain_mask,
     float t,
     float e,
     vec3 glint_col,
@@ -141,14 +142,21 @@ vec3 realm_calm_water_pass(
     vec2 w_uv = clamp(b_uv + wn * amp, vec2(0.002), vec2(0.998));
     float dst_mask = textureLod(u_scene_mask, w_uv, 0.0).g;
     vec2 safe_uv = mix(b_uv, w_uv, smoothstep(0.12, 0.58, dst_mask));
+    vec3 rain = rain_mirror(b_uv, rain_mask, 1, safe_uv);
     vec3 water_srgb = textureLod(u_backdrop, safe_uv, 0.0).rgb;
     base_srgb = mix(base_srgb, water_srgb, water_mask);
 
     float crest = pow(clamp(wn.y * 1.85 + h0 * 0.12, 0.0, 1.0), 3.0);
     float sparkle = pow(clamp(wn.y * 2.3 + wn.x * 1.1, 0.0, 1.0), 4.5);
     float drive = shimmer * (0.36 + 0.54 * e + 0.28 * u_slow.z + 0.26 * u_slow.w);
-    return glint_col * (crest * 0.24 + sparkle * 0.42) * drive * water_mask
+    return rain + glint_col * (crest * 0.24 + sparkle * 0.42) * drive * water_mask
         + portal_water_reflection(b_uv, water_mask, wn, t, e);
+}
+
+vec3 realm_calm_water_pass(
+    vec2 b_uv, float water_mask, float t, float e, vec3 tint, float shimmer, inout vec3 base
+) {
+    return realm_surface_pass(b_uv, water_mask, water_mask, t, e, tint, shimmer, base);
 }
 
 // The fjord scenes share a reflected gate and wave-displaced photograph.
@@ -832,6 +840,7 @@ vec3 spire_water(RealmCtx c, inout vec3 base) {
     float chop = vnoise(c.bp * vec2(65.0, 412.0) + vec2(-c.t * 0.52, c.t * 0.84)) - 0.5;
     vec2 shift = vec2(swell + 0.3 * chop, chop - 0.4 * swell) * (0.0014 + c.e * 0.0011);
     vec2 sample_uv = clamp(c.b_uv + shift, vec2(0.0), vec2(1.0));
+    vec3 rain = rain_mirror(c.b_uv, water, 1, sample_uv);
     float wet = smoothstep(0.12, 0.58, textureLod(u_scene_mask, sample_uv, 0.0).g);
     base = mix(base, textureLod(u_backdrop, sample_uv, 0.0).rgb, wet * water);
 
@@ -843,7 +852,7 @@ vec3 spire_water(RealmCtx c, inout vec3 base) {
     float rim = fade_out(0.001, 0.019, abs(radius - 0.050));
     float flecks = smoothstep(-0.15, 0.49, swell + 0.68 * chop);
     float lit = smoothstep(0.40, 1.0, u_gate_light.a);
-    return u_gate_light.rgb * water * (0.006 + 0.14 * lit)
+    return rain + u_gate_light.rgb * water * (0.006 + 0.14 * lit)
         * (rim + 0.20 * inside) * flecks * (0.56 + 0.44 * c.e);
 }
 

@@ -130,7 +130,9 @@ not move.
 - **Auto-advance**, **Advance timing**, **Voyage** (`All scenes`, `Semantic`,
   `Abstract & 3D`, `Wild Earth`, `Ancient Realms`, `Arctic`, or
   `Neon Future`), and **Reset on Play** are the same settings as in the
-  toolbar of the Visualizer window.
+  toolbar of the Visualizer window. New settings enable **Auto-advance**
+  with the **Semantic** Voyage and **Each section** timing. The application
+  keeps saved choices.
 
 ## Sample libraries window
 

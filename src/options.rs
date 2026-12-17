@@ -149,7 +149,7 @@ impl ScreenCorner {
 }
 
 /// The shaders that Sample and Party modes can show.
-pub const VISUALIZER_PRESETS: usize = 92;
+pub const VISUALIZER_PRESETS: usize = 105;
 
 /// Thematic scene voyage for Party auto-advance and preset filtering.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,6 +220,8 @@ pub struct VisualizerOptions {
     /// first.
     #[serde(deserialize_with = "preset_in_range")]
     pub party_preset: usize,
+    /// Keep a saved setup from before automatic tours on its manual scene.
+    #[serde(default)]
     pub party_auto_advance: bool,
     /// Only an explicit timing choice delegates the cadence to the director.
     #[serde(default)]
@@ -228,6 +230,8 @@ pub struct VisualizerOptions {
     #[serde(default)]
     pub party_auto_advance_sections: bool,
     pub party_auto_advance_bars: u32,
+    /// Saved settings without a Voyage use the original All scenes order.
+    #[serde(default)]
     pub party_voyage: PartyVoyage,
     pub frame_rate: VisualizerFrameRate,
     pub film_grain: bool,
@@ -259,11 +263,11 @@ impl Default for VisualizerOptions {
             channel_mode: analyzer.channel_mode,
             reset_on_play: analyzer.reset_on_play,
             party_preset: 0,
-            party_auto_advance: false,
+            party_auto_advance: true,
             party_auto_advance_semantic: false,
             party_auto_advance_sections: true,
             party_auto_advance_bars: 16,
-            party_voyage: PartyVoyage::All,
+            party_voyage: PartyVoyage::Semantic,
             frame_rate: VisualizerFrameRate::Fps60,
             film_grain: false,
             grain_opacity: DEFAULT_GRAIN_OPACITY,
@@ -851,6 +855,30 @@ mod tests {
         );
         fs::write(root.join(LAYOUT_FILE), b"not json").unwrap();
         assert_eq!(load_layout(&root), WorkspaceLayout::default());
+    }
+
+    #[test]
+    fn new_visualizers_match_by_section_without_replacing_saved_choices() {
+        let fresh = VisualizerOptions::default();
+        assert!(fresh.party_auto_advance);
+        assert_eq!(fresh.party_voyage, PartyVoyage::Semantic);
+        assert_eq!(fresh.party_auto_advance_cadence(), PartyCadence::Sections);
+
+        let legacy: VisualizerOptions = serde_json::from_str(r#"{"partyPreset":3}"#).unwrap();
+        assert!(!legacy.party_auto_advance);
+        assert_eq!(legacy.party_voyage, PartyVoyage::All);
+        assert_eq!(legacy.party_preset, 3);
+
+        let manual = VisualizerOptions {
+            party_auto_advance: false,
+            party_voyage: PartyVoyage::Abstract3d,
+            ..fresh
+        };
+        let saved = serde_json::to_value(&manual).unwrap();
+        assert_eq!(
+            serde_json::from_value::<VisualizerOptions>(saved).unwrap(),
+            manual
+        );
     }
 
     #[test]

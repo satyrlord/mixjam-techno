@@ -379,9 +379,13 @@ fn all_abstract_and_3d_presets_compile_render_and_animate() {
         // SAFETY: `with_gl` binds a current GL 3.3 context on this thread.
         let target = unsafe { create_rgba_target(gl, VIEW_SIZE) }.unwrap();
         let mut host = PartyGlHost::default();
-        // Verify all 32 upgraded 3D, volumetric, tunnel, and abstract presets.
-        for (step, preset) in ABSTRACT_3D_CYCLE.into_iter().enumerate() {
-            let entry = &PRESETS[preset];
+        // Verify every tunnel and abstract preset through the real shader pipeline.
+        for (step, preset) in ABSTRACT_3D_CYCLE
+            .into_iter()
+            .chain(PRESET_COUNT..voyage::SLOT_COUNT)
+            .enumerate()
+        {
+            let entry = voyage::preset(preset);
             let mut frame = input();
             frame.generation = (step as u64) + 1;
             frame.active_preset = preset;
@@ -408,9 +412,8 @@ fn all_abstract_and_3d_presets_compile_render_and_animate() {
             );
         }
 
-        // Verify IntoGate and OutOfTunnel transitions with 3D Realm Gate portal depth
-        // and both Starlight Rush (54) and Singularity (57).
-        for tunnel in [54, 57] {
+        // Exercise both directions through the portal, including the two vortices.
+        for tunnel in [54, 57, 102, 104] {
             let mut portal = input();
             portal.generation = 100 + tunnel as u64;
             portal.outgoing_preset = Some(27);
@@ -444,6 +447,157 @@ fn all_abstract_and_3d_presets_compile_render_and_animate() {
         unsafe {
             gl.delete_framebuffer(target.fbo);
             gl.delete_texture(target.tex);
+        }
+    });
+}
+
+#[test]
+fn soft_tidal_silk_keeps_dry_pixels_sharp_and_leaves_feedback_alone() {
+    with_target(|gl, host, target| {
+        let [width, height] = SIZE.map(|n| n as u32);
+        let mut frame = input();
+        frame.time = 1.25;
+        frame.side_b = Side::default();
+        let mut render = |preset| {
+            frame.generation += 1;
+            frame.active_preset = preset;
+            host.ensure_resources(gl, frame.generation, SIZE);
+            let res = host.gl_res.as_mut().unwrap();
+            let mut color = vec![255; (width * height * 4) as usize];
+            let mut mask = vec![0; color.len()];
+            for (i, pixel) in color.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let x = i % width as usize;
+                pixel[..3].fill(if x.is_multiple_of(2) { 44 } else { 162 });
+                if x >= width as usize / 2 {
+                    mask[i * 4 + 1] = 255;
+                }
+            }
+            let texels = |rgba| Texels {
+                width,
+                height,
+                rgba,
+            };
+            let backdrop = DecodedBackdrop {
+                color: texels(color),
+                mask: texels(mask),
+                depth: None,
+            };
+            res.upload_backdrop(gl, preset, Ok(backdrop), &[Some(preset)]);
+            host.render_offscreen(gl, SIZE, &frame, target.fbo).unwrap();
+            let res = host.gl_res.as_ref().unwrap();
+            (
+                pixels(gl, &res.targets.display[0]),
+                pixels(gl, &res.targets.ping_pong[res.read_idx]),
+            )
+        };
+        let (plain, feedback) = render(voyage::host(92));
+        let (silk, trails) = render(voyage::slot(92));
+        assert_eq!(trails, feedback);
+        let mut changed = 0;
+        for (i, (a, b)) in plain
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(silk.as_chunks::<4>().0)
+            .enumerate()
+        {
+            if a.iter().zip(b).any(|(x, y)| x.abs_diff(*y) > 1) {
+                assert!(i % width as usize >= width as usize / 2, "dry bank at {i}");
+                changed += 1;
+            }
+        }
+        assert!(changed > 100, "only {changed} water pixels changed");
+    });
+}
+
+#[test]
+fn two_soft_layers_can_share_scratch_without_overwriting_history() {
+    with_target(|gl, host, target| {
+        let mut frame = input();
+        frame.active_preset = voyage::slot(60);
+        frame.outgoing_preset = Some(voyage::slot(96));
+        frame.passage = Passage::Morph;
+        frame.blend = 0.4;
+        frame.frame_blend = true;
+        host.render_offscreen(gl, SIZE, &frame, target.fbo).unwrap();
+        let res = host.gl_res.as_ref().unwrap();
+        let previous = res.read_idx;
+        let history = pixels(gl, &res.targets.composed[previous]);
+        assert!(lit(&history) > 1000);
+        frame.time += 0.2;
+        host.render_offscreen(gl, SIZE, &frame, target.fbo).unwrap();
+        let res = host.gl_res.as_ref().unwrap();
+        assert_eq!(history, pixels(gl, &res.targets.composed[previous]));
+        assert_ne!(history, pixels(gl, &res.targets.composed[res.read_idx]));
+        assert_ne!(
+            pixels(gl, &res.targets.display[0]),
+            pixels(gl, &res.targets.display[1])
+        );
+    });
+}
+
+#[test]
+fn rain_mirror_animates_only_the_water_channel_of_each_landscape() {
+    with_target(|gl, host, target| {
+        let [width, height] = SIZE.map(|n| n as u32);
+        for (name, channel) in [("Harbor Keep", 1), ("Zen Village", 0), ("New Town", 3)] {
+            let preset = PRESETS.iter().position(|p| p.name == name).unwrap();
+            let mut draw = |rain: bool| {
+                let mut frame = input();
+                frame.time = 1.25;
+                frame.active_preset = preset;
+                frame.side_b = Side::default();
+                // Reset feedback so that both frames have identical clouds, gates and lights.
+                host.destroy(gl);
+                host.ensure_resources(gl, frame.generation, SIZE);
+                let res = host.gl_res.as_mut().unwrap();
+                let mut mask = vec![0; (width * height * 4) as usize];
+                for (i, pixel) in mask.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    if i % width as usize >= width as usize / 2 {
+                        pixel[channel] = 255;
+                    }
+                }
+                let backdrop = DecodedBackdrop {
+                    color: Texels {
+                        width,
+                        height,
+                        rgba: vec![70; mask.len()],
+                    },
+                    mask: Texels {
+                        width,
+                        height,
+                        rgba: mask,
+                    },
+                    depth: None,
+                };
+                res.upload_backdrop(gl, preset, Ok(backdrop), &[Some(preset)]);
+                if !rain {
+                    // Suppress only the drop normals in the comparison program.
+                    res.ensure_preset_ready(gl, preset, &[Some(preset)], true);
+                    let dry = preset_fragment_source(preset, Pass::Comp)
+                        .replace("rain_slope(buv)", "vec2(0.0)");
+                    // SAFETY: with_target owns the current GL context. The same scene
+                    // objects track both linked programs for teardown.
+                    let comp = unsafe {
+                        let program = res.scene_objects.program(gl, &dry).unwrap();
+                        SceneProgram::new(gl, program)
+                    };
+                    res.scene.presets[preset].compiled.as_mut().unwrap().comp = comp;
+                }
+                host.render_offscreen(gl, SIZE, &frame, target.fbo).unwrap();
+                pixels(gl, target)
+            };
+            let dry = draw(false);
+            let wet = draw(true);
+            let mut changed = 0;
+            let pairs = dry.as_chunks::<4>().0.iter().zip(wet.as_chunks::<4>().0);
+            for (i, (a, b)) in pairs.enumerate() {
+                if a.iter().zip(b).any(|(x, y)| x.abs_diff(*y) > 1) {
+                    assert!(i % width as usize >= width as usize / 2, "{name}: dry bank");
+                    changed += 1;
+                }
+            }
+            assert!(changed > 20, "{name}: only {changed} water pixels changed");
         }
     });
 }

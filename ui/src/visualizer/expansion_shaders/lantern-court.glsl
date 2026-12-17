@@ -12,9 +12,11 @@ vec3 scene() {
 vec3 comp() {
     RealmCtx c = realm_ctx();
     vec3 base_srgb = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
-    vec3 water_fx = realm_calm_water_pass(
+    // The mask covers wet stone tiles, with no standing pool.
+    vec3 water_fx = realm_surface_pass(
         c.b_uv,
         c.m.g,
+        0.0,
         c.t,
         c.e,
         vec3(1.00, 0.64, 0.28),

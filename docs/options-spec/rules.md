@@ -147,13 +147,17 @@ Stored fields:
   place of the [Visualizer](../user-guide/visualizer.md). The Visualizer page
   of Options edits the picture, Party and Sample, and Analyzer choices in the
   draft. The Visualizer window changes its own choices at once. The window
-  place and the mode change only in the window. A file without a value loads
-  its default: `frameRate` `60fps`, `filmGrain` and `frameBlend` off,
-  `grainOpacity` `0.35`, `fpsCounter` off, and `fpsCounterCorner` `topRight`.
-  `partyVoyage` defaults to `all` and also accepts `semantic`, `abstract3d`,
-  `wildEarth`, `ancientRealms`, `arctic`, and `neonFuture`. A `partyPreset`
-  past the last preset loads as `0`. The `flashLimit` and
-  `shutterBlur` fields of older builds are ignored.
+  place and the mode change only in the window. A file without a `visualizer`
+  object, or `Restore all defaults`, loads the fresh defaults: `frameRate`
+  `60fps`, `filmGrain` and `frameBlend` off, `grainOpacity` `0.35`,
+  `partyAutoAdvance` on, `partyAutoAdvanceSections` on, `partyVoyage`
+  `semantic`, `fpsCounter` off, and `fpsCounterCorner` `topRight`. An existing
+  `visualizer` object that omits `partyAutoAdvance`,
+  `partyAutoAdvanceSections`, or `partyVoyage` keeps `partyAutoAdvance` off,
+  its saved bar cadence, and `partyVoyage` `all`. `partyVoyage` accepts `all`,
+  `semantic`, `abstract3d`, `wildEarth`, `ancientRealms`, `arctic`, and
+  `neonFuture`. A `partyPreset` past the last preset loads as `0`. The
+  `flashLimit` and `shutterBlur` fields of older builds are ignored.
 
 Do not store transient drafts or the current playback state. Before a later
 change to this schema, add migration tests.

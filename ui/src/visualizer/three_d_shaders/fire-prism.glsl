@@ -26,14 +26,11 @@ vec3 fp_face_lines(vec3 bary, float t) {
     return ink;
 }
 
-vec3 scene() {
-    vec2 uv_p = scene_pos();
+vec3 prism(vec2 uv_p) {
     vec4 b = u_band_energy;
     vec4 bp = u_band_phase;
     float kk = kick();
     float t = u_time * 0.85 + 0.35 * bp.y;
-
-    vec3 trail_bg = prev_at(warp_from(uv_p, 1.003 + 0.005 * kk, 0.0), 0.56);
 
     vec3 ro;
     vec3 rd;
@@ -113,9 +110,18 @@ vec3 scene() {
             * td_glow(td_ray(pos - o, d), 0.0016 + 0.0012 * abs(direction.x))
             * sin(PI * age) * spark_drive;
     }
+    return col;
+}
+
+#ifndef INHABITED
+vec3 scene() {
+    vec2 uv_p = scene_pos();
+    vec3 trail_bg = prev_at(warp_from(uv_p, 1.003 + 0.005 * kick(), 0.0), 0.56);
+    vec3 col = prism(uv_p);
     return mix(col, max(col, trail_bg * 0.34), keep(0.22));
 }
 
 vec3 comp() {
     return td_comp_srgb(v_uv, 0.36, 0.90 + 0.22 * energy());
 }
+#endif

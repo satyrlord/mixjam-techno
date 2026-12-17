@@ -202,8 +202,8 @@ impl MixJamApp {
                 host.reload_tags();
                 host.jump_preset(self.session.options().visualizer.party_preset);
             }
-            if preset.is_some() {
-                host.keep_start_preset();
+            if let Some(id) = preset {
+                host.request_original(id, opening);
             }
         }
         self.sync_visualizer_shared();
@@ -422,9 +422,11 @@ impl MixJamApp {
         // The detached window can enter Sample or Semantic Party before the
         // main window supplies another frame.
         let sample_map = self.session.sample_track_map();
-        if session_opts.party_auto_advance
-            && session_opts.party_voyage
-                == mixjam_techno::application::options::PartyVoyage::Semantic
+        if session_opts.mode != VisualizerMode::Analyzer
+            && sequencer::AutoAdvanceConfig::match_scenes(
+                &session_opts,
+                shaders::voyage_excluded_mask(session_opts.party_voyage),
+            )
         {
             // Start the opening clips before the detached viewport needs them.
             sample_map.director_audio_ready();

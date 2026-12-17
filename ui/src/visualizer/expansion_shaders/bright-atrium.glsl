@@ -12,8 +12,10 @@ vec3 comp() {
     RealmCtx c = realm_ctx();
     vec3 base_srgb = textureLod(u_backdrop, c.b_uv, 0.0).rgb;
 
-    vec3 water_fx = realm_calm_water_pass(
-        c.b_uv, c.m.g, c.t, c.e, vec3(0.46, 0.88, 0.96), 0.64, base_srgb
+    // The green channel also includes glass above the pool.
+    float pool = c.m.g * fade_out(0.11, 0.14, c.b_uv.y);
+    vec3 water_fx = realm_surface_pass(
+        c.b_uv, c.m.g, pool, c.t, c.e, vec3(0.46, 0.88, 0.96), 0.64, base_srgb
     );
 
     float rays = realm_sunbeams(c.b_uv, c.t, c.e, 0.34, 0.26 + sin(c.t * 0.16) * 0.10);

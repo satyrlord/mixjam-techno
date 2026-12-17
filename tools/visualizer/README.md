@@ -84,8 +84,10 @@ The scene projection learns from the comparisons, the
 [instrument examples](music-scenes.csv). It removes the average
 preference across the rated moods and the five roles. The travel outputs
 use [energy and tempo examples](direction.csv) with smoothness
-regularization. They need no listener votes. Gate order follows
-`GATE_CYCLE`. If it changes, update the trainer and the order test.
+regularization. They need no listener votes. The first 17 entries in
+`GATE_CYCLE` give the trained output order. If that order changes, update
+the trainer and the order test. Other passages share trained scores through
+the motion families in `sequencer/abstract_tour.rs`.
 
 1. Check the confusion matrix by class and source count. Do not report
    crop accuracy as a measure of scene quality.

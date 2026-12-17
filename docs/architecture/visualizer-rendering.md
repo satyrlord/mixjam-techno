@@ -15,16 +15,20 @@ Each Party and Sample frame goes through these passes:
    `keep(x)` raises each per-frame keep factor to that power. So the trails
    last the same time at 30 and 60 FPS. A NaN or an infinite value is
    written as black, so it cannot stay in the feedback.
-2. **Comp**: the preset's `comp()` grades the new feedback frame into an
+2. **Detail** runs only for the 13 landscape variants. Each variant draws
+   its effect into the current frame's unused compose target. The outgoing
+   picture consumes this layer before the incoming picture reuses the target.
+   The previous frame stays available for frame blending.
+3. **Comp**: the preset's `comp()` grades the new feedback frame into an
    `RGBA8` display texture: bloom from the mip levels, a filmic tone curve,
    and a vignette. With zero grain, the pass adds one least significant bit
    of interleaved gradient noise before rounding to 8 bits. The comp is
    never fed back, so its glow does not build up.
-3. **Compose**: joins the outgoing and the incoming picture, and lights the
+4. **Compose**: joins the outgoing and the incoming picture, and lights the
    **Realm Gate** of each one. See [The edit](#the-edit) for the three
    passages. With Frame blending, half of the previous composed frame stays at
    60 FPS. The share follows frame time.
-4. **Present**: applies the song fade after frame blending, so the stored
+5. **Present**: applies the song fade after frame blending, so the stored
    picture retains its brightness. With Film grain, it adds monochrome
    Gaussian grain (Box-Muller, sigma 0.05 at full Grain opacity). It is
    strongest in the midtones and zero on black. Its cell follows the height
@@ -32,8 +36,8 @@ Each Party and Sample frame goes through these passes:
    dithers the song fade and keeps pure black unchanged.
 
 No pass lights the whole screen at once. The kick moves the pictures and the
-slow band energy sets their brightness. Each preset is one GLSL body with a
-`scene()` and a `comp()`, compiled twice with a different `main()`.
+slow band energy sets their brightness. Each shader pass has its own GLSL
+`main()`.
 
 The Analyzer gets none of these passes. Uniform locations are cached when a
 program links.
@@ -44,10 +48,10 @@ program links.
 decide which preset shows, when it changes, and where the camera stands. It has
 no GL calls, so its tests run without a window.
 
-Auto-advance tours the landscapes and the 17 gate-travel and 3D space
-shaders (`GATE_CYCLE`), in turn. **Voyage** selects the landscapes for that
+Ordered tours alternate landscapes with 19 travel shaders (`GATE_CYCLE`).
+**Voyage** selects the landscapes for that
 tour, switches to **Semantic** (`ui/src/visualizer/semantic.rs`), or switches
-to **Abstract & 3D** to tour all 32 non-landscape shaders (`ABSTRACT_3D_CYCLE`)
+to **Abstract & 3D** to tour all 45 non-landscape shaders (`ABSTRACT_3D_CYCLE`)
 through **Morph** transitions without photographs. Each abstract scene holds
 for one section or one full cadence. If the saved starting scene is a
 landscape, playback starts with an included abstract scene. With Semantic
@@ -55,19 +59,55 @@ timing, the director chooses the opening and subsequent shaders. Otherwise
 the tour follows the abstract cycle. Export can enable matching separately.
 The **Semantic** Voyage uses the [director](visualizer.md#semantic-director) and
 `assets/visualizer/scene-tags.json` for opening and scheduled arrivals.
-It chooses an included tunnel and a speed multiplier from energy and BPM.
+The full tour has 73 destinations and 32 passages. All destinations use a
+Realm Gate. The director combines tags and motion for passage selection.
+Energy and BPM set the travel speed multiplier.
 The multiplier acts before smoothing and the travel speed limit.
 
+The [voyage catalog](../../ui/src/visualizer/voyage.rs) maps each effect to
+a separate shader program for the directed tour. The public ID still selects
+the tag profile, bookmark, export filter and saved option. Manual selection
+and **Abstract & 3D** use the original programs. The renderer retains the
+outgoing program during a change and preloads the incoming program.
+
+Thirteen effects use the host landscape's camera, surface map, mask and
+gate. The comp pass softens the detail layer with nine bilinear samples.
+Each effect blends into the sharp host picture at its own strength before
+dither and gate lighting. The water and sky masks keep the softened light
+on the intended surfaces. The depth map places foreground stone and the
+atrium roof in front of the moving detail.
+
+| Effect | Host landscape | Treatment |
+| --- | --- | --- |
+| Ember Passage | Lantern Court | Braziers cast moving light across the wet stone. |
+| Blue Shoal | Azure Cliffs | Fish cross a submerged arch and clear its opening. |
+| Sun Flock | Red Mesa | Birds circle above the dusk skyline. |
+| Solar Eclipse | Shadow Ruins | A corona and moons rise behind the ruins. |
+| Faceted Crystal | Glacial Vault | Ice crystals refract the cavern. |
+| Cymatic Seal | Cloud Citadel | Standing waves trace the doorway surround. |
+| Mercurial Knot | Glass Atrium | A trefoil turns behind the roof and casts a moving shadow. |
+| Fire Prism | Corona Arch | A hot tetrahedron lights the sandstone. |
+| Chladni Plate | Silver Current | Vibrating grains trace nodes on the walkway. |
+| Mercury Singularity | Spire Horizon | Liquid metal feeds the ring above the water. |
+| Tidal Silk | Starlit Cove | Colored currents follow the water mask. |
+| Iris Reflex | Amber Loop | Bronze blades open with the gate push. |
+| Rose Window | Moonlit Abbey | Four rotating glass elements sit above the door. |
+
+The other 13 effects use the travel clock. Orbital Dial, Mandala Engine,
+Afterglow, Vital Helix, Flux Gyroscope, Chronoshatter, Ink Flow, Violet Smoke,
+Harmonograph and Countercurrent surround the flight path. Pulsar, Kilonova
+and Solar Arc keep the stellar event to one side as the camera passes.
+
 **Semantic** timing lets the director select 8, 16, or 32 bars for each
-landscape or abstract scene. Tunnels use half the outgoing landscape's
+landscape or abstract scene. Tunnels use half the outgoing scene's
 interval. Bookmarks still supply scene cues. They do not force a swap.
 This timing works with any Voyage. With
-**Each section** timing, each new landscape opens on the next song section's
-downbeat. Sections shorter than six bars morph directly to the next landscape,
-or hold the current landscape when it is the only one in the
-tour. The final section holds its landscape to the end. Without sections,
+**Each section** timing, each new scene opens on the next song section's
+downbeat. Sections shorter than six bars morph directly to the next scene,
+or hold the current scene when it is the only one in the
+tour. The final section holds its scene to the end. Without sections,
 **Each section** uses a 16-bar interval for all Voyages.
-At a fixed bar cadence, a landscape holds for that
+At a fixed bar cadence, a destination holds for that
 cadence and a gate-travel shader for half of it, with each swap midpoint on the
 half-cadence grid. The morph lasts one bar, or half a bar at the 8-bar cadence
 or short sections.
@@ -151,8 +191,8 @@ Visualizer leaves out one frame (`main_window_waits`).
   `ui/src/visualizer/gate_shaders.rs`, `ui/src/visualizer/winter_shaders.rs`,
   `ui/src/visualizer/realm_shaders.rs`,
   `ui/src/visualizer/expansion_shaders.rs`,
-  `ui/src/visualizer/three_d_shaders.rs`):
-  renders 92 `#version 330 core` presets
+  `ui/src/visualizer/three_d_shaders.rs`, `ui/src/visualizer/procedural/`):
+  renders 105 `#version 330 core` presets
   through `egui_glow::CallbackFn`, with the passes above, a `64x1` spectrum
   texture, the bundled `1024x1024` tribal mask texture (`u_mask`), a shared
   deterministic `64x64x64` `R8` 3D lattice noise texture (`u_volume_noise`),
