@@ -163,7 +163,10 @@ impl Library {
     /// Import the probed WAVs of one listed folder, in listing order. Returns
     /// the imports, the folder tempos, and the WAVs that could not be read.
     /// An error leaves this library unchanged.
-    #[allow(clippy::type_complexity)]
+    #[expect(
+        clippy::type_complexity,
+        reason = "internal import listing result tuple"
+    )]
     pub(super) fn import_listing(
         &mut self,
         listing: WavListing,

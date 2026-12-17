@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 /// Stateful processing belongs to a reader, never to the shared audio data.
 pub struct RenderState {
-    pub(super) chains: [ChainState; crate::engine::TRACK_COUNT],
+    pub(super) chains: Vec<ChainState>,
     /// The key tracks' own filter histories, apart from their mixed ones.
     pub(super) keys: [ChainState; crate::engine::MAX_KEYS],
     /// Each chain's ducker, in the order of the mix's chains.
@@ -154,7 +154,7 @@ impl Default for ChainState {
 impl Default for RenderState {
     fn default() -> Self {
         Self {
-            chains: [ChainState::default(); crate::engine::TRACK_COUNT],
+            chains: vec![ChainState::default(); crate::engine::TRACK_COUNT],
             keys: [ChainState::default(); crate::engine::MAX_KEYS],
             duckers: [crate::ducker::State::default(); crate::engine::TRACK_COUNT],
             key_audio: Vec::new(),

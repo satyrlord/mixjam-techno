@@ -50,7 +50,7 @@ fn boosted_drive(shaped: f64, volume: f64) -> f64 {
     let base = soft_ceiling(shaped);
     let room = CEILING_PEAK - base.abs();
     let boost = shaped * (volume - 1.0);
-    base + room * boost / (room * room + boost * boost).sqrt()
+    base + room * boost / room.hypot(boost)
 }
 
 fn scale_with_ceiling(channel: &mut [f64], volume: f64, ceiling: f64, looped: bool) {

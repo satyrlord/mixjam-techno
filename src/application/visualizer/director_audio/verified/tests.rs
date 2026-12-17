@@ -6,7 +6,7 @@ fn noise(seed: u32) -> Vec<f32> {
     (0..4 * 48_000)
         .map(|_| {
             state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-            (state as f32 / 4294967296.0 - 0.5) * 0.1
+            (state as f32 / 2.0_f32.powi(32) - 0.5) * 0.1
         })
         .collect()
 }
@@ -46,7 +46,7 @@ fn export_recovers_a_quiet_source_only_when_present_and_enabled() {
         sample_rate: 48000,
         source_bpm: 120.,
         channels: 1,
-        wav_path: Some(path.clone()),
+        wav_path: Some(path),
         digest: None,
     };
     let library = Arc::new(Library::fixture(vec![

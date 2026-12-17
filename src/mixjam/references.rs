@@ -131,7 +131,10 @@ impl<'a> ReferenceResolver<'a> {
         parts: &[&str],
         parents: Vec<PathBuf>,
     ) -> Result<Vec<PathBuf>, String> {
-        let name = parts.last().unwrap().to_lowercase();
+        let Some(last) = parts.last() else {
+            return Ok(Vec::new());
+        };
+        let name = last.to_lowercase();
         // An absolute path that moved, even to another library folder,
         // matches by its longest path suffix.
         let mut candidates = self

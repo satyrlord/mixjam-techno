@@ -188,7 +188,7 @@ fn in_place_continuing_steps_match_full_transaction_across_controls() {
     ref_s
         .edit_discrete(EditCommand::SetTrack {
             index: 0,
-            track: Box::new(t.clone()),
+            track: Box::new(t),
         })
         .unwrap();
     assert_eq!(session.project(), ref_s.project());

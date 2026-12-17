@@ -25,6 +25,8 @@ unsafe fn cubic_lagrange_16_avx2(
     let inv6 = _mm256_set1_pd(1.0 / 6.0);
     let half = _mm256_set1_pd(0.5);
     for chunk in (0..16).step_by(4) {
+        // SAFETY: Caller guarantees each pointer addresses at least 16 `f64` elements,
+        // `out_ptr` does not alias the inputs, and `chunk + 4 <= 16`.
         unsafe {
             let a = _mm256_loadu_pd(a_ptr.add(chunk));
             let b = _mm256_loadu_pd(b_ptr.add(chunk));
@@ -244,12 +246,11 @@ impl<const LINES: usize, const CAP: usize> RingBank<LINES, CAP> {
 }
 
 const SINC_PHASES: usize = 128;
-type SincTable = [[f64; 16]; SINC_PHASES + 1];
 
-fn sinc_table() -> &'static SincTable {
-    static TABLE: std::sync::OnceLock<Box<SincTable>> = std::sync::OnceLock::new();
+fn sinc_table() -> &'static [[f64; 16]] {
+    static TABLE: std::sync::OnceLock<Box<[[f64; 16]]>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
-        let mut table = Box::new([[0.0; 16]; SINC_PHASES + 1]);
+        let mut table = vec![[0.0; 16]; SINC_PHASES + 1].into_boxed_slice();
         for (phase, row) in table.iter_mut().enumerate() {
             let f = phase as f64 / SINC_PHASES as f64;
             for (i, tap) in row.iter_mut().enumerate() {

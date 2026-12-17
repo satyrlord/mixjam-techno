@@ -255,7 +255,7 @@ fn read_wave_appendix(reader: &mut Reader<'_>) -> Result<(), String> {
         if size < 44
             || &wav[..4] != b"RIFF"
             || &wav[8..12] != b"WAVE"
-            || u32::from_le_bytes(wav[4..8].try_into().unwrap()) as usize + 8 != size
+            || u32::from_le_bytes([wav[4], wav[5], wav[6], wav[7]]) as usize + 8 != size
         {
             return Err("Invalid embedded WAV.".into());
         }

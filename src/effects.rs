@@ -618,14 +618,14 @@ fn process_validated(
     if extended {
         apply_tail_fade(&mut stereo[frames..], tail_fade_frames(rate));
     }
-    finish_output(
+    Ok(finish_output(
         &stereo,
         out_channels,
         state,
         ceiling,
         looped,
         input.sample_rate,
-    )
+    ))
 }
 
 fn run_echo_stage(
@@ -812,7 +812,7 @@ fn finish_output(
     ceiling: f32,
     looped: bool,
     sample_rate: u32,
-) -> Result<Pcm, String> {
+) -> Pcm {
     let frames = stereo.len();
     let vol = f64::from(state.volume);
     let ceil = f64::from(ceiling);
@@ -831,11 +831,11 @@ fn finish_output(
             interleaved[i * out_channels + ch] = val as f32;
         }
     }
-    Ok(Pcm {
+    Pcm {
         sample_rate,
         channels: out_channels as u16,
         samples: interleaved,
-    })
+    }
 }
 
 #[cfg(test)]

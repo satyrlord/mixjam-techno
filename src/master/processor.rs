@@ -43,9 +43,8 @@ impl MasterProcessor {
         Self::from_board(chain, Board::with_quality(quality))
     }
 
-    fn from_board(chain: &MasterChain, board: Board) -> Self {
+    fn from_board(chain: &MasterChain, mut board: Box<Board>) -> Self {
         dsp::prepare_tables();
-        let mut board = Box::new(board);
         board.apply(chain);
         board.settle();
         Self {

@@ -586,7 +586,7 @@ fn a_pitch_lane_moves_the_kernel_without_a_click_and_removes_its_aliases() {
         "{}",
         rms(&high, after)
     );
-    assert!(rms(&low, after.clone()) > before * 0.3);
+    assert!(rms(&low, after) > before * 0.3);
 }
 
 #[test]

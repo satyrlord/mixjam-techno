@@ -151,6 +151,7 @@ pub use wave_scan::WaveScanStatus;
 pub mod replay_fixture {
     use super::*;
 
+    #[expect(clippy::panic, reason = "test-support fixture")]
     pub fn file_hash(path: &Path) -> String {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();

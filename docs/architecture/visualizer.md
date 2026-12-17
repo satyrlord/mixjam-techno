@@ -119,6 +119,14 @@ across that source. It spaces them farther apart for recordings longer
 than 1,024 seconds. A new sound within the placement can trigger a cue.
 Ordinary arrangements keep the separate sample and section analysis.
 
+For stereo recordings the director also compares the background with a
+[learned outdoor profile](../../src/application/visualizer/director_audio/ambience.rs).
+Two adjacent four-second windows can confirm a fade that started up
+to eight seconds earlier. The worker keeps at most four observations
+and publishes them in order. Silence, missing audio and gaps between
+source crops break the sequence. Mono and short windows still use
+the existing sound features. No extra work runs on the playback thread.
+
 The director combines the environmental sound estimates at each arrival
 with title, section and clip tags, energy and brightness. The same
 spectrum supplies evidence for drums, bass, pads, leads and voices.

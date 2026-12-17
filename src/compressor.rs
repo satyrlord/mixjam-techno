@@ -435,7 +435,7 @@ mod tests {
     #[test]
     fn sidechain_hpf_stops_sub_bass_from_pumping_highs() {
         let frames = 44_100;
-        let composite: Vec<f32> = (0..frames)
+        let mut composite: Vec<f32> = (0..frames)
             .flat_map(|i| {
                 let t = i as f64 / 44_100.0;
                 let sub = 0.6 * (std::f64::consts::TAU * 45.0 * t).sin();
@@ -460,7 +460,7 @@ mod tests {
         let mut s_flat = State::default();
         let mut s_filt = State::default();
         Run::new(&flat).process(&mut composite.clone(), &mut s_flat);
-        Run::new(&filtered).process(&mut composite.clone(), &mut s_filt);
+        Run::new(&filtered).process(&mut composite, &mut s_filt);
         assert!(
             s_filt.reduction_db() + 2.0 < s_flat.reduction_db(),
             "flat GR {:.2}, sc_hpf GR {:.2}",

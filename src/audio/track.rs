@@ -568,7 +568,10 @@ impl TrackChain {
     /// Add `count` frames of the track, from `span.start`, to `out` and `sends` at
     /// frame `offset` of the block, returning peak absolute sample amplitude added.
     /// Runs on the audio thread: the buffer is on the stack.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal audio-thread track mix pass"
+    )]
     pub(super) fn add(
         &self,
         span: Range<u64>,

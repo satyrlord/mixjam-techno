@@ -25,6 +25,20 @@ use std::{
 /// reserving memory for records that are not there.
 const MAX_EMBEDDED_WAVES: usize = 100_000;
 
+fn read_u16_le(bytes: &[u8]) -> u16 {
+    u16::from_le_bytes([bytes[0], bytes[1]])
+}
+
+fn read_u32_le(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+fn has_ext(path: &str, ext: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|found| found.eq_ignore_ascii_case(ext))
+}
+
 /// An external WAV file's bytes, up to the WAV size limit.
 pub(super) fn read_external_wave(path: &Path) -> Result<Vec<u8>, String> {
     read_external_audio(
@@ -84,8 +98,7 @@ fn validate_wave_extension_path(raw: &[u8], product: Product) -> Result<String, 
         return Err("The D2 imported-audio path is not framed correctly.".into());
     }
     let path = first_text(raw);
-    let lower = path.to_ascii_lowercase();
-    let valid_ext = lower.ends_with(".wav") || (product == Product::D2 && lower.ends_with(".pxd"));
+    let valid_ext = has_ext(&path, "wav") || (product == Product::D2 && has_ext(&path, "pxd"));
     if path.as_bytes().get(1) != Some(&b':') || !valid_ext {
         return Err("The native audio reference is invalid.".into());
     }
@@ -129,7 +142,7 @@ fn read_labelled_wave_extension(
 
 fn next_optional_label(bytes: &[u8], saved: usize) -> Option<(&[u8], usize)> {
     let header = bytes.get(saved..saved + 2)?;
-    let length = u16::from_le_bytes(header.try_into().unwrap()) as usize;
+    let length = read_u16_le(header) as usize;
     if !(4..=260).contains(&length) {
         return None;
     }
@@ -167,7 +180,7 @@ fn read_extension_tail(
         );
         return Ok(());
     }
-    if tail.len() >= 8 && matches!(u16::from_le_bytes(tail[..2].try_into().unwrap()), 6 | 12) {
+    if tail.len() >= 8 && matches!(read_u16_le(tail), 6 | 12) {
         metadata.insert(
             "Native extension bytes".into(),
             format!("{:02x?}", reader.take(8)?),
@@ -175,8 +188,8 @@ fn read_extension_tail(
         return Ok(());
     }
     if tail.len() >= 6 {
-        let kind = u16::from_le_bytes(tail[..2].try_into().unwrap());
-        let count = u32::from_le_bytes(tail[2..6].try_into().unwrap());
+        let kind = read_u16_le(tail);
+        let count = read_u32_le(&tail[2..]);
         if (1..=32).contains(&kind) && (1..=10_000).contains(&count) {
             return Err(format!(
                 "{} track {} contains an unsupported WAV continuation list.",
@@ -282,7 +295,7 @@ pub(crate) fn embedded_wave_records(bytes: &[u8]) -> Result<Vec<EmbeddedRecord>,
         {
             continue;
         }
-        let size = u32::from_le_bytes(bytes[riff + 4..riff + 8].try_into().unwrap()) as usize + 8;
+        let size = read_u32_le(&bytes[riff + 4..]) as usize + 8;
         if size < 44 || riff.checked_add(size).is_none_or(|end| end > bytes.len()) {
             continue;
         }
@@ -290,13 +303,13 @@ pub(crate) fn embedded_wave_records(bytes: &[u8]) -> Result<Vec<EmbeddedRecord>,
         // WAV. Check those fixed bytes once before searching for the path.
         if riff < 6
             || bytes[riff - 6..riff - 4] != [0, 1]
-            || u32::from_le_bytes(bytes[riff - 4..riff].try_into().unwrap()) as usize != size
+            || read_u32_le(&bytes[riff - 4..]) as usize != size
         {
             continue;
         }
         let mut source_path = None;
         for start in riff.saturating_sub(270)..riff.saturating_sub(6) {
-            let length = u16::from_le_bytes(bytes[start..start + 2].try_into().unwrap()) as usize;
+            let length = read_u16_le(&bytes[start..]) as usize;
             if !(4..=262).contains(&length) {
                 continue;
             }
@@ -305,15 +318,11 @@ pub(crate) fn embedded_wave_records(bytes: &[u8]) -> Result<Vec<EmbeddedRecord>,
                 if marker + 6 != riff || bytes.get(marker..marker + 2) != Some(&[0, 1]) {
                     continue;
                 }
-                if u32::from_le_bytes(bytes[marker + 2..marker + 6].try_into().unwrap()) as usize
-                    != size
-                {
+                if read_u32_le(&bytes[marker + 2..]) as usize != size {
                     continue;
                 }
                 let path = first_text(&bytes[start + 2..marker]);
-                if path.as_bytes().get(1) == Some(&b':')
-                    && path.to_ascii_lowercase().ends_with(".wav")
-                {
+                if path.as_bytes().get(1) == Some(&b':') && has_ext(&path, "wav") {
                     source_path = Some(path);
                     break;
                 }
@@ -591,9 +600,8 @@ pub(super) fn d2_embedded_sources(
             return Err("The D2 embedded-audio path is invalid.".into());
         }
         let path = first_text(raw);
-        let suffix = path.to_ascii_lowercase();
         if path.as_bytes().get(1) != Some(&b':')
-            || !(suffix.ends_with(".wav") || suffix.ends_with(".pxd"))
+            || !(has_ext(&path, "wav") || has_ext(&path, "pxd"))
         {
             return Err("The D2 embedded-audio path is invalid.".into());
         }
@@ -660,7 +668,7 @@ pub(super) fn d2_source_wave<'a>(
     library: &Library,
 ) -> Result<Wave<'a>, String> {
     let normalized = normalize_saved_path(path);
-    if !normalized.ends_with(".pxd") {
+    if !has_ext(&normalized, "pxd") {
         return source_wave(path, song_bytes, embedded, library);
     }
     if let Some(raw) = embedded_audio(path, song_bytes, embedded)? {
@@ -681,7 +689,7 @@ pub(super) fn d2_source_wave<'a>(
 /// Only inspect the catalog if that file is absent from both song and disk.
 pub(super) fn add_packed_source(ids: &mut HashSet<u32>, path: &str, embedded: &[EmbeddedRecord]) {
     let normalized = normalize_saved_path(path);
-    if !normalized.ends_with(".pxd")
+    if !has_ext(&normalized, "pxd")
         || saved_drive_file(path).is_some()
         || embedded
             .iter()

@@ -81,6 +81,7 @@ impl FrameTargets {
         size: [i32; 2],
         objects: &mut GlObjects,
     ) -> Result<Self, String> {
+        // SAFETY: Caller guarantees an active GL 3.3 context; `objects` owns all allocated targets.
         unsafe {
             Ok(Self {
                 ping_pong: [
@@ -126,7 +127,9 @@ impl PartyGlHost {
             self.destroy(gl);
         }
         if self.gl_res.is_none() {
-            match unsafe { PartyGlResources::init(gl, generation, size) } {
+            // SAFETY: `ensure_resources` is called from the GL callback while `gl` is current.
+            let result = unsafe { PartyGlResources::init(gl, generation, size) };
+            match result {
                 Ok(res) => self.gl_res = Some(res),
                 Err(err) => self.failed = Some((generation, err)),
             }
@@ -166,16 +169,21 @@ impl PartyGlHost {
         blocking_backdrops: bool,
         target: impl FnOnce(Option<glow::Framebuffer>) -> PresentTarget,
     ) {
+        // SAFETY: `render_to` runs inside the active GL 3.3 paint callback on this thread.
         let backup = unsafe { GlStateBackup::capture(gl) };
+        // SAFETY: The GL 3.3 context is current; texture unit 0 is restored by `backup.restore`.
         unsafe { gl.active_texture(glow::TEXTURE0) };
         self.ensure_resources(gl, frame.generation, size);
         if let Some(res) = self.gl_res.as_mut() {
+            // SAFETY: The GL 3.3 context is current and `res` holds live objects for this
+            // generation.
             unsafe {
                 res.ensure_size(gl, size);
                 res.upload_spectrum(gl, &frame.spectrum_bytes);
                 res.draw_frame(gl, target(backup.draw_fbo), frame, blocking_backdrops);
             }
         }
+        // SAFETY: The same GL 3.3 context captured into `backup` is still current.
         unsafe { backup.restore(gl) };
     }
 
@@ -219,6 +227,8 @@ impl PartyGlResources {
         generation: u64,
         size: [i32; 2],
     ) -> Result<Self, String> {
+        // SAFETY: Caller guarantees an active GL 3.3 context; failed allocations clean up prior
+        // objects.
         unsafe {
             let (scene_objects, scene) = create_all(gl, |objects| Scene::create(gl, objects))?;
             match create_all(gl, |objects| FrameTargets::create(gl, size, objects)) {
@@ -255,6 +265,7 @@ impl PartyGlResources {
             return;
         }
         self.pending_size = None;
+        // SAFETY: Caller guarantees an active GL 3.3 context on the current thread.
         unsafe { self.adopt_resized_targets(gl, size) };
     }
 
@@ -276,6 +287,8 @@ impl PartyGlResources {
     }
 
     unsafe fn adopt_resized_targets(&mut self, gl: &glow::Context, size: [i32; 2]) {
+        // SAFETY: Caller guarantees an active GL 3.3 context; old targets stay valid until
+        // deleted after copy.
         unsafe {
             let Ok((objects, targets)) =
                 create_all(gl, |objects| FrameTargets::create(gl, size, objects))
@@ -302,6 +315,8 @@ impl PartyGlResources {
 
     pub(super) unsafe fn upload_spectrum(&mut self, gl: &glow::Context, bytes: &[u8]) {
         let bins = (bytes.len() / 4).max(1) as i32;
+        // SAFETY: Caller guarantees an active GL context, live `spectrum_tex`, and `bytes` covers
+        // `bins` RGBA8 texels.
         unsafe {
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.scene.spectrum_tex));
@@ -360,6 +375,7 @@ impl PartyGlResources {
         let targets = &self.targets;
         let [width, height] = targets.size;
 
+        // SAFETY: Caller guarantees an active GL 3.3 context and valid owned scene/target handles.
         unsafe {
             gl.disable(glow::SCISSOR_TEST);
             gl.disable(glow::BLEND);
@@ -496,6 +512,7 @@ impl PartyGlResources {
         });
         let uploaded = decoded.and_then(|decoded| {
             self.evict_lru_backdrop_if_needed(gl, keep);
+            // SAFETY: `upload_backdrop` runs while the visualizer GL 3.3 context is current.
             let (objects, backdrop) =
                 unsafe { create_all(gl, |objects| objects.backdrop_textures(gl, &decoded))? };
             self.scene_objects.textures.extend(objects.textures);
@@ -547,6 +564,8 @@ impl PartyGlResources {
             return;
         };
         if let Some(tex) = self.scene.presets[victim_idx].backdrop.take() {
+            // SAFETY: The visualizer GL context is current and `tex` handles are owned by
+            // `scene_objects`.
             unsafe {
                 self.scene_objects.delete_texture(gl, tex.color);
                 self.scene_objects.delete_texture(gl, tex.mask);
@@ -574,6 +593,7 @@ impl PartyGlResources {
         } = layer;
         let slot = &self.scene.presets[preset_idx % PRESET_COUNT];
         let Some(programs) = &slot.compiled else {
+            // SAFETY: Caller guarantees an active GL 3.3 context and a live `display.fbo`.
             unsafe {
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(display.fbo));
                 gl.clear_buffer_f32_slice(glow::COLOR, 0, &[0.0, 0.0, 0.0, 1.0]);
@@ -607,6 +627,8 @@ impl PartyGlResources {
             frame.time,
             has_depth,
         );
+        // SAFETY: Caller guarantees an active GL 3.3 context with `self.scene.vao` bound and
+        // valid live handles.
         unsafe {
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.scene.spectrum_tex));
@@ -687,6 +709,8 @@ impl PartyGlResources {
             Passage::OutOfTunnel => 2,
         };
         let aspect = self.targets.size[0].max(1) as f32 / self.targets.size[1].max(1) as f32;
+        // SAFETY: Caller guarantees an active GL 3.3 context with `self.scene.vao` bound and
+        // valid live handles.
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target.fbo));
             gl.use_program(Some(compose.program));
@@ -718,6 +742,8 @@ impl PartyGlResources {
         let present = &self.scene.present;
         // A grain of one pixel at 1080 lines keeps its size on larger screens.
         let grain_px = (target.viewport[3] as f32 / 1080.0).round().max(1.0);
+        // SAFETY: Caller guarantees an active GL 3.3 context with `self.scene.vao` bound and
+        // valid handles.
         unsafe {
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, target.draw_fbo);
             gl.viewport(
@@ -745,6 +771,8 @@ impl PartyGlResources {
     }
 
     pub(super) fn destroy(self, gl: &glow::Context) {
+        // SAFETY: `destroy` runs while the owning GL context is current and consumes every handle
+        // once.
         unsafe {
             self.target_objects.delete(gl);
             self.scene_objects.delete(gl);

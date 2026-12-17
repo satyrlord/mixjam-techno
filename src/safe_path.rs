@@ -199,6 +199,10 @@ mod tests {
 
     const DRIVE_ERROR: &str = "drive path needed";
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "matches saved_path base callback signature"
+    )]
     fn base() -> Result<PathBuf, String> {
         Ok(PathBuf::from("C:/songs"))
     }

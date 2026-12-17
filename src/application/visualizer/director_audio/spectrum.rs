@@ -1,5 +1,5 @@
 //! Native-rate clip features used by the director and its training data.
-use super::{Features, Library, OnceLock, Source};
+use super::{Features, Library, OnceLock, Source, ambience};
 use crate::{fft, wav};
 use std::io::BufReader;
 
@@ -8,20 +8,49 @@ const BANDS: usize = 32;
 const MAX_WINDOWS: usize = 48;
 
 pub(super) fn read_source(library: &Library, source: Source) -> Option<(Vec<f32>, u32)> {
+    let (mono, rate, _) = read_window(library, source)?;
+    Some((mono, rate))
+}
+
+pub(super) fn read_window(
+    library: &Library,
+    source: Source,
+) -> Option<(Vec<f32>, u32, Option<ambience::Observation>)> {
     let sample = library.sample_by_id(source.sample_id)?;
-    let mut mono = if let Some(path) = &sample.wav_path {
-        read_crop(path, sample, source)?
+    let (mut mono, stereo) = if let Some(path) = &sample.wav_path {
+        let data = read_crop(path, sample, source)?;
+        analyze_channels(&data, sample.channels, sample.sample_rate, source)
     } else {
         // Legacy archive and packed samples require their own decoders.
         let pcm = library.read_pcm(source.sample_id).ok()?;
         let left = source.offset as usize * usize::from(pcm.channels);
         let right = left + source.length as usize * usize::from(pcm.channels);
-        downmix(pcm.samples.get(left..right)?, pcm.channels, source.channels)
+        analyze_channels(
+            pcm.samples.get(left..right)?,
+            pcm.channels,
+            sample.sample_rate,
+            source,
+        )
     };
     if source.reverse {
         mono.reverse();
     }
-    Some((mono, sample.sample_rate))
+    Some((mono, sample.sample_rate, stereo))
+}
+
+fn analyze_channels(
+    data: &[f32],
+    channels: u16,
+    rate: u32,
+    source: Source,
+) -> (Vec<f32>, Option<ambience::Observation>) {
+    let stereo =
+        if source.recording && channels == 2 && source.channels == [true; 2] && !source.reverse {
+            ambience::describe(data, rate)
+        } else {
+            None
+        };
+    (downmix(data, channels, source.channels), stereo)
 }
 
 fn read_crop(
@@ -47,7 +76,7 @@ fn read_crop(
         Ok(())
     })
     .ok()?;
-    Some(downmix(&data, sample.channels, source.channels))
+    Some(data)
 }
 
 pub(super) fn downmix(samples: &[f32], count: u16, enabled: [bool; 2]) -> Vec<f32> {
@@ -97,7 +126,7 @@ pub(super) fn describe(mono: &[f32], rate: u32) -> Option<Features> {
         let start = j * (mono.len() - SIZE) / (count - 1).max(1);
         let (re, im) = transform(&mono[start..]);
         for &(k, band) in &bins {
-            row[band] = row[band].max((re[k] * re[k] + im[k] * im[k]).sqrt());
+            row[band] = row[band].max(re[k].hypot(im[k]));
         }
     }
     normalize(peaks)

@@ -253,7 +253,10 @@ impl Filter {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal filter kernel parameters"
+    )]
     fn process_steady_slice(
         &mut self,
         slice: &mut [[f32; 2]],
@@ -287,7 +290,10 @@ impl Filter {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal filter kernel parameters"
+    )]
     fn step_fading_frame(
         &mut self,
         frame: &mut [f32; 2],
@@ -316,7 +322,10 @@ impl Filter {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal filter kernel parameters"
+    )]
     fn step_frame_filter(
         &mut self,
         frame: &mut [f32; 2],

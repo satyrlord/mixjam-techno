@@ -139,7 +139,7 @@ fn album_review_requests_list_read_query_add_and_update_reviews() {
     }
     let both = Request::AddReview {
         review: Some(sample_review("x-y")),
-        file: Some(file.clone()),
+        file: Some(file),
     };
     assert!(album_reply(&mut shelf, &both).unwrap().is_err());
     assert!(album_reply(&mut shelf, &Request::State).is_none());

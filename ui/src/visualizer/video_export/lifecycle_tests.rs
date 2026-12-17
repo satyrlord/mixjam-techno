@@ -1,4 +1,9 @@
 //! Real preparation, egui callbacks, pixel readback, and encoder publication.
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "Windows-only test harness module gated by cfg(all(test, windows))"
+)]
 use super::*;
 use crate::visualizer::gl_tests::with_gl;
 use eframe::egui_glow::Painter;
@@ -211,14 +216,16 @@ fn cancelling_rendering_waits_for_gpu_and_encoder_cleanup() {
             unreachable!()
         };
         let gpu = Arc::clone(gpu);
-        let (fbo, pbos) = {
+        let (has_pending, fbo, pbos) = {
             let mut pass = gpu.lock().unwrap();
             pass.ensure_target(gl).unwrap();
             assert!(pass.render_next_frame(gl).unwrap());
-            let target = pass.target.as_ref().unwrap();
-            assert!(target.pending.is_some());
-            (target.output.fbo, target.pbos)
+            pass.target
+                .as_ref()
+                .map(|target| (target.pending.is_some(), target.output.fbo, target.pbos))
+                .unwrap()
         };
+        assert!(has_pending);
         assert_eq!(
             job.stage(),
             VideoExportStage::Rendering { frame: 1, total: 6 }
@@ -227,9 +234,13 @@ fn cancelling_rendering_waits_for_gpu_and_encoder_cleanup() {
         assert_eq!(job.stage(), VideoExportStage::Cancelling);
         assert!(matches!(job.paint(&mut painter), VideoExportEvent::None));
         assert!(gpu.lock().unwrap().gl_destroyed);
-        assert!(!unsafe { gl.is_framebuffer(fbo) });
+        // SAFETY: `with_gl` keeps the GL 3.3 context current; `is_framebuffer` checks deletion.
+        let fbo_live = unsafe { gl.is_framebuffer(fbo) };
+        assert!(!fbo_live);
         for pbo in pbos {
-            assert!(!unsafe { gl.is_buffer(pbo) });
+            // SAFETY: The GL 3.3 context is current; `is_buffer` confirms each PBO was deleted.
+            let pbo_live = unsafe { gl.is_buffer(pbo) };
+            assert!(!pbo_live);
         }
         assert!(
             matches!(job.worker_event(), VideoExportEvent::Finished(Ok(text)) if text.contains("cancelled"))
@@ -272,23 +283,27 @@ fn finalizer_failure_and_disconnect_are_terminal_and_preserve_the_destination() 
 
 #[test]
 fn failed_pbo_allocation_releases_buffers_and_clears_gl_errors() {
-    with_gl(|gl| unsafe {
-        let error = create_pbo_pair(gl, -1).unwrap_err();
-        assert!(
-            error.contains("Cannot allocate video readback buffer"),
-            "{error}"
-        );
-        assert_eq!(gl.get_error(), glow::NO_ERROR);
+    with_gl(|gl| {
+        // SAFETY: `with_gl` binds a current GL 3.3 context; allocated PBOs are deleted before
+        // returning.
+        unsafe {
+            let error = create_pbo_pair(gl, -1).unwrap_err();
+            assert!(
+                error.contains("Cannot allocate video readback buffer"),
+                "{error}"
+            );
+            assert_eq!(gl.get_error(), glow::NO_ERROR);
 
-        // A stale error from an earlier caller must not poison a valid allocation.
-        gl.enable(u32::MAX);
-        assert_ne!(gl.get_error(), glow::NO_ERROR);
-        gl.enable(u32::MAX);
-        let pbos = create_pbo_pair(gl, 64).unwrap();
-        assert_eq!(gl.get_error(), glow::NO_ERROR);
-        for pbo in pbos {
-            assert!(gl.is_buffer(pbo));
-            gl.delete_buffer(pbo);
+            // A stale error from an earlier caller must not poison a valid allocation.
+            gl.enable(u32::MAX);
+            assert_ne!(gl.get_error(), glow::NO_ERROR);
+            gl.enable(u32::MAX);
+            let pbos = create_pbo_pair(gl, 64).unwrap();
+            assert_eq!(gl.get_error(), glow::NO_ERROR);
+            for pbo in pbos {
+                assert!(gl.is_buffer(pbo));
+                gl.delete_buffer(pbo);
+            }
         }
     });
 }

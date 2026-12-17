@@ -208,7 +208,7 @@ impl Core {
             let target = Positions { lines, pre, taps };
             self.queued = (target != self.positions()).then_some(target);
         } else {
-            self.retime(Positions { lines, pre, taps });
+            self.retime(&Positions { lines, pre, taps });
         }
         circulations
     }
@@ -330,8 +330,8 @@ impl Core {
         self.depth.set(self.requested_depth.min(0.45 * shortest));
     }
     /// Move the delays to `target`, with a crossfade when a delay changes.
-    fn retime(&mut self, target: Positions) {
-        if target == self.positions() {
+    fn retime(&mut self, target: &Positions) {
+        if *target == self.positions() {
             return;
         }
         // Every read head participates in the fade, including those whose
@@ -349,7 +349,7 @@ impl Core {
     /// Move every setting straight to its target, with no crossfade.
     pub(super) fn settle(&mut self) {
         if let Some(target) = self.queued.take() {
-            self.retime(target);
+            self.retime(&target);
         }
         self.fade = 0;
         self.update_depth();
@@ -652,7 +652,7 @@ impl Core {
         self.fade -= 1;
         if self.fade == 0 {
             if let Some(target) = self.queued.take() {
-                self.retime(target);
+                self.retime(&target);
             }
             self.update_depth();
         }

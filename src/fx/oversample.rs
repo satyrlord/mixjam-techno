@@ -383,7 +383,7 @@ mod tests {
                     re += v * w * ph.cos();
                     im += v * w * ph.sin();
                 }
-                (re * re + im * im).sqrt()
+                re.hypot(im)
             };
             20.0 * (tone(15_764.0) / tone(f0).max(1e-12)).log10()
         };

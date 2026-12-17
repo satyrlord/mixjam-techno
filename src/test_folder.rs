@@ -19,6 +19,7 @@ impl TestFolder {
 
     /// A new folder `{prefix}-{process}-{serial}` in `root`, creating `root`
     /// if it does not exist.
+    #[expect(clippy::panic, reason = "test-support fixture")]
     pub fn new_in(root: &Path, prefix: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         std::fs::create_dir_all(root).unwrap_or_else(|error| {
@@ -29,6 +30,7 @@ impl TestFolder {
 
     /// Skip a name that is already there: it can be a folder of an earlier
     /// run with the same process number, and its files are not ours.
+    #[expect(clippy::panic, reason = "test-support fixture")]
     fn create_in(root: &Path, prefix: &str, next: &AtomicU64) -> Self {
         loop {
             let path = root.join(format!(

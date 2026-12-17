@@ -221,9 +221,9 @@ fn recent_files_load_only_ten_unique_absolute_song_paths() {
     let settings = root.join("settings");
     fs::create_dir_all(&settings).unwrap();
     let mut entries = vec![
-        root.join("first.mix").to_path_buf(),
-        root.join("FIRST.MIX").to_path_buf(),
-        root.join("take.wav").to_path_buf(),
+        root.join("first.mix"),
+        root.join("FIRST.MIX"),
+        root.join("take.wav"),
         PathBuf::from("relative.mixjam"),
     ];
     entries.extend((0..12).map(|index| root.join(format!("song-{index}.mixjam"))));

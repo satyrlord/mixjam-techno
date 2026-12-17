@@ -248,7 +248,10 @@ fn apply_lane_accesskit_draft(
 /// toggled to, and Velocity draws the level under the pointer. A fast drag
 /// fills the steps it skipped between two frames. Shift on Velocity gives
 /// every selected note the drawn level instead of shifting them together.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "lane pointer gesture handler coordinates row geometry and editor state"
+)]
 fn lane_pointer(
     ui: &egui::Ui,
     row_id: egui::Id,

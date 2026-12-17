@@ -127,7 +127,7 @@ fn read_sinc_preserves_high_frequencies_at_half_sample_delay() {
 fn the_polynomial_sine_and_cosine_match_the_library_in_every_quarter() {
     for step in 0..4000u64 {
         let phase = step * (u64::MAX / 4000);
-        let turn = phase as f64 / 18_446_744_073_709_551_616.0;
+        let turn = phase as f64 / TWO_POW_64;
         let (s, c) = (TAU * turn).sin_cos();
         let (ps, pc) = sin_cos_u64(phase);
         assert!((s - ps).abs() < 1e-12 && (c - pc).abs() < 1e-12, "{turn}");

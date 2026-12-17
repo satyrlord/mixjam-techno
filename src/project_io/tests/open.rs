@@ -43,8 +43,7 @@ fn a_song_relinks_a_file_moved_into_another_library_folder() {
     let moved = second.join("Pack/Loops/kick.wav");
     write_wave(&moved);
     let library =
-        Library::open_wav_folders_with(&[first.clone(), second.clone()], 140.0, None, None)
-            .unwrap();
+        Library::open_wav_folders_with(&[first.clone(), second], 140.0, None, None).unwrap();
     let mut imported = library
         .imported_samples()
         .into_iter()
@@ -138,7 +137,7 @@ fn saved_rate_survives_lost_audio_and_autoresolution_preserves_trim_time() {
     let ready = Library::open_wav_folder(&moved, 140.0).unwrap();
     let (direct, _) = open(&song, &ready).unwrap();
     assert_eq!(direct.clips[0].offset_frames, 22_050);
-    let (resolved, _) = resolve(missing.clone(), &ready).unwrap();
+    let (resolved, _) = resolve(missing, &ready).unwrap();
     assert_eq!(resolved.clips[0].offset_frames, 22_050);
     assert_eq!(
         resolved.imported_samples[0].source_sample_rate,

@@ -71,13 +71,13 @@ fn atan_antiderivs(x: f64, gain_in: f64) -> (f64, f64, f64) {
         let poly = 0.5 + u2 * (-1.0 / 12.0 + u2 * (1.0 / 30.0 - u2 * (1.0 / 56.0)));
         inv_a2 * u2 * poly
     } else {
-        inv_a2 * (u * at - 0.5 * (1.0 + u2).ln())
+        inv_a2 * (u * at - 0.5 * u2.ln_1p())
     };
     let f2 = if u2 < 2.5e-3 {
         let poly = (1.0 / 6.0) + u2 * (-1.0 / 60.0 + u2 * (1.0 / 210.0 - u2 * (1.0 / 504.0)));
         (inv_a2 * inv_a) * u2 * u * poly
     } else {
-        let l1p = (1.0 + u2).ln();
+        let l1p = u2.ln_1p();
         (inv_a2 * inv_a) * (0.5 * (u2 - 1.0) * at - 0.5 * u * l1p + 0.5 * u)
     };
     (f, f1, f2)
@@ -134,7 +134,7 @@ fn atan_f2(x: f64, gain_in: f64) -> f64 {
         inv_a3 * u2 * u * poly
     } else {
         let at = u.atan();
-        let l1p = (1.0 + u2).ln();
+        let l1p = u2.ln_1p();
         inv_a3 * (0.5 * (u2 - 1.0) * at - 0.5 * u * l1p + 0.5 * u)
     }
 }
@@ -224,7 +224,6 @@ fn soft_clip_value(knee: f64, ceiling: f64, x: f64) -> f64 {
 #[inline]
 pub(super) fn curve_only(curve: SatCurve, x: f64) -> f64 {
     match curve {
-        SatCurve::Identity => x,
         SatCurve::SoftClip { knee, ceiling } => soft_clip_value(knee, ceiling, x),
         SatCurve::Tube { gain } if gain >= 1e-4 => {
             let k = if x >= 0.0 { 1.35 * gain } else { 0.35 * gain };
@@ -234,7 +233,7 @@ pub(super) fn curve_only(curve: SatCurve, x: f64) -> f64 {
             let a = FRAC_PI_2 * gain;
             (a * x).atan() / a
         }
-        SatCurve::Tube { .. } | SatCurve::Tape { .. } => x,
+        SatCurve::Identity | SatCurve::Tube { .. } | SatCurve::Tape { .. } => x,
     }
 }
 

@@ -35,7 +35,14 @@ pub fn wave_duration_bytes(bytes: &[u8]) -> Result<i32, PlaybackError> {
     if bytes.len() < 270 {
         return Ok(0);
     }
-    let dword = |offset| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as i32;
+    let dword = |offset| {
+        i32::from_le_bytes([
+            bytes[offset],
+            bytes[offset + 1],
+            bytes[offset + 2],
+            bytes[offset + 3],
+        ])
+    };
     let mut length = i32::try_from(bytes.len())
         .map_err(|_| PlaybackError("WAV file exceeds the native signed byte range".into()))?;
     let riff = dword(4);
@@ -124,8 +131,10 @@ fn wave_layout(path: &Path, bytes: &[u8]) -> Result<WaveLayout, PlaybackError> {
     admit_path(path)?;
     let physical = i64::try_from(bytes.len())
         .map_err(|_| PlaybackError("WAV file exceeds the native signed byte range".into()))?;
-    let riff = i64::from(u32::from_le_bytes(bytes[4..8].try_into().unwrap()));
-    let data = i64::from(u32::from_le_bytes(bytes[40..44].try_into().unwrap()));
+    let riff = i64::from(u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]));
+    let data = i64::from(u32::from_le_bytes([
+        bytes[40], bytes[41], bytes[42], bytes[43],
+    ]));
     let mut effective = physical;
     if riff + riff / 9 > effective && riff > effective / 4 && riff - riff / 9 < effective {
         effective = riff;
@@ -138,9 +147,10 @@ fn wave_layout(path: &Path, bytes: &[u8]) -> Result<WaveLayout, PlaybackError> {
             "Native WAV length heuristic exceeds the source file".into(),
         ));
     }
+    let effective = usize::try_from(effective).unwrap_or(bytes.len());
     let bits = wave.bits;
     let align = usize::from(wave.channels * (bits / 8));
-    let input_len = effective as usize - 44;
+    let input_len = effective - 44;
     if !input_len.is_multiple_of(align) {
         return Err(PlaybackError(
             "Native WAV length leaves an incomplete source frame".into(),
@@ -159,7 +169,7 @@ fn wave_layout(path: &Path, bytes: &[u8]) -> Result<WaveLayout, PlaybackError> {
     Ok(WaveLayout {
         bits,
         align,
-        effective: effective as usize,
+        effective,
         repeat,
         total,
     })
@@ -218,7 +228,7 @@ impl FileSample {
             let sample = if layout.bits == 8 {
                 (i16::from(frame[0]) - 128) * 128
             } else {
-                i16::from_le_bytes(frame[..2].try_into().unwrap()) >> 1
+                i16::from_le_bytes([frame[0], frame[1]]) >> 1
             };
             pcm.extend(std::iter::repeat_n(sample, layout.repeat));
         }
@@ -255,7 +265,7 @@ mod tests {
         assert!(FileSample::from_wave(Path::new("float.wav"), &pcm).is_err());
         pcm[20..22].copy_from_slice(&1u16.to_le_bytes());
         pcm.splice(12..12, b"JUNK\x04\0\0\0test".iter().copied());
-        let length = pcm.len() as u32 - 8;
+        let length = u32::try_from(pcm.len() - 8).unwrap();
         pcm[4..8].copy_from_slice(&length.to_le_bytes());
         assert!(crate::wav::PcmWave::parse(&pcm).is_ok());
         assert!(FileSample::from_wave(Path::new("metadata.wav"), &pcm).is_err());
@@ -291,7 +301,10 @@ mod tests {
         // A huge count over a tiny stream fails without a large allocation.
         assert!(FileSample::from_bytes(
             Path::new("a.pxd"),
-            &packed(packed::MAX_DECODED_SAMPLES as u32, &[255, 129])
+            &packed(
+                u32::try_from(packed::MAX_DECODED_SAMPLES).unwrap(),
+                &[255, 129]
+            )
         )
         .is_err());
     }

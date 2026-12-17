@@ -202,10 +202,10 @@ impl Session {
         self.options_revision = self.options_revision.wrapping_add(1);
         self.options_error = None;
         self.options_invalid = false;
-        if let Some(output) = replacement {
-            self.player.as_mut().unwrap().adopt_output(output);
-        }
         if let Some(player) = &mut self.player {
+            if let Some(output) = replacement {
+                player.adopt_output(output);
+            }
             player.set_preview_gain(self.options.preview_gain());
         }
         self.sync_visualizer_transport();

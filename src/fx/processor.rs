@@ -57,8 +57,7 @@ impl Kind {
     /// Total frames by which this bus's raw wet path follows its input at `quality`.
     fn latency(self, quality: RenderQuality) -> usize {
         match (self, quality) {
-            (Self::Empty, _) => 0,
-            (Self::Drive, RenderQuality::Live) => 0,
+            (Self::Empty, _) | (Self::Drive, RenderQuality::Live) => 0,
             (Self::Drive, RenderQuality::Offline) => MAX_OFFLINE_LATENCY,
             (Self::Delay | Self::Reverb, RenderQuality::Live) => LOOKAHEAD,
             (Self::Delay, RenderQuality::Offline) => {

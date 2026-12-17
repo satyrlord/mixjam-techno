@@ -43,7 +43,7 @@ fn decay_curve(core: &mut Core, seconds: f64) -> Vec<f64> {
 /// The time to fall 60 dB, from the slope between -5 and -25 dB below
 /// the curve's peak.
 fn rt60(curve: &[f64]) -> f64 {
-    let peak = curve.iter().cloned().fold(f64::MIN, f64::max);
+    let peak = curve.iter().copied().fold(f64::MIN, f64::max);
     let at = |drop: f64| curve.iter().rposition(|v| *v >= peak - drop).unwrap() as f64;
     let (a, b) = (at(5.0), at(25.0));
     (b - a) * 0.05 * 60.0 / 20.0

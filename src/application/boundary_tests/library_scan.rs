@@ -392,7 +392,7 @@ fn a_catalog_rescan_keeps_the_song_that_waits_for_the_scan() {
         .with_settings_root(dir.join("settings"));
     let (_sender, receiver) = mpsc::channel();
     session.wave_scan = Some(WaveScan {
-        roots: vec![root.clone()],
+        roots: vec![root],
         source_bpm: 140.0,
         progress: Arc::new(crate::library::ScanProgress::default()),
         receiver,

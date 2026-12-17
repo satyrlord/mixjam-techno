@@ -562,7 +562,7 @@ fn version_30_lane_groups_roundtrip_and_reject_in_earlier_versions() {
     }
 
     // Earlier song versions reject song.laneGroups strictly.
-    let mut legacy = raw.clone();
+    let mut legacy = raw;
     legacy["formatVersion"] = serde_json::json!(29);
     let err = parse(&serde_json::to_vec(&legacy).unwrap()).unwrap_err();
     assert!(err.contains("laneGroups"), "{err}");

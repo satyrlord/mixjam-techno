@@ -131,7 +131,8 @@ impl PcmIdentity {
 
     pub(crate) fn finish(self) -> [u8; 16] {
         use sha2::Digest;
-        self.hasher.finalize()[..16].try_into().unwrap()
+        let digest = self.hasher.finalize();
+        std::array::from_fn(|i| digest[i])
     }
 }
 
@@ -776,13 +777,13 @@ fn relative_file(root: &Path, relative: &str) -> Result<PathBuf, String> {
             })
             .map(|entry| entry.path())
             .collect::<Vec<_>>();
-        if matches.len() != 1 {
+        let Ok([matched]) = <[PathBuf; 1]>::try_from(matches) else {
             return Err(format!(
                 "Native library item {} is missing or ambiguous.",
                 direct.display()
             ));
-        }
-        path = matches.into_iter().next().unwrap();
+        };
+        path = matched;
     }
     Ok(path)
 }

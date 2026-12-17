@@ -329,7 +329,7 @@ fn visualizer_frames_keep_their_rate_and_cadence() {
         due + gap
     );
     assert_eq!(
-        visualizer::next_frame_due(Some(due), due - ms(1), gap),
+        visualizer::next_frame_due(Some(due), due.checked_sub(ms(1)).unwrap(), gap),
         due + gap
     );
     // A frame for input between two due ones keeps the due one.

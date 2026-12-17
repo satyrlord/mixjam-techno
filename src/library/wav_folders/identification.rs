@@ -218,7 +218,9 @@ impl<'a> Registration<'a> {
         let count = self.matches.len();
         for (identity, file) in self.matches {
             let sample = identity.adopt(&library.samples[file]);
-            let path = sample.wav_path.clone().unwrap();
+            let Some(path) = sample.wav_path.clone() else {
+                continue;
+            };
             library
                 .sources
                 .insert(sample.id, AudioSource::Wave { path, origin: None });
@@ -226,17 +228,16 @@ impl<'a> Registration<'a> {
             library.samples.push(sample);
         }
         library.verified.extend(self.verified);
-        for file in self.duplicates {
-            library
-                .duplicate_copies
-                .push(library.samples[file].wav_path.clone().unwrap());
-        }
+        library.duplicate_copies.extend(
+            self.duplicates
+                .into_iter()
+                .filter_map(|file| library.samples[file].wav_path.clone()),
+        );
         // Keep the first folder that had a different recording.
         for (id, file) in self.unverified {
-            library
-                .unverified
-                .entry(id)
-                .or_insert_with(|| library.samples[file].wav_path.clone().unwrap());
+            if let Some(path) = &library.samples[file].wav_path {
+                library.unverified.entry(id).or_insert_with(|| path.clone());
+            }
         }
         if let Some(binding) = self.binding {
             library.bindings.push(binding);
@@ -253,7 +254,10 @@ struct Folder<'a> {
 
 impl Folder<'_> {
     fn path(&self, file: usize) -> &Path {
-        self.samples[file].wav_path.as_deref().unwrap()
+        self.samples[file]
+            .wav_path
+            .as_deref()
+            .unwrap_or(Path::new(""))
     }
 
     fn foreign(&self, file: usize) -> bool {

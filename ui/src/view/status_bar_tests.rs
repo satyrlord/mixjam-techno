@@ -77,7 +77,7 @@ fn a_faded_error_keeps_its_history_popup_open_after_becoming_read() {
     let (ctx, mut app) = bar_fixture();
     app.error("Cannot save the song.");
     bar_frame(&ctx, &mut app, vec![]);
-    app.status_log.entries[0].at = Instant::now() - Duration::from_secs(61);
+    app.status_log.entries[0].at = Instant::now().checked_sub(Duration::from_secs(61)).unwrap();
     let status_id = bar_frame(&ctx, &mut app, vec![])
         .platform_output
         .accesskit_update

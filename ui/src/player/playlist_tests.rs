@@ -32,7 +32,7 @@ fn player_rows_keep_their_place_when_a_song_moves_to_the_top() {
     assert_eq!(order, [a.clone(), b.clone(), c.clone()]);
     // Opening c moves it to the top of the record; the Player keeps its rows.
     let order = stable_order(&order, &[c.clone(), a.clone(), b.clone()]);
-    assert_eq!(order, [a.clone(), b.clone(), c.clone()]);
+    assert_eq!(order, [a.clone(), b, c.clone()]);
     // A new song leads; a forgotten song leaves.
     let order = stable_order(&order, &[d.clone(), c.clone(), a.clone()]);
     assert_eq!(order, [d, a, c]);

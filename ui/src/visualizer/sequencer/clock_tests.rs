@@ -58,7 +58,7 @@ fn smooth_pads_glide_slower_than_percussive_drops() {
     let beat = BeatClock::default().with_song_bounds(Some(64.0), 0.0, 0.0);
     let mid_beat = BeatClock {
         bar_index: 20,
-        ..beat.clone()
+        ..beat
     };
     let mut seq_pad = PartySequencer::default();
     let mut seq_drop = PartySequencer::default();

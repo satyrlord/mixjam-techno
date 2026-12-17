@@ -197,7 +197,7 @@ fn true_peak_matches_the_three_scalar_filters_bit_for_bit() {
         seed ^= seed << 13;
         seed ^= seed >> 17;
         seed ^= seed << 5;
-        let sample = (seed as i32) as f32 / 2_147_483_648.0;
+        let sample = (seed as i32) as f32 / 2.0_f32.powi(31);
         let window = history.push(sample);
         let endpoint = window[15].abs().max(window[16].abs());
         let expected = taps

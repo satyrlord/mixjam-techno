@@ -56,7 +56,7 @@ impl PackedHeader {
     }
     /// The predictor value that the original file loader starts from.
     fn initial_predictor(&self) -> i16 {
-        (self.header_word as i16).wrapping_mul(2)
+        self.header_word.cast_signed().wrapping_mul(2)
     }
 }
 
@@ -124,7 +124,12 @@ pub fn parse_header(data: &[u8]) -> Result<PackedHeader, PackedError> {
     if audio_header[0] != b'T' {
         return Err(PackedError::MissingAudioMarker);
     }
-    let decoded_samples = u32::from_le_bytes(audio_header[1..5].try_into().unwrap()) as usize;
+    let decoded_samples = u32::from_le_bytes([
+        audio_header[1],
+        audio_header[2],
+        audio_header[3],
+        audio_header[4],
+    ]) as usize;
     if decoded_samples > MAX_DECODED_SAMPLES {
         return Err(PackedError::AllocationLimit {
             requested: decoded_samples,
@@ -134,7 +139,7 @@ pub fn parse_header(data: &[u8]) -> Result<PackedHeader, PackedError> {
         kind,
         metadata: metadata.to_vec(),
         decoded_samples,
-        header_word: u16::from_le_bytes(audio_header[5..7].try_into().unwrap()),
+        header_word: u16::from_le_bytes([audio_header[5], audio_header[6]]),
         audio_offset: marker + 7,
     })
 }
@@ -390,9 +395,10 @@ mod tests {
             Err(PackedError::AllocationLimit { .. })
         ));
         // The bound is the count that a header may declare, not a byte total.
-        let at_bound = record(MAX_DECODED_SAMPLES as u32, 0, &[]);
+        let max_samples = u32::try_from(MAX_DECODED_SAMPLES).unwrap();
+        let at_bound = record(max_samples, 0, &[]);
         assert!(parse_header(&at_bound).is_ok());
-        let past_bound = record(MAX_DECODED_SAMPLES as u32 + 1, 0, &[]);
+        let past_bound = record(max_samples + 1, 0, &[]);
         for options in [DecodeOptions::ARCHIVE, DecodeOptions::FILE] {
             assert!(matches!(
                 decode(&past_bound, options),
@@ -411,7 +417,13 @@ mod tests {
             let step = if index < 6 {
                 1
             } else {
-                (growth - 0.52).trunc() as i16
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "table builder steps stay within signed 16-bit range"
+                )]
+                {
+                    (growth - 0.52).trunc() as i16
+                }
             };
             levels[128 + index] = levels[127 + index] + step;
             growth *= factor;
@@ -437,14 +449,15 @@ mod tests {
 
     #[test]
     fn every_dictionary_length_and_both_tails() {
-        for len in 1..=5 {
-            let mut input = vec![0xf3 + len as u8, 42];
-            input.extend(1..=len as u8);
+        for len in 1_u8..=5 {
+            let mut input = vec![0xf3 + len, 42];
+            input.extend(1..=len);
             input.push(42);
-            let mut expected: Vec<u8> = (1..=len as u8).collect();
-            expected.extend(1..=len as u8);
-            assert_eq!(codes(&input, len * 2, Tail::PadSilence).unwrap(), expected);
-            assert_eq!(codes(&input, len * 2, Tail::PhysicalEnd).unwrap(), expected);
+            let mut expected: Vec<u8> = (1..=len).collect();
+            expected.extend(1..=len);
+            let count = usize::from(len) * 2;
+            assert_eq!(codes(&input, count, Tail::PadSilence).unwrap(), expected);
+            assert_eq!(codes(&input, count, Tail::PhysicalEnd).unwrap(), expected);
         }
         // Slot 0 is five unchanged codes. The last run is cut at the count
         // under PadSilence and stays whole under PhysicalEnd.
@@ -512,7 +525,7 @@ mod tests {
             file(4, 37, &[255, 129]).unwrap()
         );
         // A declared count that the stream never reaches allocates nothing.
-        let huge = record(MAX_DECODED_SAMPLES as u32, 37, &[255, 129]);
+        let huge = record(u32::try_from(MAX_DECODED_SAMPLES).unwrap(), 37, &[255, 129]);
         let decoded = decode(&huge, DecodeOptions::FILE).unwrap();
         assert_eq!(decoded.samples, [74, 76]);
         assert!(decoded.samples.capacity() < 64);

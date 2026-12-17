@@ -8,7 +8,7 @@ fn config_validation_rejects_odd_sizes_and_bad_fps() {
     let dir = TestFolder::new("mixjam-video-cfg");
     let output = dir.as_path().join("out.mp4");
     let ok = VideoExportConfig {
-        output: output.clone(),
+        output,
         audio: None,
         width: 2560,
         height: 1440,

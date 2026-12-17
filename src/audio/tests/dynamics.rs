@@ -488,7 +488,7 @@ fn playback_carries_compressor_sidechain_filter_history() {
         ..RenderState::default()
     };
     let mut uninterrupted = live_state();
-    mix.read_block(0, &mut [0.0; 16_384], None, &mut uninterrupted);
+    mix.read_block(0, &mut vec![0.0; 16_384], None, &mut uninterrupted);
     let mut resumed = [0.0; 512];
     mix.read_block(8192, &mut resumed, None, &mut live_state());
     let mut expected = [0.0; 512];

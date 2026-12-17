@@ -160,6 +160,10 @@ impl MasterControl {
     }
     /// Store the project's track levels. Playback glides to them over about
     /// 23 ms, so a fader moves without a click and without a new mix.
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "level_writer serializes seqlock writes through the closing increment"
+    )]
     pub fn set_levels(&self, project: &crate::engine::Project) {
         let mut switched = self.level_writer.lock().unwrap_or_else(|e| e.into_inner());
         let enabled = project

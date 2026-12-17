@@ -29,7 +29,7 @@ fn tone_mag(samples: &[f32], ch: usize, channels: usize, freq_hz: f64, sr: f64) 
         im += f64::from(x) * w * ph.sin();
         w_sum += w;
     }
-    2.0 * (re * re + im * im).sqrt() / w_sum.max(1.0)
+    2.0 * re.hypot(im) / w_sum.max(1.0)
 }
 
 #[test]

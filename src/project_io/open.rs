@@ -668,7 +668,7 @@ pub fn detect_product(path: &Path) -> Result<Product, String> {
         0x2572 => Ok(Product::T3),
         0x2d41 => Ok(Product::D4),
         0x11d6 => Ok(Product::H1),
-        _ => match u16::from_le_bytes(header[..2].try_into().unwrap()) {
+        _ => match u16::from_le_bytes([header[0], header[1]]) {
             0xa06 => Ok(Product::D1),
             0xa07 => Ok(Product::T1),
             _ => Err("This song format is not supported.".into()),

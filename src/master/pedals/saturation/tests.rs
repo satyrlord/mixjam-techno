@@ -35,7 +35,7 @@ fn measure_nonharm_and_worst_spur(samples: &[f32]) -> (f64, f64, f64) {
             re += f64::from(s) * win * ph.cos();
             im -= f64::from(s) * win * ph.sin();
         }
-        *slot = (re * re + im * im).sqrt();
+        *slot = re.hypot(im);
     }
     for (k, &m) in mag.iter().enumerate() {
         let hz = k as f64 * df;

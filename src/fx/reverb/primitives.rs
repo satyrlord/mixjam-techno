@@ -86,10 +86,7 @@ pub(super) fn damping(circulation: f64, decay: f64, share: f64, cosine: f64) -> 
 }
 
 pub(super) fn is_prime(n: usize) -> bool {
-    n >= 2
-        && (2..)
-            .take_while(|d| d * d <= n)
-            .all(|d| !n.is_multiple_of(d))
+    n >= 2 && (2..=n.isqrt()).all(|d| !n.is_multiple_of(d))
 }
 
 /// The prime number of frames nearest above a length in seconds.
@@ -123,6 +120,8 @@ unsafe fn hadamard_avx2(x: &mut [f64; LINES]) {
         _mm256_permute2f128_pd(_mm256_add_pd(lo, hi), _mm256_sub_pd(lo, hi), 0x20)
     }
     let ptr = x.as_mut_ptr();
+    // SAFETY: `x` has `LINES == 16` contiguous `f64` elements, so offsets 0, 4, 8, and 12
+    // each access 4 in-bounds elements, and AVX2 is enabled on this function.
     unsafe {
         let u0 = stage12(_mm256_loadu_pd(ptr));
         let u1 = stage12(_mm256_loadu_pd(ptr.add(4)));

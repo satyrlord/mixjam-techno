@@ -47,7 +47,7 @@ fn windowed_tone_mag(samples: &[f32], freq_hz: f64, sample_rate: f64) -> f64 {
         im += f64::from(x) * w * ph.sin();
         w_sum += w;
     }
-    2.0 * (re * re + im * im).sqrt() / w_sum.max(1.0)
+    2.0 * re.hypot(im) / w_sum.max(1.0)
 }
 
 fn channel_slice(pcm: &Pcm, ch: usize) -> Vec<f32> {
@@ -209,7 +209,7 @@ fn non_destructive_bypass_keeps_dials_and_passes_dry() {
     let only_filter = process(
         &input,
         &EffectsState {
-            filter: state.filter.clone(),
+            filter: state.filter,
             ..EffectsState::default()
         },
         120.0,

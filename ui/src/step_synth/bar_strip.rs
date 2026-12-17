@@ -23,7 +23,10 @@ impl Strip {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "bar strip draws directly from independent pattern and transport state"
+)]
 pub(super) fn bar_strip(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -111,7 +114,10 @@ fn paint_bar_markings(
 }
 
 /// A key per bar from `x`. Returns where the group ends.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "bar key row helper forwards strip layout and playback state"
+)]
 fn bar_keys(
     ui: &mut egui::Ui,
     rect: Rect,

@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak, mpsc};
 
+mod ambience;
 mod calls;
 mod spectrum;
 #[cfg(test)]
@@ -30,7 +31,8 @@ impl std::fmt::Debug for DirectorAudio {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DirectorAudio")
             .field("crops", &self.job.as_ref().map_or(0, |job| job.crops.len()))
-            .finish()
+            .field("has_recording", &self.recording.is_some())
+            .finish_non_exhaustive()
     }
 }
 
@@ -307,6 +309,8 @@ impl DirectorAudio {
         let frames_per_tick = frames_per_tick_at(pcm.sample_rate, bpm);
         let ticks = |frame: usize| (frame as f64 / frames_per_tick).round() as u32;
         let mut events = Vec::new();
+        let mut context = ambience::Context::new();
+        let mut emit = |span, sound| events.push((span, sound));
         let mut start = 0;
         for samples in pcm.samples.chunks(4 * pcm.sample_rate as usize * channels) {
             if cancel.load(Ordering::Acquire) {
@@ -318,10 +322,18 @@ impl DirectorAudio {
             if span[1] > span[0]
                 && let Some(sound) = classify(&mono, pcm.sample_rate, true)
             {
-                events.push((span, sound));
+                let stereo = if channels == 2 {
+                    ambience::describe(samples, pcm.sample_rate)
+                } else {
+                    None
+                };
+                context.push(span, sound, stereo, &mut emit);
+            } else {
+                context.flush(&mut emit);
             }
             start = end;
         }
+        context.flush(emit);
         Ok(events)
     }
 }
@@ -376,18 +388,34 @@ fn classify(mono: &[f32], rate: u32, recording: bool) -> Option<SoundEvidence> {
 }
 
 fn analyze(weak: &Weak<Job>) {
+    let mut context = ambience::Context::new();
     for index in 0.. {
         let Some(job) = weak.upgrade() else { break };
+        let publish = |i: usize, sound| {
+            let _ = job.crops[i].evidence.set(sound);
+            job.revision.fetch_add(1, Ordering::Release);
+        };
         let Some(crop) = job.crops.get(index) else {
+            context.flush(publish);
             break;
         };
-        if let Some((mono, rate)) = spectrum::read_source(&job.library, crop.source)
+        if let Some((mono, rate, stereo)) = spectrum::read_window(&job.library, crop.source)
             && let Some(sound) = classify(&mono, rate, crop.source.recording)
         {
-            let _ = crop.evidence.set(sound);
-            job.revision.fetch_add(1, Ordering::Release);
+            if index > 0 && !adjacent(job.crops[index - 1].source, crop.source) {
+                context.flush(publish);
+            }
+            context.push(index, sound, stereo, publish);
+        } else {
+            context.flush(publish);
         }
     }
+}
+
+// Long recordings beyond the crop budget can have unsampled gaps.
+fn adjacent(previous: Source, current: Source) -> bool {
+    previous.sample_id == current.sample_id
+        && previous.offset.checked_add(previous.length) == Some(current.offset)
 }
 
 fn external_window(

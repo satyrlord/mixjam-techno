@@ -108,15 +108,14 @@ fn read_grid(bytes: &[u8]) -> Result<(Vec<GridEvent>, Footer), String> {
     let mut events = Vec::new();
     let mut referenced_ids = BTreeSet::new();
     for cell in 0..CELLS {
-        let sample = u16::from_le_bytes(bytes[2 + cell * 2..4 + cell * 2].try_into().unwrap());
+        let sample = u16::from_le_bytes([bytes[2 + cell * 2], bytes[3 + cell * 2]]);
         if sample == 0 {
             continue;
         }
-        let offset = u16::from_le_bytes(
-            bytes[2 + CELLS * 2 + cell * 2..4 + CELLS * 2 + cell * 2]
-                .try_into()
-                .unwrap(),
-        );
+        let offset = u16::from_le_bytes([
+            bytes[2 + CELLS * 2 + cell * 2],
+            bytes[3 + CELLS * 2 + cell * 2],
+        ]);
         let row = cell / TRACKS;
         if row >= EDITABLE_ROWS
             || !(FACTORY_FIRST..=i16::MAX as u16).contains(&sample)
@@ -401,7 +400,8 @@ impl<'a> Reader<'a> {
         })
     }
     fn word(&mut self) -> Result<u16, String> {
-        Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))
+        let bytes = self.take(2)?;
+        Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
     }
     fn text(&mut self, wrapped: bool) -> Result<String, String> {
         let length = self.word()? as usize;

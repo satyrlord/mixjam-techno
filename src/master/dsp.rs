@@ -360,6 +360,8 @@ unsafe fn dot_symmetric_avx2<const N: usize>(taps: &[f32; N], hist: &[f32; N]) -
     let mut acc = _mm256_setzero_ps();
     let mut i = 0;
     while i + 8 <= half {
+        // SAFETY: `i + 8 <= half <= N` guarantees `taps[i..i + 8]`, `hist[i..i + 8]`,
+        // and `hist[N - 8 - i..N - i]` are all in bounds under AVX2+FMA.
         unsafe {
             let t = _mm256_loadu_ps(taps.as_ptr().add(i));
             let f = _mm256_loadu_ps(hist.as_ptr().add(i));

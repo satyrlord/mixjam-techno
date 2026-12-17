@@ -428,7 +428,7 @@ fn version_10_songs_disable_pedals_and_current_songs_require_master() {
     assert_eq!(opened, expected);
     assert!(!opened.master.is_active());
 
-    let mut with_master = earlier.clone();
+    let mut with_master = earlier;
     with_master["master"] = serde_json::to_value(MasterChain::default()).unwrap();
     assert!(
         parse(&serde_json::to_vec(&with_master).unwrap())
@@ -675,7 +675,7 @@ fn version_28_master_fields_round_trip_migrate_and_reject_in_earlier_versions() 
     let reopened_v28 = parse(&serde_json::to_vec(&v28).unwrap()).unwrap();
     assert_eq!(reopened_v28.master, base.master);
 
-    let mut legacy = doc.clone();
+    let mut legacy = doc;
     legacy["formatVersion"] = 27.into();
     let mut expected = base.clone();
     before_version_28(&mut legacy, &mut expected);

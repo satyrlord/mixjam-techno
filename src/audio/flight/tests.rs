@@ -520,7 +520,11 @@ fn sustained_noise_schedules_one_capture_a_few_seconds_later() {
         "{reason}"
     );
     assert!(
-        [look(start, 16 + 4), look(start, 16 + 5)].contains(&(at - AUTO_DELAY)),
+        [
+            look(start, 16 + 4) + AUTO_DELAY,
+            look(start, 16 + 5) + AUTO_DELAY,
+        ]
+        .contains(&at),
         "{:?}",
         at - start
     );
@@ -575,7 +579,7 @@ fn the_rate_limit_allows_one_capture_in_five_minutes() {
     assert!(!allow_automatic(&mut last, start + Duration::from_secs(1)));
     assert!(!allow_automatic(
         &mut last,
-        start + AUTO_INTERVAL - Duration::from_millis(1)
+        start + AUTO_INTERVAL.saturating_sub(Duration::from_millis(1))
     ));
     assert!(allow_automatic(&mut last, start + AUTO_INTERVAL));
 }

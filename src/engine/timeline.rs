@@ -102,7 +102,7 @@ impl super::Project {
         {
             return None;
         }
-        let name = (1..)
+        let name = (1..=self.sections.len() + 1)
             .map(|n| format!("Section {n}"))
             .find(|name| self.sections.iter().all(|section| section.name != *name))
             .unwrap_or_default();

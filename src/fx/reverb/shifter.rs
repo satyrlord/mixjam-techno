@@ -146,6 +146,9 @@ unsafe fn fft_radix2_stage_avx2(
         while k + 4 <= half {
             let i0 = block + k;
             let i1 = i0 + half;
+            // SAFETY: `re` and `im` are distinct `[f64; SIZE]` slices, `step = 2 * half`
+            // divides `SIZE`, `block < SIZE`, and `k + 4 <= half`, so all 4-lane accesses
+            // to `re_ptr`, `im_ptr`, `c_base`, and `s_base` stay in bounds under AVX2+FMA.
             unsafe {
                 let ar = _mm256_loadu_pd(re_ptr.add(i0));
                 let ai = _mm256_loadu_pd(im_ptr.add(i0));

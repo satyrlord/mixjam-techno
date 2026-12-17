@@ -123,7 +123,7 @@ pub(crate) fn repaint_status_after(
     if let Some((limit, age)) = deadline.zip(age)
         && age < limit
     {
-        ctx.request_repaint_after(limit - age);
+        ctx.request_repaint_after(limit.saturating_sub(age));
     }
 }
 

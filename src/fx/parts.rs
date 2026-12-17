@@ -30,6 +30,8 @@ unsafe fn shelf_step_16_avx2(
     let sign_bit = _mm256_set1_pd(-0.0);
     let denorm_eps = _mm256_set1_pd(1e-24);
     for chunk in (0..16).step_by(4) {
+        // SAFETY: Caller guarantees each pointer addresses at least 16 `f64` elements,
+        // `samples_ptr` and `state_ptr` do not alias, and `chunk + 4 <= 16`.
         unsafe {
             let s = _mm256_loadu_pd(samples_ptr.add(chunk));
             let st = _mm256_loadu_pd(state_ptr.add(chunk));
@@ -230,9 +232,12 @@ pub(super) struct Lfo {
     /// so a skip equals the same number of advances exactly.
     phase: u64,
 }
+const TWO_POW_64: f64 = (1_u128 << 64) as f64;
+const INV_TWO_POW_62: f64 = 1.0 / ((1_u64 << 62) as f64);
+
 /// One frame of `hz`, in 2^-64 turns.
 pub(super) fn lfo_step(hz: f64) -> u64 {
-    ((hz / RATE).rem_euclid(1.0) * 18_446_744_073_709_551_616.0).round() as u64
+    ((hz / RATE).rem_euclid(1.0) * TWO_POW_64).round() as u64
 }
 /// The sine and cosine of a phase in 2^-64 turns, from polynomials on one
 /// eighth turn: within 1e-10.
@@ -240,7 +245,7 @@ pub(super) fn lfo_step(hz: f64) -> u64 {
 fn sin_cos_u64(phase: u64) -> (f64, f64) {
     let quarter = phase >> 62;
     let rest = phase & ((1u64 << 62) - 1);
-    let x = (rest as f64 * (1.0 / 4_611_686_018_427_387_904.0) - 0.5) * std::f64::consts::FRAC_PI_2;
+    let x = (rest as f64 * INV_TWO_POW_62 - 0.5) * std::f64::consts::FRAC_PI_2;
     let x2 = x * x;
     let s = x
         * (1.0
@@ -274,7 +279,7 @@ pub(super) fn sin_cos_rad(radians: f64) -> (f64, f64) {
     }
     let turns = radians * (1.0 / TAU);
     let fraction = turns - turns.floor();
-    sin_cos_u64((fraction * 18_446_744_073_709_551_616.0) as u64)
+    sin_cos_u64((fraction * TWO_POW_64) as u64)
 }
 
 impl Lfo {

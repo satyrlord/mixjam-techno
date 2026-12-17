@@ -77,6 +77,7 @@ pruner removes stale versioned workspace files in `target/debug/incremental`,
 .\tools\runtime\cargo.ps1 test --workspace --all-targets --locked
 .\tools\runtime\cargo.ps1 -CargoArguments @('test','-p','mixjam-techno','-p','legacy-format','--all-targets','--no-default-features','--locked')
 .\tools\runtime\cargo.ps1 -CargoArguments @('clippy','--workspace','--all-targets','--locked','--','-D','warnings')
+.\tools\runtime\cargo.ps1 -CargoArguments @('clippy','-p','mixjam-techno','-p','legacy-format','--all-targets','--no-default-features','--locked','--','-D','warnings')
 .\tools\runtime\cargo.ps1 -CargoArguments @('fmt','--all','--','--check')
 python tools/check-rust-format.py
 python -m unittest discover -s tools/tests -v

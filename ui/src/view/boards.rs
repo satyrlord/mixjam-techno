@@ -378,7 +378,7 @@ impl MixJamApp {
                 )
             })
             .inner;
-        self.apply_mixer_changes(ui, changes, master, buses, board);
+        self.apply_mixer_changes(ui, changes, master, &buses, board);
     }
 
     /// Applies what the Mixer's strips changed: the tracks and master level,
@@ -389,7 +389,7 @@ impl MixJamApp {
         ui: &egui::Ui,
         mut changes: mixer::Changes,
         master: f32,
-        buses: FxBuses,
+        buses: &FxBuses,
         board: MasterChain,
     ) {
         self.apply_mixer_level_changes(ui, &mut changes, master);
@@ -431,11 +431,11 @@ impl MixJamApp {
         &mut self,
         ui: &egui::Ui,
         changes: &mixer::Changes,
-        buses: FxBuses,
+        buses: &FxBuses,
         board: MasterChain,
     ) {
         if changes.fx {
-            let result = self.session.edit(EditCommand::SetEffects(buses));
+            let result = self.session.edit(EditCommand::SetEffects(*buses));
             self.apply(result);
             ui.ctx().request_repaint();
         }

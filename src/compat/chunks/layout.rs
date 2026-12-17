@@ -323,7 +323,8 @@ fn next_timeline_candidate(
 }
 
 fn timeline_marker(bytes: &[u8], offset: usize, last_marker: usize) -> Option<usize> {
-    let length = u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+    let b = &bytes[offset..offset + 4];
+    let length = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize;
     let marker = offset
         .checked_add(length)
         .filter(|end| *end <= last_marker)?;

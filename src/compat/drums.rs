@@ -203,11 +203,12 @@ fn parse_kit_at(bytes: &[u8], start: usize, end: usize) -> Result<Kit, String> {
     for index in 0..10 {
         let native_id = reader.u16()?;
         let name = reader.wrapped_text()?;
-        let raw_settings: [u8; 8] = reader.take(8)?.try_into().unwrap();
-        let pitch_semitones = i16::from_le_bytes(raw_settings[..2].try_into().unwrap());
-        let reverse = u16::from_le_bytes(raw_settings[2..4].try_into().unwrap());
-        let gain_native = u16::from_le_bytes(raw_settings[4..6].try_into().unwrap());
-        let routing_native = u16::from_le_bytes(raw_settings[6..].try_into().unwrap());
+        let raw = reader.take(8)?;
+        let raw_settings: [u8; 8] = std::array::from_fn(|i| raw[i]);
+        let pitch_semitones = i16::from_le_bytes([raw_settings[0], raw_settings[1]]);
+        let reverse = u16::from_le_bytes([raw_settings[2], raw_settings[3]]);
+        let gain_native = u16::from_le_bytes([raw_settings[4], raw_settings[5]]);
+        let routing_native = u16::from_le_bytes([raw_settings[6], raw_settings[7]]);
         if !(-12..=12).contains(&pitch_semitones)
             || !matches!(reverse, 0 | 65535)
             || gain_native > 32767
@@ -255,11 +256,12 @@ fn parse_gen3_kit_at(bytes: &[u8], start: usize, end: usize) -> Result<Kit, Stri
     for _ in 0..16 {
         let native_id = reader.u16()?;
         let name = reader.bare_text(260)?;
-        let raw_settings: [u8; 8] = reader.take(8)?.try_into().unwrap();
-        let pitch_semitones = i16::from_le_bytes(raw_settings[..2].try_into().unwrap());
-        let pan = u16::from_le_bytes(raw_settings[2..4].try_into().unwrap());
-        let reverse = u16::from_le_bytes(raw_settings[4..6].try_into().unwrap());
-        let gain_native = u16::from_le_bytes(raw_settings[6..].try_into().unwrap());
+        let raw = reader.take(8)?;
+        let raw_settings: [u8; 8] = std::array::from_fn(|i| raw[i]);
+        let pitch_semitones = i16::from_le_bytes([raw_settings[0], raw_settings[1]]);
+        let pan = u16::from_le_bytes([raw_settings[2], raw_settings[3]]);
+        let reverse = u16::from_le_bytes([raw_settings[4], raw_settings[5]]);
+        let gain_native = u16::from_le_bytes([raw_settings[6], raw_settings[7]]);
         let first_path = reader.bare_text(4096)?;
         let second_path = reader.bare_text(4096)?;
         if native_id == 0

@@ -357,7 +357,10 @@ impl Offline8xState {
 }
 
 #[derive(Clone)]
-#[allow(clippy::large_enum_variant)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "audio-thread live 2x path avoids heap allocation"
+)]
 enum PathState {
     Offline8x(Box<Offline8xState>),
     /// One upsampler feeds the curve and the reference; each has its own

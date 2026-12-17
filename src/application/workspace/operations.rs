@@ -188,7 +188,7 @@ impl Workspace {
             })
             .count();
         Ok(Fixture {
-            name: path.file_name().unwrap().to_owned(),
+            name: path.file_name().unwrap_or(path.as_os_str()).to_owned(),
             clips: project.clips.len(),
             ticks: project.end_tick(),
             unmapped,

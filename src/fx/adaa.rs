@@ -64,7 +64,7 @@ fn eval_shape(shape: DistortionShape, x: f64) -> (f64, f64, f64) {
         }
         DistortionShape::Rectifier => {
             const K: f64 = 0.25;
-            let r = (x * x + K * K).sqrt();
+            let r = x.hypot(K);
             let s = (x / K).asinh();
             let f = r - K;
             let f1 = 0.5 * (x * r + K * K * s) - K * x;

@@ -36,7 +36,10 @@ const CALL_MEAN: usize = ROLE_BIAS + 5;
 const CALL_SCALE: usize = CALL_MEAN + CALL_FEATURES;
 const CALL_WEIGHT: usize = CALL_SCALE + CALL_FEATURES;
 const CALL_BIAS: usize = CALL_WEIGHT + CALL_FEATURES;
-const LANDSCAPE: usize = CALL_BIAS + 1;
+pub(super) const AMBIENCE_FEATURES: usize = 12;
+const AMBIENCE_CENTER: usize = CALL_BIAS + 1;
+const AMBIENCE_SCALE: usize = AMBIENCE_CENTER + AMBIENCE_FEATURES;
+const LANDSCAPE: usize = AMBIENCE_SCALE + AMBIENCE_FEATURES;
 const TRAVEL: usize = LANDSCAPE + 23 * 35;
 const COUNT: usize = TRAVEL + 21 * 25;
 // Check the model size at build time. No path lookup or runtime model setup.
@@ -53,6 +56,11 @@ static WEIGHTS: [f32; COUNT] = {
     }
     i = CALL_SCALE;
     while i < CALL_WEIGHT {
+        assert!(result[i] > 0.0);
+        i += 1;
+    }
+    i = AMBIENCE_SCALE;
+    while i < LANDSCAPE {
         assert!(result[i] > 0.0);
         i += 1;
     }
@@ -105,6 +113,17 @@ pub(super) fn strengthen_nature(sound: &mut SoundEvidence, support: f32) {
         let remaining = (1.0 - support) / (1.0 - nature);
         sound.events = [support, water * remaining, urban * remaining];
     }
+}
+
+// Mean squared distance in units of the training median absolute deviation.
+pub(super) fn ambience_distance(features: [f64; AMBIENCE_FEATURES]) -> f64 {
+    let mut total = 0.0;
+    for (i, value) in features.into_iter().enumerate() {
+        let center = f64::from(WEIGHTS[AMBIENCE_CENTER + i]);
+        let scale = f64::from(WEIGHTS[AMBIENCE_SCALE + i]);
+        total += ((value - center) / scale).powi(2);
+    }
+    total / AMBIENCE_FEATURES as f64
 }
 
 fn probabilities<const N: usize>(mut logits: [f32; N], bias: usize) -> [f32; N] {
@@ -165,7 +184,9 @@ impl Direction {
     pub fn predict(energy: f32, bpm: f64) -> Self {
         let tempo = ((bpm - 60.0) / 120.0) as f32;
         let y: [f32; 21] = project(TRAVEL, &grid::<25>(energy, tempo, 5));
-        let hold = (17..20).max_by(|&a, &b| y[a].total_cmp(&y[b])).unwrap();
+        let hold = (17..20)
+            .max_by(|&a, &b| y[a].total_cmp(&y[b]))
+            .unwrap_or(17);
         Self {
             gate_scores: std::array::from_fn(|i| y[i]),
             speed: y[20].clamp(0.65, 1.35),

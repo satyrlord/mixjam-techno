@@ -339,10 +339,9 @@ impl Mix {
     }
 
     fn publish_live_state(&self, state: &RenderState, next_frame: u64, only: Option<usize>) {
-        let Some(live) = &state.live else {
+        let (Some(live), Some(epoch)) = (&state.live, state.compressor_epoch) else {
             return;
         };
-        let epoch = state.compressor_epoch.unwrap();
         for (chain, history) in self.chains.iter().zip(&state.chains) {
             if chain.compressor.is_some() && includes_track(only, chain.track) {
                 live.keep_compressor(chain.track, history.compressor, next_frame, epoch);

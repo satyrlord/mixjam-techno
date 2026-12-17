@@ -424,8 +424,7 @@ fn prepare_frame_data(
     picture: Picture,
     opts_changed: &mut bool,
 ) -> Arc<PartyUniformFrame> {
-    let mut guard = super::lock_ok(host);
-    let frame = guard.step_frame(
+    let frame = super::lock_ok(host).step_frame(
         stage,
         preset,
         auto_advance,

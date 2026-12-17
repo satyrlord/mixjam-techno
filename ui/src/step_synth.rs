@@ -114,7 +114,10 @@ fn paint_board_frames(board: &egui::Ui, area: Rect, settings_rect: Rect, grid_re
 /// panel named Step synth, so agents can scope to it by that name.
 /// `playing` is the pattern step Listen is playing. `icons` draws the
 /// pattern file keys' icons; without them the keys show text only.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "board entry point takes independent UI state slices directly"
+)]
 pub(super) fn show(
     ui: &mut egui::Ui,
     source: Source<'_>,

@@ -532,7 +532,7 @@ fn later_folder_copies_of_served_identities_are_counted_not_listed() {
     let dance = fs::canonicalize(folder.0.join("Dance4")).unwrap();
     for (roots, copies, served) in [
         ([house.clone(), dance.clone()], &dance_pads, &house_pads),
-        ([dance.clone(), house.clone()], &house_pads, &dance_pads),
+        ([dance, house], &house_pads, &dance_pads),
     ] {
         let library = Library::open_wav_folders_identified(
             &roots,

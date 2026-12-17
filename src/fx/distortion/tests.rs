@@ -39,7 +39,7 @@ fn bin(samples: &[f64], hz: f64) -> f64 {
         re += x * phase.cos();
         im += x * phase.sin();
     }
-    2.0 * (re * re + im * im).sqrt() / samples.len() as f64
+    2.0 * re.hypot(im) / samples.len() as f64
 }
 
 #[test]

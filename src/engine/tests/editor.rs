@@ -216,7 +216,7 @@ fn new_sources_keep_history_only_while_its_clips_name_the_same_sounds() {
         imported_samples: vec![sample(1_000_000, "a.wav")].into(),
         ..Project::default()
     };
-    let mut e = Editor::new(start.clone());
+    let mut e = Editor::new(start);
     e.place(1_000_000, 0, 0, 256).unwrap();
     e.transact(|p| p.clips.clear()).unwrap();
     // A larger palette that keeps the used sound keeps both undo steps.
@@ -235,7 +235,7 @@ fn new_sources_keep_history_only_while_its_clips_name_the_same_sounds() {
     assert_eq!(*e.rebind_sources(moved.clone()).unwrap_err(), moved);
     assert_eq!(e.project, grown);
     // So does a project that differs in more than its sources.
-    let mut edited = grown.clone();
+    let mut edited = grown;
     edited.master_gain = 0.25;
     assert!(e.rebind_sources(edited).is_err());
     assert!(e.undo());

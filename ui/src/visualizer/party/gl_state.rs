@@ -27,6 +27,8 @@ impl GlStateBackup {
         let mut viewport = [0_i32; 4];
         let mut scissor_box = [0_i32; 4];
         let mut blend_color = [0.0; 4];
+        // SAFETY: Caller guarantees an active GL 3.3 context; output slices match the 4-element
+        // GL queries.
         unsafe {
             gl.get_parameter_i32_slice(glow::VIEWPORT, &mut viewport);
             gl.get_parameter_i32_slice(glow::SCISSOR_BOX, &mut scissor_box);
@@ -76,6 +78,7 @@ impl GlStateBackup {
     }
 
     pub(super) unsafe fn restore(&self, gl: &glow::Context) {
+        // SAFETY: Caller guarantees the same active GL 3.3 context that `capture` queried.
         unsafe {
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, self.read_fbo);
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, self.draw_fbo);
@@ -116,6 +119,7 @@ impl GlStateBackup {
 }
 
 pub(super) unsafe fn set_cap(gl: &glow::Context, cap: u32, enabled: bool) {
+    // SAFETY: Caller guarantees an active GL context and a valid GL capability enum.
     unsafe {
         if enabled {
             gl.enable(cap);
@@ -136,9 +140,13 @@ pub(in super::super) unsafe fn create_rgba_target(
     size: [i32; 2],
 ) -> Result<FboTarget, String> {
     let mut objects = GlObjects::default();
-    match unsafe { objects.target(gl, size) } {
+    // SAFETY: Caller guarantees an active GL 3.3 context on the current thread.
+    let result = unsafe { objects.target(gl, size) };
+    match result {
         Ok(target) => Ok(target),
         Err(err) => {
+            // SAFETY: Caller guarantees an active GL context; `objects` owns any partial
+            // allocation.
             unsafe { objects.delete(gl) };
             Err(err)
         }
@@ -153,6 +161,8 @@ impl FboTarget {
         target: &Self,
         target_size: [i32; 2],
     ) {
+        // SAFETY: Caller guarantees an active GL 3.3 context and valid live `self.fbo` and
+        // `target.fbo`.
         unsafe {
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.fbo));
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(target.fbo));
@@ -238,6 +248,7 @@ pub(super) fn compile_preset_slot(
         return;
     }
     // Publish both passes together. A failed comp must release the scene program.
+    // SAFETY: `compile_preset_slot` is only called while the visualizer GL 3.3 context is current.
     let result = unsafe { create_all(gl, |pair| CompiledPreset::create(gl, pair, idx)) };
     match result {
         Ok((pair, compiled)) => {
@@ -251,6 +262,8 @@ pub(super) fn compile_preset_slot(
 impl CompiledPreset {
     unsafe fn create(gl: &glow::Context, pair: &mut GlObjects, idx: usize) -> Result<Self, String> {
         let name = PRESETS[idx].name;
+        // SAFETY: Caller guarantees an active GL 3.3 context; `pair` tracks allocated programs
+        // for cleanup.
         unsafe {
             let scene = pair
                 .program(gl, &preset_fragment_source(idx, Pass::Scene))
@@ -352,6 +365,7 @@ impl ViewUniforms {
 
 impl SceneProgram {
     pub(super) unsafe fn new(gl: &glow::Context, program: glow::Program) -> Self {
+        // SAFETY: Caller guarantees an active GL 3.3 context and a linked `program` handle.
         unsafe {
             set_samplers(
                 gl,
@@ -405,9 +419,14 @@ impl SceneProgram {
         view: &ViewUniforms,
         frame: &PartyUniformFrame,
     ) {
-        let v4 = |loc: &Option<glow::UniformLocation>, v: [f32; 4]| unsafe {
-            gl.uniform_4_f32(loc.as_ref(), v[0], v[1], v[2], v[3]);
+        let v4 = |loc: &Option<glow::UniformLocation>, v: [f32; 4]| {
+            // SAFETY: Caller guarantees an active GL context with `self.program` currently bound.
+            unsafe {
+                gl.uniform_4_f32(loc.as_ref(), v[0], v[1], v[2], v[3]);
+            }
         };
+        // SAFETY: Caller guarantees an active GL context with `self.program` bound and matching
+        // uniform locations.
         unsafe {
             gl.uniform_1_f32(self.time.as_ref(), frame.time);
             gl.uniform_1_f32(self.travel.as_ref(), frame.travel);
@@ -451,8 +470,9 @@ pub(super) struct GateLocations {
 
 impl GateLocations {
     pub(super) unsafe fn new(gl: &glow::Context, program: glow::Program, side: &str) -> Self {
-        let at = |part: &str| unsafe {
-            gl.get_uniform_location(program, &format!("u_gate_{side}{part}"))
+        let at = |part: &str| {
+            // SAFETY: Caller guarantees an active GL context and a valid linked `program`.
+            unsafe { gl.get_uniform_location(program, &format!("u_gate_{side}{part}")) }
         };
         Self {
             center: at("_center"),
@@ -466,6 +486,7 @@ impl GateLocations {
     pub(super) unsafe fn bind(&self, gl: &glow::Context, gate: &GateUniforms) {
         let [r, g, b] = gate.color;
         let [x, y, z] = gate.state;
+        // SAFETY: Caller guarantees an active GL context with the owning program currently bound.
         unsafe {
             gl.uniform_2_f32(self.center.as_ref(), gate.center[0], gate.center[1]);
             gl.uniform_2_f32(self.half.as_ref(), gate.half[0], gate.half[1]);
@@ -540,6 +561,7 @@ pub(super) struct ComposeProgram {
 
 impl ComposeProgram {
     pub(super) unsafe fn new(gl: &glow::Context, program: glow::Program) -> Self {
+        // SAFETY: Caller guarantees an active GL 3.3 context and a valid linked compose `program`.
         unsafe {
             set_samplers(
                 gl,
@@ -573,6 +595,7 @@ pub(super) struct PresentProgram {
 
 impl PresentProgram {
     pub(super) unsafe fn new(gl: &glow::Context, program: glow::Program) -> Self {
+        // SAFETY: Caller guarantees an active GL 3.3 context and a valid linked present `program`.
         unsafe {
             set_samplers(gl, program, &[("u_image", 0)]);
             let at = |name| gl.get_uniform_location(program, name);
@@ -601,6 +624,7 @@ pub(super) unsafe fn set_samplers(
     program: glow::Program,
     units: &[(&str, i32)],
 ) {
+    // SAFETY: Caller guarantees an active GL context and a valid linked `program`.
     unsafe {
         gl.use_program(Some(program));
         for &(name, unit) in units {
@@ -629,6 +653,8 @@ impl Scene {
         gl: &glow::Context,
         objects: &mut GlObjects,
     ) -> Result<Self, String> {
+        // SAFETY: Caller guarantees an active GL 3.3 context; `objects` tracks every created
+        // handle.
         unsafe {
             let vao = gl.create_vertex_array()?;
             objects.vaos.push(vao);

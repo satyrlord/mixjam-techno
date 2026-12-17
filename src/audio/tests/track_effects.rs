@@ -332,7 +332,7 @@ fn the_drive_adds_harmonics_before_the_fader_and_keeps_the_level() {
             re += f64::from(*x) * phase.cos();
             im += f64::from(*x) * phase.sin();
         }
-        2.0 * (re * re + im * im).sqrt() / frames.len() as f64
+        2.0 * re.hypot(im) / frames.len() as f64
     };
     let clean = render(&project);
     let open = level_db(&clean, frames.clone());

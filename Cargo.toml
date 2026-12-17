@@ -1,7 +1,7 @@
 # The workspace version is the application version: tools/runtime/cargo.ps1
 # writes it from the Git commit count before each run.
 [workspace.package]
-version = "1.213.0"
+version = "1.214.0"
 edition = "2024"
 
 [workspace]
@@ -52,4 +52,47 @@ opt-level = 1
 [profile.release]
 lto = "thin"
 strip = true
+
+[lints]
+workspace = true
+
+[workspace.lints.clippy]
+# Panic, debug, and exit guards (test exemptions live in clippy.toml).
+unwrap_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+exit = "warn"
+
+# Unsafe auditability and suppression hygiene.
+undocumented_unsafe_blocks = "warn"
+allow_attributes = "warn"
+
+# Numeric, time, and filesystem correctness.
+unchecked_time_subtraction = "warn"
+lossy_float_literal = "warn"
+imprecise_flops = "warn"
+checked_conversions = "warn"
+case_sensitive_file_extension_comparisons = "warn"
+maybe_infinite_iter = "warn"
+debug_assert_with_mut_call = "warn"
+fallible_impl_from = "warn"
+mem_forget = "warn"
+
+# Allocations, lock scope, and large stack/value copies.
+redundant_clone = "warn"
+cloned_instead_of_copied = "warn"
+implicit_clone = "warn"
+large_types_passed_by_value = "warn"
+large_stack_arrays = "warn"
+significant_drop_tightening = "warn"
+mutex_atomic = "warn"
+collection_is_never_read = "warn"
+
+# API and logic clarity.
+missing_fields_in_debug = "warn"
+match_same_arms = "warn"
+unnecessary_wraps = "warn"
+
 

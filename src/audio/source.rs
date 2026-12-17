@@ -249,8 +249,7 @@ impl PlaybackSource {
     }
 
     fn clear_track_meters(&self) {
-        if let Some(live) = &self.state.live {
-            let epoch = self.state.compressor_epoch.unwrap();
+        if let (Some(live), Some(epoch)) = (&self.state.live, self.state.compressor_epoch) {
             live.publish_track_meters(
                 &[crate::master::TrackMeterReading::default(); crate::engine::TRACK_COUNT],
                 epoch,

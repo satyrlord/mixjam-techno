@@ -262,7 +262,6 @@ fn gain_value_widget(
         relative_edit,
         accesskit_entry,
     };
-    let fmt_context = context.clone();
     let enabled = controls::layer_allows_input(ui);
     let response = ui.add(
         egui::DragValue::from_get_set(|value| edit.value(gain, value.filter(|_| enabled)))
@@ -270,7 +269,7 @@ fn gain_value_widget(
             .clamp_existing_to_range(false)
             .speed(0.1)
             .update_while_editing(false)
-            .custom_formatter(move |value, _| edit.format_value(&fmt_context, id, value))
+            .custom_formatter(move |value, _| edit.format_value(&context, id, value))
             .custom_parser(parse_db),
     );
     let focused = response.has_focus();

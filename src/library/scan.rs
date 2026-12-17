@@ -75,8 +75,10 @@ fn library_folder_identity(root: &Path) -> Result<PathBuf, String> {
     let absolute = std::path::absolute(root)
         .map_err(|error| format!("Cannot resolve {}: {error}", root.display()))?;
     for ancestor in absolute.ancestors() {
-        if let Ok(canonical) = fs::canonicalize(ancestor) {
-            return Ok(canonical.join(absolute.strip_prefix(ancestor).unwrap()));
+        if let (Ok(canonical), Ok(tail)) =
+            (fs::canonicalize(ancestor), absolute.strip_prefix(ancestor))
+        {
+            return Ok(canonical.join(tail));
         }
     }
     Ok(absolute)

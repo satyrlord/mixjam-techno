@@ -208,7 +208,7 @@ fn broadband_noise_and_partial_windows_keep_the_original_result() {
     let noise: Vec<_> = (0..192000)
         .map(|_| {
             state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-            (state as f32 / 4294967296.0 - 0.5) * 0.1
+            (state as f32 / 2.0_f32.powi(32) - 0.5) * 0.1
         })
         .collect();
     assert!(calls::describe(&noise, 48000).is_none());

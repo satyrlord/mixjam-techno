@@ -406,7 +406,7 @@ impl MixJamApp {
                 }
             });
         form::choice_named(&combo.response, THEME, current);
-        let _ = combo.response.clone().hover_hint("Theme");
+        let _ = combo.response.hover_hint("Theme");
         if choice != self.session.options().theme {
             let mut options = self.session.options().clone();
             options.theme = choice;

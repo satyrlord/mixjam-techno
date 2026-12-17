@@ -242,7 +242,7 @@ fn scan_adoption_clears_selection_and_drag_from_the_previous_palette() {
         .with_settings_root(dir.join("settings"));
     let mut app = MixJamApp::from_session(session, String::new(), false);
     let context = egui::Context::default();
-    app.scan_library_folders(vec![new.clone()]);
+    app.scan_library_folders(vec![new]);
     app.selection.sample = Some(source);
     app.gestures.drag = Some(DragItem::Sample(source));
     finish_scan(&context, &mut app);
@@ -509,8 +509,7 @@ fn long_library_paths_wrap_in_full_without_a_hover() {
         .join("a library folder with a deliberately long name for wrapping checks")
         .join("another nested folder whose name keeps the path wider than the window");
     sound_folder(&folder);
-    app.try_scan_library_folders(vec![folder.clone()], 140.0)
-        .unwrap();
+    app.try_scan_library_folders(vec![folder], 140.0).unwrap();
     finish_scan(&ctx, &mut app);
     app.open_sample_libraries(&ctx);
     let size = Vec2::new(960.0, 720.0);

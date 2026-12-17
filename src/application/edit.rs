@@ -454,7 +454,7 @@ impl Session {
                     .set_control(continuing, bpm, |p| &mut p.bpm, Project::validate_bpm)
             }
             EditCommand::SetMaster(chain) => self.set_master_control(continuing, chain),
-            EditCommand::SetEffects(fx) => self.set_effects_control(continuing, fx),
+            EditCommand::SetEffects(fx) => self.set_effects_control(continuing, &fx),
             EditCommand::SetLaneGroups(groups) => self.editor.set_control(
                 continuing,
                 groups,
@@ -481,11 +481,11 @@ impl Session {
     fn set_effects_control(
         &mut self,
         continuing: bool,
-        fx: crate::fx::FxBuses,
+        fx: &crate::fx::FxBuses,
     ) -> Result<(), String> {
         self.editor.set_control(
             continuing,
-            fx,
+            *fx,
             |p| &mut p.fx,
             |p| {
                 p.fx.validate()?;

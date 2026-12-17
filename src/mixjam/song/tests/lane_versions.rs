@@ -775,7 +775,7 @@ fn only_version_25_songs_hold_the_emberform_drive() {
     assert_eq!(document["fxBuses"][2]["module"]["type"], "emberform-drive");
     let reopened = parse(&serde_json::to_vec(&document).unwrap()).unwrap();
     assert_eq!(reopened.fx, project.fx);
-    let mut earlier = document.clone();
+    let mut earlier = document;
     earlier["formatVersion"] = 24.into();
     assert_eq!(
         parse(&serde_json::to_vec(&earlier).unwrap()).unwrap_err(),

@@ -599,7 +599,9 @@ impl VideoExportGpu {
 
     fn ensure_target(&mut self, gl: &glow::Context) -> Result<(), String> {
         if self.target.is_none() {
-            self.target = Some(unsafe { ReadbackTarget::create(gl, self.size)? });
+            // SAFETY: `ensure_target` runs inside the active GL 3.3 paint callback on this thread.
+            let target = unsafe { ReadbackTarget::create(gl, self.size)? };
+            self.target = Some(target);
         }
         Ok(())
     }
@@ -643,12 +645,18 @@ impl VideoExportGpu {
             .ok_or_else(|| "Offscreen render target is missing.".to_string())?;
         self.host
             .render_offscreen(gl, self.size, &uniform, target.output.fbo)?;
+        // SAFETY: The GL 3.3 context is current, `target` is live, and `frame_buffer` matches
+        // `self.size` RGBA8.
         unsafe { target.capture_frame(gl, idx, &plan.encoder, frame_buffer) }
     }
 
     fn complete_gpu(&mut self, gl: &glow::Context) {
         let drain_result = match (&mut self.target, &self.plan) {
-            (Some(target), Some(plan)) => unsafe { target.drain_pending(gl, &plan.encoder) },
+            (Some(target), Some(plan)) => {
+                // SAFETY: The GL 3.3 context is current and `target` holds live PBO handles until
+                // `destroy_gl`.
+                unsafe { target.drain_pending(gl, &plan.encoder) }
+            }
             _ => Ok(()),
         };
         self.destroy_gl(gl);
@@ -676,13 +684,15 @@ struct ReadbackTarget {
 
 impl ReadbackTarget {
     unsafe fn create(gl: &glow::Context, size: [i32; 2]) -> Result<Self, String> {
-        let prev_read = unsafe { bound_framebuffer(gl, glow::READ_FRAMEBUFFER_BINDING) };
-        let prev_draw = unsafe { bound_framebuffer(gl, glow::DRAW_FRAMEBUFFER_BINDING) };
-        let prev_tex = unsafe { bound_texture(gl) };
-        let prev_pack_buffer = unsafe { bound_pack_buffer(gl) };
-        let prev_scissor = unsafe { gl.is_enabled(glow::SCISSOR_TEST) };
-        let result = unsafe { create_readback_objects(gl, size) };
+        // SAFETY: Caller guarantees an active GL 3.3 context; saved bindings are restored before
+        // returning.
         unsafe {
+            let prev_read = bound_framebuffer(gl, glow::READ_FRAMEBUFFER_BINDING);
+            let prev_draw = bound_framebuffer(gl, glow::DRAW_FRAMEBUFFER_BINDING);
+            let prev_tex = bound_texture(gl);
+            let prev_pack_buffer = bound_pack_buffer(gl);
+            let prev_scissor = gl.is_enabled(glow::SCISSOR_TEST);
+            let result = create_readback_objects(gl, size);
             gl.bind_buffer(glow::PIXEL_PACK_BUFFER, prev_pack_buffer);
             gl.bind_texture(glow::TEXTURE_2D, prev_tex);
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, prev_read);
@@ -692,8 +702,8 @@ impl ReadbackTarget {
             } else {
                 gl.disable(glow::SCISSOR_TEST);
             }
+            result
         }
-        result
     }
 
     unsafe fn capture_frame(
@@ -704,10 +714,12 @@ impl ReadbackTarget {
         next_buffer: Vec<u8>,
     ) -> Result<(), String> {
         let slot = frame_index % 2;
-        let prev_read = unsafe { bound_framebuffer(gl, glow::READ_FRAMEBUFFER_BINDING) };
-        let prev_pack_buffer = unsafe { bound_pack_buffer(gl) };
-        let prev_pack_alignment = unsafe { gl.get_parameter_i32(glow::PACK_ALIGNMENT) };
-        let result = unsafe {
+        // SAFETY: Caller guarantees an active GL 3.3 context, live FBO/PBO handles sized for
+        // `self.size` RGBA8, and bindings are restored.
+        unsafe {
+            let prev_read = bound_framebuffer(gl, glow::READ_FRAMEBUFFER_BINDING);
+            let prev_pack_buffer = bound_pack_buffer(gl);
+            let prev_pack_alignment = gl.get_parameter_i32(glow::PACK_ALIGNMENT);
             gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.output.fbo));
             gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(self.pbos[slot]));
@@ -721,18 +733,16 @@ impl ReadbackTarget {
                 glow::PixelPackData::BufferOffset(0),
             );
             let pending = self.pending.replace((slot, next_buffer));
-            if let Some((prev_slot, prev_buffer)) = pending {
+            let result = if let Some((prev_slot, prev_buffer)) = pending {
                 read_pbo_and_send(gl, self.pbos[prev_slot], encoder, prev_buffer)
             } else {
                 Ok(())
-            }
-        };
-        unsafe {
+            };
             gl.bind_buffer(glow::PIXEL_PACK_BUFFER, prev_pack_buffer);
             gl.pixel_store_i32(glow::PACK_ALIGNMENT, prev_pack_alignment);
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, prev_read);
+            result
         }
-        result
     }
 
     unsafe fn drain_pending(
@@ -743,13 +753,19 @@ impl ReadbackTarget {
         let Some((prev_slot, buffer)) = self.pending.take() else {
             return Ok(());
         };
-        let prev_pack_buffer = unsafe { bound_pack_buffer(gl) };
-        let result = unsafe { read_pbo_and_send(gl, self.pbos[prev_slot], encoder, buffer) };
-        unsafe { gl.bind_buffer(glow::PIXEL_PACK_BUFFER, prev_pack_buffer) };
-        result
+        // SAFETY: Caller guarantees an active GL 3.3 context and live `self.pbos[prev_slot]`; PBO
+        // binding is restored.
+        unsafe {
+            let prev_pack_buffer = bound_pack_buffer(gl);
+            let result = read_pbo_and_send(gl, self.pbos[prev_slot], encoder, buffer);
+            gl.bind_buffer(glow::PIXEL_PACK_BUFFER, prev_pack_buffer);
+            result
+        }
     }
 
     fn destroy(self, gl: &glow::Context) {
+        // SAFETY: `destroy` runs while the owning GL context is current and deletes each owned
+        // handle once.
         unsafe {
             for pbo in self.pbos {
                 gl.delete_buffer(pbo);
@@ -764,6 +780,8 @@ unsafe fn create_readback_objects(
     gl: &glow::Context,
     size: [i32; 2],
 ) -> Result<ReadbackTarget, String> {
+    // SAFETY: Caller guarantees an active GL 3.3 context; partial allocations are cleaned up on
+    // error.
     unsafe {
         let output = create_rgba_target(gl, size)?;
         let bytes = size[0] * size[1] * 4;
@@ -785,6 +803,8 @@ unsafe fn create_readback_objects(
 }
 
 unsafe fn create_pbo_pair(gl: &glow::Context, bytes: i32) -> Result<[glow::Buffer; 2], String> {
+    // SAFETY: Caller guarantees an active GL 3.3 context; the first PBO is deleted if the second
+    // fails.
     unsafe {
         let first = create_pbo(gl, bytes)?;
         let second = match create_pbo(gl, bytes) {
@@ -800,6 +820,7 @@ unsafe fn create_pbo_pair(gl: &glow::Context, bytes: i32) -> Result<[glow::Buffe
 
 unsafe fn clear_gl_errors(gl: &glow::Context) {
     for _ in 0..16 {
+        // SAFETY: Caller guarantees an active GL context on the current thread.
         if unsafe { gl.get_error() } == glow::NO_ERROR {
             break;
         }
@@ -807,6 +828,8 @@ unsafe fn clear_gl_errors(gl: &glow::Context) {
 }
 
 unsafe fn create_pbo(gl: &glow::Context, bytes: i32) -> Result<glow::Buffer, String> {
+    // SAFETY: Caller guarantees an active GL 3.3 context; invalid or undersized buffers are
+    // deleted on error.
     unsafe {
         clear_gl_errors(gl);
         let buf = gl.create_buffer()?;
@@ -831,6 +854,7 @@ unsafe fn read_pbo_and_send(
     encoder: &VideoEncoder,
     mut frame: Vec<u8>,
 ) -> Result<(), String> {
+    // SAFETY: Caller guarantees an active GL 3.3 context and `pbo` storage matches `frame.len()`.
     unsafe {
         gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(pbo));
         gl.get_buffer_sub_data(glow::PIXEL_PACK_BUFFER, 0, &mut frame);
@@ -839,16 +863,19 @@ unsafe fn read_pbo_and_send(
 }
 
 unsafe fn bound_framebuffer(gl: &glow::Context, binding: u32) -> Option<glow::Framebuffer> {
+    // SAFETY: Caller guarantees an active GL context and a valid framebuffer binding query enum.
     let id = unsafe { gl.get_parameter_i32(binding) } as u32;
     NonZeroU32::new(id).map(glow::NativeFramebuffer)
 }
 
 unsafe fn bound_texture(gl: &glow::Context) -> Option<glow::Texture> {
+    // SAFETY: Caller guarantees an active GL context on the current thread.
     let id = unsafe { gl.get_parameter_i32(glow::TEXTURE_BINDING_2D) } as u32;
     NonZeroU32::new(id).map(glow::NativeTexture)
 }
 
 unsafe fn bound_pack_buffer(gl: &glow::Context) -> Option<glow::Buffer> {
+    // SAFETY: Caller guarantees an active GL context on the current thread.
     let id = unsafe { gl.get_parameter_i32(glow::PIXEL_PACK_BUFFER_BINDING) } as u32;
     NonZeroU32::new(id).map(glow::NativeBuffer)
 }

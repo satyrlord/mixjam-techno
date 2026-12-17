@@ -181,7 +181,7 @@ fn reference_recording_replay_verifies_sources_keeps_bookmarks_and_counts_missin
         (0..4 * 48_000)
             .map(|_| {
                 state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-                (state as f32 / 4294967296.0 - 0.5) * 0.1
+                (state as f32 / (1_u64 << 32) as f32 - 0.5) * 0.1
             })
             .collect()
     };

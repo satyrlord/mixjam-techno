@@ -836,20 +836,22 @@ fn apply_actions_to_shared(
     opts_changed: bool,
     action: VisualizerAction,
 ) -> bool {
-    let mut guard = lock_ok(shared);
-    let mut wake_root = opts_changed || guard.options_dirty || has_root_actions(&action);
-    if opts_changed {
-        guard.options = edited_opts;
-        guard.options_dirty = true;
-    }
-    guard.request_close |= action.close;
-    guard.request_play_pause |= action.play_pause;
-    guard.request_reset |= action.reset;
-    guard.request_toggle_freeze |= action.toggle_freeze;
-    guard.request_open_export_video |= action.open_export_video;
-    if let Some(img) = action.screenshot {
-        guard.captured_screenshot = Some(img);
-        wake_root = true;
+    let mut wake_root = opts_changed || has_root_actions(&action) || action.screenshot.is_some();
+    {
+        let mut guard = lock_ok(shared);
+        wake_root |= guard.options_dirty;
+        if opts_changed {
+            guard.options = edited_opts;
+            guard.options_dirty = true;
+        }
+        guard.request_close |= action.close;
+        guard.request_play_pause |= action.play_pause;
+        guard.request_reset |= action.reset;
+        guard.request_toggle_freeze |= action.toggle_freeze;
+        guard.request_open_export_video |= action.open_export_video;
+        if let Some(img) = action.screenshot {
+            guard.captured_screenshot = Some(img);
+        }
     }
     wake_root
 }
@@ -936,6 +938,10 @@ mod tests {
     use super::*;
 
     #[test]
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "mutex guard must stay held across panic to poison the mutex"
+    )]
     fn lock_ok_recovers_from_poisoned_mutex() {
         let m = Arc::new(Mutex::new(7_u32));
         let m2 = Arc::clone(&m);

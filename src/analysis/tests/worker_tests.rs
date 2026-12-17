@@ -161,7 +161,7 @@ fn player_spectrum_keeps_quiet_bass_and_rejects_silence() {
     assert!((7..=9).contains(&index), "{index}");
     assert!(*level > 0.25, "{level}");
     bands.reset();
-    bands.push_interleaved(&[0.0; 8192], 2, 4096);
+    bands.push_interleaved(&vec![0.0; 8192], 2, 4096);
     assert!(
         bands
             .latest()

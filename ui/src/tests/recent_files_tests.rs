@@ -258,7 +258,7 @@ fn player_song_keys_follow_its_rows_and_undo_puts_back_a_clear() {
     // stay, so Previous returns to the song before it.
     press(&ctx, &mut app, egui::Key::PageDown, egui::Modifiers::NONE);
     assert_eq!(app.session.song_source(), Some(first.as_path()));
-    assert_eq!(app.session.recent_files(), [first.clone(), second.clone()]);
+    assert_eq!(app.session.recent_files(), [first, second.clone()]);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(app.player.songs()[0], second);
     press(&ctx, &mut app, egui::Key::PageUp, egui::Modifiers::NONE);

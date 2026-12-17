@@ -939,7 +939,7 @@ fn editor_load_syncs_window_folders_without_rewriting_matching_canonical_setting
         |warning| panic!("{warning}"),
     )
     .unwrap();
-    let mut session = headless_from_workspace(workspace, settings.clone());
+    let mut session = headless_from_workspace(workspace, settings);
     session.enter_editor().unwrap();
     wait_for_scan(&mut session);
     assert_eq!(fs::read(&config_path).unwrap(), compact);
@@ -999,7 +999,7 @@ fn deleting_clips_during_editor_load_prunes_conflicts_and_repairs_saved_provider
 
     let player_workspace =
         Workspace::load_in(Sources::default(), Startup::Player, &settings, |_| {}).unwrap();
-    let mut session = headless_from_workspace(player_workspace, settings.clone());
+    let mut session = headless_from_workspace(player_workspace, settings);
     session.open(&native_song).unwrap();
     assert_eq!(session.missing_samples().len(), 1);
     fs::rename(&moved_techno, &techno).unwrap();

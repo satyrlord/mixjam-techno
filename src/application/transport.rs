@@ -188,7 +188,9 @@ impl Session {
     }
 
     fn apply_playback_buffer(&mut self) {
-        let mix = self.render.as_ref().unwrap().clone();
+        let Some(mix) = self.render.clone() else {
+            return;
+        };
         let rate = audio::Mix::SAMPLE_RATE;
         self.playback_frames_per_tick = self.editor.project().frames_per_tick(rate);
         let start = self.tick_to_frame(self.cursor_tick, rate);
@@ -198,13 +200,11 @@ impl Session {
         // A seek or replay must keep the live Gain chosen in Player.
         self.master.set_levels(self.project());
         let master = Some(self.master.clone());
-        match self.player.as_mut().unwrap().play_with_quality(
-            mix,
-            start,
-            region,
-            master,
-            self.options.playback_quality(),
-        ) {
+        let Some(player) = self.player.as_mut() else {
+            return;
+        };
+        match player.play_with_quality(mix, start, region, master, self.options.playback_quality())
+        {
             Ok(()) => {
                 self.previewing = false;
                 self.preview_revision = self.preview_revision.wrapping_add(1);

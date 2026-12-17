@@ -189,17 +189,21 @@ pub(super) type KeyFrame = [Option<(f32, f32)>; 4];
 impl Board {
     #[cfg(test)]
     pub(super) fn new() -> Self {
-        Self::offline()
-    }
-
-    pub(super) fn offline() -> Self {
         Self::build(RenderQuality::Offline, Oversampling::FourX)
     }
 
-    pub(super) fn with_quality(quality: Oversampling) -> Self {
-        Self::build(RenderQuality::Live, quality)
+    pub(super) fn offline() -> Box<Self> {
+        Box::new(Self::build(RenderQuality::Offline, Oversampling::FourX))
     }
 
+    pub(super) fn with_quality(quality: Oversampling) -> Box<Self> {
+        Box::new(Self::build(RenderQuality::Live, quality))
+    }
+
+    #[expect(
+        clippy::large_stack_arrays,
+        reason = "embedded key delays keep Board Copy for audio-thread rewiring"
+    )]
     fn build(render_quality: RenderQuality, live_os: Oversampling) -> Self {
         Self {
             chain: MasterChain::default(),

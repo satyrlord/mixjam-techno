@@ -25,7 +25,10 @@ fn frontend_sources() -> Vec<(String, String)> {
             }
             if path.is_dir() {
                 folders.push(path);
-            } else if name.ends_with(".rs") {
+            } else if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+            {
                 frontend.push(path);
             }
         }

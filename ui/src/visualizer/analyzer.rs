@@ -411,10 +411,9 @@ fn place_labels(area: Rect, labels: &[(f32, Vec2)]) -> Vec<Rect> {
 
 fn hint_color(kind: HintKind) -> Color32 {
     match kind {
-        HintKind::Tilt => roles().warning,
+        HintKind::Tilt | HintKind::BroadBuildup => roles().warning,
         HintKind::Resonance => roles().coral,
         HintKind::Spiky => roles().lamp_warn,
-        HintKind::BroadBuildup => roles().warning,
     }
 }
 

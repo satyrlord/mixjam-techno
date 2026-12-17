@@ -215,9 +215,8 @@ impl Lane {
             Self::Pan => pan_label(value),
             Self::Repeat if value == 0.0 => "Off".into(),
             Self::Repeat => format!("1/{value:.0}"),
-            Self::RepeatGate => format!("{value:.0}%"),
+            Self::RepeatGate | Self::Compression => format!("{value:.0}%"),
             Self::Pitch => pitch_label(value),
-            Self::Compression => format!("{value:.0}%"),
         }
     }
 }

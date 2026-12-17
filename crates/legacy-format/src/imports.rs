@@ -288,7 +288,9 @@ fn word(output: &mut Vec<u8>, value: u16) {
 }
 fn text(output: &mut Vec<u8>, value: &ByteText) -> Result<(), ImportError> {
     value.validate()?;
-    word(output, (value.0.len() + 2) as u16);
+    let length = u16::try_from(value.0.len() + 2)
+        .map_err(|_| ImportError("Wrapped string exceeds 16-bit length".into()))?;
+    word(output, length);
     output.extend_from_slice(&value.0);
     output.extend_from_slice(&[0, 1]);
     Ok(())
@@ -329,7 +331,8 @@ pub fn imported_nominal_bars(stereo_bytes: i32) -> Result<u32, ImportError> {
             "Imported sample duration must be positive".into(),
         ));
     }
-    Ok((((i64::from(stereo_bytes) - 4000) / 235_200) + 1).clamp(1, 350) as u32)
+    let clamped = (((i64::from(stereo_bytes) - 4000) / 235_200) + 1).clamp(1, 350);
+    Ok(u32::try_from(clamped).unwrap_or(1))
 }
 
 #[cfg(test)]

@@ -34,8 +34,8 @@ fn the_wav_sample_limit_is_what_the_riff_size_allows() {
     // The data chunk and the RIFF size are 32-bit, and the RIFF payload also
     // holds 36 bytes of headers.
     let data = crate::audio::MAX_WAV_SAMPLES as u64 * 2;
-    assert!(data + 36 <= u64::from(u32::MAX));
-    assert!(data + 2 + 36 > u64::from(u32::MAX));
+    assert!(u32::try_from(data + 36).is_ok());
+    assert!(u32::try_from(data + 2 + 36).is_err());
 }
 
 #[test]

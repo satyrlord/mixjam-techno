@@ -159,7 +159,7 @@ mod tests {
             },
             egui::ViewportInfo {
                 minimized: on,
-                ..normal.clone()
+                ..normal
             },
         ] {
             assert_eq!(window_rect(&filled), None);

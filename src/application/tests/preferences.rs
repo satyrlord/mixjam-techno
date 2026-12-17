@@ -385,7 +385,7 @@ fn visualizer_options_last_for_the_session_when_the_write_fails() {
 
     // The next change saves both.
     std::fs::remove_dir(root.join("options.json")).unwrap();
-    let mut next = visualizer.clone();
+    let mut next = visualizer;
     next.fps_counter = true;
     session.remember_visualizer_options(next.clone()).unwrap();
     let saved = crate::options::load(&root);
@@ -408,7 +408,7 @@ fn options_apply_the_visualizer_page_and_keep_the_visualizer_windows_values() {
         "window values keep the draft"
     );
 
-    let mut page = draft.clone();
+    let mut page = draft;
     page.visualizer.frame_rate = crate::options::VisualizerFrameRate::Fps30;
     page.visualizer.film_grain = true;
     page.visualizer.frame_blend = true;

@@ -57,7 +57,9 @@ pub fn schedule_events(
         // skipped. The file parser still preserves those raw values.
         let track_events: Vec<_> = events
             .iter()
-            .filter(|e| e.track == track && e.row < EDITABLE_ROWS && e.sample_id <= i16::MAX as u16)
+            .filter(|e| {
+                e.track == track && e.row < EDITABLE_ROWS && i16::try_from(e.sample_id).is_ok()
+            })
             .collect();
         for (index, e) in track_events.iter().enumerate() {
             if e.sixteenth_offset >= 16 {

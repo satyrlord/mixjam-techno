@@ -550,8 +550,8 @@ fn check_fx_tab_shortcut(ctx: &egui::Context, bus_index: &mut usize) {
 }
 
 impl MixJamApp {
-    fn commit_fx_draft(&mut self, draft: FxBuses, discrete: bool) {
-        let cmd = EditCommand::SetEffects(draft);
+    fn commit_fx_draft(&mut self, draft: &FxBuses, discrete: bool) {
+        let cmd = EditCommand::SetEffects(*draft);
         let result = if discrete {
             self.session.edit_discrete(cmd)
         } else {
@@ -627,7 +627,7 @@ impl MixJamApp {
             self.session.toggle_fx_solo(bus_index);
         }
         if draft != buses {
-            self.commit_fx_draft(draft, discrete);
+            self.commit_fx_draft(&draft, discrete);
         }
     }
 }

@@ -133,7 +133,7 @@ fn the_visualizer_windows_own_values_never_make_a_draft_pending() {
     assert!(!draft.pending(&facts));
     assert_eq!(draft.changes(&facts), [0; 4]);
 
-    let mut edited = draft.clone();
+    let mut edited = draft;
     edited.values.visualizer.frame_blend = true;
     assert!(edited.pending(&facts));
     assert_eq!(edited.changes(&facts), [0, 0, 0, 1]);

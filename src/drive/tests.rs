@@ -37,7 +37,7 @@ fn amplitude(samples: &[f32], hz: f64) -> f64 {
         re += x * phase.cos();
         im += x * phase.sin();
     }
-    2.0 * (re * re + im * im).sqrt() / frames as f64
+    2.0 * re.hypot(im) / frames as f64
 }
 
 fn db(value: f64) -> f64 {

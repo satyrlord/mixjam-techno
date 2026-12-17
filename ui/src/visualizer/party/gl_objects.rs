@@ -22,6 +22,8 @@ pub(super) unsafe fn create_all<T>(
     match create(&mut objects) {
         Ok(created) => Ok((objects, created)),
         Err(err) => {
+            // SAFETY: Caller guarantees an active GL context; `objects` owns every handle
+            // allocated so far.
             unsafe { objects.delete(gl) };
             Err(err)
         }
@@ -34,6 +36,7 @@ impl GlObjects {
         gl: &glow::Context,
         frag_src: &str,
     ) -> Result<glow::Program, String> {
+        // SAFETY: Caller guarantees an active GL 3.3 context on the current thread.
         let program = unsafe { link_program(gl, FULLSCREEN_VERT, frag_src)? };
         self.programs.push(program);
         Ok(program)
@@ -44,6 +47,7 @@ impl GlObjects {
         gl: &glow::Context,
         size: [i32; 2],
     ) -> Result<glow::Texture, String> {
+        // SAFETY: Caller guarantees an active GL context on the current thread.
         unsafe { self.texture_with_data(gl, size, glow::LINEAR, None) }
     }
 
@@ -55,6 +59,8 @@ impl GlObjects {
         gl: &glow::Context,
         size: [i32; 2],
     ) -> Result<FboTarget, String> {
+        // SAFETY: Caller guarantees an active GL 3.3 context; `RGBA16F` allocation uses no client
+        // slice.
         unsafe {
             let tex = self.init_texture_2d(gl, glow::LINEAR_MIPMAP_LINEAR)?;
             gl.tex_image_2d(
@@ -81,6 +87,8 @@ impl GlObjects {
     ) -> Result<glow::Texture, String> {
         let (width, height, rgba) = mask_texels()?;
         let size = [width as i32, height as i32];
+        // SAFETY: Caller guarantees an active GL context and `rgba` holds `width * height * 4`
+        // bytes.
         unsafe {
             let tex = self.texture_with_data(gl, size, glow::LINEAR_MIPMAP_LINEAR, Some(&rgba))?;
             gl.generate_mipmap(glow::TEXTURE_2D);
@@ -106,6 +114,8 @@ impl GlObjects {
                 (state >> 24) as u8
             })
             .collect();
+        // SAFETY: Caller guarantees an active GL 3.3 context and `bytes` holds `SIDE^3` `R8`
+        // texels.
         unsafe {
             Self::clear_gl_errors(gl);
             let tex = gl.create_texture()?;
@@ -147,6 +157,7 @@ impl GlObjects {
         // GL reports storage and mipmap failures through its error flag.
         // Discard earlier errors before checking a new upload.
         for _ in 0..16 {
+            // SAFETY: Caller guarantees an active GL context on the current thread.
             if unsafe { gl.get_error() } == glow::NO_ERROR {
                 break;
             }
@@ -160,6 +171,8 @@ impl GlObjects {
     ) -> Result<BackdropTextures, String> {
         let DecodedBackdrop { color, mask, depth } = decoded;
         let size_of = |texels: &Texels| [texels.width as i32, texels.height as i32];
+        // SAFETY: Caller guarantees an active GL context and each decoded `Texels` buffer matches
+        // its dimensions.
         unsafe {
             Self::clear_gl_errors(gl);
             let color_tex = self.upload_mipmapped_rgba(gl, color)?;
@@ -186,6 +199,8 @@ impl GlObjects {
         gl: &glow::Context,
         texels: &Texels,
     ) -> Result<glow::Texture, String> {
+        // SAFETY: Caller guarantees an active GL context and `texels.rgba` matches `width *
+        // height * 4`.
         unsafe {
             let tex = self.texture_with_data(
                 gl,
@@ -203,6 +218,7 @@ impl GlObjects {
         gl: &glow::Context,
         min_filter: u32,
     ) -> Result<glow::Texture, String> {
+        // SAFETY: Caller guarantees an active GL context on the current thread.
         unsafe {
             let tex = gl.create_texture()?;
             self.textures.push(tex);
@@ -226,6 +242,8 @@ impl GlObjects {
         min_filter: u32,
         rgba: Option<&[u8]>,
     ) -> Result<glow::Texture, String> {
+        // SAFETY: Caller guarantees an active GL context and `rgba` (when `Some`) covers `size`
+        // RGBA8 texels.
         unsafe {
             let tex = self.init_texture_2d(gl, min_filter)?;
             gl.tex_image_2d(
@@ -250,6 +268,7 @@ impl GlObjects {
         gl: &glow::Context,
         size: [i32; 2],
     ) -> Result<FboTarget, String> {
+        // SAFETY: Caller guarantees an active GL context on the current thread.
         unsafe {
             let tex = self.texture(gl, size)?;
             self.attach(gl, tex)
@@ -261,6 +280,7 @@ impl GlObjects {
         gl: &glow::Context,
         tex: glow::Texture,
     ) -> Result<FboTarget, String> {
+        // SAFETY: Caller guarantees an active GL context and `tex` is a live texture in `gl`.
         unsafe {
             let fbo = gl.create_framebuffer()?;
             self.framebuffers.push(fbo);
@@ -287,10 +307,14 @@ impl GlObjects {
         if let Some(pos) = self.textures.iter().position(|&tex| tex == target) {
             self.textures.swap_remove(pos);
         }
+        // SAFETY: Caller guarantees an active GL context and `target` is a live texture owned by
+        // `self`.
         unsafe { gl.delete_texture(target) };
     }
 
     pub(super) unsafe fn delete(self, gl: &glow::Context) {
+        // SAFETY: Caller guarantees an active GL context; `self` owns each handle and deletes
+        // them once.
         unsafe {
             for framebuffer in self.framebuffers {
                 gl.delete_framebuffer(framebuffer);
@@ -331,6 +355,8 @@ unsafe fn link_program(
     vert_src: &str,
     frag_src: &str,
 ) -> Result<glow::Program, String> {
+    // SAFETY: Caller guarantees an active GL 3.3 context; intermediate shaders are deleted on
+    // every path.
     unsafe {
         let vert = compile_shader(gl, glow::VERTEX_SHADER, vert_src)?;
         let frag = match compile_shader(gl, glow::FRAGMENT_SHADER, frag_src) {
@@ -359,6 +385,8 @@ unsafe fn link_program(
 }
 
 unsafe fn compile_shader(gl: &glow::Context, kind: u32, src: &str) -> Result<glow::Shader, String> {
+    // SAFETY: Caller guarantees an active GL 3.3 context; failed shaders are deleted before
+    // returning.
     unsafe {
         let shader = gl.create_shader(kind)?;
         gl.shader_source(shader, src);

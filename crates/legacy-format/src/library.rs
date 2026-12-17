@@ -124,9 +124,10 @@ impl Library {
                 let id = usize::from(first_id)
                     .checked_add(index)
                     .filter(|&id| id <= 32767)
+                    .and_then(|id| u16::try_from(id).ok())
                     .ok_or_else(|| {
                         LibraryError("Catalog exceeds native signed sample ID range".into())
-                    })? as u16;
+                    })?;
                 let path = format!("{prefix}{}", record.fields[0].replace('\\', "/"));
                 let entry = SampleMetadata {
                     id,

@@ -1,7 +1,7 @@
 # Train the MixJam Visualizer director
 
 The native app uses one [weight file](../../assets/visualizer/director.bin).
-The file contains 5,284 little-endian 32-bit floats. The Rust build checks
+The file contains 5,308 little-endian 32-bit floats. The Rust build checks
 the length and rejects nonfinite weights. Training and tests use Python
 3.12, NumPy and SciPy. Keep recordings, source paths and votes in a
 private folder.
@@ -39,6 +39,10 @@ private folder.
    `urban` and isolated `music` controls. Use `bed` for full training
    songs with no known wildlife. These must have the music label in
    the original training split. Exclude all feedback and test sources.
+8. Prepare an ambience JSON array with the same fields. Select stereo
+   training recordings of sustained outdoor sounds in the nature class.
+   Include different locations and conditions. Reserve separate recordings
+   and complete songs for evaluation.
 
 ## Prepare training mixes
 
@@ -64,7 +68,7 @@ Run these commands from the repository root. Set the paths first.
 $work = 'local-data/director'
 python -B tools/visualizer/collect_audio.py $library $work --project "A=$project"
 python -B tools/visualizer/augment_audio.py "$work/audio.npz" $library "$work/music.json" "$work/training.npz" --corrections "$work/labels.json"
-python -B tools/visualizer/train_director.py "$work/training.npz" --roles "$work/roles.json" --calls "$work/calls.json" --preferences "$work/preferences.json" --output "$work/director.bin"
+python -B tools/visualizer/train_director.py "$work/training.npz" --roles "$work/roles.json" --calls "$work/calls.json" --ambience "$work/ambience.json" --preferences "$work/preferences.json" --output "$work/director.bin"
 python -B -m unittest discover -s tools/visualizer
 ~~~
 
@@ -131,7 +135,7 @@ No evaluation source enters this update.
 
 ~~~powershell
 python -B tools/visualizer/field_mixes.py "$fields/audio.npz" "$work/music.json" "$work/extended.json" "$work/mixes.npz"
-python -B tools/visualizer/train_director.py "$fields/audio.npz" --roles "$work/roles.json" --calls "$work/calls.json" --field-sources "$fields/sources.json" --field-mixes "$work/mixes.npz" --preferences "$work/preferences.json" --output "$work/director.bin"
+python -B tools/visualizer/train_director.py "$fields/audio.npz" --roles "$work/roles.json" --calls "$work/calls.json" --ambience "$work/ambience.json" --field-sources "$fields/sources.json" --field-mixes "$work/mixes.npz" --preferences "$work/preferences.json" --output "$work/director.bin"
 ~~~
 
 The tool mixes field sounds at 9, 6 and 3 dB above the music. The
@@ -146,8 +150,8 @@ The [trainer](calls.py) measures changes in four frequency ranges between
 1.5 and 10.5 kHz. A four-second excerpt supplies 160 FFT frames. The
 features include local peak contrast, motion between adjacent bins,
 changes over several frames and the level of the background. The director
-learns one additional input to its nature score. The 313 floats before
-the landscape weights contain 104 means, scales and coefficients plus
+learns one additional input to its nature score. The 313 call weights
+contain 104 means, scales and coefficients plus
 one bias. No recordings or instrument names enter the weight file.
 
 Training mixes calls with music at equal RMS and at 6 and 12 dB below
@@ -163,6 +167,21 @@ mixture with the same music excerpt alone. Count false alarms on full
 four-second instrument clips separately. Short tails retain the original
 spectral scores. Check actual arrivals and report any delay from a known
 sound entrance. A nature tag alone cannot confirm recognition.
+
+## Sustained stereo ambience
+
+The [ambience trainer](ambience.py) reads complete four-second crops at
+44.1 and 48 kHz. It measures the stereo difference, channel coherence
+and spectral variation in four bands between 5 and 17.5 kHz. The 24
+values before the landscape weights contain 12 medians and their median
+absolute deviations. The director compares two consecutive windows with
+this profile. It looks for a preceding rise in stereo difference energy
+and a drop in coherence. It can then strengthen the nature score at the
+start of a fade. It does not need a project or sample names.
+
+Test fades over the same music with and without the outdoor recording.
+Include wide pads, voices, reverb, water and machines. Check results with
+no reference project before evaluating the separate source verification.
 
 ## Validate arrivals on separate songs
 

@@ -111,6 +111,8 @@ pub(crate) fn publish_new(stage: &Path, path: &Path) -> Result<(), String> {
     let stage = canonical_parent_join(stage)?;
     let path = canonical_parent_join(path)?;
     // MoveFileW fails if the destination exists, including one created after staging.
+    // SAFETY: Both `HSTRING` arguments are valid, null-terminated UTF-16 strings
+    // built from canonical paths and live for the duration of the Win32 call.
     unsafe {
         MoveFileW(
             &HSTRING::from(stage.as_path()),

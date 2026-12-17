@@ -36,7 +36,7 @@ pub(super) fn retain_manual_wave_within(
     let (temporary, mut target) = crate::atomic_file::sibling(&folder.join("manual"), "tmp")?;
     let result = (|| {
         let mut hash = Sha256::new();
-        let mut buffer = [0u8; 64 * 1024];
+        let mut buffer = vec![0u8; 64 * 1024];
         let mut copied = 0u64;
         loop {
             let count = source
@@ -149,7 +149,9 @@ impl KeptWave {
             .join(name)
             .with_extension("wav");
         let destination = stage.join(&relative);
-        fs::create_dir_all(destination.parent().unwrap())
+        destination
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
             .map_err(crate::atomic_file::error_text)?;
         let bytes = bounded_provider_wave(source)?;
         let hash: [u8; 32] = Sha256::digest(&bytes).into();

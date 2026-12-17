@@ -167,13 +167,13 @@ impl Library {
         // Identities whose audio digest matched may share one file: the audio
         // is identical under each of them.
         let mut owners: HashMap<PathBuf, Vec<u32>> = HashMap::new();
-        for sample in &library.samples {
-            if sample.id < IMPORTED_ID_START && !library.verified.contains(&sample.id) {
-                owners
-                    .entry(sample.wav_path.clone().unwrap())
-                    .or_default()
-                    .push(sample.id);
-            }
+        for (id, path) in library.samples.iter().filter_map(|sample| {
+            (sample.id < IMPORTED_ID_START && !library.verified.contains(&sample.id))
+                .then_some(sample.wav_path.as_ref())
+                .flatten()
+                .map(|path| (sample.id, path))
+        }) {
+            owners.entry(path.clone()).or_default().push(id);
         }
         let ambiguous: HashSet<_> = owners
             .values()

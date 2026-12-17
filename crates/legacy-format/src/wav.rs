@@ -54,7 +54,7 @@ impl PcmWave {
         if data.len() < 12 || &data[..4] != b"RIFF" || &data[8..12] != b"WAVE" {
             return Err(error("Expected RIFF/WAVE audio"));
         }
-        let end = u32::from_le_bytes(data[4..8].try_into().unwrap()) as usize;
+        let end = u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize;
         let end = end
             .checked_add(8)
             .filter(|&v| v >= 12 && v <= data.len())
@@ -67,7 +67,7 @@ impl PcmWave {
                 .get(position..position + 8)
                 .filter(|_| position + 8 <= end)
                 .ok_or_else(|| error("Incomplete WAVE chunk header"))?;
-            let size = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
+            let size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
             let start = position + 8;
             let limit = start
                 .checked_add(size)
@@ -80,7 +80,10 @@ impl PcmWave {
                         return Err(error("Invalid or duplicate WAVE format chunk"));
                     }
                     let word = |i| u16::from_le_bytes([chunk[i], chunk[i + 1]]);
-                    let rate = u32::from_le_bytes(chunk[4..8].try_into().unwrap());
+                    let dword = |i| {
+                        u32::from_le_bytes([chunk[i], chunk[i + 1], chunk[i + 2], chunk[i + 3]])
+                    };
+                    let rate = dword(4);
                     let channels = word(2);
                     let bits = word(14);
                     if word(0) != 1
@@ -94,7 +97,7 @@ impl PcmWave {
                     }
                     let align = channels * (bits / 8);
                     if word(12) != align
-                        || u32::from_le_bytes(chunk[8..12].try_into().unwrap())
+                        || dword(8)
                             != rate
                                 .checked_mul(u32::from(align))
                                 .ok_or_else(|| error("WAVE rate exceeds supported range"))?
@@ -205,7 +208,7 @@ mod tests {
         b[40..44].copy_from_slice(&3u32.to_le_bytes());
         b.extend([0, 128, 255, 0]);
         b.splice(12..12, b"JUNK\x03\0\0\0abc\0".iter().copied());
-        let len = b.len() as u32 - 8;
+        let len = u32::try_from(b.len() - 8).unwrap();
         b[4..8].copy_from_slice(&len.to_le_bytes());
         assert_eq!(PcmWave::parse(&b).unwrap().samples, [-32768, 0, 32512]);
     }
@@ -222,7 +225,7 @@ mod tests {
             (info.sample_rate, info.channels, info.bits, info.audio),
             (22050, 2, 16, 44..52)
         );
-        let mut truncated = bytes.clone();
+        let mut truncated = bytes;
         truncated.pop();
         assert_eq!(
             PcmWave::probe(&truncated).unwrap_err(),

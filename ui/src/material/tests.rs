@@ -15,8 +15,8 @@ fn rounded_distance(point: Pos2, rect: Rect, radius: f32) -> f32 {
 
 /// One frame of `size` with `pattern` tiled over each of `rects`.
 fn tiled(size: [usize; 2], pattern: egui::ColorImage, rects: &[(Rect, f32)]) -> egui::ColorImage {
-    let mut kept = Vec::new();
-    raster::render(size, Color32::BLACK, |painter| {
+    let mut kept = None;
+    let image = raster::render(size, Color32::BLACK, |painter| {
         let texture = painter.ctx().load_texture(
             "material-test-tile",
             pattern.clone(),
@@ -30,8 +30,10 @@ fn tiled(size: [usize; 2], pattern: egui::ColorImage, rects: &[(Rect, f32)]) -> 
                 Tile::fixed(texture.id(), pattern.size),
             );
         }
-        kept.push(texture);
-    })
+        kept = Some(texture);
+    });
+    drop(kept);
+    image
 }
 
 #[test]

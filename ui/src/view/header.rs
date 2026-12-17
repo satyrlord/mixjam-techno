@@ -116,14 +116,14 @@ impl MixJamApp {
         let width = room(button);
         let slot = transport_title_galley(ui, &sizing, fit, width).size();
         let shown = if self.session.unsaved() {
-            sizing.clone()
+            sizing.as_str()
         } else {
-            title.clone()
+            title.as_str()
         };
         // The saved name lays out in the slot sized for the marked one: alone
         // it could fit one row wider than the slot.
-        let galley = transport_title_galley(ui, &shown, fit, (slot.x + 0.5).min(width));
-        let name = self.paint_song_title(ui, fit, slot, &shown, galley);
+        let galley = transport_title_galley(ui, shown, fit, (slot.x + 0.5).min(width));
+        let name = self.paint_song_title(ui, fit, slot, shown, galley);
         (name, button)
     }
 
