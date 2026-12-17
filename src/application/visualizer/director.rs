@@ -93,9 +93,14 @@ pub(super) fn include_calls(sound: &mut SoundEvidence, features: &[f32; CALL_FEA
     let support = 1.0 / (1.0 + (4.0 * (2.4 - score)).exp());
     // A very confident instrument should not become a call on motion alone.
     let limit = 3.0 * sound.events.iter().sum::<f32>();
+    if support > sound.events[0] {
+        strengthen_nature(sound, support.min(limit));
+    }
+}
+
+pub(super) fn strengthen_nature(sound: &mut SoundEvidence, support: f32) {
     let [nature, water, urban] = sound.events;
-    if support > nature && limit > nature {
-        let support = support.min(limit);
+    if support > nature {
         // Preserve the relative shares of water, urban and the implicit music class.
         let remaining = (1.0 - support) / (1.0 - nature);
         sound.events = [support, water * remaining, urban * remaining];

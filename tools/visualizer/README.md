@@ -172,6 +172,12 @@ set `MIXJAM_DIRECTOR_LIBRARY` to its provider folder. For multiple
 providers use `product=folder` entries separated by semicolons.
 Clear the provider setting before you test a different project.
 
+To replay an external WAV with a project open, set
+`MIXJAM_DIRECTOR_REFERENCE` to an absolute `.mixjam` path and use its BPM.
+This includes the project bookmarks and checks the WAV for the actual
+sample waveforms. For a control, retain the same bookmarks and mute
+all project lanes. Clear the variable for a standalone WAV replay.
+
 ~~~powershell
 .\tools\runtime\cargo.ps1 -CargoArguments @('test','-p','mixjam-ui','--lib','replay_director_song','--','--ignored','--nocapture')
 ~~~

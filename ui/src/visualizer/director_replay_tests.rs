@@ -19,7 +19,10 @@ fn replay_director_song() {
             .parse()
             .unwrap();
         assert!(bpm.is_finite() && (1.0..=500.0).contains(&bpm));
-        let input = replay_fixture::director_recording(path, bpm, FPS).unwrap();
+        let project = std::env::var_os("MIXJAM_DIRECTOR_REFERENCE");
+        let input =
+            replay_fixture::director_recording(path, bpm, FPS, project.as_deref().map(Path::new))
+                .unwrap();
         let song = Song {
             map: input.map,
             bpm,
@@ -27,7 +30,13 @@ fn replay_director_song() {
             audio: bar_moods_from_frames(&input.frames, FPS, bpm),
             measured_project: false,
         };
-        report(&song, Metadata::Recording, PartyCadence::Semantic, 0, 0);
+        report(
+            &song,
+            Metadata::Recording,
+            PartyCadence::Semantic,
+            input.missing,
+            input.source_notices,
+        );
     } else {
         let library = std::env::var("MIXJAM_DIRECTOR_LIBRARY").ok();
         let render = std::env::var("MIXJAM_DIRECTOR_RENDER").is_ok_and(|s| s == "1");
@@ -158,4 +167,99 @@ fn empty_or_padded_library_list_opens_a_mixjam_project() {
         let loaded = replay_fixture::director_project(&path, provider, None).unwrap();
         assert_eq!(loaded.missing, 0);
     }
+}
+
+#[test]
+fn reference_recording_replay_verifies_sources_keeps_bookmarks_and_counts_missing_files() {
+    use mixjam_techno::application::{EditCommand, Pcm, Project, Section, Session};
+    let folder = mixjam_techno::test_folder::TestFolder::new("director-reference-recording");
+    let source_path = folder.join("forest.wav");
+    let master_path = folder.join("master.wav");
+    let song_path = folder.join("song.mixjam");
+    let synth = |seed: u32| -> Vec<f32> {
+        let mut state = seed;
+        (0..4 * 48_000)
+            .map(|_| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                (state as f32 / 4294967296.0 - 0.5) * 0.1
+            })
+            .collect()
+    };
+    let mut dry = synth(42);
+    let mut music = synth(93);
+    for (i, (x, y)) in dry.iter_mut().zip(&mut music).enumerate() {
+        let t = i as f64 / 48_000.0;
+        let tone = |hz: f64| (std::f64::consts::TAU * hz * t).sin();
+        *x += (0.1 * tone(5200.0) * (0.75 + 0.25 * (t * 90.0).sin())) as f32;
+        *y += (1..=10)
+            .map(|k| 0.15 * tone(440.0 * f64::from(k)) / f64::from(k))
+            .sum::<f64>() as f32;
+    }
+    let mix: Vec<f32> = music.iter().zip(&dry).map(|(y, x)| y + 0.15 * x).collect();
+    for (path, samples) in [(&source_path, dry), (&master_path, mix)] {
+        Pcm {
+            sample_rate: 48_000,
+            channels: 1,
+            samples,
+        }
+        .write_wav(path)
+        .unwrap();
+    }
+    let mut session = Session::headless(
+        Arc::new(mixjam_techno::library::Library::empty()),
+        Project {
+            bpm: 120.0,
+            title: "Cyberpunk Tower".into(),
+            ..Project::default()
+        },
+    )
+    .unwrap()
+    .with_settings_root(folder.join("settings"));
+    let sample_id = session.register_file(&source_path, "Field", 120.0).unwrap();
+    session.place(sample_id, 0, 0).unwrap();
+    let sections = vec![Section {
+        start_tick: 0,
+        name: "Forest Arrival".into(),
+    }];
+    session
+        .edit(EditCommand::SetSections(sections.clone()))
+        .unwrap();
+    session.save(&song_path).unwrap();
+
+    let standalone = replay_fixture::director_recording(&master_path, 120.0, FPS, None).unwrap();
+    assert!(standalone.map.sections.is_empty());
+    assert_eq!((standalone.missing, standalone.source_notices), (0, 0));
+    assert!(
+        standalone.map.director_events(0, 2 * TICKS_PER_BAR)[0]
+            .0
+            .events[0]
+            < 0.5
+    );
+
+    assert!(
+        replay_fixture::director_recording(&master_path, 140.0, FPS, Some(&song_path)).is_err()
+    );
+
+    let verified =
+        replay_fixture::director_recording(&master_path, 120.0, FPS, Some(&song_path)).unwrap();
+    assert_eq!(&*verified.map.sections, sections);
+    assert!(verified.map.title.is_empty() && verified.map.tracks.is_empty());
+    assert_eq!((verified.missing, verified.source_notices), (0, 0));
+    assert!(
+        verified.map.director_events(0, 2 * TICKS_PER_BAR)[0]
+            .0
+            .events[0]
+            >= 0.85
+    );
+
+    std::fs::remove_file(&source_path).unwrap();
+    let missing =
+        replay_fixture::director_recording(&master_path, 120.0, FPS, Some(&song_path)).unwrap();
+    assert_eq!(missing.missing, 1);
+    assert!(
+        missing.map.director_events(0, 2 * TICKS_PER_BAR)[0]
+            .0
+            .events[0]
+            < 0.5
+    );
 }

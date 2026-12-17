@@ -84,7 +84,7 @@ fn external_analyzer_gets_original_pcm_and_can_stop_before_encoding() {
     };
     let source = AudioSource::ExternalWav {
         path: path.clone(),
-        analyze: Some(|pcm, bpm, cancel| {
+        analyze: Some(Box::new(|pcm, bpm, cancel| {
             assert_eq!(bpm, 160.0);
             assert_eq!(
                 (pcm.sample_rate, pcm.channels, pcm.frames()),
@@ -93,7 +93,7 @@ fn external_analyzer_gets_original_pcm_and_can_stop_before_encoding() {
             assert_eq!(pcm.samples[0], 0.5);
             assert!(!cancel.load(Ordering::Acquire));
             Err("Cancelled by analyzer.".into())
-        }),
+        })),
     };
     let result = prepare_plan(
         config,

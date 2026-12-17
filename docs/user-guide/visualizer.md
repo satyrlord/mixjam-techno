@@ -95,7 +95,10 @@ shows Analyzer or Sample. Put `ffmpeg` on PATH before you export.
    With landscapes, keep at least one gate tunnel. **Abstract & 3D** needs
    only one scene. **Semantic matching** can also direct an abstract-only export.
    For an external WAV, the matcher uses the current song's bookmarks and
-   analyzes the WAV for mood.
+   analyzes the WAV for mood and environmental sounds. To help it hear
+   quiet nature sounds, open the matching project before export. Keep the
+   original sample files available. The director checks for the sound at
+   its project position. A trimmed or retimed master can prevent a match.
 4. Choose the output path and select **Export MP4**. To replace a file,
    select **Replace existing MP4** when asked.
 

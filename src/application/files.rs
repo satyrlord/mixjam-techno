@@ -518,7 +518,9 @@ impl Session {
         let source = match &config.audio {
             Some(path) => crate::video_export::AudioSource::ExternalWav {
                 path: path.clone(),
-                analyze: semantic.then_some(super::DirectorAudio::analyze_recording),
+                analyze: semantic.then(|| {
+                    super::DirectorAudio::recording_analysis(project.clone(), self.library.clone())
+                }),
             },
             None => crate::video_export::AudioSource::ProjectMix(Box::new(
                 crate::video_export::ProjectMixSource {

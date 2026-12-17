@@ -228,6 +228,8 @@ pub mod replay_fixture {
         pub map: Arc<SampleTrackMap>,
         pub frames: Vec<analysis::BandFeatures>,
         pub end: f32,
+        pub missing: usize,
+        pub source_notices: usize,
     }
 
     pub fn cue_map(start: u32, end: u32, events: [f32; 3]) -> Arc<SampleTrackMap> {
@@ -250,18 +252,47 @@ pub mod replay_fixture {
         SampleTrackMap::recording(events)
     }
 
+    fn referenced_recording(
+        pcm: &Pcm,
+        bpm: f64,
+        song: &Path,
+    ) -> Result<(Arc<SampleTrackMap>, usize, usize), String> {
+        let (project, library, _) = crate::project_io::open_song(song, &Library::empty())?;
+        if project.bpm != bpm {
+            return Err("Use the project tempo for the recording replay.".into());
+        }
+        let missing = project.missing_samples.len();
+        let notices = project.source_notices.len();
+        let sections: Arc<[Section]> = project.sections.clone().into();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let events =
+            DirectorAudio::recording_analysis(project, Arc::new(library))(pcm, bpm, &cancel)?;
+        let mut map = SampleTrackMap::recording(events);
+        Arc::make_mut(&mut map).sections = sections;
+        Ok((map, missing, notices))
+    }
+
     pub fn director_recording(
         path: &Path,
         bpm: f64,
         fps: u32,
+        project_path: Option<&Path>,
     ) -> Result<DirectorRecording, String> {
         let pcm = audio::read_wav(path)?;
-        let cancel = std::sync::atomic::AtomicBool::new(false);
-        let events = DirectorAudio::analyze_recording(&pcm, bpm, &cancel)?;
+        let (map, missing, source_notices) = match project_path {
+            Some(song) => referenced_recording(&pcm, bpm, song)?,
+            None => {
+                let cancel = std::sync::atomic::AtomicBool::new(false);
+                let events = DirectorAudio::analyze_recording(&pcm, bpm, &cancel)?;
+                (SampleTrackMap::recording(events), 0, 0)
+            }
+        };
         Ok(DirectorRecording {
-            map: SampleTrackMap::recording(events),
+            map,
             frames: crate::video_export::analyze_pcm_frames(&pcm, fps),
             end: (pcm.frames() as f64 / f64::from(pcm.sample_rate) * bpm / 240.0) as f32,
+            missing,
+            source_notices,
         })
     }
 

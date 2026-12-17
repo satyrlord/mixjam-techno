@@ -14,6 +14,7 @@ mod calls;
 mod spectrum;
 #[cfg(test)]
 mod tests;
+mod verified;
 
 const MAX_CROPS: usize = 256;
 type Features = [f32; 64];
@@ -326,8 +327,8 @@ impl DirectorAudio {
 }
 
 impl VideoAudioPlan {
-    /// External audio supplies sound evidence without any placed samples,
-    /// project title or source names. The plan retains the song clock.
+    /// External audio supplies sound evidence without project titles or
+    /// source names. Only waveform-confirmed sources can refine its scores.
     pub fn take_external_sample_map(&mut self) -> Option<Arc<SampleTrackMap>> {
         self.external_events.take().map(SampleTrackMap::recording)
     }

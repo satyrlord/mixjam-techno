@@ -312,7 +312,8 @@ impl Drop for VideoExportPrep {
 
 /// A half-open tick span and its sound evidence.
 pub(crate) type ExternalEvents = Vec<([u32; 2], crate::analysis::SoundEvidence)>;
-pub(crate) type ExternalAnalysis = fn(&Pcm, f64, &AtomicBool) -> Result<ExternalEvents, String>;
+pub(crate) type ExternalAnalysis =
+    Box<dyn FnOnce(&Pcm, f64, &AtomicBool) -> Result<ExternalEvents, String> + Send>;
 
 /// Source needed to prepare audio on the background thread.
 pub(crate) enum AudioSource {
@@ -371,7 +372,7 @@ fn prepare_plan(
     config: VideoExportConfig,
     bpm: f64,
     sections: Vec<Section>,
-    source: AudioSource,
+    mut source: AudioSource,
     replace_existing: bool,
     cancel: &AtomicBool,
 ) -> Result<VideoAudioPlan, String> {
@@ -379,7 +380,7 @@ fn prepare_plan(
         return Err("Video export cancelled.".into());
     }
     let (opening_fade_bars, closing_fade_bars) = source_fade_bars(&source);
-    let analyze = source.external_analysis();
+    let analyze = source.take_external_analysis();
     let (pcm, mux_audio, temp_wav) = load_or_render_audio(&config.output, source, cancel)?;
     if cancel.load(Ordering::Acquire) {
         encoder::remove_if_exists(temp_wav.as_deref());
@@ -418,9 +419,9 @@ fn prepare_plan(
 }
 
 impl AudioSource {
-    fn external_analysis(&self) -> Option<ExternalAnalysis> {
+    fn take_external_analysis(&mut self) -> Option<ExternalAnalysis> {
         match self {
-            Self::ExternalWav { analyze, .. } => *analyze,
+            Self::ExternalWav { analyze, .. } => analyze.take(),
             Self::ProjectMix(_) => None,
         }
     }

@@ -98,6 +98,17 @@ destination. A project export waits for clip analysis before frame zero.
 An external WAV supplies its own sound evidence during audio preparation.
 Project tempo and section bookmarks still apply.
 
+For Semantic export with an external WAV, the preparation worker can
+[verify a quiet nature source](../../src/application/visualizer/director_audio/verified.rs)
+against the recording. It checks the first four seconds of up to 64
+eligible placements, longest first. It skips reversed, pitched and
+tempo-shifted sources. The same director must recognize the source as
+nature with a score of at least 0.85. It must have sustained energy
+across multiple frequency bins. Correlation must peak at the placed
+position in both halves of the window. This limits false matches on
+shared harmonics. Only the matched interval receives the stronger score.
+Clip names and project titles do not enter the WAV analysis.
+
 For a complete four-second window at 44.1 or 48 kHz, the director
 also tracks [narrow peaks over time](../../src/application/visualizer/director_audio/calls.rs).
 This can increase nature evidence for a quiet bird or insect over music.
