@@ -160,7 +160,7 @@ fn the_director_distinguishes_silence_from_a_missing_live_frame() {
         seq.direction.speed(),
         f64::from(ctx.measured_direction(0.).unwrap().speed)
     );
-    assert_eq!(seq.direction.hold, Some(32));
+    assert_eq!(seq.direction.hold, Some(64));
 }
 
 fn play(seq: &mut PartySequencer, ctx: SemanticContext<'_>, auto: AutoAdvanceConfig, bar: f64) {
@@ -432,9 +432,9 @@ fn semantic_timing_can_cross_bookmarks_and_leave_the_final_section() {
     let auto = semantic_timing();
     play(&mut seq, ctx, auto, 0.0);
     let opening = seq.current;
-    assert_eq!(seq.swap_bar, Some(8.0));
-    assert_eq!(seq.semantic_plan.as_ref().unwrap().window, [12.0, 20.0]);
-    for step in 1..=12 * 16 {
+    assert_eq!(seq.swap_bar, Some(16.0));
+    assert_eq!(seq.semantic_plan.as_ref().unwrap().window, [24.0, 40.0]);
+    for step in 1..=24 * 16 {
         play(&mut seq, ctx, auto, f64::from(step) / 16.0);
         if step == 3 * 16 {
             assert_eq!(seq.current, opening);
@@ -456,13 +456,13 @@ fn timing_only_keeps_the_selected_voyage_and_its_starting_scene() {
     };
     let mut seq = PartySequencer::default();
     seq.jump_to(LANDSCAPE_CYCLE[5]);
-    for step in 0..=12 * 16 {
+    for step in 0..=24 * 16 {
         play(&mut seq, ctx, auto, f64::from(step) / 16.0);
         assert!(seq.semantic_plan.is_none());
         assert!(seq.direction.travel.is_none());
         if step == 0 {
             assert_eq!(seq.current, LANDSCAPE_CYCLE[5]);
-            assert_eq!(seq.swap_bar, Some(8.0));
+            assert_eq!(seq.swap_bar, Some(16.0));
             assert_eq!(seq.upcoming(), Some(GATE_CYCLE[0]));
         }
     }
@@ -523,17 +523,17 @@ fn live_hold_refines_once_before_ignition_and_replans_the_arrival() {
     let auto = semantic_timing();
     ctx.live_mood.energy = 0.1;
     play(&mut seq, ctx, auto, 0.0);
-    assert_eq!(seq.swap_bar, Some(32.0));
+    assert_eq!(seq.swap_bar, Some(64.0));
     ctx.live_mood.energy = 0.8;
     for step in 1..=16 {
         play(&mut seq, ctx, auto, f64::from(step) / 16.0);
     }
-    assert_eq!(seq.swap_bar, Some(16.0));
-    assert_eq!(seq.semantic_plan.as_ref().unwrap().window[0], 24.0);
+    assert_eq!(seq.swap_bar, Some(32.0));
+    assert_eq!(seq.semantic_plan.as_ref().unwrap().window[0], 48.0);
     ctx.live_mood.energy = 0.1;
-    for bar in 2..16 {
+    for bar in 2..32 {
         play(&mut seq, ctx, auto, f64::from(bar));
-        assert_eq!(seq.swap_bar, Some(16.0));
+        assert_eq!(seq.swap_bar, Some(32.0));
     }
 }
 
@@ -620,12 +620,12 @@ fn live_hold_refines_after_a_seek_or_mid_hold_switch_to_semantic_timing() {
         }
         // Seek past bar 32 once held_bars >= 2.0, then raise live energy over one bar.
         play(&mut seq, ctx, auto, 32.0);
-        assert_eq!(seq.direction.hold, Some(32));
+        assert_eq!(seq.direction.hold, Some(64));
         ctx.live_mood.energy = 0.8;
         for step in 1..=16 {
             play(&mut seq, ctx, auto, 32.0 + f64::from(step) / 16.0);
         }
-        assert_eq!(seq.direction.hold, Some(16));
+        assert_eq!(seq.direction.hold, Some(32));
 
         // Switch from Fixed(32) to Semantic timing mid-hold and refine after one live bar.
         let mut seq = PartySequencer::default();
@@ -639,12 +639,12 @@ fn live_hold_refines_after_a_seek_or_mid_hold_switch_to_semantic_timing() {
             play(&mut seq, ctx, fixed, f64::from(step) / 16.0);
         }
         play(&mut seq, ctx, auto, 2.0);
-        assert_eq!(seq.direction.hold, Some(32));
+        assert_eq!(seq.direction.hold, Some(64));
         ctx.live_mood.energy = 0.8;
         for step in 1..=16 {
             play(&mut seq, ctx, auto, 2.0 + f64::from(step) / 16.0);
         }
-        assert_eq!(seq.direction.hold, Some(16));
+        assert_eq!(seq.direction.hold, Some(32));
     }
 }
 
@@ -665,14 +665,14 @@ fn song_reset_and_abstract_voyage_keep_full_semantic_holds() {
     }
     assert!(seq.held_bars >= 14.0);
 
-    // Opening a new fast song resets held_bars so bar 0 holds for the full 8 bars.
+    // Opening a new fast song resets held_bars so bar 0 holds for the full 16 bars.
     seq.reset_for_song();
     ctx.bpm = 180.0;
     ctx.live_mood.energy = 1.0;
     play(&mut seq, ctx, non_semantic_voyage, 0.0);
     assert_eq!(seq.current, LANDSCAPE_CYCLE[3]);
-    assert_eq!(seq.swap_bar, Some(8.0));
-    play(&mut seq, ctx, non_semantic_voyage, 7.0);
+    assert_eq!(seq.swap_bar, Some(16.0));
+    play(&mut seq, ctx, non_semantic_voyage, 15.0);
     assert_eq!(seq.current, LANDSCAPE_CYCLE[3]);
 
     // Abstract & 3D treats its shaders as full scenes under Semantic timing.
@@ -681,7 +681,7 @@ fn song_reset_and_abstract_voyage_keep_full_semantic_holds() {
         semantic: false,
         ..semantic_timing()
     };
-    for (bpm, energy, expected) in [(90.0, 0.1, 32.0), (120.0, 0.5, 16.0), (180.0, 1.0, 8.0)] {
+    for (bpm, energy, expected) in [(90.0, 0.1, 64.0), (120.0, 0.5, 32.0), (180.0, 1.0, 16.0)] {
         let mut seq = PartySequencer::default();
         ctx.bpm = bpm;
         ctx.live_mood.energy = energy;
@@ -704,14 +704,14 @@ fn directed_abstract_tour_uses_tempo_and_energy_and_visits_every_shader() {
     seq.jump_to(LANDSCAPE_CYCLE[0]);
     play(&mut seq, ctx, auto, 0.0);
     let opening = seq.current;
-    assert_eq!(seq.swap_bar, Some(8.0));
+    assert_eq!(seq.swap_bar, Some(16.0));
     assert_eq!(
         seq.direction.speed(),
         f64::from(ctx.measured_direction(1.0).unwrap().speed)
     );
     let mut visited = vec![opening];
     let count = ABSTRACT_3D_CYCLE.len();
-    for step in 1..=count * 8 * 4 {
+    for step in 1..=count * 16 * 4 {
         play(&mut seq, ctx, auto, step as f64 / 4.0);
         assert_eq!(kind_of(seq.current), PresetKind::Gate);
         if visited.last() != Some(&seq.current) {
@@ -731,7 +731,7 @@ fn directed_abstract_tour_uses_tempo_and_energy_and_visits_every_shader() {
     seq.reset_for_song();
     play(&mut seq, ctx, auto, 0.0);
     assert_ne!(seq.current, opening);
-    assert_eq!(seq.swap_bar, Some(32.0));
+    assert_eq!(seq.swap_bar, Some(64.0));
 }
 
 #[test]
@@ -875,8 +875,8 @@ fn directed_passages_wait_three_minutes_even_when_the_music_never_changes() {
     let bars = [WindowMood {
         energy: 1.0,
         brightness: 0.6,
-    }; 340];
-    let sections = (0..=41)
+    }; 512];
+    let sections = (0..=63)
         .map(|i| Section {
             start_tick: i * 8 * TICKS_PER_BAR,
             name: "Water Dragon".into(),
@@ -901,7 +901,7 @@ fn directed_passages_wait_three_minutes_even_when_the_music_never_changes() {
             };
             let mut seq = PartySequencer::default();
             let mut starts = Vec::new();
-            for step in 0..=320 * 4 {
+            for step in 0..=500 * 4 {
                 let bar = f64::from(step) / 4.0;
                 let before = seq.current;
                 play(&mut seq, ctx, auto, bar);
@@ -1194,4 +1194,79 @@ fn emerging_into_a_landscape_variant_keeps_full_hold_camera_pull_out() {
     }
     assert!(arrived, "tour never arrived at Blue Shoal");
     assert!(settled_during_pull, "pull-out did not cross dissolve end");
+}
+
+#[test]
+fn scoring_stops_at_the_song_end_even_when_the_hold_crosses_it() {
+    let beat = BeatClock::default().with_song_bounds(Some(80.), 0., 0.);
+    assert_eq!(direction::scoring_window(&beat, [64., 128.]), [64., 80.]);
+    assert_eq!(direction::scoring_window(&beat, [32., 48.]), [32., 48.]);
+    assert_eq!(direction::scoring_window(&beat, [80., 96.]), [80., 96.]);
+
+    let catalog = SceneTagCatalog::load_runtime();
+    let dense_map = |bars: u32| {
+        let clip = mixjam_techno::application::SampleClipTag {
+            sample_id: 1,
+            start_tick: 0,
+            end_tick: bars * TICKS_PER_BAR,
+            name: String::new(),
+            group: String::new(),
+            pack: String::new(),
+            category: ['D', 'R'],
+        };
+        Arc::new(SampleTrackMap {
+            tracks: vec![vec![clip]; 6],
+            audible: vec![true; 6],
+            ..SampleTrackMap::default()
+        })
+    };
+
+    // Short 6-bar song: opening and timing-only holds score [0, 6] rather than diluting over 16 bars.
+    let short_map = dense_map(6);
+    let short_ctx = SemanticContext {
+        sample_map: Some(&short_map),
+        ..context(&catalog)
+    };
+    let short_beat =
+        BeatClock::from_ticks(0.0, short_ctx.bpm, &[]).with_song_bounds(Some(6.), 0., 0.);
+    for semantic in [true, false] {
+        let auto = AutoAdvanceConfig {
+            semantic,
+            ..semantic_timing()
+        };
+        let mut seq = PartySequencer::default();
+        seq.jump_to(LANDSCAPE_CYCLE[0]);
+        let mut preset = seq.current;
+        seq.update_beat(
+            &mut preset,
+            auto,
+            &mut false,
+            &short_beat,
+            true,
+            Some(short_ctx),
+        );
+        assert_eq!(seq.direction.hold, Some(16), "semantic={semantic}");
+        assert_eq!(seq.swap_bar, Some(16.0), "semantic={semantic}");
+    }
+
+    // Arrival at bar 24 on a 30-bar song scores [24, 30] while retaining the 16-bar hold [24, 40].
+    let tail_map = dense_map(30);
+    let tail_ctx = SemanticContext {
+        sample_map: Some(&tail_map),
+        ..context(&catalog)
+    };
+    let tail_beat =
+        BeatClock::from_ticks(0.0, tail_ctx.bpm, &[]).with_song_bounds(Some(30.), 0., 0.);
+    let mut seq = PartySequencer::default();
+    let mut preset = seq.current;
+    seq.update_beat(
+        &mut preset,
+        semantic_timing(),
+        &mut false,
+        &tail_beat,
+        true,
+        Some(tail_ctx),
+    );
+    assert_eq!(seq.direction.arrival_hold, Some(16));
+    assert_eq!(seq.semantic_plan.as_ref().unwrap().window, [24.0, 40.0]);
 }

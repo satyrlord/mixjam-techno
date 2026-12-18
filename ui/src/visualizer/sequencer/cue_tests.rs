@@ -45,21 +45,21 @@ fn play(
 
 #[test]
 fn cue_extends_the_prior_trip_and_lands_on_the_sound_without_grid_drift() {
-    let map = source(78);
+    let map = source(102);
     let mut seq = PartySequencer::default();
     play(&mut seq, &map, timing(), 0..=50 * 16);
     let plan = seq.semantic_plan.as_ref().unwrap();
     let destination = plan.preset;
-    assert_eq!(plan.window, [78., 94.]);
-    assert_eq!(seq.swap_bar, Some(68.));
-    play(&mut seq, &map, timing(), 50 * 16 + 1..=69 * 16);
+    assert_eq!(plan.window, [102., 134.]);
+    assert_eq!(seq.swap_bar, Some(84.));
+    play(&mut seq, &map, timing(), 50 * 16 + 1..=85 * 16);
     assert_eq!(kind_of(seq.current), PresetKind::Gate);
-    assert_eq!(seq.swap_bar, Some(78.));
+    assert_eq!(seq.swap_bar, Some(102.));
     assert_eq!(seq.upcoming(), Some(destination));
-    play(&mut seq, &map, timing(), 69 * 16 + 1..=79 * 16);
+    play(&mut seq, &map, timing(), 85 * 16 + 1..=103 * 16);
     assert_eq!(seq.current, destination);
-    assert_eq!(seq.swap_bar, Some(94.));
-    assert_eq!(seq.semantic_plan.as_ref().unwrap().window[0], 102.);
+    assert_eq!(seq.swap_bar, Some(134.));
+    assert_eq!(seq.semantic_plan.as_ref().unwrap().window[0], 150.);
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn evidence_can_reschedule_before_ignition_but_cannot_change_a_committed_gate() 
     let mut seq = PartySequencer::default();
     let empty = Arc::new(SampleTrackMap::default());
     play(&mut seq, &empty, timing(), 0..=16);
-    assert_eq!(seq.swap_bar, Some(16.));
+    assert_eq!(seq.swap_bar, Some(32.));
     let map = source(18);
     play(&mut seq, &map, timing(), 17..=9 * 16);
     let expected = seq.semantic_plan.as_ref().unwrap().preset;
@@ -129,20 +129,21 @@ fn a_late_first_cue_does_not_hide_a_reachable_second_cue() {
         &mut seq,
         &Arc::new(SampleTrackMap::default()),
         timing(),
-        0..=5 * 16 - 1,
+        0..=6 * 16 - 1,
     );
     let t = TICKS_PER_BAR;
     let sources = replay_fixture::cue_sequence(&[
-        ([11 * t, 13 * t], [0.98, 0., 0.]),
+        // A bar 14 arrival needs entry at bar 9. There is too little time left.
+        ([14 * t, 16 * t], [0.98, 0., 0.]),
         ([18 * t, 20 * t], [0.98, 0., 0.]),
     ]);
-    play(&mut seq, &sources, timing(), 5 * 16..=5 * 16);
+    play(&mut seq, &sources, timing(), 6 * 16..=6 * 16);
     assert_eq!(seq.direction.cue.arrival(), Some(18.));
 }
 
 #[test]
 fn short_trips_respect_exclusions_and_the_last_landscapes_cooldown() {
-    let cue = source(6);
+    let cue = source(12);
     let mut seq = PartySequencer::default();
     let first = LANDSCAPE_CYCLE[0];
     let second = LANDSCAPE_CYCLE[1];
@@ -153,11 +154,11 @@ fn short_trips_respect_exclusions_and_the_last_landscapes_cooldown() {
     };
     play(&mut seq, &cue, auto, 0..=16);
     let opening = seq.current;
-    assert_eq!(seq.swap_bar, Some(4.0));
-    play(&mut seq, &cue, auto, 17..=6 * 16);
+    assert_eq!(seq.swap_bar, Some(8.0));
+    play(&mut seq, &cue, auto, 17..=12 * 16);
     assert_ne!(seq.current, opening);
     assert!([first, second].contains(&seq.current));
-    play(&mut seq, &source(14), auto, 6 * 16 + 1..=8 * 16);
+    play(&mut seq, &source(24), auto, 12 * 16 + 1..=14 * 16);
     assert_eq!(seq.direction.cue.arrival(), None);
     assert_eq!(seq.swap_bar, None);
 }
@@ -212,12 +213,17 @@ fn overrides_and_unsafe_cues_leave_the_regular_hold_alone() {
         let mut seq = PartySequencer::default();
         seq.jump_to(LANDSCAPE_CYCLE[0]);
         play(&mut seq, &cue, auto, 0..=4 * 16);
-        assert_eq!(seq.swap_bar, Some(16.));
+        let expected = if auto.cadence == PartyCadence::Semantic {
+            32.
+        } else {
+            16.
+        };
+        assert_eq!(seq.swap_bar, Some(expected));
         assert_eq!(seq.direction.cue.arrival(), None);
     }
     let mut seq = PartySequencer::default();
-    play(&mut seq, &source(3), timing(), 0..=16);
-    assert_eq!(seq.swap_bar, Some(16.));
+    play(&mut seq, &source(11), timing(), 0..=16);
+    assert_eq!(seq.swap_bar, Some(32.));
     play(&mut seq, &source(18), timing(), 17..=2 * 16);
     assert_eq!(seq.swap_bar, Some(12.));
     play(
@@ -226,15 +232,15 @@ fn overrides_and_unsafe_cues_leave_the_regular_hold_alone() {
         timing(),
         33..=3 * 16,
     );
-    assert_eq!(seq.swap_bar, Some(16.));
+    assert_eq!(seq.swap_bar, Some(32.));
 }
 
 #[test]
 fn pickup_cues_and_non_dyadic_frame_steps_land_on_the_earliest_downbeat() {
     let t = TICKS_PER_BAR;
     let map = replay_fixture::cue_sequence(&[
-        ([6 * t - t / 4, 8 * t], [0.98, 0.0, 0.0]),
-        ([12 * t - t / 4, 15 * t], [0.98, 0.0, 0.0]),
+        ([12 * t - t / 4, 14 * t], [0.98, 0.0, 0.0]),
+        ([24 * t - t / 4, 27 * t], [0.98, 0.0, 0.0]),
     ]);
     let catalog = SceneTagCatalog::load_runtime();
     let bars = [WindowMood::default(); 32];
@@ -247,7 +253,7 @@ fn pickup_cues_and_non_dyadic_frame_steps_land_on_the_earliest_downbeat() {
         live_mood: WindowMood::default(),
     };
     let mut seq = PartySequencer::default();
-    let total_frames = 900;
+    let total_frames = 1500;
     for frame in 0..=total_frames {
         let ticks = (frame as f64 / 30.0) * (ctx.bpm / 240.0) * f64::from(t);
         let beat =
@@ -256,13 +262,13 @@ fn pickup_cues_and_non_dyadic_frame_steps_land_on_the_earliest_downbeat() {
         seq.update_beat(&mut preset, timing(), &mut false, &beat, true, Some(ctx));
         let bar = beat.bar_index as f32 + beat.bar_phase;
         if (0.0..1.0).contains(&bar) {
-            assert_eq!(seq.direction.cue.arrival(), Some(6.0));
-            assert_eq!(seq.swap_bar, Some(4.0));
-        } else if (6.3..7.0).contains(&bar) {
-            assert_eq!(kind_of(seq.current), PresetKind::Landscape);
             assert_eq!(seq.direction.cue.arrival(), Some(12.0));
-            assert_eq!(seq.swap_bar, Some(10.0));
+            assert_eq!(seq.swap_bar, Some(8.0));
         } else if (12.3..13.0).contains(&bar) {
+            assert_eq!(kind_of(seq.current), PresetKind::Landscape);
+            assert_eq!(seq.direction.cue.arrival(), Some(24.0));
+            assert_eq!(seq.swap_bar, Some(20.0));
+        } else if (24.3..25.0).contains(&bar) {
             assert_eq!(kind_of(seq.current), PresetKind::Landscape);
         }
     }

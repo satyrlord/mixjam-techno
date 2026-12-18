@@ -2,6 +2,10 @@ use super::*;
 use crate::{audio::Pcm, engine::TICKS_PER_BAR, library::Sample, test_folder::TestFolder};
 
 fn fixture(root: &TestFolder) -> Arc<Library> {
+    grouped_fixture(root, "")
+}
+
+fn grouped_fixture(root: &TestFolder, group: &str) -> Arc<Library> {
     let path = root.join("001.wav");
     let mut samples = vec![0.0; 48_000];
     samples.extend(
@@ -18,7 +22,7 @@ fn fixture(root: &TestFolder) -> Arc<Library> {
         id: 1,
         code: String::new(),
         name: String::new(),
-        group_name: String::new(),
+        group_name: group.into(),
         bars: 1,
         offset: 0,
         length: 192_000,
@@ -294,7 +298,7 @@ fn single_long_placement_and_external_recording_detect_mid_clip_quiet_calls() {
         id: 1,
         code: String::new(),
         name: String::new(),
-        group_name: String::new(),
+        group_name: "Pad".into(),
         bars: 9,
         offset: 0,
         length: total as u64,
@@ -398,8 +402,8 @@ fn one_long_placement_uses_its_source_clock_and_can_cue_inside_the_clip() {
             .unwrap();
     }
     let onset = job.crops[3].spans[0][0];
-    assert_eq!(job.first_onset(0, end), Some(onset));
-    assert_eq!(job.first_onset(onset + 1, end), None);
+    assert_eq!(job.first_onset(0, end, &HashSet::new()), Some(onset));
+    assert_eq!(job.first_onset(onset + 1, end, &HashSet::new()), None);
 }
 
 #[test]
@@ -438,6 +442,39 @@ fn recording_uses_only_stereo_pcm_and_its_native_clock() {
 }
 
 #[test]
+fn instrument_metadata_limits_false_field_cues_without_changing_shared_audio() {
+    let root = TestFolder::new("instrument-cue");
+    let library = grouped_fixture(&root, "Pads");
+    let mut placed = map(&library, vec![clip(1, 0)]);
+    let t = TICKS_PER_BAR;
+    let job = Arc::get_mut(placed.audio.job.as_mut().unwrap()).unwrap();
+    job.queued.get_or_init(|| {});
+    job.crops[0].spans = vec![[0, 4 * t]];
+    let raw = SoundEvidence {
+        events: [0.96, 0.02, 0.01],
+        music: [0., 0., 1., 0., 0.],
+    };
+    job.crops[0].evidence.set(raw).unwrap();
+    let mut hidden = placed.clone();
+    hidden.audio.hide_instrument_groups();
+    assert_eq!(hidden.next_director_cue(0, t), Some(0));
+    assert_eq!(hidden.director_events(0, t)[0].0, raw);
+    assert_eq!(placed.next_director_cue(0, t), None);
+    let limited = placed.director_events(0, t)[0].0;
+    assert!(limited.events[0] < 0.25);
+    assert_eq!(limited.music, raw.music);
+    for group in [
+        "Forest Ambiences",
+        "Drone",
+        "Church",
+        "Paddington Station",
+        "",
+    ] {
+        assert!(!instrument_group(group));
+    }
+}
+
+#[test]
 fn project_cues_require_a_new_sustained_source() {
     let root = TestFolder::new("mixjam-cue-onset");
     let library = fixture(&root);
@@ -470,9 +507,12 @@ fn project_cues_require_a_new_sustained_source() {
             }),
         });
     }
-    assert_eq!(job_copy.first_onset(0, tick), Some(0));
-    assert_eq!(job_copy.first_onset(tick, 21 * tick), None);
-    assert_eq!(job_copy.first_onset(8 * tick, 22 * tick), Some(22 * tick));
+    assert_eq!(job_copy.first_onset(0, tick, &HashSet::new()), Some(0));
+    assert_eq!(job_copy.first_onset(tick, 21 * tick, &HashSet::new()), None);
+    assert_eq!(
+        job_copy.first_onset(8 * tick, 22 * tick, &HashSet::new()),
+        Some(22 * tick)
+    );
 }
 
 #[test]

@@ -295,6 +295,65 @@ fn dsp_mood_fallback_separates_calm_and_peak_for_abstract_sample_names() {
 }
 
 #[test]
+fn section_contrast_respects_boundaries_negation_and_musical_energy() {
+    let catalog = SceneTagCatalog::load_runtime();
+    let t = TICKS_PER_BAR;
+    let sections = [(0, "No drop"), (8, "Climax"), (16, "Outro")].map(|(bar, name)| Section {
+        start_tick: bar * t,
+        name: name.into(),
+    });
+    let ctx = SemanticContext {
+        catalog: &catalog,
+        sample_map: None,
+        sections: &sections,
+        audio_bars: None,
+        live_mood: WindowMood::default(),
+        bpm: 120.0,
+    };
+    assert_eq!(ctx.section_contrast(0, 8 * t), [0., 0.]);
+    assert_eq!(ctx.section_contrast(12 * t, 28 * t), [0.25, 0.75]);
+    for (label, expected) in [
+        ("Climax 2", [1., 0.]),
+        ("Crescendo", [1., 0.]),
+        ("Drop", [1., 0.]),
+        ("Outro", [0., 1.]),
+        ("Coda", [0., 1.]),
+        ("Fadeout", [0., 1.]),
+        ("Fade Out", [0., 1.]),
+        ("Fade-out", [0., 1.]),
+        ("FadeOut", [0., 1.]),
+        ("No fade out", [0., 0.]),
+        ("Without fade-out", [0., 0.]),
+        ("Fade in", [0., 0.]),
+        ("Fade", [0., 0.]),
+    ] {
+        let single = [Section {
+            start_tick: 0,
+            name: label.into(),
+        }];
+        let role_ctx = SemanticContext {
+            sections: &single,
+            ..ctx
+        };
+        assert_eq!(role_ctx.section_contrast(0, t), expected, "{label}");
+    }
+    let choice = |bar, span, energy| {
+        let ctx = SemanticContext {
+            live_mood: WindowMood {
+                energy,
+                brightness: 0.5,
+            },
+            ..ctx
+        };
+        let id = ctx.pick_destination([bar, bar + span], 0, true, &[], LANDSCAPE_CYCLE[0]);
+        catalog.scene_profile(id).unwrap().energy
+    };
+    assert_eq!(choice(8., 8., 1.), SceneEnergyTier::Peak);
+    assert_eq!(choice(16., 8., 0.2), SceneEnergyTier::Calm);
+    assert_eq!(choice(16., 0., 0.2), SceneEnergyTier::Calm);
+}
+
+#[test]
 fn semantic_respects_excluded_mask_and_anti_repeat_recency() {
     let catalog = SceneTagCatalog::load_runtime();
     let wild_mask = voyage_excluded_mask(PartyVoyage::WildEarth);

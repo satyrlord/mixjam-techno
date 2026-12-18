@@ -28,6 +28,7 @@ fn replay_director_song() {
             bpm,
             end: input.end,
             audio: bar_moods_from_frames(&input.frames, FPS, bpm),
+            live: Vec::new(),
             measured_project: false,
         };
         report(
@@ -43,11 +44,24 @@ fn replay_director_song() {
         let input =
             replay_fixture::director_project(path, library.as_deref(), render.then_some(FPS))
                 .unwrap();
+        let live = std::env::var_os("MIXJAM_DIRECTOR_LIVE_WAV").map_or_else(Vec::new, |wav| {
+            assert!(!render, "Choose live bands or export lookahead.");
+            let (frames, seconds) = replay_fixture::wav(Path::new(&wav), FPS).unwrap();
+            assert!(
+                seconds * input.bpm / 240.0 >= f64::from(input.end),
+                "The live WAV ends before the project."
+            );
+            let stride = f64::from(FPS) * 240.0 / input.bpm / 16.0;
+            (0..(input.end * 16.0).ceil() as usize)
+                .map(|step| WindowMood::from_bands(&frames[(step as f64 * stride) as usize]))
+                .collect()
+        });
         let song = Song {
             map: input.map,
             bpm: input.bpm,
             end: input.end,
             audio: bar_moods_from_frames(&input.frames, FPS, input.bpm),
+            live,
             measured_project: render,
         };
         song.map.wait_for_director_audio();
@@ -65,7 +79,7 @@ fn report(song: &Song, mode: Metadata, cadence: PartyCadence, missing: usize, no
         ..timing(0)
     };
     let (frames, rows) = record(song, mode, auto, vec![]);
-    let arrivals = completed(song, &frames, &rows);
+    let arrivals = completed(song, mode, &frames, &rows);
     assert!(!arrivals.is_empty(), "No confirmed arrivals.");
     let measured = matches!(mode, Metadata::Recording);
     let name = if measured {
@@ -78,7 +92,8 @@ fn report(song: &Song, mode: Metadata, cadence: PartyCadence, missing: usize, no
         "crops": song.map.director_audio_revision(),
         "clips": song.map.tracks.iter().map(Vec::len).sum::<usize>(),
         "missing": missing, "source_notices": notices, "end_bar": song.end,
-        "measured_mix": measured || song.measured_project, "arrivals": arrivals,
+        "measured_mix": measured || song.measured_project, "live_bands": !song.live.is_empty(),
+        "arrivals": arrivals,
     });
     println!("DIRECTOR {result}");
 }
@@ -108,7 +123,8 @@ fn confirmed_plans<'a>(
     confirmed
 }
 
-fn completed(song: &Song, frames: &[Frame], rows: &[Value]) -> Vec<Value> {
+fn completed(song: &Song, mode: Metadata, frames: &[Frame], rows: &[Value]) -> Vec<Value> {
+    let (_, map) = song.inputs(mode);
     let mut arrivals = Vec::new();
     let mut previous = 0;
     for (step, row) in confirmed_plans(frames, rows) {
@@ -120,9 +136,12 @@ fn completed(song: &Song, frames: &[Frame], rows: &[Value]) -> Vec<Value> {
             .map(|f| f.current)
             .find(|p| voyage::PASSAGES.contains(p))
             .map(|p| PRESETS[p].name);
-        let sound = arrival_sound(&song.map, bar, end);
+        let sound = map
+            .as_ref()
+            .map_or_else(SoundEvidence::default, |map| arrival_sound(map, bar, end));
         arrivals.push(json!({
             "bar":bar, "end_bar":end.min(song.end), "id":id, "name":PRESETS[id].name,
+            "host":PRESETS[voyage::host(id)].name, "text":row["text"],
             "energy":row["mood"][0], "brightness":row["mood"][1],
             "events":sound.events, "music":sound.music, "gate":gate,
         }));
@@ -135,20 +154,23 @@ fn completed(song: &Song, frames: &[Frame], rows: &[Value]) -> Vec<Value> {
 fn director_reports_only_arrivals_and_separates_morphs_from_tunnels() {
     let song = fixture();
     let (frames, rows) = record(&song, Metadata::Opaque, timing(0), vec![]);
-    let visits = completed(&song, &frames, &rows);
+    let visits = completed(&song, Metadata::Opaque, &frames, &rows);
     assert_eq!(visits.len(), 3);
     assert!(visits[0]["gate"].is_null() && visits[1]["gate"].is_null());
     assert!(visits[2]["gate"].is_string());
     let (frames, rows) = record(&song, Metadata::Opaque, timing(8), vec![]);
     assert!(rows.last().unwrap()["arrival"].is_null());
-    assert_eq!(completed(&song, &frames, &rows).len(), rows.len() - 1);
+    assert_eq!(
+        completed(&song, Metadata::Opaque, &frames, &rows).len(),
+        rows.len() - 1
+    );
     let mut stale = rows[1].clone();
     stale["bars"] = json!([14.0, 22.0]);
     let mut plans = rows.clone();
     plans.insert(1, stale);
     assert_eq!(
-        completed(&song, &frames, &plans),
-        completed(&song, &frames, &rows)
+        completed(&song, Metadata::Opaque, &frames, &plans),
+        completed(&song, Metadata::Opaque, &frames, &rows)
     );
 }
 

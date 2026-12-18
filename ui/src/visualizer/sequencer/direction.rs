@@ -4,6 +4,16 @@
 use super::super::semantic::Direction;
 use super::*;
 
+// Keep the full hold for scheduling and cache identity. Only score bars
+// the listener will hear. A preview beyond the end never becomes an arrival.
+pub(super) fn scoring_window(beat: &BeatClock, [start, end]: [f32; 2]) -> [f32; 2] {
+    let limit = beat
+        .song_end_bar
+        .filter(|&last| last > start)
+        .unwrap_or(end);
+    [start, end.min(limit)]
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Timing {
     cadence: PartyCadence,
@@ -122,9 +132,17 @@ impl DirectedTrip {
         true
     }
 
-    pub(super) fn plan_arrival(&mut self, ctx: SemanticContext<'_>, window: &mut [f32; 2]) {
-        let end = window[0] + DEFAULT_SECTION_FALLBACK_BARS as f32;
-        self.arrival_hold = ctx.direction(window[0], end).map(|d| d.hold_bars);
+    pub(super) fn plan_arrival(
+        &mut self,
+        ctx: SemanticContext<'_>,
+        beat: &BeatClock,
+        window: &mut [f32; 2],
+    ) {
+        let [start, end] = scoring_window(
+            beat,
+            [window[0], window[0] + DEFAULT_SECTION_FALLBACK_BARS as f32],
+        );
+        self.arrival_hold = ctx.direction(start, end).map(|d| d.hold_bars);
         window[1] = window[0] + self.arrival_hold.unwrap_or(DEFAULT_SECTION_FALLBACK_BARS) as f32;
     }
 
@@ -193,7 +211,10 @@ impl PartySequencer {
         }
         if self.direction.hold.is_none() {
             let start = (frame.at.bar - self.held_bars).max(0.0);
-            let end = start + DEFAULT_SECTION_FALLBACK_BARS as f32;
+            let [start, end] = scoring_window(
+                frame.beat,
+                [start, start + DEFAULT_SECTION_FALLBACK_BARS as f32],
+            );
             self.direction.hold = ctx.direction(start, end).map(|d| d.hold_bars);
         }
         if let Some(bars) = self.direction.hold {

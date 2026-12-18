@@ -95,15 +95,17 @@ class TrainingTests(unittest.TestCase):
 
     def test_packaged_action_weights_and_tag_order(self):
         raw = np.fromfile(ASSETS / "director.bin", dtype="<f4")
-        self.assertEqual(raw.size, 5308)
+        self.assertEqual(raw.size, 5354)
         self.assertTrue(np.isfinite(raw).all())
         self.assertTrue((raw[3745:3849] > 0).all())
         policy, travel = fit_policy(HERE / "direction.csv", None)
         np.testing.assert_array_equal(raw[-525:], travel.astype("<f4").ravel())
         self.assertTrue((raw[3966:3978] > 0).all())
-        packaged = raw[3978:4783].reshape(23, 35)
+        packaged = raw[3978:-525].reshape(23, 37)
         np.testing.assert_array_equal(packaged[:, 9:], policy[:, 9:].astype("<f4"))
-        np.testing.assert_allclose(packaged[:, 30:].mean(axis=1), 0, atol=1e-7)
+        np.testing.assert_allclose(packaged[:, 30:35].mean(axis=1), 0, atol=1e-7)
+        self.assertGreater(packaged[20, 35], packaged[18, 35])
+        self.assertGreater(packaged[18, 36], packaged[20, 36])
         for i, tag in enumerate(TAGS):
             self.assertEqual(np.argmax(packaged[:18, 9+i]), i, tag)
         # A forest stream and a citadel both have the nature tag.

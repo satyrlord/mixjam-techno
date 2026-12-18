@@ -23,7 +23,7 @@ TAGS = sorted(CATALOG["tags"])
 EVENTS = ["nature", "water", "urban", "music"]
 ROLES = ["rhythm", "bass", "pad", "lead", "voice"]
 GATES = [10, 65, 54, 0, 67, 57, 11, 71, 59, 3, 73, 55, 12, 75, 56, 13, 58]
-HOLD = [8, 16, 32]
+HOLD = [16, 32, 64]
 HIDDEN = 48
 
 
@@ -311,7 +311,7 @@ def fit_policy(path, preferences):
     slopes = np.vstack([np.diff(lattice, axis=i).reshape(-1, 25) for i in (0, 1)])
     travel = np.linalg.solve(x.T @ x + .08 * slopes.T @ slopes, x.T @ y)
     # Named and audible evidence use the same scene tag vocabulary.
-    policy = np.zeros((35, 23))
+    policy = np.zeros((37, 23))
     labels = [*TAGS, *EVENTS[:3]]
     targets = np.eye(18)[[TAGS.index(label) for label in labels]]
     policy[9:27, :18] = 1.65 * targets[:18]
@@ -324,9 +324,14 @@ def fit_policy(path, preferences):
     # One sustained, high-confidence recording should outweigh incidental
     # words from several packs. Weak scores are squared before pooling.
     policy[27:30] *= 3
-    fit_sound_scenes(policy[30:], "music-scenes.csv", ROLES)
+    roles = policy[30:35]
+    fit_sound_scenes(roles, "music-scenes.csv", ROLES)
     # Equal evidence for all roles supplies no preference for a setting.
-    policy[30:] -= policy[30:].mean(axis=0)
+    roles -= roles.mean(axis=0)
+    # A section describes the whole passage. Give a clear contrast the
+    # same influence as a sustained environmental recording.
+    fit_sound_scenes(policy[35:], "section-scenes.csv", ["climax", "outro"])
+    policy[35:] *= 3
     for i, (e, b) in enumerate(np.ndindex(3, 3)):
         policy[i, 18+e] = .36
         policy[i, 21:23] = [.22*(1-b/2), .22*b/2]

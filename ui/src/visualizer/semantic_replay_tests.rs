@@ -124,6 +124,7 @@ struct Song {
     bpm: f64,
     end: f32,
     audio: Vec<WindowMood>,
+    live: Vec<WindowMood>,
     measured_project: bool,
 }
 
@@ -140,6 +141,7 @@ impl Song {
             Metadata::External | Metadata::Blind => None,
             Metadata::Opaque => {
                 let mut map = (*self.map).clone();
+                map.audio.hide_instrument_groups();
                 map.title.clear();
                 map.sections = sections.clone().into();
                 for clip in map.tracks.iter_mut().flatten() {
@@ -161,7 +163,7 @@ impl Song {
         auto: AutoAdvanceConfig,
     ) -> Vec<Frame> {
         let (sections, map) = self.inputs(mode);
-        let ctx = SemanticContext {
+        let mut ctx = SemanticContext {
             catalog,
             sample_map: map.as_ref(),
             sections: &sections,
@@ -177,6 +179,9 @@ impl Song {
         seq.jump_to(preset);
         let mut frames = Vec::new();
         for step in 0..(self.end * 16.0).ceil() as u32 {
+            if let Some(mood) = self.live.get(step as usize) {
+                ctx.live_mood = *mood;
+            }
             let ticks = f64::from(step) * f64::from(TICKS_PER_BAR) / 16.0;
             let beat = BeatClock::from_ticks(ticks, self.bpm, &sections).with_song_bounds(
                 Some(self.end),
@@ -215,6 +220,7 @@ fn replay_director_project() {
         bpm,
         end,
         audio: vec![],
+        live: Vec::new(),
         measured_project: false,
     };
     let initial = SemanticContext {
@@ -361,6 +367,7 @@ fn fixture() -> Song {
             audible: vec![true],
         }),
         end: 96.0,
+        live: Vec::new(),
         measured_project: false,
         bpm: 160.0,
         audio: vec![
@@ -524,6 +531,7 @@ fn frozen_song(data: &Value) -> (Song, f32) {
             bpm,
             end,
             audio,
+            live: Vec::new(),
             measured_project: false,
         },
         wav_end,

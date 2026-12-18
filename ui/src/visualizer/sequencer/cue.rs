@@ -2,9 +2,9 @@
 use super::*;
 use mixjam_techno::application::TICKS_PER_BAR;
 
-// An event just after the predicted arrival would play before another safe
-// trip could finish. Allow this trip to extend by at most that interval.
-const LOOKAHEAD_BARS: f32 = MIN_WORMHOLE_SECTION_BARS;
+// A cue can halve the shortest ordinary trip (16 bars plus 8 in the tunnel).
+// Allow the same interval after a planned arrival to avoid back-to-back trips.
+const MIN_CUE_TRIP_BARS: f32 = 12.0;
 
 #[derive(Clone, Copy)]
 struct PassageTimes {
@@ -15,7 +15,7 @@ struct PassageTimes {
 
 impl PassageTimes {
     fn new(start: f32, land: f32) -> Self {
-        let travel = ((land - start) / 3.0).round().clamp(2.0, 16.0);
+        let travel = ((land - start) / 3.0).round().min(32.0);
         Self {
             start,
             enter: land - travel,
@@ -24,7 +24,7 @@ impl PassageTimes {
     }
 
     fn hold(self, landscape: bool) -> HoldPlan {
-        let short = self.land - self.start <= 12.0;
+        let short = self.land - self.start <= MIN_CUE_TRIP_BARS;
         let (from, to) = if landscape {
             (self.start, self.enter)
         } else {
@@ -135,10 +135,9 @@ impl PartySequencer {
         }
         let ticks = TICKS_PER_BAR as f32;
         let start = ((now - self.held_bars) * ticks).round().max(0.0) / ticks;
-        // The shortest trip needs two bars in the tunnel, a 1.5-bar
-        // camera push, one bar for ignition and one bar before ignition.
-        let earliest = (start + MIN_WORMHOLE_SECTION_BARS).max(now + 5.5).ceil();
-        let latest = swap + (self.cadence / 2) as f32 + LOOKAHEAD_BARS;
+        // Even a late update needs four bars in the tunnel and 3.5 for entry.
+        let earliest = (start + MIN_CUE_TRIP_BARS).max(now + 7.5).ceil();
+        let latest = swap + (self.cadence / 2) as f32 + MIN_CUE_TRIP_BARS;
         let end = frame.beat.song_end_bar.unwrap_or(f32::INFINITY);
         self.direction.cue.times = None;
         let mut from = (earliest - 0.5).max(0.0);

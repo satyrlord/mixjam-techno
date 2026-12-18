@@ -58,15 +58,18 @@ To see an original effect on its own, select it by hand or choose
 The director uses the song title, bookmarks, sample and pack names, and the
 sound of the clips. It can recognize some nature, water, and city sounds
 even when sample names are missing. A section named for a scene gives that
-scene more weight if the filter permits it. Analysis runs in the background.
+scene more weight if the filter permits it. A bookmark labeled **Climax**
+favors stronger scenes. **Outro** favors quiet scenes as the music settles.
+Analysis runs in the background.
 If you start immediately, the first scene can use only the information
 already available. Tags, energy and tempo guide tunnel selection.
 
 **Advance timing** controls when scenes change. It works independently
 of **Voyage** in playback and MP4 export.
 
-- **Semantic** lets the director choose 8, 16, or 32 bars for each scene
-  from energy and tempo. Changes can cross section boundaries. With
+- **Semantic** lets the director choose 16, 32, or 64 bars for each scene
+  from energy and tempo. Tunnels last half that interval.
+  Changes can cross section boundaries. With
   **Semantic** Voyage, the director can shorten or extend the interval
   to reach a new scene when a prominent sound begins.
 - **Each section** follows bookmarks. Sections shorter than six bars

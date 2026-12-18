@@ -113,6 +113,20 @@ impl SceneTagCatalog {
         }
     }
 
+    fn section_role(&self, name: &str) -> Option<usize> {
+        let mut words = tokenize(name);
+        self.clear_negated_words(&mut words);
+        for (i, word) in words.iter().enumerate() {
+            match word.as_str() {
+                "climax" | "crescendo" | "drop" => return Some(0),
+                "outro" | "coda" | "fadeout" => return Some(1),
+                "fade" if words.get(i + 1).is_some_and(|next| next == "out") => return Some(1),
+                _ => {}
+            }
+        }
+        None
+    }
+
     pub(super) fn scene_profile(&self, preset: usize) -> Option<&SceneProfile> {
         self.scenes.get(preset).and_then(Option::as_ref)
     }
@@ -439,7 +453,16 @@ impl<'a> SemanticContext<'a> {
         let sound = self
             .sample_map
             .map_or_else(SoundEvidence::default, |map| arrival_sound(map, start, end));
-        let landscape = Landscape::predict(scores.mood.energy, scores.mood.brightness, tags, sound);
+        let start_tick = ticks_at_bar(start);
+        let end_tick = ticks_at_bar(end).max(start_tick.saturating_add(1));
+        let section = self.section_contrast(start_tick, end_tick);
+        let landscape = Landscape::predict(
+            scores.mood.energy,
+            scores.mood.brightness,
+            tags,
+            sound,
+            section,
+        );
         for (weight, index) in weights.iter_mut().zip(&self.catalog.model_tags) {
             if let Some(i) = index {
                 *weight = landscape.tag(*i);
@@ -512,6 +535,27 @@ impl<'a> SemanticContext<'a> {
         } else {
             self.sample_map.map_or(&[][..], |m| m.sections.as_ref())
         }
+    }
+
+    // A long hold can cross a bookmark. Only count the part of the window
+    // covered by each label. Sample and pack names cannot label a section.
+    fn section_contrast(&self, start: u32, end: u32) -> [f32; 2] {
+        let mut contrast = [0.0; 2];
+        let sections = self.active_sections();
+        let first = sections
+            .partition_point(|s| s.start_tick <= start)
+            .saturating_sub(1);
+        for (i, section) in sections.iter().enumerate().skip(first) {
+            if section.start_tick >= end {
+                break;
+            }
+            let stop = sections.get(i + 1).map_or(end, |s| s.start_tick.min(end));
+            let span = stop.saturating_sub(section.start_tick.max(start));
+            if let Some(role) = self.catalog.section_role(&section.name) {
+                contrast[role] += span as f32 / end.saturating_sub(start).max(1) as f32;
+            }
+        }
+        contrast
     }
 
     pub(super) fn next_bookmark_after(&self, bar: f32) -> Option<f32> {

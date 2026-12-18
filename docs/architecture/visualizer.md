@@ -130,9 +130,15 @@ the existing sound features. No extra work runs on the playback thread.
 The director combines the environmental sound estimates at each arrival
 with title, section and clip tags, energy and brightness. The same
 spectrum supplies evidence for drums, bass, pads, leads and voices.
-The director uses the musical evidence most when there is little
-environmental sound. It predicts
-scene attributes. The sequencer applies exclusions and recent history.
+An explicit instrument group such as Pads reduces the environmental
+probabilities of a placed sample to one quarter. It also prevents that
+sample from triggering a field recording cue. Single long recordings
+keep their full audio evidence.
+
+The director weights climax and outro bookmarks by their share of the
+audible window. Energy strengthens the climax input and weakens the
+outro input. These inputs affect scene attributes. They do not schedule
+changes. The sequencer applies exclusions and recent history.
 For automatic landscape choices, the sequencer checks the planned arrival
 against the last start of each landscape. Starts must be at least 180 seconds
 apart. The filter applies before scoring and to ordered tours. A manual
@@ -166,8 +172,9 @@ hold. Live frames can refine it once after the first bar. **Each section**
 and fixed intervals override the prediction. The **Semantic** Voyage
 updates the travel decision until ignition with any timing choice.
 With both settings on **Semantic**, the sequencer can move a scene
-arrival to a prominent new sound. It checks up to six bars beyond the
-planned arrival, leaves time for ignition and travel, and keeps the
+arrival to a prominent new sound. It leaves at least 12 bars between
+arrivals and checks up to 12 bars beyond the planned arrival.
+It leaves time for ignition and travel and keeps the
 180-second cooldowns. It skips a cue if the gate is committed.
 Fixed and section timing retain their schedules.
 

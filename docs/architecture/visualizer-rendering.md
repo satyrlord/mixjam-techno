@@ -98,7 +98,7 @@ Afterglow, Vital Helix, Flux Gyroscope, Chronoshatter, Ink Flow, Violet Smoke,
 Harmonograph and Countercurrent surround the flight path. Pulsar, Kilonova
 and Solar Arc keep the stellar event to one side as the camera passes.
 
-**Semantic** timing lets the director select 8, 16, or 32 bars for each
+**Semantic** timing lets the director select 16, 32, or 64 bars for each
 landscape or abstract scene. Tunnels use half the outgoing scene's
 interval. Bookmarks still supply scene cues. They do not force a swap.
 This timing works with any Voyage. With

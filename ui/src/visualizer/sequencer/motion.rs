@@ -238,7 +238,8 @@ impl PartySequencer {
         };
         let end = end.unwrap_or(self.cadence as f32);
         let hold = if auto.cadence == PartyCadence::Semantic {
-            ctx.direction(0.0, end).map(|d| d.hold_bars)
+            let [_, limit] = direction::scoring_window(beat, [0.0, end]);
+            ctx.direction(0.0, limit).map(|d| d.hold_bars)
         } else {
             None
         };
@@ -262,6 +263,7 @@ impl PartySequencer {
         ctx: SemanticContext<'_>,
         end: f32,
     ) -> Option<usize> {
+        let [_, end] = direction::scoring_window(beat, [0., end]);
         if all_landscapes_excluded(auto.excluded_mask) {
             self.abstract_seen = 0;
             abstract_tour::choose(
@@ -376,7 +378,8 @@ impl PartySequencer {
         let listening = destination && frame.at.bar < swap - hold.push_bars - 1.0;
         let cached = self.plan_matches(ctx, window, mask, listening);
         if via_gate {
-            let passage = frame.outgoing_passage(swap, hold.hold_bars);
+            let passage =
+                direction::scoring_window(frame.beat, frame.outgoing_passage(swap, hold.hold_bars));
             if self
                 .direction
                 .plan_travel(ctx, frame.beat, passage, !cached, listening)
@@ -389,11 +392,11 @@ impl PartySequencer {
         }
         self.direction.revision = ctx.audio_revision();
         if frame.auto.cadence == PartyCadence::Semantic {
-            self.direction.plan_arrival(ctx, &mut window);
+            self.direction.plan_arrival(ctx, frame.beat, &mut window);
         }
         let narrative = next_in_cycle(&LANDSCAPE_CYCLE, self.last_landscape, mask);
         let preset = ctx.pick_destination(
-            window,
+            direction::scoring_window(frame.beat, window),
             mask,
             mixed_destinations(frame.auto.excluded_mask),
             &self.recent_destinations,
@@ -533,7 +536,7 @@ impl PartySequencer {
             PartyCadence::Fixed(bars) => bars.max(1),
             _ => DEFAULT_SECTION_FALLBACK_BARS,
         };
-        self.sync_voyage(auto_advance, at, semantic, preset, opts_changed);
+        self.sync_voyage(auto_advance, at, beat, semantic, preset, opts_changed);
         let timing = semantic.map(|_| direction::Timing::from(auto_advance));
         self.sync_timing(timing, jumped, can_refresh);
         self.sync_semantic_opening(
@@ -600,6 +603,7 @@ impl PartySequencer {
         &mut self,
         auto: AutoAdvanceConfig,
         at: Moment,
+        beat: &BeatClock,
         semantic: Option<SemanticContext<'_>>,
         preset: &mut usize,
         opts_changed: &mut bool,
@@ -610,7 +614,7 @@ impl PartySequencer {
             && all_landscapes_excluded(self.excluded_mask)
             && is_excluded(self.excluded_mask, *preset)
         {
-            let window = [at.bar, at.bar + self.cadence as f32];
+            let window = direction::scoring_window(beat, [at.bar, at.bar + self.cadence as f32]);
             let choice = match semantic.filter(|_| auto.semantic) {
                 Some(ctx) => abstract_tour::choose(
                     ctx.direction(window[0], window[1]),

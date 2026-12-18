@@ -108,7 +108,8 @@ impl PartySequencer {
             .swap
             .or(frame.beat.song_end_bar)
             .unwrap_or(frame.at.bar + hold.hold_bars);
-        let passage = frame.outgoing_passage(end, hold.hold_bars);
+        let passage =
+            direction::scoring_window(frame.beat, frame.outgoing_passage(end, hold.hold_bars));
         let replan = !cached && window.is_some();
         let refreshed = self.direction.plan_travel(
             ctx,
@@ -125,13 +126,14 @@ impl PartySequencer {
             return;
         };
         if frame.auto.cadence == PartyCadence::Semantic {
-            self.direction.plan_arrival(ctx, &mut window);
+            self.direction.plan_arrival(ctx, frame.beat, &mut window);
         }
-        let prediction = self.abstract_prediction(ctx, window);
+        let audible = direction::scoring_window(frame.beat, window);
+        let prediction = self.abstract_prediction(ctx, audible);
         self.direction.revision = ctx.audio_revision();
         let preset = choose(
             prediction,
-            ctx.affinities(&ABSTRACT_3D_CYCLE, window),
+            ctx.affinities(&ABSTRACT_3D_CYCLE, audible),
             mask,
             self.abstract_seen,
             Some(self.current),

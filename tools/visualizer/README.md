@@ -1,7 +1,7 @@
 # Train the MixJam Visualizer director
 
 The native app uses one [weight file](../../assets/visualizer/director.bin).
-The file contains 5,308 little-endian 32-bit floats. The Rust build checks
+The file contains 5,354 little-endian 32-bit floats. The Rust build checks
 the length and rejects nonfinite weights. Training and tests use Python
 3.12, NumPy and SciPy. Keep recordings, source paths and votes in a
 private folder.
@@ -76,12 +76,14 @@ Omit `--corrections`, `--preferences`, or `--field-sources` if unavailable.
 Pass corrections to the augmentation tool only once. The trainer also accepts
 unaugmented data and direct `--corrections FILE` for a basic fit without the
 feedback step.
-Without preferences, the scene projection uses only the catalog prior.
+Without preferences, the scene projection keeps the catalog and example weights.
 The audio encoder learns from spectral levels and variation. It can
 confuse a musical texture with a recording of an environmental sound.
 The scene projection learns from the comparisons, the
-[sound and scene examples](sound-scenes.csv) and the
-[instrument examples](music-scenes.csv). It removes the average
+[sound and scene examples](sound-scenes.csv), [instrument examples](music-scenes.csv)
+and [section examples](section-scenes.csv). The section pairs are authored
+examples. The last two projection inputs represent a climax and a quiet outro.
+The projection removes the average
 preference across the rated moods and the five roles. The travel outputs
 use [energy and tempo examples](direction.csv) with smoothness
 regularization. They need no listener votes. The first 17 entries in
@@ -210,7 +212,11 @@ and Semantic timing. It repeats both runs with names and categories
 hidden. Set `MIXJAM_DIRECTOR_RENDER=1` to measure the project mix with
 the export analyzer. This renders in memory and keeps the placed clip
 evidence. The default uses clip layout and silence for live bands.
-Check the missing source count and the `measured_mix` flag.
+To simulate live playback, clear `MIXJAM_DIRECTOR_RENDER` and set
+`MIXJAM_DIRECTOR_LIVE_WAV` to an aligned recording of the complete project.
+The replay samples current bands at each step. It keeps future audio
+levels out of the director's lookahead. Check the missing source count
+and the `measured_mix` and `live_bands` flags.
 
 Each arrival gives the zero-based start bar, the scoring window end
 clipped to the song, the landscape, mood, nature, water and urban

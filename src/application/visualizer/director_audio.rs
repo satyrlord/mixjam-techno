@@ -25,6 +25,7 @@ type Features = [f32; 64];
 pub struct DirectorAudio {
     job: Option<Arc<Job>>,
     recording: Option<Arc<ExternalEvents>>,
+    instruments: Arc<HashSet<u32>>,
 }
 
 impl std::fmt::Debug for DirectorAudio {
@@ -38,21 +39,16 @@ impl std::fmt::Debug for DirectorAudio {
 
 impl PartialEq for DirectorAudio {
     fn eq(&self, other: &Self) -> bool {
+        if self.instruments != other.instruments {
+            return false;
+        }
         // Comparing maps must not depend on how much the worker has done.
         match (&self.job, &other.job) {
             (None, None) => {
                 self.recording.as_ref().map(Arc::as_ptr)
                     == other.recording.as_ref().map(Arc::as_ptr)
             }
-            (Some(a), Some(b)) => {
-                Arc::ptr_eq(a, b)
-                    || (Arc::ptr_eq(&a.library, &b.library)
-                        && a.crops.len() == b.crops.len()
-                        && a.crops
-                            .iter()
-                            .zip(&b.crops)
-                            .all(|(x, y)| x.source == y.source && x.spans == y.spans))
-            }
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a.same_sources(b),
             _ => false,
         }
     }
@@ -265,6 +261,34 @@ fn group_crops(placements: Vec<(Source, [u32; 2])>) -> Vec<Crop> {
     crops
 }
 
+// A badge can also come from the first two letters of a filename.
+// Trust only explicit instrument groups, never initials or a song title.
+fn instrument_group(group: &str) -> bool {
+    let group = group.trim().to_ascii_lowercase();
+    crate::categories::categories()
+        .badges
+        .codes
+        .iter()
+        .any(|badge| {
+            matches!(
+                badge.code,
+                ['P', 'D']
+                    | ['S', 'Q']
+                    | ['D', 'R']
+                    | ['B', 'A']
+                    | ['S', 'Y']
+                    | ['A', 'R']
+                    | ['L', 'D']
+                    | ['P', 'L']
+                    | ['C', 'H']
+                    | ['P', 'C']
+            ) && badge
+                .words
+                .iter()
+                .any(|word| group == *word || group.strip_suffix('s') == Some(word.as_str()))
+        })
+}
+
 impl DirectorAudio {
     pub(super) fn new(project: &Project, library: &Arc<Library>, channels: &[[bool; 2]]) -> Self {
         let mut placements: Vec<_> = project
@@ -280,8 +304,18 @@ impl DirectorAudio {
         let crops = group_crops(placements);
         // A detached Visualizer can outlive the Editor. Its analysis only
         // needs these clips, never the entire Sounds panel.
-        let used = crops.iter().map(|crop| crop.source.sample_id).collect();
+        let used: HashSet<_> = crops.iter().map(|crop| crop.source.sample_id).collect();
+        let instruments = used
+            .iter()
+            .copied()
+            .filter(|&id| {
+                library
+                    .sample_by_id(id)
+                    .is_some_and(|s| instrument_group(&s.group_name))
+            })
+            .collect();
         Self {
+            instruments: Arc::new(instruments),
             recording: None,
             job: Some(Arc::new(Job {
                 library: Arc::new(library.selected_sources(&used)),
@@ -291,6 +325,11 @@ impl DirectorAudio {
                 complete: OnceLock::new(),
             })),
         }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn hide_instrument_groups(&mut self) {
+        self.instruments = Arc::default();
     }
 
     fn start(&self) -> Option<&Job> {
@@ -449,14 +488,15 @@ impl SampleTrackMap {
                 last,
             );
         }
-        self.audio.start()?.first_onset(first, last)
+        let job = self.audio.start()?;
+        job.first_onset(first, last, &self.audio.instruments)
     }
 
     pub(crate) fn recording(events: ExternalEvents) -> Arc<Self> {
         Arc::new(Self {
             audio: DirectorAudio {
-                job: None,
                 recording: Some(Arc::new(events)),
+                ..Default::default()
             },
             ..Self::default()
         })
@@ -481,11 +521,11 @@ impl SampleTrackMap {
         job.crops
             .iter()
             .filter_map(|crop| {
-                let evidence = crop.evidence.get()?;
+                let evidence = crop.evidence_for(&self.audio.instruments)?;
                 let ticks = crop.spans.iter().map(overlap).max()?;
                 (ticks > 0).then(|| {
                     (
-                        *evidence,
+                        evidence,
                         share(ticks),
                         !previous.contains(&crop.source.sample_id),
                     )
@@ -551,7 +591,17 @@ fn recording_onset(
 }
 
 impl Job {
-    fn first_onset(&self, first: u32, last: u32) -> Option<u32> {
+    fn same_sources(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.library, &other.library)
+            && self.crops.len() == other.crops.len()
+            && self
+                .crops
+                .iter()
+                .zip(&other.crops)
+                .all(|(x, y)| x.source == y.source && x.spans == y.spans)
+    }
+
+    fn first_onset(&self, first: u32, last: u32, instruments: &HashSet<u32>) -> Option<u32> {
         if self.crops.first()?.source.recording {
             let events = self
                 .crops
@@ -562,6 +612,7 @@ impl Job {
         let mut next = None;
         for crop in &self.crops {
             if crop.is_prominent()
+                && !instruments.contains(&crop.source.sample_id)
                 && let Some(onset) = self.crop_onset(crop, first, next.unwrap_or(last))
             {
                 next = Some(onset);
@@ -623,6 +674,16 @@ impl Job {
 }
 
 impl Crop {
+    fn evidence_for(&self, instruments: &HashSet<u32>) -> Option<SoundEvidence> {
+        let mut sound = *self.evidence.get()?;
+        if !self.source.recording && instruments.contains(&self.source.sample_id) {
+            // Keep the musical role. A single instrument should not override
+            // an actual field recording in the mix.
+            sound.events = sound.events.map(|p| p * 0.25);
+        }
+        Some(sound)
+    }
+
     fn is_prominent(&self) -> bool {
         self.evidence
             .get()

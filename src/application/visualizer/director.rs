@@ -40,7 +40,8 @@ pub(super) const AMBIENCE_FEATURES: usize = 12;
 const AMBIENCE_CENTER: usize = CALL_BIAS + 1;
 const AMBIENCE_SCALE: usize = AMBIENCE_CENTER + AMBIENCE_FEATURES;
 const LANDSCAPE: usize = AMBIENCE_SCALE + AMBIENCE_FEATURES;
-const TRAVEL: usize = LANDSCAPE + 23 * 35;
+const SCENE_INPUTS: usize = 37;
+const TRAVEL: usize = LANDSCAPE + 23 * SCENE_INPUTS;
 const COUNT: usize = TRAVEL + 21 * 25;
 // Check the model size at build time. No path lookup or runtime model setup.
 static WEIGHTS: [f32; COUNT] = {
@@ -146,12 +147,21 @@ fn grid<const N: usize>(energy: f32, other: f32, size: usize) -> [f32; N] {
 pub struct Landscape([f32; 23]);
 
 impl Landscape {
-    pub fn predict(energy: f32, brightness: f32, tags: [f32; 18], sound: SoundEvidence) -> Self {
-        let mut x = [0.0; 35];
+    pub fn predict(
+        energy: f32,
+        brightness: f32,
+        tags: [f32; 18],
+        sound: SoundEvidence,
+        section: [f32; 2],
+    ) -> Self {
+        let mut x = [0.0; SCENE_INPUTS];
         x[..9].copy_from_slice(&grid::<9>(energy, brightness, 3));
         x[9..27].copy_from_slice(&tags);
         x[27..30].copy_from_slice(&sound.events);
-        x[30..].copy_from_slice(&sound.music);
+        x[30..35].copy_from_slice(&sound.music);
+        // A quiet build and a loud outro are weaker examples of the two extremes.
+        x[35] = section[0] * (energy * 2.0).clamp(0.0, 1.0);
+        x[36] = section[1] * ((1.0 - energy) * 2.0).clamp(0.0, 1.0);
         Self(project(LANDSCAPE, &x))
     }
 
@@ -190,7 +200,7 @@ impl Direction {
         Self {
             gate_scores: std::array::from_fn(|i| y[i]),
             speed: y[20].clamp(0.65, 1.35),
-            hold_bars: [8, 16, 32][hold - 17],
+            hold_bars: [16, 32, 64][hold - 17],
         }
     }
 }
@@ -209,7 +219,7 @@ mod tests {
         assert!(calm.speed < strong.speed && strong.speed < fast.speed);
         assert_eq!(
             [calm.hold_bars, strong.hold_bars, fast.hold_bars],
-            [32, 16, 8]
+            [64, 32, 16]
         );
         assert_ne!(gate(calm), gate(strong));
         assert_ne!(gate(strong), gate(fast));
