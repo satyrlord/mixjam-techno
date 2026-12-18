@@ -133,6 +133,10 @@ not move.
   toolbar of the Visualizer window. New settings enable **Auto-advance**
   with the **Semantic** Voyage and **Each section** timing. The application
   keeps saved choices.
+- **Repeat cooldown** sets the minimum song time before Auto-advance repeats a
+  landscape or travel passage, from **1 min** to **20 min** in 30-second steps
+  (**3 min** by default). It applies to both live playback and MP4 export, and
+  is disabled while **Auto-advance scenes** is off.
 
 ## Sample libraries window
 

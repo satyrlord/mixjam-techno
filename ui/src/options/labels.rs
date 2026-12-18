@@ -134,6 +134,7 @@ pub(crate) const PARTY_AND_SAMPLE: &str = "Party and Sample";
 pub(crate) const AUTO_ADVANCE: &str = "Auto-advance scenes";
 pub(crate) const AUTO_ADVANCE_BARS: &str = "Advance timing";
 pub(crate) const PARTY_VOYAGE: &str = "Voyage";
+pub(crate) const REPEAT_COOLDOWN: &str = "Repeat cooldown";
 pub(crate) const ANALYZER: &str = "Analyzer";
 pub(crate) const RESET_ON_PLAY: &str = "Reset on Play";
 

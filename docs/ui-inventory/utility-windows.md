@@ -44,8 +44,8 @@ Options has four pages. Each page is a separate screen.
 
 - **Holds**: the Picture section (Frame rate, Film grain, Grain opacity,
   Frame blending, FPS counter, FPS counter position), the Party and Sample
-  section (Auto-advance, Advance timing, and Voyage), and the Analyzer
-  section (Reset on Play).
+  section (Auto-advance, Advance timing, Voyage, and Repeat cooldown), and the
+  Analyzer section (Reset on Play).
 - **Captures**: `options-visualizer`.
 
 ### U2: Sample libraries

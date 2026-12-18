@@ -42,11 +42,11 @@ fn new_passages_share_trained_scores_and_respect_the_filter() {
         let index = GATE_CYCLE.iter().position(|&id| id == trained).unwrap();
         decision.gate_scores[index] = 1.0;
         trip.travel = Some(decision);
-        assert_eq!(trip.gate(None, 0), trained);
-        assert_eq!(trip.gate(Some(trained), 0), passage);
-        assert_eq!(trip.gate(None, 1 << trained), passage);
-        assert_ne!(trip.gate(Some(trained), 1 << passage), passage);
-        assert_eq!(trip.gate(Some(passage), !(1 << passage)), passage);
+        assert_eq!(trip.gate(None, 0, &[]), trained);
+        assert_eq!(trip.gate(Some(trained), 0, &[]), passage);
+        assert_eq!(trip.gate(None, 1 << trained, &[]), passage);
+        assert_ne!(trip.gate(Some(trained), 1 << passage, &[]), passage);
+        assert_eq!(trip.gate(Some(passage), !(1 << passage), &[]), passage);
     }
 }
 
@@ -339,16 +339,117 @@ fn gate_choice_obeys_exclusions_and_repeats_only_the_sole_gate() {
     trip.travel = Some(decision);
     let best = GATE_CYCLE[13];
     let second = GATE_CYCLE[12];
-    assert_eq!(trip.gate(None, 0), best);
+    assert_eq!(trip.gate(None, 0, &[]), best);
     // Solar Arc shares the top motion family's score. It remains eligible
     // when the original is cooling down.
-    assert_eq!(trip.gate(Some(best), 0), 97);
-    assert_eq!(trip.gate(Some(best), 1 << 97), second);
+    assert_eq!(trip.gate(Some(best), 0, &[]), 97);
+    assert_eq!(trip.gate(Some(best), 1 << 97, &[]), second);
     assert_eq!(
-        trip.gate(Some(second), (1 << best) | (1 << 97)),
+        trip.gate(Some(second), (1 << best) | (1 << 97), &[]),
         GATE_CYCLE[7]
     );
-    assert_eq!(trip.gate(Some(best), !(1 << best)), best);
+    assert_eq!(trip.gate(Some(best), !(1 << best), &[]), best);
+}
+
+#[test]
+fn gate_recency_penalty_rotates_past_recent_passages() {
+    let catalog = SceneTagCatalog::load_runtime();
+    let mut trip = direction::DirectedTrip::default();
+    let mut decision = context(&catalog).direction(0.0, 8.0).unwrap();
+    decision.gate_scores.fill(-10.0);
+    let first = GATE_CYCLE[0];
+    let second = GATE_CYCLE[1];
+    let third = GATE_CYCLE[2];
+    decision.gate_scores[0] = 2.0;
+    decision.gate_scores[1] = 1.9;
+    decision.gate_scores[2] = 1.5;
+    trip.travel = Some(decision);
+
+    // Restrict to the three gates so companions do not interfere.
+    let excluded = !((1_u128 << first) | (1_u128 << second) | (1_u128 << third));
+    assert_eq!(trip.gate(None, excluded, &[]), first);
+    assert_eq!(trip.gate(Some(first), excluded, &[first]), second);
+    // Without recency penalty, `first` (2.0) would beat `third` (1.5) here.
+    assert_eq!(trip.gate(Some(second), excluded, &[first, second]), third);
+}
+
+#[test]
+fn sequencer_tracks_recent_gates_up_to_six_and_clears_on_reset() {
+    let mut seq = PartySequencer::default();
+    let passages = &GATE_CYCLE[..7];
+    for &gate in passages {
+        seq.jump_to(gate);
+        // Consecutive duplicate entries are not added twice.
+        seq.jump_to(gate);
+    }
+    assert_eq!(seq.recent_gates, passages[1..]);
+    seq.reset_semantic_trip();
+    assert!(seq.recent_gates.is_empty());
+
+    seq.jump_to(passages[0]);
+    seq.jump_to(passages[1]);
+    seq.jump_to(LANDSCAPE_CYCLE[0]);
+    assert_eq!(seq.recent_gates, [passages[0], passages[1]]);
+    seq.reset_for_song();
+    assert!(seq.recent_gates.is_empty());
+}
+
+#[test]
+fn sequencer_custom_repeat_cooldown_updates_repeat_interval_and_survives_reset() {
+    let catalog = SceneTagCatalog::load_runtime();
+    let mut ctx = context(&catalog);
+    ctx.bpm = 180.0;
+    let auto = AutoAdvanceConfig {
+        enabled: true,
+        excluded_mask: GATE_CYCLE
+            .iter()
+            .fold(!((1_u128 << 76) | (1 << 91)), |mask, id| mask & !(1 << id)),
+        cadence: PartyCadence::Fixed(8),
+        semantic: false,
+    };
+    let mut seq = PartySequencer::default();
+    seq.set_repeat_cooldown_seconds(60);
+    seq.jump_to(76);
+    let mut first_repeat_sec = None;
+    let mut previous = None;
+    let mut seen_76 = 0;
+    for step in 0..=120 * 4 {
+        let bar = f64::from(step) / 4.0;
+        play(&mut seq, ctx, auto, bar);
+        let id = seq.current;
+        if previous.replace(id) != Some(id) && id == 76 {
+            seen_76 += 1;
+            if seen_76 == 2 {
+                first_repeat_sec = Some(bar * 240.0 / ctx.bpm);
+                break;
+            }
+        }
+    }
+    let repeat_sec =
+        first_repeat_sec.expect("landscape should repeat within 160 s at 60 s cooldown");
+    assert!(
+        (60.0..180.0).contains(&repeat_sec),
+        "expected repeat between 60 s and 180 s, got {repeat_sec}"
+    );
+
+    // Raising the cooldown and resetting for a new song retains the 600 s interval.
+    seq.set_repeat_cooldown_seconds(600);
+    seq.jump_to(76);
+    seq.reset_for_song();
+    let mut previous = None;
+    let mut seen_76 = 0;
+    for step in 0..=200 * 4 {
+        let bar = f64::from(step) / 4.0;
+        play(&mut seq, ctx, auto, bar);
+        let id = seq.current;
+        if previous.replace(id) != Some(id) && id == 76 {
+            seen_76 += 1;
+        }
+    }
+    assert_eq!(
+        seen_76, 1,
+        "600 s cooldown should prevent repeating within 266 s"
+    );
 }
 
 #[test]
@@ -760,7 +861,7 @@ fn abstract_export_looks_ahead_and_respects_explicit_start_and_exclusions() {
     let trained = |energy| {
         let mut trip = direction::DirectedTrip::default();
         trip.travel = ctx.measured_direction(energy);
-        trip.gate(None, 0)
+        trip.gate(None, 0, &[])
     };
     assert_ne!(trained(0.0), trained(1.0));
     assert_eq!(seq.upcoming(), Some(trained(1.0)));

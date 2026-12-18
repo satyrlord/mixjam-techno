@@ -38,9 +38,11 @@ landscapes. Select **Semantic** under **Advance timing** to let the AI
 director match abstract scenes to the music and set their duration.
 With other timing choices, the scenes follow the list in order.
 
-Auto-advance waits at least three minutes of song time between starts of
-the same landscape. The AI director also waits three minutes before it
-uses the same travel passage again. If all included tunnels are on
+Auto-advance waits at least the configured **Repeat cooldown** (three minutes
+by default, in **Options → Visualizer**, from 1 to 20 minutes in 30-second
+steps) of song time between starts of the same landscape. The AI director also
+waits that cooldown before it uses the same travel passage again. If all
+included tunnels are on
 cooldown, the director blends directly to the next scene at the planned
 arrival. If no scene is eligible, it holds the current scene. You can
 still select any scene by hand.
@@ -50,7 +52,7 @@ New settings enable **Auto-advance** with the **Semantic** Voyage and
 among 60 landscapes and 13 variations on those places. It uses 32 passages
 to travel between them. For example, **Blue Shoal** takes you underwater
 at **Azure Cliffs**. **Orbital Dial** carries you through concentric rings.
-Each variation shares the three-minute wait with its landscape.
+Each variation shares the repeat cooldown with its landscape.
 
 To see an original effect on its own, select it by hand or choose
 **Abstract & 3D**. To hold it, turn off **Auto-advance**.

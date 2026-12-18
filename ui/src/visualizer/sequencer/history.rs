@@ -1,22 +1,50 @@
 //! Record actual starts in song time across filter changes. Landscapes and
 //! passages start at different times within the same planned trip.
 use super::*;
+use mixjam_techno::application::options::DEFAULT_REPEAT_COOLDOWN_SECONDS;
 
-const REPEAT_SECONDS: f64 = 180.0;
-
-#[derive(Default)]
 pub(super) struct SceneHistory {
     starts: Vec<(usize, f32)>,
     previous: Option<usize>,
     last_bar: f32,
+    repeat_seconds: f64,
     pub(super) landscapes: u128,
     pub(super) passages: u128,
 }
 
+impl Default for SceneHistory {
+    fn default() -> Self {
+        Self {
+            starts: Vec::new(),
+            previous: None,
+            last_bar: 0.0,
+            repeat_seconds: f64::from(DEFAULT_REPEAT_COOLDOWN_SECONDS),
+            landscapes: 0,
+            passages: 0,
+        }
+    }
+}
+
 impl SceneHistory {
+    pub(super) fn set_repeat_seconds(&mut self, seconds: f64) {
+        self.repeat_seconds = if seconds.is_finite() {
+            seconds.max(0.0)
+        } else {
+            0.0
+        };
+    }
+
+    pub(super) fn clear(&mut self) {
+        let repeat_seconds = self.repeat_seconds;
+        *self = Self {
+            repeat_seconds,
+            ..Self::default()
+        };
+    }
+
     pub(super) fn seek(&mut self, bar: f32) {
         if bar + 0.001 < self.last_bar {
-            *self = Self::default();
+            self.clear();
         }
         self.last_bar = bar;
     }
@@ -35,9 +63,12 @@ impl SceneHistory {
     }
 
     pub(super) fn mask_at(&self, bar: f32, bpm: f64) -> u128 {
+        if self.repeat_seconds <= 0.0 {
+            return 0;
+        }
         let mut mask = 0;
         for &(id, start) in &self.starts {
-            if f64::from(bar - start) * 240.0 < REPEAT_SECONDS * bpm {
+            if f64::from(bar - start) * 240.0 < self.repeat_seconds * bpm {
                 mask |= 1_u128 << id;
             }
         }
@@ -46,6 +77,10 @@ impl SceneHistory {
 }
 
 impl PartySequencer {
+    pub(in super::super) fn set_repeat_cooldown_seconds(&mut self, seconds: u32) {
+        self.history.set_repeat_seconds(f64::from(seconds));
+    }
+
     // All treatments of a landscape share its cooldown and its exclusion.
     pub(super) fn observed_id(&self) -> usize {
         if self.active_slot() >= PRESET_COUNT {
@@ -156,5 +191,26 @@ mod tests {
         history.seek(100.0);
         history.seek(0.0);
         assert_eq!(history.mask_at(0.0, 128.0), 0);
+    }
+
+    #[test]
+    fn custom_cooldown_updates_mask_and_survives_backward_seek() {
+        let mut history = SceneHistory::default();
+        history.set_repeat_seconds(600.0);
+        // At 120 BPM, 1 bar = 2 s, so 600 s = 300 bars.
+        history.observe(91, 10.0);
+        assert!(is_excluded(history.mask_at(309.99, 120.0), 91));
+        assert!(!is_excluded(history.mask_at(310.0, 120.0), 91));
+
+        // Backward seek clears recorded starts without resetting the duration.
+        history.seek(50.0);
+        history.seek(0.0);
+        assert_eq!(history.mask_at(0.0, 120.0), 0);
+        history.observe(91, 0.0);
+        assert!(is_excluded(history.mask_at(299.0, 120.0), 91));
+
+        // Turning the cooldown off clears exclusions immediately.
+        history.set_repeat_seconds(0.0);
+        assert_eq!(history.mask_at(10.0, 120.0), 0);
     }
 }

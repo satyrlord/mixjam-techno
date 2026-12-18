@@ -205,6 +205,15 @@ pub const PARTY_VOYAGE_CHOICES: [(PartyVoyage, &str); 7] = [
 
 /// The film grain's opacity when the options file does not give one.
 pub const DEFAULT_GRAIN_OPACITY: f32 = 0.35;
+/// The minimum song time (in seconds) before Auto-advance repeats a landscape
+/// or passage when the options file does not give one.
+pub const DEFAULT_REPEAT_COOLDOWN_SECONDS: u32 = 180;
+/// The shortest configurable scene repeat cooldown (in seconds).
+pub const MIN_REPEAT_COOLDOWN_SECONDS: u32 = 60;
+/// The longest configurable scene repeat cooldown (in seconds).
+pub const MAX_REPEAT_COOLDOWN_SECONDS: u32 = 1200;
+/// The step size (in seconds) for the scene repeat cooldown slider.
+pub const REPEAT_COOLDOWN_STEP_SECONDS: u32 = 30;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -233,6 +242,9 @@ pub struct VisualizerOptions {
     /// Saved settings without a Voyage use the original All scenes order.
     #[serde(default)]
     pub party_voyage: PartyVoyage,
+    /// Minimum song time (in seconds) before Auto-advance repeats a landscape or
+    /// passage.
+    pub party_repeat_cooldown_seconds: u32,
     pub frame_rate: VisualizerFrameRate,
     pub film_grain: bool,
     /// How strong the film grain is, from 0 to 1.
@@ -268,6 +280,7 @@ impl Default for VisualizerOptions {
             party_auto_advance_sections: true,
             party_auto_advance_bars: 16,
             party_voyage: PartyVoyage::Semantic,
+            party_repeat_cooldown_seconds: DEFAULT_REPEAT_COOLDOWN_SECONDS,
             frame_rate: VisualizerFrameRate::Fps60,
             film_grain: false,
             grain_opacity: DEFAULT_GRAIN_OPACITY,
@@ -297,6 +310,7 @@ impl VisualizerOptions {
             reset_on_play: page.reset_on_play,
             party_auto_advance: page.party_auto_advance,
             party_voyage: page.party_voyage,
+            party_repeat_cooldown_seconds: page.party_repeat_cooldown_seconds,
             frame_rate: page.frame_rate,
             film_grain: page.film_grain,
             grain_opacity: page.grain_opacity,
@@ -326,6 +340,11 @@ impl VisualizerOptions {
         }
         if !(1..=256).contains(&self.party_auto_advance_bars) {
             return Err("Party auto-advance bars must be from 1 to 256.".into());
+        }
+        if !(MIN_REPEAT_COOLDOWN_SECONDS..=MAX_REPEAT_COOLDOWN_SECONDS)
+            .contains(&self.party_repeat_cooldown_seconds)
+        {
+            return Err("Repeat cooldown must be from 1 to 20 minutes.".into());
         }
         if !(0.0..=1.0).contains(&self.grain_opacity) {
             return Err("Grain opacity must be from 0 to 100%.".into());
@@ -906,6 +925,7 @@ mod tests {
                 party_auto_advance_sections: false,
                 party_auto_advance_bars: 32,
                 party_voyage: PartyVoyage::Arctic,
+                party_repeat_cooldown_seconds: 600,
                 frame_rate: VisualizerFrameRate::Fps30,
                 film_grain: true,
                 grain_opacity: 0.5,
@@ -941,6 +961,10 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("partyVoyage");
+        legacy_val["visualizer"]
+            .as_object_mut()
+            .unwrap()
+            .remove("partyRepeatCooldownSeconds");
         legacy_val["visualizer"]["samplePreset"] = serde_json::json!(7);
         fs::write(
             root.join("options.json"),
@@ -952,6 +976,7 @@ mod tests {
         let expected_legacy = AppOptions {
             visualizer: VisualizerOptions {
                 party_voyage: PartyVoyage::All,
+                party_repeat_cooldown_seconds: DEFAULT_REPEAT_COOLDOWN_SECONDS,
                 ..custom.visualizer.clone()
             },
             ..custom.clone()
@@ -995,6 +1020,14 @@ mod tests {
             ("frameRate", serde_json::json!("120fps")),
             ("fpsCounterCorner", serde_json::json!("middle")),
             ("grainOpacity", serde_json::json!(2.0)),
+            (
+                "partyRepeatCooldownSeconds",
+                serde_json::json!(MIN_REPEAT_COOLDOWN_SECONDS - 1),
+            ),
+            (
+                "partyRepeatCooldownSeconds",
+                serde_json::json!(MAX_REPEAT_COOLDOWN_SECONDS + 1),
+            ),
         ] {
             let mut raw = serde_json::to_value(&custom).unwrap();
             raw["visualizer"][key] = value;

@@ -664,7 +664,7 @@ pub(super) const VISUALIZER: &[Block] = &[
     Heading("Sample and Party"),
     Facts(&[
         "Select Abstract & 3D with Semantic timing to let the director choose scenes without landscapes.",
-        "Auto-advance waits at least three minutes before it repeats a landscape.",
+        "Auto-advance waits the configured Repeat cooldown (three minutes by default, in Options, Visualizer) before it repeats a landscape or passage.",
         "Before Auto-advance leaves a landscape, its gate lights up and the camera flies through it.",
         "A manual change starts on the next beat during playback, or at once during a transition.",
         "The scenes follow the sound that you hear, also through the delay of the audio device.",

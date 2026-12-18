@@ -643,7 +643,7 @@ fn hit_multiplier(hits: u32) -> f32 {
     1.0 + 0.35 * hits.saturating_sub(1).min(4) as f32
 }
 
-fn recency_penalty(preset: usize, recent: &[usize]) -> f32 {
+pub(super) fn recency_penalty(preset: usize, recent: &[usize]) -> f32 {
     recent
         .iter()
         .rev()

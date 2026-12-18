@@ -67,20 +67,56 @@ pub(crate) fn slider(
     range: RangeInclusive<f64>,
     name: &str,
 ) -> Response {
+    slider_step(ui, value, range, 0.1, name)
+}
+
+pub(crate) fn slider_step(
+    ui: &mut egui::Ui,
+    value: &mut f64,
+    range: RangeInclusive<f64>,
+    step: f64,
+    name: &str,
+) -> Response {
     ui.scope(|ui| {
         let (low, high) = (*range.start(), *range.end());
         configure_slider_visuals(ui);
+        let id_slot = ui.id().with(("slider_step_id", name));
+        if let Some(prev_id) = ui.ctx().data(|data| data.get_temp::<egui::Id>(id_slot)) {
+            drop_non_finite_set_value(ui, prev_id);
+        }
         let response = ui.add(
             egui::Slider::new(value, range)
                 .show_value(false)
-                .step_by(0.1)
+                .step_by(step)
                 .clamping(egui::SliderClamping::Edits),
         );
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(id_slot, response.id));
         paint_slider_visual(ui, &response, *value, low, high);
         response.widget_info(|| egui::WidgetInfo::slider(response.enabled(), *value, name));
         response
     })
     .inner
+}
+
+/// Drop non-finite AccessKit `SetValue` requests before `egui::Slider` clamps them via
+/// `total_cmp` (which turns `+NaN` into max and `-NaN` into min), matching `stepped_slider`.
+fn drop_non_finite_set_value(ui: &egui::Ui, id: egui::Id) {
+    let target = egui::accesskit::NodeId(id.value());
+    ui.input_mut(|input| {
+        input.events.retain(|event| {
+            !matches!(
+                event,
+                egui::Event::AccessKitActionRequest(request)
+                    if request.target == target
+                        && request.action == egui::accesskit::Action::SetValue
+                        && matches!(
+                            request.data,
+                            Some(egui::accesskit::ActionData::NumericValue(v)) if !v.is_finite()
+                        )
+            )
+        });
+    });
 }
 
 fn nearest_choice(choices: &[f64], target: f64) -> usize {

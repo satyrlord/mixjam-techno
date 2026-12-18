@@ -636,6 +636,8 @@ impl VideoExportGpu {
             semantic: self.semantic,
         };
         let picture = Picture::of(&self.options);
+        self.host
+            .set_repeat_cooldown_seconds(self.options.party_repeat_cooldown_seconds);
         let uniform =
             self.host
                 .prepare_offline_frame(&stage, &mut self.preset, auto, picture, self.dt);

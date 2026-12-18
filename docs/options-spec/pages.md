@@ -100,6 +100,7 @@ the draft does not change.
 | Frame blending | Off | Party and Sample only. Mixes each frame with the frames before it. Half of the last frame stays at 60 FPS, and the share follows the frame time. |
 | Auto-advance, Advance timing | On, Each section | The same values as the Visualizer toolbar (`Semantic`, `Each section`, `Every 8 bars`, `Every 16 bars`, or `Every 32 bars`). Only `Semantic` gives the director control of timing. |
 | Voyage | Semantic | Sets the scene group for Auto-advance. The same value as the Visualizer toolbar. Choices: All scenes, Semantic, Abstract & 3D, Wild Earth, Ancient Realms, Arctic, and Neon Future. |
+| Repeat cooldown | 3 min | 1 to 20 minutes in 30-second steps (`60` to `1200` seconds). Minimum song time before Auto-advance repeats a landscape or travel passage, in both live playback and MP4 export. Disabled while Auto-advance is off. |
 | FPS counter | Off | Shows the frames drawn in the last second in a corner of the Visualizer, in every mode. The number changes twice a second. |
 | FPS counter position | Top right | Choices: `Top left`, `Top right`, `Bottom left`, `Bottom right`. Disabled while FPS counter is off. |
 | Reset on Play | On | The same value as the Analyzer toolbar. |

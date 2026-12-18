@@ -331,6 +331,7 @@ pub(super) fn draw_backdrop_stage(
     }
 
     let excluded_mask = voyage_excluded_mask(opts.party_voyage);
+    super::lock_ok(host).set_repeat_cooldown_seconds(opts.party_repeat_cooldown_seconds);
     let auto_advance = AutoAdvanceConfig {
         enabled: opts.party_auto_advance,
         cadence: opts.party_auto_advance_cadence(),
@@ -443,6 +444,10 @@ fn prepare_frame_data(
 }
 
 impl PartyGlHost {
+    pub(super) fn set_repeat_cooldown_seconds(&mut self, seconds: u32) {
+        self.sequencer.set_repeat_cooldown_seconds(seconds);
+    }
+
     /// Step the sequencer by an exact offline frame interval `dt` (seconds) and
     /// produce the shader uniform snapshot for that frame.
     pub(super) fn prepare_offline_frame(

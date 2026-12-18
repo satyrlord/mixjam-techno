@@ -153,7 +153,7 @@ impl DirectedTrip {
         };
     }
 
-    pub(super) fn gate(&self, last: Option<usize>, excluded: u128) -> usize {
+    pub(super) fn gate(&self, last: Option<usize>, excluded: u128, recent: &[usize]) -> usize {
         let fallback = next_in_cycle(&voyage::PASSAGES, last, excluded);
         let Some(direction) = self.travel else {
             return fallback;
@@ -164,7 +164,7 @@ impl DirectedTrip {
             let Some((score, _)) = abstract_tour::score(&direction, gate) else {
                 continue;
             };
-            let score = score + affinity;
+            let score = score + affinity - super::super::semantic::recency_penalty(gate, recent);
             if !is_excluded(excluded, gate) && Some(gate) != last && score > high {
                 best = gate;
                 high = score;

@@ -153,6 +153,7 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 4] {
         party_auto_advance_sections: _,
         party_auto_advance_bars: _,
         party_voyage,
+        party_repeat_cooldown_seconds,
         frame_rate,
         film_grain,
         grain_opacity,
@@ -194,6 +195,7 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 4] {
             *party_auto_advance != shown.party_auto_advance,
             visualizer.party_auto_advance_cadence() != shown.party_auto_advance_cadence(),
             *party_voyage != shown.party_voyage,
+            *party_repeat_cooldown_seconds != shown.party_repeat_cooldown_seconds,
             *reset_on_play != shown.reset_on_play,
         ]),
     ]

@@ -659,6 +659,11 @@ fn visualizer_page_gates_dependent_controls_and_applies_without_touching_song() 
             .node()
             .is_disabled()
     );
+    assert!(!screen(&output).node(REPEAT_COOLDOWN).node().is_disabled());
+    click_named(&ctx, &mut app, AUTO_ADVANCE);
+    let output = frame(&ctx, &mut app, vec![], NONE);
+    assert!(screen(&output).node(REPEAT_COOLDOWN).node().is_disabled());
+    click_named(&ctx, &mut app, AUTO_ADVANCE);
 
     choose(&ctx, &mut app, FRAME_RATE, "30 FPS");
     click_named(&ctx, &mut app, FILM_GRAIN);
@@ -672,6 +677,74 @@ fn visualizer_page_gates_dependent_controls_and_applies_without_touching_song() 
             .is_disabled()
     );
     choose(&ctx, &mut app, FPS_COUNTER_CORNER, "Bottom left");
+    let cooldown_id = screen(&output).node(REPEAT_COOLDOWN).id();
+    let _ = frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::SetValue,
+                target: cooldown_id,
+                data: Some(egui::accesskit::ActionData::NumericValue(630.0)),
+            },
+        )],
+        NONE,
+    );
+    let mut after_set = output;
+    for bad in [f64::NAN, -f64::NAN, f64::INFINITY] {
+        after_set = frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::AccessKitActionRequest(
+                egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::SetValue,
+                    target: cooldown_id,
+                    data: Some(egui::accesskit::ActionData::NumericValue(bad)),
+                },
+            )],
+            NONE,
+        );
+        assert_eq!(
+            draft(&app).values.visualizer.party_repeat_cooldown_seconds,
+            630,
+            "non-finite SetValue({bad}) changed repeat cooldown"
+        );
+    }
+    assert!(screen(&after_set).shows("10 min 30 s"));
+    let after_inc = frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Increment,
+                target: cooldown_id,
+                data: None,
+            },
+        )],
+        NONE,
+    );
+    assert_eq!(
+        draft(&app).values.visualizer.party_repeat_cooldown_seconds,
+        660
+    );
+    assert!(screen(&after_inc).shows("11 min"));
+    let after_dec = frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Decrement,
+                target: cooldown_id,
+                data: None,
+            },
+        )],
+        NONE,
+    );
+    assert_eq!(
+        draft(&app).values.visualizer.party_repeat_cooldown_seconds,
+        630
+    );
+    assert!(screen(&after_dec).shows("10 min 30 s"));
 
     // Draft edits do not change active preferences until Apply.
     assert_eq!(
@@ -684,9 +757,28 @@ fn visualizer_page_gates_dependent_controls_and_applies_without_touching_song() 
     assert!(active.film_grain);
     assert!(active.fps_counter);
     assert_eq!(active.fps_counter_corner, ScreenCorner::BottomLeft);
+    assert_eq!(active.party_repeat_cooldown_seconds, 630);
     assert_eq!(app.session.project(), &project);
     assert!(!app.session.unsaved());
     assert!(!app.session.has_history_step(false));
     let saved = std::fs::read_to_string(root.join("options.json")).unwrap();
     assert!(saved.contains("\"frameRate\": \"30fps\""), "{saved}");
+    assert!(
+        saved.contains("\"partyRepeatCooldownSeconds\": 630"),
+        "{saved}"
+    );
+    click_named(&ctx, &mut app, RESTORE);
+    let restored = frame(&ctx, &mut app, vec![], NONE);
+    assert_eq!(
+        draft(&app).values.visualizer.party_repeat_cooldown_seconds,
+        mixjam_techno::application::options::DEFAULT_REPEAT_COOLDOWN_SECONDS
+    );
+    assert!(screen(&restored).shows("3 min"));
+    assert_eq!(
+        app.session
+            .options()
+            .visualizer
+            .party_repeat_cooldown_seconds,
+        630
+    );
 }

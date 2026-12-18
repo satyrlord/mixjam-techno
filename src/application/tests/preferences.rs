@@ -412,6 +412,7 @@ fn options_apply_the_visualizer_page_and_keep_the_visualizer_windows_values() {
     page.visualizer.frame_rate = crate::options::VisualizerFrameRate::Fps30;
     page.visualizer.film_grain = true;
     page.visualizer.frame_blend = true;
+    page.visualizer.party_repeat_cooldown_seconds = 630;
     assert!(session.apply_options(page, 0, false).unwrap());
     let applied = &session.options().visualizer;
     assert_eq!(applied.party_preset, 4);
@@ -421,6 +422,7 @@ fn options_apply_the_visualizer_page_and_keep_the_visualizer_windows_values() {
         crate::options::VisualizerFrameRate::Fps30
     );
     assert!(applied.film_grain && applied.frame_blend);
+    assert_eq!(applied.party_repeat_cooldown_seconds, 630);
     assert_eq!(crate::options::load(&root).values.visualizer, *applied);
 
     // A page setting changed in the Visualizer window makes a draft stale.

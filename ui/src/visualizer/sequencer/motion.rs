@@ -61,6 +61,12 @@ impl PartySequencer {
             }
             if self.is_passage() {
                 self.last_gate = Some(idx);
+                if self.recent_gates.last().copied() != Some(idx) {
+                    self.recent_gates.push(idx);
+                    if self.recent_gates.len() > MAX_RECENT_DESTINATIONS {
+                        self.recent_gates.remove(0);
+                    }
+                }
                 return;
             }
         }
@@ -120,8 +126,11 @@ impl PartySequencer {
         {
             self.next_destination()
         } else {
-            self.direction
-                .gate(self.last_gate, self.passage_exclusions())
+            self.direction.gate(
+                self.last_gate,
+                self.passage_exclusions(),
+                &self.recent_gates,
+            )
         }
     }
 
@@ -181,10 +190,11 @@ impl PartySequencer {
         self.clear_direction();
         self.semantic_timing = None;
         self.recent_destinations.clear();
+        self.recent_gates.clear();
     }
 
     pub(in super::super) fn reset_for_song(&mut self) {
-        self.history = Default::default();
+        self.history.clear();
         self.abstract_seen = 0;
         self.last_bar = None;
         self.last_gate = None;
@@ -249,6 +259,7 @@ impl PartySequencer {
         };
         self.last_gate = None;
         self.recent_destinations.clear();
+        self.recent_gates.clear();
         self.jump_to(opening);
         self.direction.hold = hold;
         *opts_changed |= *preset != opening;

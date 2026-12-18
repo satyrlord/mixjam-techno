@@ -43,11 +43,12 @@ pub mod eq {
 /// Validated application preferences, independent of the song model.
 pub mod options {
     pub use crate::options::{
-        AppOptions, DriveOversampling, LaneHeight, MeterDisplayRate, Oversampling,
+        AppOptions, DEFAULT_REPEAT_COOLDOWN_SECONDS, DriveOversampling, LaneHeight,
+        MAX_REPEAT_COOLDOWN_SECONDS, MIN_REPEAT_COOLDOWN_SECONDS, MeterDisplayRate, Oversampling,
         PARTY_AUTO_ADVANCE_CHOICES, PARTY_VOYAGE_CHOICES, PartyCadence, PartyVoyage,
-        PlaybackBufferTarget, SampleQuality, ScreenCorner, SongFolderMode, StartingModule, Theme,
-        VISUALIZER_PRESETS, VisualizerFrameRate, VisualizerMode, VisualizerOptions,
-        WorkspaceLayout,
+        PlaybackBufferTarget, REPEAT_COOLDOWN_STEP_SECONDS, SampleQuality, ScreenCorner,
+        SongFolderMode, StartingModule, Theme, VISUALIZER_PRESETS, VisualizerFrameRate,
+        VisualizerMode, VisualizerOptions, WorkspaceLayout,
     };
     /// The message when the active options changed after a draft was taken.
     pub const STALE_DRAFT: &str =

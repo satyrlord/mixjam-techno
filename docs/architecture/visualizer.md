@@ -140,11 +140,12 @@ audible window. Energy strengthens the climax input and weakens the
 outro input. These inputs affect scene attributes. They do not schedule
 changes. The sequencer applies exclusions and recent history.
 For automatic landscape choices, the sequencer checks the planned arrival
-against the last start of each landscape. Starts must be at least 180 seconds
-apart. The filter applies before scoring and to ordered tours. A manual
+against the last start of each landscape. Starts must be separated by at
+least the configured repeat cooldown (180 seconds by default, 60–1200 seconds).
+The filter applies before scoring and to ordered tours. A manual
 choice bypasses this filter and counts as a start.
 
-For directed playback and export, the same 180-second rule applies to
+For directed playback and export, the same cooldown rule applies to
 each of the 32 travel passages. The sequencer checks the first frame of
 the entry dissolve separately from the destination arrival. If no tunnel
 is eligible, it preserves the arrival time and uses a direct morph.
@@ -158,11 +159,14 @@ energy and brightness tiers. A section name that matches a scene name adds
 a preference before the recency penalty. Filters still apply. The Semantic
 Voyage ranks 60 landscapes and 13 landscape variants as destinations.
 Each variant has its own profile. It shares the host landscape's exclusion
-and 180-second cooldown. Excluding just the variant leaves the host available.
+and configured repeat cooldown (180 seconds by default, 60–1200 seconds).
+Excluding just the variant leaves the host available.
 
 For the 32 passages, the director combines the outgoing section's profile
-scores with 17 learned motion scores. Water Dragon shares the motion score
-of Celestial Vortex. Jade Cyclone shares the motion score of Astral Conduit.
+scores with 17 learned motion scores, and applies the same decaying recency
+penalty used for landscapes over the last 6 passages. Water Dragon shares the
+motion score of Celestial Vortex. Jade Cyclone shares the motion score of
+Astral Conduit.
 Their individual profiles let the director distinguish them. In Abstract
 & 3D, all 45 shaders use the arrival window for profile scoring and each
 included scene plays once per cycle.
@@ -175,7 +179,7 @@ With both settings on **Semantic**, the sequencer can move a scene
 arrival to a prominent new sound. It leaves at least 12 bars between
 arrivals and checks up to 12 bars beyond the planned arrival.
 It leaves time for ignition and travel and keeps the
-180-second cooldowns. It skips a cue if the gate is committed.
+configured repeat cooldowns. It skips a cue if the gate is committed.
 Fixed and section timing retain their schedules.
 
 ## Semantic replay tests

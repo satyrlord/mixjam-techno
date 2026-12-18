@@ -6,7 +6,10 @@ use super::super::form::{self, choice, help, section, switch};
 use super::super::*;
 use super::draft::{Action, OptionsDraft, OptionsFacts, Page, validation_error};
 use super::labels::*;
-use mixjam_techno::application::options::{AppOptions, SongFolderMode, Theme, VisualizerOptions};
+use mixjam_techno::application::options::{
+    AppOptions, MAX_REPEAT_COOLDOWN_SECONDS, MIN_REPEAT_COOLDOWN_SECONDS,
+    REPEAT_COOLDOWN_STEP_SECONDS, SongFolderMode, Theme, VisualizerOptions,
+};
 
 /// The page on show.
 pub(crate) fn page(
@@ -314,6 +317,12 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
          bookmarks, or uses 16 bars without bookmarks. Fixed timing sets the interval. \
          The Semantic Voyage lets the director choose scenes independently of timing.",
     );
+    repeat_cooldown(ui, values);
+    help(
+        ui,
+        "Minimum song time before Auto-advance repeats a landscape or travel passage, \
+         from 1 to 20 minutes in 30-second steps.",
+    );
     ui.separator();
     section(ui, ANALYZER);
     switch(ui, RESET_ON_PLAY, &mut values.reset_on_play);
@@ -364,10 +373,49 @@ fn grain_opacity(ui: &mut egui::Ui, values: &mut VisualizerOptions) {
             ui.ctx().accesskit_node_builder(slider.id, |node| {
                 node.set_description("Film grain opacity in percent, from 0 to 100.")
             });
-            if slider.changed() {
+            if slider.changed() && percent.is_finite() {
                 values.grain_opacity = ((percent.round() / 100.0) as f32).clamp(0.0, 1.0);
             }
             ui.label(format!("{:.0}%", values.grain_opacity * 100.0));
+        });
+    });
+}
+
+/// Minimum song time (in seconds) before Auto-advance repeats a landscape or passage.
+fn repeat_cooldown(ui: &mut egui::Ui, values: &mut VisualizerOptions) {
+    ui.add_enabled_ui(values.party_auto_advance, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(REPEAT_COOLDOWN);
+            let mut seconds = f64::from(values.party_repeat_cooldown_seconds);
+            let slider = controls::slider_step(
+                ui,
+                &mut seconds,
+                f64::from(MIN_REPEAT_COOLDOWN_SECONDS)..=f64::from(MAX_REPEAT_COOLDOWN_SECONDS),
+                f64::from(REPEAT_COOLDOWN_STEP_SECONDS),
+                REPEAT_COOLDOWN,
+            );
+            form::register(&slider);
+            ui.ctx().accesskit_node_builder(slider.id, |node| {
+                node.set_description(
+                    "Minimum song time before a landscape or passage repeats, \
+                     from 1 to 20 minutes in 30-second steps.",
+                )
+            });
+            if slider.changed() && seconds.is_finite() {
+                let step = f64::from(REPEAT_COOLDOWN_STEP_SECONDS);
+                let min = f64::from(MIN_REPEAT_COOLDOWN_SECONDS);
+                let max = f64::from(MAX_REPEAT_COOLDOWN_SECONDS);
+                let snapped =
+                    (seconds.clamp(min, max) / step).round() as u32 * REPEAT_COOLDOWN_STEP_SECONDS;
+                values.party_repeat_cooldown_seconds =
+                    snapped.clamp(MIN_REPEAT_COOLDOWN_SECONDS, MAX_REPEAT_COOLDOWN_SECONDS);
+            }
+            let total = values.party_repeat_cooldown_seconds;
+            let text = match (total / 60, total % 60) {
+                (minutes, 0) => format!("{minutes} min"),
+                (minutes, rem) => format!("{minutes} min {rem} s"),
+            };
+            ui.label(text);
         });
     });
 }
