@@ -175,10 +175,16 @@ The callback never locks, waits, allocates, or frees:
   `Playback` handle of the window as atomics. Thus play, stop, pause, seek (a
   new playback), loop regions, and preview gain need no message and no lock.
   The callback reads the volume and the pause once for each buffer.
-- When a new playback replaces a playback, the window first sets the stop switch
-  of the old handle. Then the new voice enters the callback. The old voice
-  plays the rest of its block beside the new voice, for up to 5.8 ms. It renders
-  no other block. A paused voice ends immediately when it stops.
+- To replace the primary voice, the window sets the stop switch of its
+  handle. The new voice then enters the callback. The old voice plays out
+  its block alongside the new voice for up to 5.8 ms. It renders no other
+  block. A paused voice ends immediately when it stops.
+- A momentary Step synth audition uses its own voice and the preview gain.
+  After the transport blend, the mixer adds all auditions before limiting
+  the sum to full scale. Muted auditions leave the song level unchanged. A new
+  audition starts while the previous note fades over 3 ms at the device
+  rate. A note replaced before it starts has no release. Audio options
+  wait until the last audition and its release end.
 - Ended voices return through a second ring to the retired-playback thread. That
   thread frees them every 20 ms. A replaced mix can hold hundreds of megabytes
   of samples, and the callback must not free them. If the ring is full, the

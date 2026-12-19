@@ -12,12 +12,15 @@ Its messages and its idle hint show in the status bar.
 
 ## Board layout
 
-A settings column 232 points wide holds the sections Source, Pattern, Tempo,
-and Voice. It is 672 points high. If the lower panel is shorter, the column
-scrolls on its own. A focused dial or the preset list scrolls into view.
+A settings column 232 points wide holds the source, pattern, tempo and
+voice controls. The content is 672 points high in Sample mode and 726 in
+Synth mode. The drum kits use 766 points, or 868 for Twin Engine. If the
+lower panel is shorter, the column scrolls on its own. A focused dial or
+list scrolls into view.
 
-Source starts with the mode keys Sample and Synth (Source mode Sample and
-Source mode Synth). In Sample mode, Source holds the source name, the keys
+Source starts with three equal keys. Their accessible names are Source
+mode Sample, Source mode Synth and Source mode Drums. Switching modes
+keeps both grids. In Sample mode, Source holds the source name, the keys
 Palette sound and Source file…, the Start dial, Find start, and Loop source. In
 Synth mode, Source holds:
 
@@ -25,7 +28,13 @@ Synth mode, Source holds:
   Oscillator Triangle),
 - Octave, with Synth octave down and Synth octave up, from -2 to +2,
 - the Sub dial, 0 to 100 percent,
-- the pitch readout.
+- the pitch readout,
+- the Osc 2 and Detune dials with their value wells.
+
+In Drums, the kit selector and the kit bus replace the pitched source
+controls. The selected voice and its cycle follow the Pattern section.
+The [preset list](components-step-synth-controls.md#presets) is available
+in all three modes.
 
 Pattern holds:
 
@@ -39,8 +48,8 @@ at the usual panel height. Use one noun for each thing: the pattern is the
 editable notes, and the sound is the rendered WAV.
 
 The grid column fills the remaining width and keeps the height of the panel.
-From the top, it holds the bar strip, the step ruler, the pitch grid, and the
-Accent, Slide, and Velocity lanes. It shows four bars when each step gets at
+From the top, it holds the bar strip, the step ruler, the pitch or drum
+grid and the value lanes. It shows four bars when each step gets at
 least 28 points, or else two bars, or else one. The focused grid cell scrolls
 into view.
 
@@ -48,12 +57,13 @@ The bar strip has four groups, with a hairline in each gap:
 
 - Listen,
 - the bar buttons,
-- Scale, Scale root, and Randomise,
+- Scale, Scale root, Randomise and Tools,
 - at the right end, Copy to N, Fill, and Clear bar.
 
-From 820 points the gaps are 16 points and the keys are full size. A narrower
-strip keeps every control. It has 12-point gaps and a shorter Scale list, and
-Randomise shows as its die icon alone.
+At 876 points or more, the gaps are 16 points and the keys are full size.
+A narrower strip has 12-point gaps. For pitched notes it shows a shorter
+Scale list and only the die icon for Randomise. Drums keeps the full
+Randomise key and omits the scale controls.
 
 Listen is the board's play key, first in the bar strip. It shows a play
 triangle and the word Listen, and becomes a stop square with Stop while the
@@ -86,7 +96,9 @@ The bar buttons choose the viewed bar and bring its page of bars into view:
 Copy to N copies the viewed bar onto bar N, the next bar. On the last bar, the
 key reads Copy bar and is disabled. Fill copies the viewed bar onto the other
 three bars. Clear bar clears only the viewed bar. It is disabled if the bar is
-already empty.
+already empty. In Drums, the bar commands edit the original steps within
+each fixed cycle. They skip repeats and preserve the hidden steps outside
+the cycle. Clear resets all 64 steps in each voice and the kit filter lane.
 
 Length, under Pattern, sets the number of steps that the pattern repeats over,
 from 1 to 64. To change it, use one of these actions:
@@ -108,6 +120,27 @@ load. Ctrl+Y or Ctrl+Shift+Z redoes it. The status line names the edit, for
 example "Undid Clear bar.". If there is nothing to undo, the board says so
 and does not undo the song.
 
+## Drum grid
+
+Drums uses the same recessed screen as pitched notes. The grid has six
+to nine voice rows. Each row is at least 24 points high. The grid scrolls
+vertically when space is short. The gutter has a voice key, M for mute,
+S for solo and a play key that auditions one hit. Select the name to bring
+the voice controls into view. The preview leaves the pattern unchanged.
+
+- Click a cell to place or remove a hit. Drag to paint across steps.
+- Right-click to clear a hit. Shift-click to toggle an accent.
+- Use the arrow keys to select a cell. Press Space or Enter to toggle it.
+- The fill height shows velocity. A bright upper edge shows an accent.
+- A fixed cycle marks its end and dims repeats. An edit of a repeated
+  cell also changes the original. Follow length restores the global cycle.
+
+The lanes edit the selected voice, except for Filter mod, which affects
+the whole kit. Drums hides the pitch, scale, Slide and Gate controls.
+Randomise writes a drum groove across all voices.
+When the kit changes, matching voices keep their hits and cycles. The
+status bar reports the number of unmapped hits. Undo restores the kit.
+
 ## Notes and lanes
 
 Each bar has sixteen sixteenth steps. A step is a rest, a note, or a tie that
@@ -122,12 +155,27 @@ edge. A note that slides has a line into the next note.
   ties replace the notes that they cover.
 - Shift-click a note to accent it. Alt-click it to make it slide.
 
-The Accent and Slide lanes toggle on click and paint on drag. The Velocity
-lane draws levels. Drag along the step ruler to select steps. Lane edits then
-apply to each selected note. A level edit moves each note by the same amount.
-Shift on Velocity gives each selected note the level that you draw. A coral
-dot next to the name of a lane shows that the selected notes have different
-values in that lane.
+The Accent and Slide lanes toggle on click and paint on drag. The Value
+lane list below them shows one numeric lane at a time. A dot in the list
+marks a lane with values that differ from the defaults. This includes
+values outside the loop and the current voice cycle.
+
+- Velocity starts at 100%. The minimum is 1%.
+- Probability sets the chance that the attack and its repeats play, from
+  0 to 100%. Reseed changes the pattern seed and keeps all percentages.
+- Micro-timing moves the attack by up to half a straight step after swing.
+  Stems below the line mean earlier. Stems above the line mean later.
+- Flam adds one to three short attacks. The display shows F1 through F3.
+- Roll sets one to seven extra hits. The display shows the total number
+  of hits, R2 through R8. Flam and Roll can both be active.
+- Filter mod changes the Filter effect cutoff by up to three octaves.
+  Stems show -100 to +100%. It also works on rests and ties. Clearing
+  a note preserves this lane. Clear bar and Clear erase it.
+
+Drag along the step ruler to select steps. Drag in a numeric lane to
+change the selected values by the same amount. Hold Shift to set them to
+one value. A coral dot beside the lane shows a mixed selection. Editing
+a repeat changes its source step only once per selection.
 
 The ruler and each value lane are keyboard stops. They share one step cursor:
 
@@ -137,9 +185,37 @@ The ruler and each value lane are keyboard stops. They share one step cursor:
   selects the current step.
 - On Accent and Slide, Space or Enter toggles the flag. Up sets it and Down
   clears it.
-- On Velocity, Up or Down changes the level by one.
+- On the numeric lane, Up or Down changes the value by one.
 
 These lane edits also apply to the selected notes.
+
+## Pattern tools
+
+Tools opens a flat popup above the bar strip. It shows the target steps
+and keeps the grid visible during a preview.
+With no selection, a tool edits the active loop or the selected drum
+voice over its cycle. The bar buttons preserve the current selection.
+
+Shift, Reverse, Double time and Half time apply immediately. Pitched
+notes also have Invert, Legato and Transpose by one or twelve semitones
+in either direction. Filter modulation stays on the grid.
+
+Select a generator and adjust its values.
+
+- Euclidean distributes Pulses across Steps. Rotation delays the cycle.
+- Humanize varies timing and velocity without moving notes between cells.
+- Variation uses Similarity to control changes to rhythm and expression.
+  For notes it also varies pitch in the scale.
+- Randomise varies expression by the specified Strength.
+- Stretch moves events to fit a new length. It stays inside a selection.
+
+Preview plays a temporary copy. Apply commits one named edit if the
+result differs. Cancel, Escape or an outside click dismisses the popup.
+Tab and Shift+Tab move between its controls. While the popup is open,
+other shortcuts wait. Only Ctrl+Z and Ctrl+Y close it and undo or redo. An
+edit to the underlying
+pattern or a different selection dismisses the tools. A change to a
+generator setting stops its preview. Preview plays the new settings.
 
 ## Pitch grid and scale
 

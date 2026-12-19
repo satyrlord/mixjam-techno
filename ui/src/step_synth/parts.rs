@@ -20,6 +20,18 @@ pub(super) fn dial(
     spec: controls::RotarySpec<'_>,
     hint: &str,
 ) {
+    dial_with_caption(ui, cell, value, spec, spec.name, hint);
+}
+
+/// Keep the full accessible name when the printed legend needs a shorter label.
+pub(super) fn dial_with_caption(
+    ui: &mut egui::Ui,
+    cell: Rect,
+    value: &mut f64,
+    spec: controls::RotarySpec<'_>,
+    caption: &str,
+    hint: &str,
+) {
     let center = Pos2::new(cell.left() + 22.0, cell.center().y);
     let well = Pos2::new(cell.right() - 27.0, cell.bottom() - 11.0);
     let label_color = if theme::hardware() {
@@ -30,7 +42,7 @@ pub(super) fn dial(
     left_text(
         ui,
         Pos2::new(cell.left() + 49.0, cell.top() + 9.0),
-        spec.name,
+        caption,
         if theme::hardware() { 11.0 } else { 12.0 },
         label_color,
     );
@@ -41,22 +53,46 @@ pub(super) fn dial(
         spec,
     );
     controls::reveal_focus(ui, &rotary);
-    rotary.hover_hint(hint);
+    rotary.hover_hint(hint).disabled_hint(hint);
     controls::well(ui, Rect::from_center_size(well, Vec2::new(54.0, 20.0)));
     ui.scope(|ui| {
         controls::value_style(ui);
-        let response = ui.put(
-            Rect::from_center_size(well, Vec2::new(52.0, 22.0)),
+        let rect = Rect::from_center_size(well, Vec2::new(52.0, 22.0));
+        let response = dial_value(ui, rect, value, spec);
+        controls::reveal_focus(ui, &response);
+        name_control(response, &format!("{} value", spec.name))
+            .hover_hint(format!("{}: drag, or click to enter a value.", spec.name))
+            .disabled_hint(hint);
+    });
+}
+
+fn dial_value(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    value: &mut f64,
+    spec: controls::RotarySpec<'_>,
+) -> Response {
+    if ui.is_enabled() {
+        return ui.put(
+            rect,
             egui::DragValue::new(value)
                 .range(spec.low..=spec.high)
                 .clamp_existing_to_range(false)
                 .speed(spec.step)
                 .fixed_decimals(spec.decimals),
         );
-        controls::reveal_focus(ui, &response);
-        name_control(response, &format!("{} value", spec.name))
-            .hover_hint(format!("{}: drag, or click to enter a value.", spec.name));
+    }
+    // A disabled DragValue still processes assistive numeric actions.
+    // Show its value and limits without accepting or advertising edits.
+    let text = format!("{:.*}", spec.decimals, *value);
+    let response = ui.put(rect, egui::Label::new(text).selectable(false));
+    response.widget_info(|| egui::WidgetInfo::drag_value(false, *value));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_min_numeric_value(spec.low);
+        node.set_max_numeric_value(spec.high);
+        node.set_numeric_value_step(spec.step);
     });
+    response
 }
 
 fn apply_length_drag(ui: &egui::Ui, drag_id: egui::Id, value: &mut i64) {
@@ -128,12 +164,15 @@ fn read_length_accesskit(ui: &egui::Ui, id: egui::Id, value: &mut i64) {
 /// or use the arrow keys, Home, and End.
 pub(super) fn length_control(ui: &mut egui::Ui, rect: Rect, length: &mut u8) {
     let response = ui.interact(rect, ui.id().with("length"), Sense::click_and_drag());
+    controls::reveal_focus(ui, &response);
     let mut value = i64::from(*length);
-    drag_length(ui, &response, &mut value);
-    value += controls::wheel(ui, &response) as i64;
-    read_length_keys(ui, &response, &mut value);
-    read_length_accesskit(ui, response.id, &mut value);
-    *length = pattern::clamp_length(value);
+    if controls::control_allows_input(ui, &response) {
+        drag_length(ui, &response, &mut value);
+        value += controls::wheel(ui, &response) as i64;
+        read_length_keys(ui, &response, &mut value);
+        read_length_accesskit(ui, response.id, &mut value);
+        *length = pattern::clamp_length(value);
+    }
     controls::well(ui, rect);
     let (font, color) = well_text_style(13.0);
     ui.painter().text(
@@ -147,13 +186,29 @@ pub(super) fn length_control(ui: &mut egui::Ui, rect: Rect, length: &mut u8) {
     response.widget_info(|| egui::WidgetInfo::slider(true, f64::from(*length), "Length"));
     name_control(response, "Length").hover_hint(
         "The steps the pattern repeats over, from 1 to 64. Drag the end marker on the step \
-         ruler, or drag or scroll here. Steps after the length keep their notes.",
+         ruler, or drag or scroll here. Steps after the length keep their contents.",
     );
 }
 
 /// Keep the arrow keys in a focused control, so they do not move the focus.
 pub(super) fn lock_arrows(ui: &egui::Ui, response: &Response) {
+    // The filter takes effect after a full focused frame. An arrow on
+    // the first frame after a click or assistive request is already queued.
+    let arrow = ui.input(|input| {
+        use egui::Key;
+        [
+            Key::ArrowLeft,
+            Key::ArrowRight,
+            Key::ArrowUp,
+            Key::ArrowDown,
+        ]
+        .into_iter()
+        .any(|key| input.key_pressed(key))
+    });
     ui.memory_mut(|memory| {
+        if arrow {
+            memory.move_focus(egui::FocusDirection::None);
+        }
         memory.set_focus_lock_filter(
             response.id,
             egui::EventFilter {
@@ -193,6 +248,38 @@ pub(super) fn form_style(ui: &mut egui::Ui) {
         widgets.bg_stroke = Stroke::new(1.0_f32, roles().tool_edge);
         widgets.fg_stroke = Stroke::new(1.0_f32, roles().legend);
     }
+}
+
+/// Constrain the closed caption to its own cell. A flat popup can use
+/// more width for the full choices and more height for the twelve roots.
+pub(super) fn choice_at(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    name: &str,
+    current: &str,
+    height: f32,
+    menu: impl FnOnce(&mut egui::Ui),
+) -> Response {
+    let mut child = ui.new_child(egui::UiBuilder::new().id_salt(name).max_rect(rect));
+    form_style(&mut child);
+    if rect.width() < 80.0 {
+        let spacing = child.spacing_mut();
+        spacing.button_padding = Vec2::new(4.0, 3.0);
+        spacing.icon_width = 12.0;
+        spacing.icon_spacing = 2.0;
+    }
+    let combo = egui::ComboBox::from_id_salt(name)
+        .selected_text(current)
+        .width(rect.width())
+        .truncate()
+        .height(height);
+    let response = view::tall_menu(ui.ctx(), || {
+        combo.show_ui(&mut child, |ui| theme::without_hardware(|| menu(ui)))
+    })
+    .response;
+    controls::reveal_focus(ui, &response);
+    form::choice_named(&response, name, current);
+    response
 }
 
 /// Text centred on `center`, on whole pixels so that it does not jitter.

@@ -59,6 +59,7 @@ pub(super) enum SongFile {
 
 pub(super) enum PatternFile {
     Source,
+    VoiceSample(usize),
     Save,
     Load,
 }
@@ -67,6 +68,7 @@ impl PatternFile {
     fn cancel_message(&self) -> &'static str {
         match self {
             Self::Source => "Source selection cancelled.",
+            Self::VoiceSample(_) => "Voice sample selection cancelled.",
             Self::Save => "Pattern save cancelled.",
             Self::Load => "Pattern load cancelled.",
         }
@@ -347,8 +349,12 @@ impl MixJamApp {
         use PathKind::{OpenFile, SaveFile};
         const PATTERN: Filter = Some(("Step synth pattern", &["json"]));
         let fields: SpecFields = match pattern_file {
-            PatternFile::Source => (
-                "Choose source file".into(),
+            PatternFile::Source | PatternFile::VoiceSample(_) => (
+                if matches!(pattern_file, PatternFile::Source) {
+                    "Choose source file".into()
+                } else {
+                    "Choose voice sample".into()
+                },
                 OpenFile,
                 Some(("Generator sound / WAV", &["\x70xd", "wav"])),
                 None,
@@ -463,14 +469,18 @@ impl MixJamApp {
     fn load_pattern_file(&mut self, path: &Path) {
         match self.session.load_pattern_snapped(path) {
             Ok((mut state, stored_bpm)) => {
-                let lost = state.source.take_if(|source| !source.exists());
-                self.step_synth.grid.edit("the pattern load");
-                self.step_synth.grid.recentre();
-                // The loaded Start and Loop source belong to the
-                // pattern's source: keep them.
+                let lost = if state.source_mode
+                    == mixjam_techno::application::pattern::SourceMode::Sample
+                {
+                    state.source.take_if(|source| !source.exists())
+                } else {
+                    None
+                };
+                // Keep the loaded Start and Loop source settings.
                 self.step_synth.adopted = None;
                 let bpm = state.bpm;
-                self.step_synth.state = state;
+                let board = &mut self.step_synth;
+                board.grid.load(&mut board.state, state);
                 let mut text = String::from("Loaded Step synth pattern.");
                 if (stored_bpm - bpm).abs() > 1e-9 {
                     text += &format!(
@@ -480,8 +490,7 @@ impl MixJamApp {
                 }
                 if let Some(lost) = lost {
                     text += &format!(
-                        " Its source file, {}, is missing; the pattern plays the \
-                         palette sound.",
+                        " Its source file, {}, is missing. The pattern plays the palette sound.",
                         lost.display()
                     );
                 }
@@ -494,10 +503,12 @@ impl MixJamApp {
 
     fn finish_pattern_file(&mut self, file: PatternFile, path: PathBuf) {
         match file {
+            PatternFile::VoiceSample(row) => self.set_voice_sample(row, path),
             PatternFile::Source => {
                 self.step_synth.grid.edit("the source change");
                 self.step_synth.state.source = Some(path);
                 self.step_synth_say("Selected a source file. Listen before saving.", false);
+                self.finish_step_synth_source_edit();
             }
             PatternFile::Save => {
                 match self.session.save_pattern(&path, &self.step_synth.state) {

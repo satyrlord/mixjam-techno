@@ -823,6 +823,12 @@ fn agent_state_gives_the_step_synth_octave_notes_and_mixed_lanes() {
     send(&mut app, &["state"]);
     let state = send(&mut app, &["state"]);
     let board = &state["step_synth"];
+    assert_eq!(board["source_mode"], "sample");
+    assert!(board["pattern"].get("source_mode").is_none());
+    assert_eq!(board["preset"], "Clean Sample");
+    assert_eq!(board["value_lane"], "Velocity");
+    assert_eq!(board["tools_open"], false);
+    assert_eq!(board.get("drums"), Some(&serde_json::Value::Null));
     assert_eq!(board["octave"], 0, "{board}");
     assert_eq!(
         board["mixed_lanes"],
@@ -871,6 +877,137 @@ fn agent_state_gives_the_step_synth_octave_notes_and_mixed_lanes() {
     send(&mut app, &["key", "key=PageDown"]);
     let state = send(&mut app, &["state"]);
     assert_eq!(state["step_synth"]["octave"], -1, "{state}");
+}
+
+#[test]
+fn agent_step_synth_reports_stored_hits_and_only_the_active_grid() {
+    use mixjam_techno::application::pattern::SourceMode;
+    use serde_json::json;
+
+    let (ctx, mut app, port) = agent_fixture();
+    app.boards.module = BottomModule::StepSynth;
+    let board = &mut app.step_synth;
+    board.state.set_source_mode(SourceMode::Drums);
+    board.state.length = 12;
+    board.state.steps[0] = Step::note(4);
+    board.grid.drum_voice = 1;
+    board.grid.selection = Some((0, 3));
+    let kit = board.state.active_drums_mut().unwrap();
+    kit.filter_mod[3] = 50;
+    let snare = &mut kit.voices[1];
+    snare.cycle_length = Some(3);
+    snare.mute = true;
+    snare.steps[0].trigger = true;
+    snare.steps[0].probability = 0;
+    snare.steps[1].trigger = true;
+    snare.steps[63].trigger = true;
+
+    let send = |app: &mut MixJamApp, words: &[&str]| agent(&ctx, app, &port, words);
+    let reply = send(&mut app, &["state"]);
+    let view = &reply["step_synth"];
+    assert_eq!(view["source_mode"], "drums");
+    assert_eq!(view["selection"], json!([1, 4]));
+    assert_eq!(view["mixed_lanes"], json!(["Probability", "Filter mod"]));
+    assert_eq!(view["notes"], json!([]));
+    assert_eq!(view["pattern"]["steps"][0]["trig"]["note"], 4);
+    let drums = &view["drums"];
+    assert_eq!(drums["kit"], "Tin Soldier");
+    assert_eq!(drums["voice"], 2);
+    assert_eq!(drums["voice_name"], "Snare");
+    assert_eq!(drums["rows"][0]["cycle_length"], 12);
+    assert_eq!(
+        drums["rows"][1],
+        json!({
+            "name": "Snare", "cycle_length": 3, "triggers": [1, 2, 64]
+        })
+    );
+
+    let change = send(
+        &mut app,
+        &["click", "target=Source mode Synth", "window=Step synth"],
+    );
+    assert_eq!(change["ok"], true, "{change}");
+    let reply = send(&mut app, &["state"]);
+    let synth = &reply["step_synth"];
+    assert_eq!(synth["source_mode"], "synth");
+    assert_eq!(synth["notes"][0]["pitch"], 4);
+    assert_eq!(synth.get("drums"), Some(&serde_json::Value::Null));
+    assert_eq!(synth["pattern"]["drums"], view["pattern"]["drums"]);
+}
+
+fn step_synth_agent() -> impl FnMut(&[&str]) -> serde_json::Value {
+    let (ctx, mut app, port) = agent_fixture();
+    app.boards.module = BottomModule::StepSynth;
+    ctx.enable_accesskit();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    move |words: &[&str]| {
+        let reply = agent(&ctx, &mut app, &port, words);
+        assert_eq!(reply["ok"], true, "{words:?} {reply}");
+        reply
+    }
+}
+
+#[test]
+fn agent_step_synth_preset_follows_the_sound_across_modes_and_custom_edits() {
+    let mut send = step_synth_agent();
+    let scope = "window=Step synth";
+    let preset = "target=Step synth preset";
+    send(&["set", preset, "value=Dual Acid Squelch", scope]);
+    let synth = send(&["state"]);
+    assert_eq!(synth["step_synth"]["source_mode"], "synth");
+    assert_eq!(synth["step_synth"]["preset"], "Dual Acid Squelch");
+
+    send(&["set", preset, "value=Ghost Crushed Kit", scope]);
+    let drums = send(&["state"]);
+    assert_eq!(drums["step_synth"]["preset"], "Ghost Crushed Kit");
+    assert_eq!(drums["step_synth"]["drums"]["kit"], "Gray Ghost");
+    send(&["set", "target=Kit level", "value=31", scope]);
+    let custom = send(&["state"]);
+    assert_eq!(
+        custom["step_synth"].get("preset"),
+        Some(&serde_json::Value::Null)
+    );
+    assert_eq!(custom["step_synth"]["drums"], drums["step_synth"]["drums"]);
+}
+
+#[test]
+fn agent_edits_one_drum_voice_through_the_value_lane_and_pattern_tools() {
+    use serde_json::json;
+
+    let mut send = step_synth_agent();
+    let scope = "window=Step synth";
+    send(&["click", "target=Source mode Drums", scope]);
+    send(&["set", "target=Drum kit", "value=Dusty Mosaic", scope]);
+    send(&["click", "target=Snare, step 1", scope]);
+    send(&["set", "target=Value lane", "value=Micro-timing", scope]);
+    send(&["set", "target=Micro-timing, step 1", "value=-11", scope]);
+    let edited = send(&["state"]);
+    let view = &edited["step_synth"];
+    assert_eq!(view["drums"]["kit"], "Dusty Mosaic");
+    assert_eq!(view["drums"]["voice_name"], "Snare");
+    assert_eq!(view["value_lane"], "Micro-timing");
+    let snare = &view["pattern"]["drums"]["voices"][1];
+    assert_eq!(snare["steps"][0]["micro_timing"], -11);
+
+    send(&["click", "target=Pattern tools", scope]);
+    assert_eq!(send(&["state"])["step_synth"]["tools_open"], true);
+    send(&["click", "target=Randomise expression", scope]);
+    send(&["click", "target=Cancel pattern tools", scope]);
+    assert_eq!(send(&["state"])["step_synth"], *view);
+
+    send(&["click", "target=Pattern tools", scope]);
+    send(&["click", "target=Shift right", scope]);
+    let shifted = send(&["state"]);
+    let rows = &shifted["step_synth"]["drums"]["rows"];
+    assert_eq!(rows[1]["triggers"], json!([2]));
+    send(&["click", "target=Pattern tools", scope]);
+    send(&["set", "target=Euclidean pulses", "value=2", scope]);
+    send(&["click", "target=Apply pattern", scope]);
+    let applied = send(&["state"]);
+    let rows = &applied["step_synth"]["drums"]["rows"];
+    assert_eq!(applied["step_synth"]["tools_open"], false);
+    assert_eq!(rows[0]["triggers"], json!([]));
+    assert_eq!(rows[1]["triggers"], json!([1, 9]));
 }
 
 #[test]

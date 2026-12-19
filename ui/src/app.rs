@@ -708,20 +708,7 @@ fn capture_boards_and_windows(
         },
         ..Default::default()
     };
-    let effects_expanded = capture_view == "step-synth-effects";
-    let step_synth = StepSynthBoard {
-        state: if effects_expanded {
-            StepSynthState {
-                effects: every_effect(),
-                ..Default::default()
-            }
-        } else {
-            Default::default()
-        },
-        effects_expanded,
-        ..Default::default()
-    };
-    (boards, step_synth)
+    (boards, capture_setup::step_synth_board(capture_view))
 }
 
 fn capture_tool_windows(capture_view: &str) -> (EffectsWindow, SampleEditWindow, StretchWindow) {

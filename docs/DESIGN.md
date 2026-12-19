@@ -182,8 +182,9 @@ These pages hold the per-panel chapters and state matrices.
   Effect Studio, Sample Editor, Album Review.
 - [Visualizer](design/components-visualizer.md): Analyzer, Sample, and Party
   window layouts and rules.
-- [Step synth](design/components-step-synth.md): the Step synth board.
-- [Step synth grid, tempo, and actions](design/components-step-synth-controls.md):
-  the pitch grid, scale, tempo, voice, and actions.
+- [Step synth](design/components-step-synth.md) covers the two grids,
+  expressive value lanes and the pattern tools above the board.
+- [Step synth controls](design/components-step-synth-controls.md) covers
+  Sample, the two oscillators, five drum kits, presets and audition.
 - [Options, dialogs, and feedback](design/components-dialogs.md): Options,
   utility windows, blocking dialogs, empty states.

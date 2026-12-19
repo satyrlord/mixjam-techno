@@ -1,7 +1,16 @@
-//! The grid column: the bar strip, the step ruler with the octave keys, the
-//! pitch grid, and the value lanes, from the top.
+//! The bar strip, step ruler, pitch or drum grid, and value lanes.
 use super::super::hardware;
 use super::*;
+
+fn lane_height(height: f32, drums: bool) -> f32 {
+    // A short panel keeps room for more rows. Drums have no Slide lane.
+    match (height < 320.0, drums) {
+        (true, true) => 54.0,
+        (false, true) => 70.0,
+        (true, false) => 72.0,
+        (false, false) => LANES_HEIGHT,
+    }
+}
 
 pub(super) fn grid_column(
     ui: &mut egui::Ui,
@@ -14,11 +23,14 @@ pub(super) fn grid_column(
 ) -> Action {
     // The edited bar is the one picked last; the grid shows its page of bars.
     *view_bar = (*view_bar).min(pattern::BARS - 1);
-    let columns = Columns::fit(
-        rect.left() + GUTTER,
-        rect.width() - GUTTER - 10.0,
-        *view_bar,
-    );
+    let drums = state.active_drums().is_some();
+    let width = rect.width() - 10.0; // Reserve space for the vertical scroll bar.
+    let gutter = if drums {
+        drum_grid::gutter_width(width)
+    } else {
+        GUTTER
+    };
+    let columns = Columns::fit(rect.left() + gutter, width - gutter, *view_bar);
     let action = bar_strip(
         ui,
         Rect::from_min_size(rect.min, Vec2::new(rect.width(), 28.0)),
@@ -33,19 +45,7 @@ pub(super) fn grid_column(
         Pos2::new(rect.left(), rect.top() + 36.0),
         Pos2::new(rect.right(), rect.top() + 58.0),
     );
-    let lanes = Rect::from_min_max(
-        // A short panel keeps more of its height for the pitch rows.
-        Pos2::new(
-            rect.left(),
-            rect.bottom()
-                - if rect.height() < 320.0 {
-                    72.0
-                } else {
-                    LANES_HEIGHT
-                },
-        ),
-        rect.max,
-    );
+    let lanes = rect.with_min_y(rect.bottom() - lane_height(rect.height(), drums));
     let grid = Rect::from_min_max(
         Pos2::new(rect.left(), ruler.bottom() + 4.0),
         Pos2::new(rect.right(), lanes.top() - 6.0),
@@ -67,22 +67,31 @@ pub(super) fn grid_column(
             mark_color,
         );
     }
-    octave_keys(ui, rect.left(), ruler.center().y, editor);
     if theme::hardware() {
         hardware::display::recess(ui.painter(), grid, hardware::display::WELL_RADIUS);
     }
-    note_grid(ui, grid, state, view_bar, columns, editor);
+    let length = usize::from(state.length);
+    let action = if let Some(drums) = state.active_drums_mut() {
+        drum_grid::show(ui, grid, drums, view_bar, columns, editor, length)
+            .map_or(action, Action::AuditionDrum)
+    } else {
+        octave_keys(ui, rect.left(), ruler.center().y, editor);
+        note_grid(ui, grid, state, view_bar, columns, editor, available)
+            .map_or(action, Action::AuditionNote)
+    };
     value_lanes(ui, lanes, state, columns, editor);
     action
 }
 
 /// The octave in view between its − and + keys, in the gutter over the rows.
 fn octave_keys(ui: &mut egui::Ui, left: f32, y: f32, editor: &mut Editor) {
-    for (x, text, name, change) in [(0.0, "−", "Octave down", -1), (32.0, "+", "Octave up", 1)] {
+    let center = Pos2::new(left + GUTTER / 2.0, y);
+    for (x, text, name, change) in [(-26.0, "−", "Octave down", -1), (26.0, "+", "Octave up", 1)]
+    {
         let enabled = OCTAVES.contains(&(editor.octave + change));
         if key(
             ui,
-            Rect::from_min_size(Pos2::new(left + x, y - 11.0), Vec2::new(18.0, 22.0)),
+            Rect::from_center_size(center + Vec2::new(x, 0.0), Vec2::new(24.0, 22.0)),
             Key {
                 enabled,
                 ..Key::new(name, text)
@@ -96,7 +105,7 @@ fn octave_keys(ui: &mut egui::Ui, left: f32, y: f32, editor: &mut Editor) {
     }
     lettering(
         ui,
-        Pos2::new(left + 25.0, y),
+        center,
         &if editor.octave == 0 {
             "0".to_owned()
         } else {
@@ -150,8 +159,8 @@ fn clear_ruler_selection(ui: &egui::Ui, response: &Response, dragging: bool, edi
     {
         editor.selection = None;
     }
-    if ui.input(|input| input.key_pressed(egui::Key::Escape)) && editor.selection.is_some() {
-        editor.selection = None;
+    if !egui::Popup::is_any_open(ui.ctx()) && controls::layer_allows_input(ui) {
+        editor.allow_ruler_escape();
     }
 }
 

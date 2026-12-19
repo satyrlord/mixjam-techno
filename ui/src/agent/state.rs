@@ -2,6 +2,7 @@
 //! windows, the status line, the outcome of a request, and the lookup of the
 //! controls and sounds a request names.
 use super::*;
+use mixjam_techno::application::pattern;
 
 impl MixJamApp {
     pub(super) fn agent_target(
@@ -241,44 +242,84 @@ impl MixJamApp {
     }
 
     fn agent_step_synth(&self) -> wire::StepSynthView {
-        use mixjam_techno::application::pattern;
         let board = &self.step_synth;
         let state = &board.state;
-        let notes = pattern::note_steps(&state.steps)
-            .into_iter()
-            .filter_map(|step| {
-                let note = state.steps[step];
-                let Trig::Note(pitch) = note.trig else {
-                    return None;
-                };
-                Some(wire::StepNoteView {
-                    step: step + 1,
-                    pitch,
-                    note: pattern::ROOTS[usize::from(pitch.rem_euclid(12) as u8)],
-                    steps: pattern::note_end(&state.steps, step) - step + 1,
-                    velocity: note.velocity,
-                    accent: note.accent,
-                    slide: note.slide,
-                })
-            })
-            .collect();
         wire::StepSynthView {
             shown: self.board_shown(BottomModule::StepSynth),
             effects_shown: board.effects_expanded,
+            tools_open: board.grid.tools_open(),
+            source_mode: state.source_mode,
+            preset: pattern::matching_step_synth_preset(state),
             view_bar: board.bar + 1,
             octave: board.grid.octave,
             selection: board
                 .grid
                 .selection
                 .map(|(first, last)| [first + 1, last + 1]),
+            value_lane: board.grid.lane.label(),
             mixed_lanes: pattern::Lane::ALL
                 .into_iter()
-                .filter(|lane| pattern::lane_mixed(state, *lane, board.grid.selection))
+                .filter(|lane| {
+                    pattern::LaneTarget {
+                        lane: *lane,
+                        voice: board.grid.drum_voice,
+                        selection: board.grid.selection,
+                    }
+                    .mixed(state)
+                })
                 .map(pattern::Lane::label)
                 .collect(),
             root_name: pattern::ROOTS[usize::from(state.root % 12)],
-            notes,
+            notes: step_notes(state),
+            drums: drum_view(state, board.grid.drum_voice),
             pattern: state.clone(),
         }
     }
+}
+
+fn step_notes(state: &StepSynthState) -> Vec<wire::StepNoteView> {
+    if state.source_mode == pattern::SourceMode::Drums {
+        return Vec::new();
+    }
+    pattern::note_steps(&state.steps)
+        .into_iter()
+        .filter_map(|step| {
+            let note = state.steps[step];
+            let Trig::Note(pitch) = note.trig else {
+                return None;
+            };
+            Some(wire::StepNoteView {
+                step: step + 1,
+                pitch,
+                note: pattern::ROOTS[usize::from(pitch.rem_euclid(12) as u8)],
+                steps: pattern::note_end(&state.steps, step) - step + 1,
+                velocity: note.velocity,
+                accent: note.accent,
+                slide: note.slide,
+            })
+        })
+        .collect()
+}
+
+fn drum_view(state: &StepSynthState, selected: usize) -> Option<wire::StepDrumsView> {
+    let drums = state.active_drums()?;
+    let rows = drums.voices.iter().enumerate().map(|(index, voice)| {
+        let triggers = voice
+            .steps
+            .iter()
+            .enumerate()
+            .filter_map(|(step, hit)| hit.trigger.then_some(step + 1))
+            .collect();
+        wire::DrumRowView {
+            name: drums.kit.voice_name(index),
+            cycle_length: voice.cycle_length.unwrap_or(state.length),
+            triggers,
+        }
+    });
+    Some(wire::StepDrumsView {
+        kit: drums.kit.name(),
+        voice: selected + 1,
+        voice_name: drums.kit.voice_name(selected),
+        rows: rows.collect(),
+    })
 }

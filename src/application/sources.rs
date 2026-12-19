@@ -1,6 +1,5 @@
 //! Audio sources: registering and saving sounds and patterns, processing them, and the Time Stretcher.
 use super::{EffectsState, Pcm, Session, StepSynthState, pattern_beside};
-use crate::audio;
 use crate::engine::{ImportedSample, Project};
 use crate::library::Library;
 use std::{
@@ -184,11 +183,58 @@ impl Session {
         id: Option<u32>,
         state: &StepSynthState,
     ) -> Result<(Pcm, f64), String> {
-        if state.source_mode == crate::synth::SourceMode::Synth {
+        if state.source_mode != crate::synth::SourceMode::Sample {
             return crate::synth::render_standalone_measured(state);
         }
         crate::synth::render_measured(&self.step_synth_source(id, state)?, state)
     }
+
+    /// Audition one pitch on the preview bus without replacing the transport.
+    pub fn step_synth_audition_note(
+        &mut self,
+        state: &StepSynthState,
+        id: Option<u32>,
+        note: i8,
+    ) -> Result<(), String> {
+        let source = if state.source_mode == crate::synth::SourceMode::Sample {
+            Some(self.step_synth_source(id, state)?)
+        } else {
+            None
+        };
+        let rate = source
+            .as_ref()
+            .map_or(crate::synth::SYNTH_SAMPLE_RATE, |s| s.sample_rate);
+        let pcm = crate::synth::render_audition_note(source.as_ref(), state, note, rate)?;
+        self.play_audition(pcm)
+    }
+
+    fn play_audition(&mut self, pcm: Pcm) -> Result<(), String> {
+        self.player
+            .as_mut()
+            .ok_or("Audio output is unavailable.")?
+            .audition(pcm)
+    }
+
+    /// Audition one kit voice, even when its row is muted or empty.
+    pub fn step_synth_audition_drum(
+        &mut self,
+        state: &StepSynthState,
+        index: usize,
+    ) -> Result<(), String> {
+        let pcm = crate::synth::render_audition_drum_voice(
+            state,
+            index,
+            crate::synth::SYNTH_SAMPLE_RATE,
+        )?;
+        self.play_audition(pcm)
+    }
+
+    /// The one-shot start is a normalized source position, independent of tune.
+    pub fn drum_sample_start(path: &Path) -> Result<f32, String> {
+        let pcm = crate::synth::read_source(path)?;
+        Ok(crate::synth::layer_start(&pcm))
+    }
+
     /// The Step synth pattern's source audio: its source file, or else the
     /// palette sound `id`.
     pub fn step_synth_source(
@@ -199,16 +245,7 @@ impl Session {
         let Some(path) = state.source.as_deref() else {
             return self.source_pcm(id);
         };
-        let mut source = if path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
-        {
-            audio::read_wav(path)?
-        } else {
-            crate::library::read_packed_file(path)?
-        };
-        audio::hide_stray_end(&mut source);
-        Ok(source)
+        crate::synth::read_source(path)
     }
     pub fn edited_pcm(
         &self,

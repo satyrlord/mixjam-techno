@@ -5,9 +5,9 @@ use super::*;
 
 /// The toolbar and the board alone in a window, without the app, for a
 /// source in one state.
-struct Standalone {
+pub(super) struct Standalone {
     ctx: egui::Context,
-    state: StepSynthState,
+    pub(super) state: StepSynthState,
     view_bar: usize,
     effects: bool,
     available: bool,
@@ -16,7 +16,7 @@ struct Standalone {
 }
 
 impl Standalone {
-    fn new(available: bool, missing: bool, explicit_file: bool) -> Self {
+    pub(super) fn new(available: bool, missing: bool, explicit_file: bool) -> Self {
         let ctx = egui::Context::default();
         configure_style(&ctx);
         ctx.enable_accesskit();
@@ -33,7 +33,10 @@ impl Standalone {
 
     /// One frame with `events`. Returns the output and the action the board
     /// or Import details returned.
-    fn render(&mut self, events: Vec<egui::Event>) -> (egui::FullOutput, step_synth::Action) {
+    pub(super) fn render(
+        &mut self,
+        events: Vec<egui::Event>,
+    ) -> (egui::FullOutput, step_synth::Action) {
         let mut action = step_synth::Action::None;
         let Self {
             ctx,
@@ -44,16 +47,13 @@ impl Standalone {
             missing,
             explicit_file,
         } = self;
-        let source = |synth_mode| step_synth::Source {
+        let source = |mode| step_synth::Source {
             name: "Source",
             available: *available,
             missing: *missing,
             explicit_file: *explicit_file,
-            synth_mode,
+            mode,
             length_ms: None,
-        };
-        let is_synth = |s: &StepSynthState| {
-            s.source_mode == mixjam_techno::application::pattern::SourceMode::Synth
         };
         let output = ctx.run(
             egui::RawInput {
@@ -65,13 +65,13 @@ impl Standalone {
             |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     // Import details sits in the top row above the board.
-                    let synth_mode = is_synth(state);
+                    let mode = state.source_mode;
                     let bar = ui
                         .horizontal(|ui| {
                             step_synth::toolbar(
                                 ui,
                                 800.0,
-                                source(synth_mode),
+                                source(mode),
                                 effects,
                                 step_synth::History {
                                     undo: false,
@@ -83,7 +83,7 @@ impl Standalone {
                         .inner;
                     action = step_synth::show(
                         ui,
-                        source(synth_mode),
+                        source(mode),
                         state,
                         view_bar,
                         *effects,
@@ -212,24 +212,25 @@ fn step_synth_options_apply_to_the_draft_without_starting_transport() {
 
 #[test]
 fn the_idle_hint_asks_for_a_source_only_in_sample_mode() {
-    let source = |synth_mode| step_synth::Source {
+    use mixjam_techno::application::pattern::SourceMode;
+    let source = |mode| step_synth::Source {
         name: "Source",
         available: false,
         missing: false,
         explicit_file: false,
-        synth_mode,
+        mode,
         length_ms: None,
     };
     assert_eq!(
-        step_synth::hint(&source(false), false),
+        step_synth::hint(&source(SourceMode::Sample), false),
         "Choose a source file or select a sound in the palette."
     );
     assert_eq!(
-        step_synth::hint(&source(true), false),
+        step_synth::hint(&source(SourceMode::Synth), false),
         "Click places or clears a note. Drag a note's end to hold it."
     );
     assert_eq!(
-        step_synth::hint(&source(true), true),
+        step_synth::hint(&source(SourceMode::Synth), true),
         "Adjust the pattern effects. Notes returns to the grid."
     );
 }
@@ -282,5 +283,22 @@ fn standalone_synth_mode_enables_listen_and_save_without_sample_and_keeps_notes(
         app.session
             .step_synth_pcm(None, &app.step_synth.state)
             .is_ok()
+    );
+}
+
+#[test]
+fn switching_out_of_unplayable_sample_enables_listen_on_the_same_frame() {
+    let mut board = Standalone::new(false, false, false);
+    let (output, _) = board.render(vec![]);
+    assert!(accessible_node(&output, "Listen").1.is_disabled());
+    let target = accessible_node(&output, "Source mode Synth").0;
+    let (output, _) = board.render(vec![access_request(target, egui::accesskit::Action::Click)]);
+    assert_eq!(
+        board.state.source_mode,
+        mixjam_techno::application::pattern::SourceMode::Synth
+    );
+    assert!(
+        !accessible_node(&output, "Listen").1.is_disabled(),
+        "Listen must enable on the same frame as switching to Synth."
     );
 }

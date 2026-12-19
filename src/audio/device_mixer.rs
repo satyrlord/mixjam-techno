@@ -20,8 +20,8 @@ use std::{
     time::Duration,
 };
 
-/// Voices that the mixer holds at once: the playing one, and replaced ones
-/// that play out their block or wait to be freed.
+/// The primary playback, a momentary audition, and replaced voices that
+/// play out their block or wait to be freed.
 const VOICES: usize = 8;
 /// New playback on its way to the callback.
 const INCOMING: usize = 16;
@@ -35,6 +35,7 @@ const SWEEP: Duration = Duration::from_millis(20);
 /// What a voice and the window's handle share.
 struct Shared {
     stop: AtomicBool,
+    fade: AtomicBool,
     paused: AtomicBool,
     release_loop: AtomicBool,
     /// The unwrapped song frame at which the last loop ends, or MAX
@@ -70,6 +71,7 @@ impl PlaybackCursor {
     pub(super) fn for_test(playing: bool, played: u64) -> Self {
         Self(Arc::new(Shared {
             stop: AtomicBool::new(false),
+            fade: AtomicBool::new(false),
             paused: AtomicBool::new(!playing),
             release_loop: AtomicBool::new(false),
             loop_exit: AtomicU64::new(u64::MAX),
@@ -116,20 +118,38 @@ impl Playback {
         !self.shared.ended.load(Ordering::Acquire) && !self.is_paused()
     }
 
-    /// Stop the playback: it plays out the block it is in and ends.
-    pub(super) fn end(self) {}
+    /// Release a replaced audition while the new note starts.
+    pub(super) fn fade_out(&self) {
+        self.shared.fade.store(true, Ordering::Relaxed);
+    }
+
+    /// A primary playback finishes its current block. An explicit stop
+    /// silences an audition, including any release, at the next buffer.
+    pub(super) fn end(&self) {
+        self.shared.stop.store(true, Ordering::Release);
+    }
 }
 
 impl Drop for Playback {
     fn drop(&mut self) {
-        self.shared.stop.store(true, Ordering::Release);
+        self.end();
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VoiceKind {
+    Primary,
+    Audition,
 }
 
 /// One playback inside the mixer: its source, read at the device's rate.
 pub(super) struct Voice {
     source: PlaybackSource,
     shared: Arc<Shared>,
+    kind: VoiceKind,
+    /// Device frames, so the release lasts 3 ms after rate conversion.
+    fade_frames: u32,
+    fade_left: Option<u32>,
     /// The source's frames per device frame, as a reduced ratio `from / to`.
     from: u64,
     to: u64,
@@ -148,13 +168,16 @@ pub(super) struct Voice {
 }
 
 impl Voice {
-    fn new(source: PlaybackSource, shared: Arc<Shared>, device_rate: u32) -> Self {
+    fn new(source: PlaybackSource, shared: Arc<Shared>, device_rate: u32, kind: VoiceKind) -> Self {
         let rate = u64::from(source.sample_rate().max(1));
         let device = u64::from(device_rate.max(1));
         let common = gcd(rate, device);
         Self {
             source,
             shared,
+            kind,
+            fade_frames: (f64::from(device_rate) * 0.003).round().max(1.0) as u32,
+            fade_left: None,
             from: rate / common,
             to: device / common,
             left: [0.0; 2],
@@ -235,39 +258,61 @@ impl Voice {
         }
     }
 
+    fn ready(&mut self) -> bool {
+        let stopping = self.shared.stop.load(Ordering::Acquire);
+        let paused = self.shared.paused.load(Ordering::Relaxed);
+        if stopping && (paused || self.kind == VoiceKind::Audition) {
+            self.end();
+        } else if self.kind == VoiceKind::Audition && self.shared.fade.load(Ordering::Relaxed) {
+            if self.played == 0 {
+                // Replaced before admission. There is no sound to release.
+                self.end();
+            } else {
+                self.fade_left.get_or_insert(self.fade_frames);
+            }
+        }
+        !paused && !self.ended
+    }
+
+    fn frame_volume(&mut self, volume: f32) -> f32 {
+        let Some(left) = &mut self.fade_left else {
+            return volume;
+        };
+        *left -= 1;
+        volume * (*left as f32 / self.fade_frames as f32)
+    }
+
     /// Return the number of frames contributed by this voice.
     fn add_to(&mut self, mixed: &mut [f32], channels: usize, overlap: usize) -> usize {
-        if self.ended {
-            return 0;
-        }
-        let stopping = self.shared.stop.load(Ordering::Acquire);
-        if self.shared.paused.load(Ordering::Relaxed) {
-            // A paused voice has nothing to play out.
-            if stopping {
-                self.end();
-            }
+        if !self.ready() {
             return 0;
         }
         self.apply_loop_release();
         let volume = f32::from_bits(self.shared.volume.load(Ordering::Relaxed));
         let mut written = 0;
         for frame in mixed.chunks_exact_mut(channels) {
-            let Some([left, right]) = self.next_frame() else {
+            let Some(samples) = self.next_frame() else {
                 self.end();
                 break;
             };
-            // A seek can overlap the last block of the old voice. Blend
-            // those frames so two limited signals cannot double the peak.
-            let weight = if written < overlap { 0.5 } else { 1.0 };
-            // Mono takes the left. Channels beyond stereo stay silent.
-            frame[0] = (frame[0] + left * volume) * weight;
-            if let Some(second) = frame.get_mut(1) {
-                *second = (*second + right * volume) * weight;
+            let gain = self.frame_volume(volume);
+            // Only the primary voices blend during the overlap of a seek.
+            for (output, sample) in frame.iter_mut().zip(samples) {
+                let sum = *output + sample * gain;
+                *output = if written < overlap { sum * 0.5 } else { sum };
             }
             written += 1;
+            if self.fade_left == Some(0) {
+                self.end();
+                break;
+            }
         }
         self.shared.played.store(self.played, Ordering::Release);
-        written
+        if self.kind == VoiceKind::Audition && volume == 0.0 {
+            0
+        } else {
+            written
+        }
     }
 
     fn end(&mut self) {
@@ -353,8 +398,26 @@ impl MixerInput {
         source: PlaybackSource,
         volume: f32,
     ) -> Result<Playback, String> {
+        self.enqueue(source, volume, VoiceKind::Primary)
+    }
+
+    pub(super) fn audition(
+        &mut self,
+        source: PlaybackSource,
+        volume: f32,
+    ) -> Result<Playback, String> {
+        self.enqueue(source, volume, VoiceKind::Audition)
+    }
+
+    fn enqueue(
+        &mut self,
+        source: PlaybackSource,
+        volume: f32,
+        kind: VoiceKind,
+    ) -> Result<Playback, String> {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
+            fade: AtomicBool::new(false),
             paused: AtomicBool::new(false),
             release_loop: AtomicBool::new(false),
             loop_exit: AtomicU64::new(u64::MAX),
@@ -362,11 +425,39 @@ impl MixerInput {
             played: AtomicU64::new(0),
             ended: AtomicBool::new(false),
         });
-        let voice = Box::new(Voice::new(source, Arc::clone(&shared), self.rate));
+        let voice = Box::new(Voice::new(source, Arc::clone(&shared), self.rate, kind));
         self.incoming
             .push(voice)
             .map_err(|_| "The audio output does not take new playback.".to_owned())?;
         Ok(Playback { shared })
+    }
+}
+
+/// A freed slot can place an audition before the song. Finish the seek
+/// blend first, then sum both sides of any audition crossfade at full gain.
+fn mix_voices(voices: &mut [Option<Box<Voice>>], mixed: &mut [f32], channels: usize) {
+    let mut overlap = 0;
+    for voice in voices
+        .iter_mut()
+        .flatten()
+        .filter(|v| v.kind == VoiceKind::Primary)
+    {
+        overlap = overlap.max(voice.add_to(mixed, channels, overlap));
+    }
+    let mut heard = 0;
+    for voice in voices
+        .iter_mut()
+        .flatten()
+        .filter(|v| v.kind == VoiceKind::Audition)
+    {
+        heard = heard.max(voice.add_to(mixed, channels, 0));
+    }
+    // Clip only the complete sum. Leave invalid samples for the output
+    // diagnostics and leave every primary-only frame unchanged.
+    for sample in &mut mixed[..heard * channels] {
+        if sample.is_finite() {
+            *sample = sample.clamp(-1.0, 1.0);
+        }
     }
 }
 
@@ -385,10 +476,7 @@ impl DeviceMixer {
             for chunk in output.chunks_mut(self.mixed.len()) {
                 let mixed = &mut self.mixed[..chunk.len()];
                 mixed.fill(0.0);
-                let mut overlap = 0;
-                for voice in self.voices.iter_mut().flatten() {
-                    overlap = overlap.max(voice.add_to(mixed, self.channels, overlap));
-                }
+                mix_voices(&mut self.voices, mixed, self.channels);
                 fill_into(chunk, &mut mixed.iter().copied(), tap);
             }
         }

@@ -2,6 +2,130 @@
 //! run (`MIXJAM_TECHNO_CAPTURE_TO` with a view name) reaches this code; a normal
 //! start never edits the session here.
 use super::*;
+use mixjam_techno::application::pattern::{DrumKitKind, DrumState, SourceMode};
+
+pub(super) fn step_synth_board(view: &str) -> StepSynthBoard {
+    let mut board = StepSynthBoard::default();
+    match view {
+        "step-synth-effects" => {
+            board.effects_expanded = true;
+            board.state.effects = every_effect();
+        }
+        "step-synth-osc" => board.state = pitched_pattern(),
+        "step-synth-micro" | "step-synth-tools" | "step-synth-flam" | "step-synth-roll" => {
+            expression(view, &mut board);
+        }
+        "step-synth-filter" | "step-synth-probability" | "step-synth-drum-tools" => {
+            kit_lanes(view, &mut board);
+        }
+        _ => drum_pattern(view, &mut board),
+    }
+    board
+}
+
+fn expression(view: &str, board: &mut StepSynthBoard) {
+    use mixjam_techno::application::pattern::Lane;
+    board.state = pitched_pattern();
+    board.grid.lane = match view {
+        "step-synth-flam" => Lane::Flam,
+        "step-synth-roll" => Lane::Roll,
+        _ => Lane::MicroTiming,
+    };
+    board.grid.show_tools = view == "step-synth-tools";
+    board.grid.selection = Some((3, 10));
+    for (index, timing, flam, roll) in [
+        (0, 25, 0, 0),
+        (3, -34, 1, 2),
+        (5, 15, 2, 0),
+        (6, -10, 0, 3),
+        (9, 44, 1, 1),
+        (10, 0, 0, 4),
+        (12, -48, 3, 7),
+        (14, 30, 0, 6),
+    ] {
+        let step = &mut board.state.steps[index];
+        step.micro_timing = timing;
+        step.flam = flam;
+        step.roll = roll;
+    }
+}
+
+fn kit_lanes(view: &str, board: &mut StepSynthBoard) {
+    use mixjam_techno::application::pattern::Lane;
+    board.grid.lane = if view == "step-synth-filter" {
+        Lane::FilterMod
+    } else {
+        Lane::Probability
+    };
+    board.grid.drum_voice = 2;
+    board.grid.show_tools = view == "step-synth-drum-tools";
+    board.state.effects.filter.enabled = true;
+    let mut kit = capture_kit(DrumKitKind::DustyMosaic);
+    for (i, probability) in [(0, 100), (2, 75), (4, 25), (6, 50)] {
+        let step = &mut kit.voices[2].steps[i];
+        step.trigger = true;
+        step.probability = probability;
+    }
+    kit.filter_mod[..16].copy_from_slice(&[
+        -85, -60, -35, -10, 20, 45, 70, 95, 40, 0, -40, -75, -25, 25, 90, 45,
+    ]);
+    board.state.source_mode = SourceMode::Drums;
+    board.state.drums = Some(kit);
+}
+
+fn drum_pattern(view: &str, board: &mut StepSynthBoard) {
+    let kit = match view {
+        "step-synth-tin" => DrumKitKind::TinSoldier,
+        "step-synth-thunder" => DrumKitKind::SoftThunder,
+        "step-synth-twin" => DrumKitKind::TwinEngine,
+        "step-synth-ghost" => DrumKitKind::GrayGhost,
+        "step-synth-dusty" => DrumKitKind::DustyMosaic,
+        _ => return,
+    };
+    board.state.source_mode = SourceMode::Drums;
+    board.state.drums = Some(capture_kit(kit));
+}
+
+fn capture_kit(kit: DrumKitKind) -> DrumState {
+    let mut drums = DrumState::new(kit);
+    drums.voices[2].cycle_length = Some(7);
+    drums.voices[3].mute = true;
+    drums.randomise(16, 0x5523_9e72);
+    drums
+}
+
+fn pitched_pattern() -> StepSynthState {
+    let mut state = StepSynthState {
+        source_mode: SourceMode::Synth,
+        osc_sub: 0.22,
+        osc2_mix: 0.45,
+        osc2_detune_cents: 11.0,
+        amp_decay_ms: 380.0,
+        swing: 56,
+        ..Default::default()
+    };
+    for (i, pitch, level) in [
+        (0, 0, 96),
+        (3, 3, 68),
+        (5, 0, 85),
+        (6, 7, 92),
+        (9, -5, 74),
+        (10, 0, 95),
+        (12, 5, 72),
+        (14, 3, 85),
+    ] {
+        state.steps[i] = Step {
+            velocity: level,
+            accent: level > 90,
+            slide: i == 5 || i == 9,
+            ..Step::note(pitch)
+        };
+    }
+    for i in [1, 7, 13] {
+        state.steps[i] = Step::tie();
+    }
+    state
+}
 
 /// Prepare `session` for the capture `view`: the playhead, the layout of the
 /// panels, and the song edits that the view shows.

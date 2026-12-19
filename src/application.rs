@@ -84,18 +84,23 @@ pub mod fx {
 /// Step synth pattern edits and the board's undo, apart from the screen.
 pub mod pattern {
     pub use crate::synth::{
-        AMP_DECAY_MS_RANGE, BAR_STEPS, DEFAULT_FILTER_ENV_DECAY_MS, FILTER_ENV_DECAY_MS_RANGE,
-        LENGTH_RANGE, NOTE_RANGE, OSC_OCTAVE_RANGE, OscWaveform, START_MS_RANGE, STEPS, SourceMode,
-        StepSynthPreset, VELOCITY_RANGE,
+        AMP_DECAY_MS_RANGE, BAR_STEPS, DEFAULT_FILTER_ENV_DECAY_MS, DEFAULT_PATTERN_SEED,
+        FILTER_ENV_DECAY_MS_RANGE, FILTER_MOD_RANGE, FLAM_RANGE, LENGTH_RANGE, MICRO_TIMING_RANGE,
+        NOTE_RANGE, OSC_OCTAVE_RANGE, OSC2_DETUNE_RANGE, OscWaveform, PROBABILITY_RANGE,
+        ROLL_RANGE, START_MS_RANGE, STEPS, SourceMode, StepSynthPreset, VELOCITY_RANGE,
+        drums::{DrumBus, DrumEdit, DrumKitKind, DrumState, DrumStep, DrumVoiceState, VoiceId},
         edit::{
-            BARS, Lane, Line, NoteEdit, ROOTS, Scale, bar_in_loop, bar_is_empty, clamp_length,
-            clear_bar, clear_pattern, copy_bar, copy_target, covers, double_length, doubled_length,
-            fill_bars, halved_length, in_selection, is_note, lane_mixed, lane_targets, note_end,
-            note_steps, pattern_is_empty, pitch_middle, randomise, set_lane,
+            BARS, Lane, LaneTarget, Line, NoteEdit, ROOTS, Scale, bar_in_loop, bar_is_empty,
+            clamp_length, clear_bar, clear_pattern, copy_bar, copy_target, covers, double_length,
+            doubled_length, fill_bars, halved_length, in_selection, is_note, note_end, note_steps,
+            pattern_is_empty, pitch_middle, randomise,
         },
         first_hit,
         history::PatternHistory,
-        matching_step_synth_preset, step_synth_presets,
+        matching_step_synth_preset, next_pattern_seed,
+        presets::{DrumPreset, PresetChange},
+        step_synth_presets,
+        transforms::{self, Transform, apply_drum_transform, apply_transform},
     };
 }
 use crate::{
@@ -395,6 +400,8 @@ pub struct Session {
     seek_pending: bool,
     previewing: bool,
     preview_revision: u64,
+    #[cfg(any(test, feature = "test-support"))]
+    fixture_preview: bool,
     cursor_tick: u32,
     file: Option<PathBuf>,
     unsaved: bool,
@@ -474,6 +481,8 @@ impl Session {
             seek_pending: false,
             previewing: false,
             preview_revision: 0,
+            #[cfg(any(test, feature = "test-support"))]
+            fixture_preview: false,
             cursor_tick: 0,
             file: None,
             unsaved: false,

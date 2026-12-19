@@ -721,10 +721,11 @@ impl MixJamApp {
 
     /// The rendered pattern, and a note when it was turned down to stay
     /// within full scale.
-    pub(super) fn step_synth_pcm(&self) -> Result<(Pcm, Option<String>), String> {
-        let (pcm, turned_down) = self
-            .session
-            .step_synth_pcm(self.source_id(), &self.step_synth.state)?;
+    pub(super) fn step_synth_pcm(
+        &self,
+        state: &StepSynthState,
+    ) -> Result<(Pcm, Option<String>), String> {
+        let (pcm, turned_down) = self.session.step_synth_pcm(self.source_id(), state)?;
         let note = (turned_down >= 0.05).then(|| {
             format!(
                 " It peaked {turned_down:.1} dB over full scale, so all of it plays \
@@ -744,6 +745,7 @@ impl MixJamApp {
                 let start = mixjam_techno::application::pattern::first_hit(&source);
                 self.step_synth.grid.edit("the start change");
                 self.step_synth.state.start_ms = start;
+                self.step_synth.grid.finish_edit(&self.step_synth.state);
                 (format!("Start set to the first hit, {start:.0} ms."), false)
             }
             Err(error) => (format!("Cannot find the first hit: {error}"), true),

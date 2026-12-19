@@ -13,10 +13,11 @@ mod views;
 pub use album::album_reply;
 pub use client::{request_line, run_client, run_client_on, send};
 pub use reply::{
-    ArrangementRowView, ArrangementView, Body, BusView, Busy, ClipView, ConflictView,
+    ArrangementRowView, ArrangementView, Body, BusView, Busy, ClipView, ConflictView, DrumRowView,
     LaneGroupArgs, LaneGroupView, LibraryState, MissingView, Outcome, PathPromptView, ProviderView,
     ReviewProblem, SampleView, ScanView, SectionArgs, SectionView, Selection, SongView, StateView,
-    Status, StepNoteView, StepSynthView, Tools, TrackView, Transport, UiNode, UnloadedView, encode,
+    Status, StepDrumsView, StepNoteView, StepSynthView, Tools, TrackView, Transport, UiNode,
+    UnloadedView, encode,
 };
 pub use request::{Modifier, PointerAction, Request, Value};
 pub use server::{Responder, Server};

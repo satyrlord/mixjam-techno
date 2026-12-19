@@ -129,8 +129,12 @@ impl Session {
     }
 
     pub fn audio_options_blocked_reason(&self) -> Option<&'static str> {
-        (self.wants_playback || self.playing_mix() || self.is_previewing() || self.is_recording())
-            .then_some("Stop playback, previews, and recording to apply audio options.")
+        (self.wants_playback
+            || self.playing_mix()
+            || self.is_previewing()
+            || self.player.as_ref().is_some_and(Player::is_auditioning)
+            || self.is_recording())
+        .then_some("Stop playback, previews, and recording to apply audio options.")
     }
 
     pub fn buffer_status(&self) -> String {

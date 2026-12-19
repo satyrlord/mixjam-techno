@@ -53,6 +53,11 @@ These parts have their own page,
 EQ](agent-control/song-editing.md):
 
 - [Step synth board](agent-control/song-editing.md#step-synth-board)
+  - [Pitched notes](agent-control/song-editing.md#pitched-notes)
+  - [Drum kits and
+    triggers](agent-control/song-editing.md#drum-kits-and-triggers)
+  - [Value lanes](agent-control/song-editing.md#value-lanes)
+  - [Pattern tools](agent-control/song-editing.md#pattern-tools)
 - [Arrangement edits](agent-control/song-editing.md#arrangement-edits)
 - [Track EQ window](agent-control/song-editing.md#track-eq-window)
 
@@ -66,9 +71,10 @@ Visualizer](agent-control/libraries-and-visualizer.md):
 ## Controls and input
 
 `ui` lists each control with its name, role, value, and position. `click` and
-`set` take that name. `set` works for these controls: sliders, number fields,
+`set` take that name. Use `set` for sliders, number fields,
 text fields, checkboxes, toggles, and combo boxes. When more than one control
-has the same name, `window=`, `role=`, and `index=` select one control.
+has the same name, use `window=` and `role=` to narrow the list. The first
+match has `index=0`. Step numbers in control names start at 1.
 The Inspector describes a mixed Reverse selection in the checkbox's
 `description`. `set` accepts `true` or `false` and applies it to every
 selected clip.

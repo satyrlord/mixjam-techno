@@ -20,6 +20,12 @@ corner of a note outside the scale. They never block a pitch. The pattern file
 saves them. Their lists show all their rows and do not scroll.
 Randomise writes a new line in the scale over the length of the pattern.
 
+Click a pitch in the gutter to hear that pitch without editing the pattern.
+Tab reaches the gutter as one stop. Up and Down move between pitches.
+Space or Enter plays the focused pitch. The buttons use the pitch in the
+current octave. The action leaves the song transport and pattern undo
+history unchanged.
+
 Tab reaches the named controls. It reaches the grid as one stop. In the
 grid:
 
@@ -37,10 +43,11 @@ states.
 ## Tempo and voice
 
 BPM is the compact tempo slider over 120, 125, 130, 135, 140, 160, and 180.
-Voice starts with the Preset list (Step synth preset). Its eight presets set
-the voice and the effects, and keep the notes, the length, Swing, and Gate.
-These dials have value wells:
+In Sample and Synth, Voice starts with the Preset list. In Drums, the
+list follows the tempo controls. These dials have value wells:
 
+- Osc 2, 0 to 100 percent of the main oscillator mix,
+- Detune, -50 to +50 cents relative to the first oscillator,
 - Swing, 50 to 75 percent,
 - Gate, 5 to 100 percent,
 - Accent, 0 to 12 dB,
@@ -61,10 +68,45 @@ and `Drive Curve` scopes. Their accessible names are Notes pane and Effects
 pane. The selected key has an accent tint and edge. It reports its toggled
 state.
 
+## Presets
+
+The Step synth preset list has 15 choices. The selection sets the source
+mode and the effects. It preserves the pitched notes, sample path, tempo,
+length, swing, gate, scale, root and probability seed. The list shows
+Custom when the sound settings do not match a preset.
+
+- Clean Sample, Dub Chord Stab and Industrial Crush use Sample.
+- 303 Acid Saw, 303 Hollow Square, Sub Punch Bass, Detuned Chorus Lead
+  and Pluck Percussion use one main oscillator. Dual Acid Squelch and
+  Wide Detune Rave also use Osc 2.
+- Tin Electro, Thunder Sub Boom, Twin Engine Techno, Ghost Crushed Kit and
+  Dusty Perc Groove select a kit and set its bus and effects.
+
+A drum preset adds a starter groove only to a blank grid. Any saved step
+edit, fixed voice cycle or kit cutoff change prevents the fill. This
+includes hidden steps. A change of kit carries over matching rows and
+reports unmapped hits. Applying a preset for the same kit keeps individual
+voice settings and sample layers. Undo restores the previous pattern.
+
+## Kit and voice controls
+
+The kit list shows Tin Soldier, Soft Thunder, Twin Engine, Gray Ghost and
+Dusty Mosaic. Kit Bus sets the output level and the controls for that kit.
+On the two digital kits, Lo-Fi enables the Bits and Rate dials. Turning it
+off preserves both values and disables both dials and their value wells.
+
+Selected Voice shows the name, level, pan, tuning, decay, distortion and
+cycle. Tin Soldier adds Snap, Soft Thunder adds Punch and Dusty Mosaic adds
+Noise. Twin Engine adds Blend, Start and Attack. Voice sample opens a WAV
+or PXD for that voice. Find start locates the first hit. Clear sample
+restores the built-in layer and resets Start. The pattern keeps the file
+path. It does not embed the sample.
+
 ## Actions and feedback
 
-In Sample mode, Listen and Save sound need a source. In Synth mode, they need
-no WAV. Disabled actions say why. A pattern save keeps its validation.
+In Sample mode, Listen and Save sound need a source. Synth and the built-in
+drum kits need no WAV. Disabled actions say why. A pattern save keeps its
+validation.
 Processing is synchronous. Save sound writes a WAV in Step synth at the BPM of
 the draft. It keeps the source selection and saves the pattern next to the WAV
 as `Name.pattern.json`. A pattern load adopts the saved source path and keeps

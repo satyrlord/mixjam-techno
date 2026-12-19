@@ -6,12 +6,22 @@ use super::*;
 pub(in super::super) struct Editor {
     /// Octaves the 25 pitch rows are shifted by, within `OCTAVES`.
     pub octave: i8,
+    /// Row used by the voice controls and lanes. This is view state.
+    pub drum_voice: usize,
+    pub reveal_drum_voice: bool,
+    pub lane: pattern::Lane,
+    pub(super) tools: transforms_ui::Tools,
+    pub(super) tool_target: Option<Box<transforms_ui::Target>>,
+    /// Ask the next frame to open the pattern tools for a release capture.
+    pub show_tools: bool,
     /// The first and last selected step. Lane edits apply to all of them.
     pub selection: Option<(usize, usize)>,
     /// The step shared by the pitch cursor, ruler, and value lanes.
     pub(super) step: usize,
     seed: u64,
     history: pattern::PatternHistory,
+    /// True when the notes ruler may consume an unhandled Escape this frame.
+    ruler_escape: bool,
     /// The board's rectangle last frame, where Ctrl+Z undoes its edits.
     board: Option<Rect>,
     /// True once the grid has scrolled to the notes. A load, Randomise, or
@@ -22,11 +32,30 @@ pub(in super::super) struct Editor {
 }
 
 impl Editor {
+    pub(in super::super) fn tools_open(&self) -> bool {
+        self.tool_target.is_some()
+    }
+
+    pub(in super::super) fn close_tools(&mut self, ctx: &egui::Context) {
+        if self.tool_target.take().is_some() {
+            transforms_ui::close_tools(ctx);
+        }
+    }
+
+    pub(super) fn tools_changed(&self, state: &StepSynthState) -> bool {
+        self.tool_target
+            .as_ref()
+            .is_some_and(|target| !target.matches(state, self))
+    }
+
     /// Record an edit made since the last observation. Every change while a
     /// pointer is held is one undo step, as is each change without one.
     /// `board` is true after the board's controls drew; a change before
     /// them came from elsewhere, such as a load, and centres the grid.
     pub(super) fn track(&mut self, state: &StepSynthState, held: bool, board: bool) {
+        if let Some(drums) = state.active_drums() {
+            self.drum_voice = self.drum_voice.min(drums.voices.len().saturating_sub(1));
+        }
         if self.history.track(state, held, board) {
             self.centred = false;
         }
@@ -35,6 +64,12 @@ impl Editor {
     /// Name the edit this frame makes, for the undo message.
     pub(in super::super) fn edit(&mut self, what: &'static str) {
         self.history.name(what);
+    }
+
+    /// A host action finishes after the board has drawn. Record it before
+    /// keyboard shortcuts can consume an Undo on the next frame.
+    pub(in super::super) fn finish_edit(&mut self, state: &StepSynthState) {
+        self.track(state, false, false);
     }
 
     /// Name the edit this frame makes, and tell the status line what it did.
@@ -51,6 +86,17 @@ impl Editor {
     /// Note where the board shows this frame.
     pub(super) fn show_at(&mut self, area: Rect) {
         self.board = Some(area);
+        self.ruler_escape = false;
+    }
+
+    /// Record that the ruler can clear its selection on an unhandled Escape
+    /// after floating windows have had first chance at the key.
+    pub(super) fn allow_ruler_escape(&mut self) {
+        self.ruler_escape = true;
+    }
+
+    pub(in super::super) fn take_ruler_escape(&mut self) -> bool {
+        std::mem::take(&mut self.ruler_escape)
     }
 
     /// Scroll the grid to the notes when it next shows.
@@ -69,6 +115,33 @@ impl Editor {
         self.history.can_undo(redo)
     }
 
+    pub(super) fn map_voice(&mut self, from: pattern::DrumKitKind, to: pattern::DrumKitKind) {
+        self.drum_voice = from.map_voice(self.drum_voice, to).unwrap_or(0);
+        self.reveal_drum_voice = false;
+    }
+
+    fn adopt_grid(&mut self, from: Option<pattern::DrumKitKind>, state: &StepSynthState) {
+        if let (Some(from), Some(to)) = (from, &state.drums) {
+            self.map_voice(from, to.kit);
+        } else {
+            self.drum_voice = 0;
+            self.reveal_drum_voice = false;
+        }
+        self.selection = None;
+    }
+
+    /// File dialogs run after the board. Record the replacement here so
+    /// Undo and inspection see it even before the next board frame.
+    pub(in super::super) fn load(&mut self, state: &mut StepSynthState, loaded: StepSynthState) {
+        self.finish_edit(state);
+        let previous = state.drums.as_ref().map(|kit| kit.kit);
+        self.edit("the pattern load");
+        *state = loaded;
+        self.adopt_grid(previous, state);
+        self.recentre();
+        self.finish_edit(state);
+    }
+
     /// Take back the board's last edit, or with `redo` put it back. Returns
     /// what the edit was, such as "Clear bar".
     pub(in super::super) fn undo(
@@ -76,8 +149,9 @@ impl Editor {
         state: &mut StepSynthState,
         redo: bool,
     ) -> Option<&'static str> {
+        let previous = state.drums.as_ref().map(|kit| kit.kit);
         let what = self.history.undo(state, redo)?;
-        self.selection = None;
+        self.adopt_grid(previous, state);
         Some(what)
     }
 
@@ -98,18 +172,66 @@ impl Editor {
         Some(middle.clamp(*shown.start(), *shown.end()) as i8)
     }
 
-    /// Write a new line in the scale over the pattern's length.
-    pub(super) fn randomise(&mut self, state: &mut StepSynthState) {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |time| time.as_nanos() as u64);
-        let line = pattern::Line {
+    fn line(&self, state: &StepSynthState) -> pattern::Line {
+        pattern::Line {
             scale: state.scale,
             root: state.root,
             octave: self.octave,
-        };
-        self.seed = pattern::randomise(state, line, self.seed ^ now);
+        }
+    }
+
+    fn transform(&self, state: &mut StepSynthState, op: pattern::Transform) -> bool {
+        let seed = state.pattern_seed;
+        if state.active_drums().is_some() {
+            pattern::apply_drum_transform(state, &[self.drum_voice], self.selection, op, seed)
+        } else {
+            let line = self.line(state);
+            pattern::apply_transform(state, self.selection, op, line, seed)
+        }
+    }
+
+    /// Preview and Apply use the same seed, selection and line. Preview can
+    /// never become an edit, even if rendering fails or a menu loses focus.
+    pub(in super::super) fn preview_tool(
+        &self,
+        original: &StepSynthState,
+        op: pattern::Transform,
+    ) -> StepSynthState {
+        let mut draft = original.clone();
+        self.transform(&mut draft, op);
+        draft
+    }
+
+    pub(super) fn apply_tool(&mut self, state: &mut StepSynthState, op: pattern::Transform) {
+        let name = op.name();
+        if self.transform(state, op) {
+            self.edit_saying(name, format!("Applied {name}. Ctrl+Z takes it back."));
+            if state.active_drums().is_none() {
+                self.recentre();
+            }
+        } else {
+            self.notice = Some(format!("{name} left the pattern unchanged."));
+        }
+    }
+
+    /// Write a new line in the scale over the pattern's length.
+    pub(super) fn randomise(&mut self, state: &mut StepSynthState) {
+        // The clock makes the first Randomise of each launch differ. The
+        // saved pattern seed stays as it is.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |time| time.as_nanos() as u64);
+        let seed = pattern::next_pattern_seed(self.seed ^ state.pattern_seed ^ now);
+        let line = self.line(state);
+        self.seed = pattern::randomise(state, line, seed);
         self.selection = None;
+        if state.active_drums().is_some() {
+            self.edit_saying(
+                "Randomise",
+                "Wrote a new drum groove. Ctrl+Z takes it back.".into(),
+            );
+            return;
+        }
         self.edit_saying(
             "Randomise",
             format!(

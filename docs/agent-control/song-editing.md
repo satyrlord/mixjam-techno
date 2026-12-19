@@ -2,37 +2,163 @@
 
 ## Step synth board
 
-The Step synth board is in `state.windows` as `Step synth` while the board
-shows. It is a board in the lower panel and not a tool window. Use
-`window="Step synth"` to scope `ui`, `click`, and `set` to it.
+In the Editor, use `click target="Step synth"` to open the lower board.
+While it shows, `state.windows` includes `Step synth`. Use
+`window="Step synth"` for `ui`, `click`, and `set`, including the toolbar
+and Pattern tools. Select `Notes pane` to show the grid. Use
+`ui all=true window="Step synth"` to check names and disabled controls.
 
-`state.step_synth` has these fields:
+Read `state.step_synth` before an edit. Steps, bars, and voices count from 1.
 
-- `shown` and `effects_shown`: the board shows, and its Effects pane shows.
-- `view_bar`: the first bar in view, counted from 1.
-- `octave`: the octave in view, -3 to 3. The 25 pitch rows go from
-  `12 * octave - 12` to `12 * octave + 12` semitones.
-- `selection`: the first and last selected step, or `null`.
-- `mixed_lanes`: the value lanes (`Accent`, `Slide`, `Velocity`) in which the
-  selected notes differ. The board draws a dot at the left of such a lane. An
-  edit of such a lane shifts the selected notes together. With `ui all=true`,
-  the control of that lane (`Accent lane`) has a description that starts with
-  `Mixed`.
-- `root_name`, `notes`, and `pattern`: the scale root, each note, and the whole
-  pattern. Each note has its `pitch` in semitones from the source pitch, and its
-  `note` name. The names go from `A` (the source pitch) up to `G#`.
+- `shown`, `effects_shown`, and `tools_open` give the state of the board,
+  Effects pane, and Pattern tools.
+- `source_mode` is always `sample`, `synth`, or `drums`. To switch, click
+  `Source mode Sample`, `Source mode Synth`, or `Source mode Drums`.
+- `preset` gives the matching preset name or `null` for Custom. Set
+  `Step synth preset` by name, for example `Dual Acid Squelch` or
+  `Ghost Crushed Kit`. A drum preset can add a starter rhythm to an empty
+  drum grid when all voices follow the pattern length. Setting the current
+  name again has no effect. To reapply it after Clear, click the list and
+  then click the preset name in the menu.
+- `pattern` gives the full draft in the saved format. It keeps both grids
+  across source changes. The file omits some defaults, including Sample mode.
+- `view_bar` gives the selected bar. `selection` gives the first and last
+  selected steps, inclusive, or `null`. Drag on the `Step ruler` to select
+  steps. Click the ruler with `pointer=true` to clear the selection.
 
-The name of each pitch cell has its step and its pitch, such as
-`Step 16, -12 semitones`. The description of the cell has the note name and
-the scale: `Note A, in scale.` or `Note C#, not in scale.` Read it with
-`ui all=true contains="Step 16"`.
+Set `Length` from 1 to 64 steps and `Swing` from 50 to 75 percent.
+`Step synth BPM` accepts 120, 125, 130, 135, 140, 160, or 180.
+Use `View bar 1` through `View bar 4` to reach other steps.
 
-In the settings column (`window="Step synth"`), use `Source mode Sample` and
-`Source mode Synth`. In Synth mode, use `Oscillator Saw`, `Oscillator Square`,
-`Oscillator Triangle`, `Synth octave down`, `Synth octave up`, and `Sub`. Note
-that `Synth octave down`/`up` shift the built-in oscillator, while `Octave
-down`/`up` shift the pitch grid. Under Voice, use `Step synth preset`, `Amp
-decay`, `Filter env`, and `Env decay`.
+### Pitched notes
+
+In Sample and Synth, `notes` lists the stored notes. Each entry gives
+`step`, duration in `steps`, `pitch` in semitones, `note` name, `velocity`,
+`accent`, and `slide`. The names go from A at the source pitch to G#.
+`root_name` gives the scale root. Read the description of a cell such as
+`Step 16, -12 semitones` with `ui all=true contains="Step 16"` to check
+the note name and scale membership.
+
+`Octave down` and `Octave up` move the grid. At `octave` from -3 to +3,
+the 25 rows span 12 semitones on each side of `12 * octave`. In Synth,
+`Synth octave down` and `Synth octave up` shift the sound from -2 to +2
+octaves. Click `Oscillator Saw`, `Oscillator Square`, or `Oscillator Triangle`.
+Set `Sub` and `Osc 2` from 0 to 100 percent and `Detune` from -50 to +50
+cents. In Sample, `Start` takes 0 to 2000 ms, limited by the source length.
+
+Both pitched modes have the following controls.
+
+| Control | Range |
+| --- | --- |
+| Gate | 5 to 100 percent |
+| Accent | 0 to 12 dB |
+| Slide time | 1 to 1000 ms |
+| Amp decay | 0 for Off or 15 to 2000 ms |
+| Filter env | -100 to +100 percent |
+| Env decay | 20 to 2000 ms |
+
+### Drum kits and triggers
+
+In Drums, `notes` is empty. The `drums` object gives the `kit`, selected
+`voice` number, and `voice_name`. In Sample and Synth, `drums` is `null`.
+
+`drums.rows` follows the order of `pattern.drums.voices`. Each row gives
+its `name`, effective `cycle_length`, and `triggers`. These positions include
+all stored hits from step 1 to 64, even on muted rows or at zero probability.
+Positions past the cycle stay in storage. Repeats do not add entries.
+For example, step 8 of a fixed seven-step cycle edits step 1. If
+`pattern.drums.voices` omits a voice's `cycle_length`, it follows `Length`.
+
+Set `Drum kit` to `Tin Soldier`, `Soft Thunder`, `Twin Engine`, `Gray Ghost`,
+or `Dusty Mosaic`. A kit change keeps the hits and cycles of matching
+voices. Check the status for unmapped hits. Use `Undo pattern edit` to
+restore the old kit.
+
+Click `Select Snare` to edit the snare. Set `Snare mute`, `Snare solo`, or
+`Snare, step 1` to `true` or `false`. A click on a cell toggles the hit
+and selects its voice. Use the row name in place of `Snare` for other
+voices. Set `Cycle length` from 1 to 64 steps or turn on `Follow length`.
+Set `Tune` from -24 to +24 semitones and `Pan` from -100 to +100.
+`Decay` takes 10 to 2000 ms for Tin Soldier or 10 to 3000 ms for other kits.
+`Voice level`, `Distortion`, and `Kit level` take 0 to 100 percent.
+The pattern stores decay in seconds and levels from 0 to 1.
+
+The other dials depend on the kit. Each takes 0 to 100 percent.
+
+| Kit | Voice controls | Kit controls |
+| --- | --- | --- |
+| Tin Soldier | Snap | Tone, Drive |
+| Soft Thunder | Punch | Tone, Compression |
+| Twin Engine | Blend, Start, Attack | Filter |
+| Gray Ghost | None | Compression, Bits, Rate |
+| Dusty Mosaic | Noise | Filter, Bits, Rate |
+
+Turn on `Lo-Fi` to edit `Bits` and `Rate`. In Twin Engine, use
+`Voice sample…` to choose a WAV or PXD file, `Find start` to locate the
+first hit, and `Clear sample` to restore the built-in layer.
+
+### Value lanes
+
+Set `Value lane` by name. Read `value_lane` to check the choice. Set a cell
+by its lane and step, for example `Micro-timing, step 1`. Add a note or
+hit first, except for `Filter mod`. In Drums, that lane follows the pattern
+length and affects the entire kit. The other lanes edit the selected voice.
+
+| Value lane | Range | Meaning |
+| --- | --- | --- |
+| Velocity | 1 to 100 | Level in percent |
+| Probability | 0 to 100 | Chance in percent for the group of hits |
+| Micro-timing | -50 to +50 | Percent of a straight sixteenth after swing |
+| Flam | 0 to 3 | Extra hits close to the main hit |
+| Roll | 0 to 7 | Extra hits, so 1 gives two hits |
+| Filter mod | -100 to +100 | Cutoff change from -3 to +3 octaves |
+
+With Probability selected, click `Reseed` to change which hits play.
+Set `Accent, step 1` and, for pitched notes, `Slide, step 1` as checkboxes.
+`mixed_lanes` lists all lanes with different values in the selection,
+including hidden lanes. The description of a visible mixed lane starts
+with `Mixed`. A numeric edit shifts the selected values together.
+
+### Pattern tools
+
+Click `Pattern tools` to edit the selection or the active loop. In Drums,
+the tools affect the selected voice. `Shift left`, `Shift right`, `Reverse`,
+`Double time`, and `Half time` apply immediately. Pitched notes also have
+`Invert`, `Legato`, and `Transpose` with -12, -1, +1, or +12 in the name.
+
+Select a generator and set its controls. Use `Apply pattern` for one edit
+or `Cancel pattern tools` to keep the draft. Use `Undo pattern edit` and
+`Redo pattern edit` for the board history.
+
+| Generator | Control | Range |
+| --- | --- | --- |
+| Euclidean | `Euclidean steps` | 1 to the target length |
+| Euclidean | `Euclidean pulses` | 0 to Steps |
+| Euclidean | `Euclidean rotation` | 0 to Steps minus 1 |
+| Humanize | `Humanize timing`, `Humanize velocity` | 0 to 100 percent |
+| Variation | `Variation similarity` | 0 to 100 percent |
+| Randomise expression | `Randomise strength` | 0 to 100 percent |
+| Stretch pattern | `Stretch length` | 1 to 64 steps within the target |
+
+With a selection, Stretch cannot exceed its span. Without a selection,
+it can change the loop length or the selected voice cycle.
+
+The following input for `agent -` edits a fresh draft on the first bar.
+It moves the snare hit early and closes the tools without applying a
+generator. It plays no audio. `Preview pattern`, `Listen`, and audition
+buttons such as `Audition Snare` and `Audition +1 semitone` play sound.
+
+~~~text
+click target="Source mode Drums" window="Step synth"
+set target="Drum kit" value="Dusty Mosaic" window="Step synth"
+click target="Snare, step 1" window="Step synth"
+set target="Value lane" value="Micro-timing" window="Step synth"
+set target="Micro-timing, step 1" value=-11 window="Step synth"
+click target="Pattern tools" window="Step synth"
+click target="Randomise expression" window="Step synth"
+click target="Cancel pattern tools" window="Step synth"
+state
+~~~
 
 ## Arrangement edits
 

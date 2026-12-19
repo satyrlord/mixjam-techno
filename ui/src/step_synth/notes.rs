@@ -46,7 +46,8 @@ pub(super) fn note_grid(
     view_bar: &mut usize,
     columns: Columns,
     editor: &mut Editor,
-) {
+    available: bool,
+) -> Option<i8> {
     let mut child = controls::clipped_top_down_child(ui, rect);
     form_style(&mut child);
     scroll_style(&mut child);
@@ -58,10 +59,14 @@ pub(super) fn note_grid(
         .auto_shrink([false, false])
         .max_height(rect.height())
         .show(&mut child, |ui| {
-            show_note_grid_body(ui, rect.width(), centre, state, columns, editor, &mut keys);
+            let frame = allocate_note_grid_frame(ui, rect.width(), editor.octave, columns, centre);
+            let audition = pitch_gutter(ui, frame, state, available);
+            show_note_grid_body(ui, frame, state, editor, &mut keys);
+            audition
         });
     label_note_grid_scroll(ui, scroll.id);
     apply_grid_key_paging(&keys, editor, view_bar, columns);
+    scroll.inner
 }
 
 #[derive(Clone, Copy)]
@@ -77,14 +82,11 @@ fn note_cell_id(grid_id: egui::Id, note: i8, step: usize) -> egui::Id {
 
 fn show_note_grid_body(
     ui: &mut egui::Ui,
-    width: f32,
-    centre: Option<i8>,
+    frame: NoteGridFrame,
     state: &mut StepSynthState,
-    columns: Columns,
     editor: &mut Editor,
     keys: &mut GridKeys,
 ) {
-    let frame = allocate_note_grid_frame(ui, width, editor.octave, columns, centre);
     let cursor_id = ui.id().with("note-cursor");
     let (grid, mut cursor, reveal) = prepare_grid_focus(
         ui,
@@ -159,7 +161,8 @@ fn prepare_grid_focus(
     let cell_id = move |note: i8, step: usize| note_cell_id(grid_id, note, step);
     let mut cursor = load_grid_cursor(ui, cursor_id, editor, frame);
     let before = cursor;
-    let grid = ui.interact(frame.content, ui.id().with("pitch-grid"), Sense::FOCUSABLE);
+    let cells = frame.content.with_min_x(frame.columns.left);
+    let grid = ui.interact(cells, ui.id().with("pitch-grid"), Sense::FOCUSABLE);
     // Assistive technology can focus any cell directly.
     let requested = accesskit_focus_target(ui, frame.rows, frame.columns, &cell_id);
     if let Some(target) = requested {
@@ -300,7 +303,6 @@ fn show_grid_rows(
     for note in (frame.rows.bottom_note..=frame.rows.top_note).rev() {
         let y = frame.rows.row_top(note);
         let in_scale = state.scale.contains(state.root, note);
-        row_label(painter, frame.content.left(), y, note, in_scale);
         for (step, cover) in covers
             .iter()
             .enumerate()
@@ -479,7 +481,7 @@ fn matching_held_note(cover: Option<(usize, i8)>, note: i8) -> Option<(usize, i8
     (pair.1 == note).then_some(pair)
 }
 
-fn paint_note_cell_box(
+pub(super) fn paint_note_cell_box(
     painter: &egui::Painter,
     cell: Rect,
     hovered: bool,
@@ -609,12 +611,7 @@ fn apply_grid_cursor_keys(
     cursor: &mut (i8, usize),
 ) {
     let last = columns.last();
-    if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
-        cursor.0 = (cursor.0 + 1).min(rows.top_note);
-    }
-    if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
-        cursor.0 = (cursor.0 - 1).max(rows.bottom_note);
-    }
+    pitch_keys(input, rows, &mut cursor.0);
     if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft) {
         cursor.1 = cursor.1.saturating_sub(1).max(columns.first);
     }
@@ -646,6 +643,97 @@ fn read_grid_command_keys(input: &mut egui::InputState) -> GridKeys {
         keys.bar_change = 1;
     }
     keys
+}
+
+fn pitch_keys(input: &mut egui::InputState, rows: Rows, note: &mut i8) -> bool {
+    let up = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+    let down = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+    if up {
+        *note = (*note + 1).min(rows.top_note);
+    }
+    if down {
+        *note = (*note - 1).max(rows.bottom_note);
+    }
+    up || down
+}
+
+/// One pitch accepts Tab. Up and Down move focus between the buttons
+/// without moving the note cursor or changing the selected steps.
+fn gutter_tab_stop(ui: &egui::Ui, rows: Rows) -> i8 {
+    let focused = ui.memory(|memory| memory.focused());
+    let Some(mut note) =
+        (rows.bottom_note..=rows.top_note).find(|&note| Some(ui.id().with(note)) == focused)
+    else {
+        return rows.top_note - ROWS;
+    };
+    if ui.is_enabled() && ui.input_mut(|input| pitch_keys(input, rows, &mut note)) {
+        ui.memory_mut(|memory| {
+            memory.request_focus(ui.id().with(note));
+            memory.move_focus(egui::FocusDirection::None);
+        });
+    }
+    note
+}
+
+fn pitch_gutter(
+    ui: &mut egui::Ui,
+    frame: NoteGridFrame,
+    state: &StepSynthState,
+    available: bool,
+) -> Option<i8> {
+    let bounds = frame.content.with_max_x(frame.columns.left);
+    let mut gutter = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("pitch-gutter")
+            .max_rect(bounds),
+    );
+    if !available {
+        gutter.disable();
+    }
+    let rows = frame.rows;
+    let tab_stop = gutter_tab_stop(&gutter, rows);
+    let mut audition = None;
+    for note in (rows.bottom_note..=rows.top_note).rev() {
+        let y = rows.row_top(note);
+        let rect = bounds.with_min_y(y).with_max_y(y + ROW);
+        let in_scale = state.scale.contains(state.root, note);
+        row_label(ui.painter(), bounds.left(), y, note, in_scale);
+        if audition_button(&gutter, rect, note, note == tab_stop) {
+            audition = Some(note);
+        }
+    }
+    audition
+}
+
+fn audition_button(ui: &egui::Ui, rect: Rect, note: i8, tab_stop: bool) -> bool {
+    let sense = if tab_stop {
+        Sense::click()
+    } else {
+        Sense::CLICK
+    };
+    let response = ui.interact(rect, ui.id().with(note), sense);
+    let name = format!("Audition {}", semitones(note));
+    named(&response, egui::WidgetType::Button, &name);
+    if !response.enabled() {
+        response.disabled_hint(NO_SOURCE);
+        return false;
+    }
+    let id = response.id;
+    let focus_action = egui::accesskit::Action::Focus;
+    ui.ctx()
+        .accesskit_node_builder(id, |node| node.add_action(focus_action));
+    let clicked = controls::primary_clicked(ui, &response);
+    if clicked || ui.input(|input| input.has_accesskit_action_request(id, focus_action)) {
+        response.request_focus();
+    }
+    controls::reveal_focus(ui, &response);
+    focus(ui, &response, response.has_focus(), roles().legend);
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .hover_hint(
+            "Play this pitch. Use Up or Down to choose a pitch and Space or Enter to hear it.",
+        );
+    clicked
 }
 
 /// A row's pitch in the gutter. The source pitch, 0, is in the board's
@@ -776,7 +864,7 @@ fn paint_note_bar(
     }
 }
 
-fn paint_note_overlays(
+pub(super) fn paint_note_overlays(
     painter: &egui::Painter,
     content: Rect,
     length: usize,

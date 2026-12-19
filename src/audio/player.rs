@@ -1,7 +1,7 @@
 //! The player: the transport over the device's output, and the playback
 //! that it plays.
 use super::{
-    Frames,
+    Frames, Pcm,
     device_mixer::{Playback, PlaybackCursor},
     flight, output,
     source::PlaybackSource,
@@ -79,6 +79,8 @@ pub struct Player {
     preview_gain: f32,
     previewing: bool,
     current: Option<Playback>,
+    /// The current note and any brief releases. Stop and pause affect both.
+    auditions: Vec<Playback>,
     start_frame: u64,
     total_frames: u64,
     loop_region: Option<[u64; 2]>,
@@ -93,6 +95,7 @@ impl Player {
             preview_gain: 1.0,
             previewing: false,
             current: None,
+            auditions: Vec::new(),
             start_frame: 0,
             total_frames: 0,
             loop_region: None,
@@ -148,7 +151,47 @@ impl Player {
         {
             current.set_volume(self.preview_gain);
         }
+        for note in &self.auditions {
+            note.set_volume(self.preview_gain);
+        }
     }
+
+    /// Play a one-shot beside the primary playback, leaving its clock,
+    /// loop and preview status alone. Each note replaces the previous one.
+    pub(crate) fn audition(&mut self, pcm: Pcm) -> Result<(), String> {
+        let source = audition_source(pcm)?;
+        self.ensure_output()?;
+        // Keep the handle alive during release. Dropping it would prevent
+        // the source from refilling at the next block boundary.
+        self.auditions.retain(|note| note.cursor().is_playing());
+        let playback = self.output.audition(source, self.preview_gain)?;
+        if let Some(previous) = self.auditions.last() {
+            previous.fade_out();
+        }
+        self.auditions.push(playback);
+        Ok(())
+    }
+
+    /// Audio options must wait for one-shots, independently of transport.
+    pub(crate) fn is_auditioning(&self) -> bool {
+        self.auditions
+            .iter()
+            .any(|note| is_clock_playing(Some(&note.cursor()), Some(&self.output.flight())))
+    }
+
+    /// A lost device ends its stream. Reopen the default device for the
+    /// next request and discard handles that belong to the dead stream.
+    fn ensure_output(&mut self) -> Result<(), String> {
+        if self.output.failed() {
+            let output = self
+                .output
+                .reopen()
+                .map_err(|e| format!("The audio output was lost: {e}"))?;
+            self.adopt_output(output);
+        }
+        Ok(())
+    }
+
     /// Play validated audio. Callers check decoded PCM before they pass it.
     /// A mix plays through `master`, whose settings can change as it plays.
     pub fn play(
@@ -191,14 +234,7 @@ impl Player {
         // plays out the rest of its block, at most 5.8 ms, and renders no
         // other.
         self.stop();
-        // A lost or changed device ends its stream. Play opens the current
-        // default device again, so playback continues without a restart.
-        if self.output.failed() {
-            self.output = self
-                .output
-                .reopen()
-                .map_err(|e| format!("The audio output was lost: {e}"))?;
-        }
+        self.ensure_output()?;
         let volume = if previewing { self.preview_gain } else { 1.0 };
         self.current = Some(self.output.start(source, volume)?);
         self.previewing = previewing;
@@ -208,6 +244,9 @@ impl Player {
         Ok(())
     }
     pub fn pause(&self) {
+        for note in &self.auditions {
+            note.end();
+        }
         if let Some(current) = &self.current {
             current.pause();
         }
@@ -221,9 +260,8 @@ impl Player {
         }
     }
     pub fn stop(&mut self) {
-        if let Some(current) = self.current.take() {
-            current.end();
-        }
+        self.auditions.clear();
+        self.current = None;
         self.start_frame = 0;
         self.total_frames = 0;
         self.previewing = false;
@@ -261,6 +299,19 @@ impl Player {
     }
 }
 
+fn audition_source(pcm: Pcm) -> Result<PlaybackSource, String> {
+    pcm.validate()?;
+    validate_audio(&pcm, pcm.frames())?;
+    Ok(PlaybackSource::with_quality_block(
+        Arc::new(pcm),
+        0,
+        None,
+        None,
+        PlaybackSource::BLOCK_FRAMES,
+        crate::playback_quality::PlaybackQuality::FULL,
+    ))
+}
+
 fn validate_audio(audio: &dyn Frames, total: u64) -> Result<(), String> {
     if !(1..=2).contains(&audio.channels()) || !(1..=384_000).contains(&audio.sample_rate()) {
         return Err("The audio must be mono or stereo with a supported sample rate.".into());
@@ -287,7 +338,26 @@ fn validated_start(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::{Mix, Pcm, device_mixer::device_mixer};
+    use crate::audio::{Mix, device_mixer::device_mixer};
+
+    #[test]
+    fn audition_requires_valid_nonempty_pcm_and_plays_once() {
+        let note = |samples| Pcm {
+            sample_rate: Mix::SAMPLE_RATE,
+            channels: 2,
+            samples,
+        };
+        for samples in [vec![], vec![0.0], vec![f32::NAN, 0.0], vec![0.0, -1.1]] {
+            assert!(audition_source(note(samples)).is_err());
+        }
+        let source = audition_source(note(vec![0.25, -0.5])).unwrap();
+        let (mut mixer, mut input) = device_mixer(2, Mix::SAMPLE_RATE, Arc::default());
+        let playback = input.audition(source, 0.5).unwrap();
+        let mut out = [0.0_f32; 4];
+        mixer.fill(&mut out, &mut ());
+        assert_eq!(out, [0.125, -0.25, 0.0, 0.0]);
+        assert!(!playback.is_playing());
+    }
 
     #[test]
     fn released_loop_matches_the_device_and_clock_through_master_read_ahead() {

@@ -82,8 +82,27 @@ impl Session {
     pub fn fx_reverb_profile(settings: &crate::fx::Aetherform) -> crate::fx::ReverbProfile {
         crate::fx::sample_reverb_profile(settings)
     }
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn enable_preview_fixture(&mut self) {
+        self.fixture_preview = true;
+    }
+
+    fn fixture_preview_active(&self) -> bool {
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.fixture_preview
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
+            false
+        }
+    }
+
     pub fn is_previewing(&self) -> bool {
-        self.previewing && self.player.as_ref().is_some_and(Player::is_playing)
+        self.previewing
+            && (self.player.as_ref().is_some_and(Player::is_playing)
+                || self.fixture_preview_active())
     }
     /// Changes when a preview starts or the transport replaces or stops it.
     pub fn preview_revision(&self) -> u64 {
@@ -302,13 +321,19 @@ impl Session {
         self.start_preview(pcm, label);
     }
 
-    fn start_preview(&mut self, pcm: Arc<Pcm>, label: &str) {
-        let result = self
-            .player
+    fn play_preview_audio(&mut self, pcm: Arc<Pcm>) -> Result<(), String> {
+        #[cfg(any(test, feature = "test-support"))]
+        if self.fixture_preview && self.player.is_none() {
+            return pcm.validate();
+        }
+        self.player
             .as_mut()
             .ok_or("Audio output is unavailable.".to_string())
-            .and_then(|p| pcm.validate().and_then(|()| p.play(pcm, 0, None, None)));
-        match result {
+            .and_then(|p| pcm.validate().and_then(|()| p.play(pcm, 0, None, None)))
+    }
+
+    fn start_preview(&mut self, pcm: Arc<Pcm>, label: &str) {
+        match self.play_preview_audio(pcm) {
             Ok(()) => {
                 self.previewing = true;
                 self.preview_revision = self.preview_revision.wrapping_add(1);

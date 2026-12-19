@@ -1,6 +1,5 @@
-//! The bar strip over the grid, in groups: Listen; a key per bar that brings
-//! it into view and marks it in the loop or playing; the scale with
-//! Randomise; and, at the right, the bar actions. Hairlines part the groups.
+//! The bar strip groups Listen, the bar keys, the scale with Randomise and
+//! Tools, and the bar actions. Hairlines separate the groups.
 //! A narrow strip keeps every control and shows Listen and Randomise as icons.
 use super::super::hardware;
 use super::*;
@@ -39,7 +38,7 @@ pub(super) fn bar_strip(
 ) -> Action {
     let strip = Strip::at(rect.width());
     let gap = strip.gap;
-    let listen_width = if strip.with_text { LISTEN_WIDTH } else { 36.0 };
+    let listen_width = if strip.with_text { LISTEN_WIDTH } else { 30.0 };
     let action = listen_key(
         ui,
         Rect::from_min_size(rect.min, Vec2::new(listen_width, 28.0)),
@@ -51,9 +50,22 @@ pub(super) fn bar_strip(
     divider(ui, rect, x - gap / 2.0);
     x = bar_keys(ui, rect, x, &strip, state.length, view_bar, bars, playing) + gap;
     divider(ui, rect, x - gap / 2.0);
-    scale_group(ui, rect, x, &strip, state, editor);
+    let drums = state.active_drums().is_some();
+    if !drums {
+        x = scale_group(ui, rect, x, &strip, state, editor);
+    }
+    x = randomise_key(ui, rect, x, strip.wide || drums, state, editor);
+    let tools = Rect::from_min_size(
+        Pos2::new(x, rect.top()),
+        Vec2::new(if strip.wide { 56.0 } else { 44.0 }, 28.0),
+    );
+    let tool = transforms_ui::show(ui, tools, state, editor, available);
     bar_actions(ui, rect, &strip, state, *view_bar, editor);
-    action
+    if matches!(action, Action::None) {
+        tool
+    } else {
+        action
+    }
 }
 
 /// A hairline or hardware groove between two groups, on a pixel's centre.
@@ -128,7 +140,7 @@ fn bar_keys(
     bars: usize,
     playing: Option<usize>,
 ) -> f32 {
-    let bar_width = if strip.wide { 36.0 } else { 32.0 };
+    let bar_width = if strip.wide { 36.0 } else { 24.0 };
     for bar in 0..pattern::BARS {
         let cell = Rect::from_min_size(
             Pos2::new(x + bar as f32 * (bar_width + 4.0), rect.top()),
@@ -160,63 +172,50 @@ fn bar_keys(
     x + pattern::BARS as f32 * bar_width + 12.0
 }
 
-fn scale_combo(ui: &mut egui::Ui, width: f32, state: &mut StepSynthState, editor: &mut Editor) {
-    let response = egui::ComboBox::from_id_salt("step-synth-scale")
-        .selected_text(state.scale.label())
-        .width(width)
-        .truncate()
-        // The list is short, so it shows all its rows.
-        .height(f32::INFINITY)
-        .show_ui(ui, |ui| {
-            theme::without_hardware(|| {
-                for scale in pattern::Scale::ALL {
-                    // A choice closes the list, also for an agent.
-                    if ui
-                        .selectable_value(&mut state.scale, scale, scale.label())
-                        .clicked()
-                    {
-                        editor.edit("the scale change");
-                        ui.close();
-                    }
+fn scale_combo(ui: &mut egui::Ui, rect: Rect, state: &mut StepSynthState, editor: &mut Editor) {
+    choice_at(
+        ui,
+        rect,
+        "Scale",
+        state.scale.label(),
+        f32::INFINITY,
+        |ui| {
+            for scale in pattern::Scale::ALL {
+                if ui
+                    .selectable_value(&mut state.scale, scale, scale.label())
+                    .clicked()
+                {
+                    editor.edit("the scale change");
+                    ui.close();
                 }
-            });
-        })
-        .response;
-    name_control(response, "Scale").hover_hint(format!(
+            }
+        },
+    )
+    .hover_hint(format!(
         "Scale: {}. It shades the pitch rows, and Randomise writes in it. \
          Every note stays playable.",
         state.scale.label()
     ));
 }
 
-fn root_combo(ui: &mut egui::Ui, width: f32, state: &mut StepSynthState, editor: &mut Editor) {
-    let ctx = ui.ctx().clone();
-    let roots = egui::ComboBox::from_id_salt("step-synth-root")
-        .selected_text(pattern::ROOTS[usize::from(state.root % 12)])
-        .width(width)
-        .height(f32::INFINITY);
-    // The 12 rows are taller than egui's limit for a new menu.
-    let response = view::tall_menu(&ctx, || {
-        roots.show_ui(ui, |ui| {
-            theme::without_hardware(|| {
-                for (root, name) in pattern::ROOTS.iter().enumerate() {
-                    if ui
-                        .selectable_value(&mut state.root, root as u8, *name)
-                        .clicked()
-                    {
-                        editor.edit("the root change");
-                        ui.close();
-                    }
-                }
-            });
-        })
+fn root_combo(ui: &mut egui::Ui, rect: Rect, state: &mut StepSynthState, editor: &mut Editor) {
+    let selected = pattern::ROOTS[usize::from(state.root % 12)];
+    choice_at(ui, rect, "Scale root", selected, f32::INFINITY, |ui| {
+        for (root, name) in pattern::ROOTS.iter().enumerate() {
+            if ui
+                .selectable_value(&mut state.root, root as u8, *name)
+                .clicked()
+            {
+                editor.edit("the root change");
+                ui.close();
+            }
+        }
     })
-    .response;
-    name_control(response, "Scale root").hover_hint("The scale's root. A is the source pitch.");
+    .hover_hint("The scale's root. A is the source pitch.");
 }
 
-/// Scale, its root, and Randomise from `x`. The scale shades the rows
-/// Randomise writes into.
+/// Each list needs its own available width. A shared row lets a long
+/// scale consume the root's space and push Tools over the bar commands.
 fn scale_group(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -224,56 +223,49 @@ fn scale_group(
     strip: &Strip,
     state: &mut StepSynthState,
     editor: &mut Editor,
-) {
+) -> f32 {
     let (scale_width, root_width) = if strip.wide {
         (136.0, 52.0)
     } else {
-        // Narrow enough to leave room for Fill; the list truncates, and its
-        // tooltip names the scale.
-        (74.0, 44.0)
+        (68.0, 44.0)
     };
-    let combos = ui.scope_builder(
-        egui::UiBuilder::new().max_rect(Rect::from_min_size(
-            Pos2::new(x, rect.top() + 1.0),
-            Vec2::new(scale_width + 4.0 + root_width, 26.0),
-        )),
-        |ui| {
-            form_style(ui);
-            ui.spacing_mut().item_spacing.x = 4.0;
-            if !strip.wide {
-                ui.spacing_mut().button_padding.x = 5.0;
-            }
-            ui.horizontal(|ui| {
-                scale_combo(ui, scale_width, state, editor);
-                root_combo(ui, root_width, state, editor);
-            });
-        },
-    );
-    let x = combos
-        .response
-        .rect
-        .right()
-        .max(x + scale_width + 4.0 + root_width)
-        + 4.0;
+    let cell =
+        |x, width| Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(width, rect.height()));
+    let scale = cell(x, scale_width);
+    let root = cell(scale.right() + 4.0, root_width);
+    scale_combo(ui, scale, state, editor);
+    root_combo(ui, root, state, editor);
+    root.right() + 4.0
+}
+
+fn randomise_key(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    x: f32,
+    wide: bool,
+    state: &mut StepSynthState,
+    editor: &mut Editor,
+) -> f32 {
+    let width = if wide { 104.0 } else { 28.0 };
+    let hint = if state.active_drums().is_some() {
+        "Write a new drum groove in the active voice cycles. Ctrl+Z takes it back."
+    } else {
+        "Write a new line in the selected scale. Ctrl+Z takes it back."
+    };
     if key(
         ui,
-        Rect::from_min_size(
-            Pos2::new(x, rect.top()),
-            Vec2::new(if strip.wide { 104.0 } else { 30.0 }, 28.0),
-        ),
+        Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(width, 28.0)),
         Key {
             glyph: Glyph::Dice,
-            ..Key::new("Randomise", if strip.wide { "Randomise" } else { "" })
+            ..Key::new("Randomise", if wide { "Randomise" } else { "" })
         },
     )
-    .hover_hint(
-        "Randomise: write a new line in the scale over the pattern's length. \
-         Ctrl+Z over the board takes it back.",
-    )
+    .hover_hint(hint)
     .clicked()
     {
         editor.randomise(state);
     }
+    x + width + 4.0
 }
 
 /// Copy to N, Fill, and Clear bar, at the strip's right end, for the viewed
@@ -287,6 +279,11 @@ fn bar_actions(
     editor: &mut Editor,
 ) {
     let right = rect.right();
+    let cycle_hint = if state.active_drums().is_some() {
+        " Drum bar actions skip repeats and hidden cycle steps."
+    } else {
+        ""
+    };
     let (copy_width, fill_width, clear_width) = if strip.wide {
         (80.0, 52.0, 82.0)
     } else {
@@ -295,39 +292,17 @@ fn bar_actions(
     let fill_left = right - clear_width - 4.0 - fill_width;
     let copy_left = fill_left - 4.0 - copy_width;
     divider(ui, rect, copy_left - strip.gap / 2.0);
-    let target = pattern::copy_target(view_bar);
-    // The name is the visible text, so an agent finds the key by what it
-    // reads; on bar 4 the disabled key reads Copy bar.
-    let copy = target.map_or("Copy bar".to_owned(), |target| {
-        format!("Copy to {}", target + 1)
-    });
-    let response = key(
+    copy_key(
         ui,
         Rect::from_min_size(
             Pos2::new(copy_left, rect.top()),
             Vec2::new(copy_width, 28.0),
         ),
-        Key {
-            enabled: target.is_some(),
-            ..Key::new(&copy, &copy)
-        },
+        state,
+        view_bar,
+        editor,
+        cycle_hint,
     );
-    let response = match target {
-        Some(target) => response.hover_hint(format!(
-            "Copy this bar onto bar {}, replacing it. Ctrl+Z over the board takes it back.",
-            target + 1
-        )),
-        None => response.disabled_hint("Bar 4 is the last bar, so there is no bar to copy it to."),
-    };
-    if response.clicked()
-        && let Some(target) = target
-        && pattern::copy_bar(state, view_bar)
-    {
-        editor.edit_saying(
-            "Copy bar",
-            format!("Copied bar {} to bar {}.", view_bar + 1, target + 1),
-        );
-    }
     let response = key(
         ui,
         Rect::from_min_size(
@@ -337,8 +312,7 @@ fn bar_actions(
         Key::new("Fill", "Fill"),
     )
     .hover_hint(format!(
-        "Fill: copy bar {} onto the other three bars, replacing them. \
-         Ctrl+Z over the board takes it back.",
+        "Copy bar {} to the other three bars. Ctrl+Z takes it back.{cycle_hint}",
         view_bar + 1
     ));
     if response.clicked() {
@@ -363,13 +337,54 @@ fn bar_actions(
         },
     );
     let response = if empty {
-        response.disabled_hint("This bar is already empty.")
+        response.disabled_hint(format!("This bar is already empty.{cycle_hint}"))
     } else {
-        response.hover_hint("Clear this bar's steps. Ctrl+Z over the board takes it back.")
+        response.hover_hint(format!(
+            "Clear this bar's steps. Ctrl+Z takes it back.{cycle_hint}"
+        ))
     };
     if response.clicked() {
         pattern::clear_bar(state, view_bar);
         editor.selection = None;
         editor.edit_saying("Clear bar", format!("Cleared bar {}.", view_bar + 1));
+    }
+}
+
+fn copy_key(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    state: &mut StepSynthState,
+    view_bar: usize,
+    editor: &mut Editor,
+    cycle_hint: &str,
+) {
+    let target = pattern::copy_target(view_bar);
+    let copy = target.map_or("Copy bar".to_owned(), |target| {
+        format!("Copy to {}", target + 1)
+    });
+    let response = key(
+        ui,
+        rect,
+        Key {
+            enabled: target.is_some(),
+            ..Key::new(&copy, &copy)
+        },
+    );
+    let Some(target) = target else {
+        response.disabled_hint("Bar 4 is the last bar, so there is no bar to copy it to.");
+        return;
+    };
+    if response
+        .hover_hint(format!(
+            "Copy this bar onto bar {}. Ctrl+Z takes it back.{cycle_hint}",
+            target + 1
+        ))
+        .clicked()
+        && pattern::copy_bar(state, view_bar)
+    {
+        editor.edit_saying(
+            "Copy bar",
+            format!("Copied bar {} to bar {}.", view_bar + 1, target + 1),
+        );
     }
 }

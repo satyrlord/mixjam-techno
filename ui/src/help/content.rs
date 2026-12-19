@@ -459,18 +459,43 @@ pub(super) const EFFECTS: &[Block] = &[
 ];
 
 pub(super) const STEP_SYNTH: &[Block] = &[
+    Heading("Make a loop"),
+    Steps(&[
+        "Choose Sample, Synth or Drums under Source. Sample and Synth use \
+         the same notes. Switching modes keeps both grids.",
+        "Set Length and BPM. Click the grid to add notes or drum hits.",
+        "Select Listen to hear the pattern. Select Save sound to make a WAV.",
+    ]),
     Heading("Source"),
     Facts(&[
         "Source file… chooses a WAV file, or a PXD file: the compressed sound format of the original products. Palette sound uses the selected palette sound or clip.",
         "Start is where each note starts to read the source, in ms. Find start sets it to the source's first hit, so the notes play on the beat.",
         "A new source sets Start to its first hit and turns Loop source off; a loaded pattern keeps its own. Loop source repeats audio while a note sounds.",
     ]),
+    Facts(&["Use Import details to check a missing palette sound."]),
     Heading("Listen and save"),
     Keys(&[("Listen / Stop", &["L"], "while the board shows")]),
     Facts(&[
         "Save sound writes a WAV to Step synth at the pattern's tempo.",
         "A pattern that would clip plays and saves turned down as a whole, and the status line says by how much.",
         "The pattern plays as a loop, so the echo and filter tails at its end come back at its start.",
+        "Save sound also writes Name.pattern.json beside the WAV. Save \
+         under Pattern writes just the editable file. Keep any source \
+         and layer files with the pattern.",
+    ]),
+    Heading("Presets and kit changes"),
+    Facts(&[
+        "Scroll down to Preset. The 15 presets set the source mode, sound \
+         and effects. All keep your pitched notes.",
+        "A drum preset sets the kit, Kit Bus and effects. If the kit stays \
+         the same, each voice keeps its settings and sample.",
+        "Try Tin Electro on a blank drum grid for a starter groove. Drum \
+         presets skip the groove if you set a fixed cycle or edit any of \
+         the 64 steps, including hidden hits and Filter mod.",
+        "A kit change keeps the steps and cycles of matching voices. Hat \
+         matches Closed hat. The new kit replaces voice settings and \
+         sample layers. The status bar counts lost hits, including hidden \
+         ones. Ctrl+Z restores them.",
     ]),
     Heading("Grid"),
     Facts(&[
@@ -478,6 +503,8 @@ pub(super) const STEP_SYNTH: &[Block] = &[
         "25 pitch rows show +12 to -12 semitones around the octave in view, and the olive 0 row keeps the source pitch. The grid opens on the octave nearest the notes.",
         "The − and + keys beside the step ruler, or Page Up and Page Down, shift the rows by up to three octaves. A coral edge marks a note above or below them.",
         "Scale and its root, A to G# with A as the source pitch, shade the rows outside the scale but never block a pitch. Randomise writes a new line in the scale over the pattern's length.",
+        "Click a pitch label to hear a note without editing the grid. \
+         Drag a note's end to replace covered notes with ties.",
     ]),
     Heading("Notes"),
     Keys(&[
@@ -509,6 +536,134 @@ pub(super) const STEP_SYNTH: &[Block] = &[
         "Notes and Effects, at the left of the top row, switch between the note grid and the pattern effects. While Listen plays, the strip beside them lights the playing step.",
         "Load and Save, under Pattern, keep the editable draft in JSON with its source file. Load switches to that source, or to the palette sound when the file is missing, and keeps the viewed bar.",
         "The tempo choices are 120, 125, 130, 135, 140, 160, and 180 BPM. A loaded tempo between them moves to the nearest one, and the status line says so.",
+        "In Drums, bar commands skip repeats and hidden steps of fixed \
+         cycles. Clear resets all 64 steps in the active grid, including \
+         Filter mod. It keeps the sound settings.",
+    ]),
+    Heading("Synth mode and envelopes"),
+    Facts(&[
+        "Synth plays Saw, Sq (square) or Tri (triangle) without a WAV. \
+         Set Octave from -2 to +2. Sub adds a square wave one octave lower.",
+        "Osc 2 mixes a second oscillator with the same waveform. Set \
+         Detune from -50 to +50 cents. Set Osc 2 to 0% to turn it off.",
+        "Amp decay fades each phrase. At 0 the level holds. Turn on \
+         Filter in Effects. Filter env sweeps the cutoff up or down. \
+         Accents increase the sweep. Env decay sets its duration.",
+    ]),
+    Heading("Drum voices"),
+    Facts(&[
+        "Choose a kit under Drums. The five kits work without a WAV. \
+         Randomise beside Tools writes a groove across all voices.",
+        "Shift-click a hit to turn its accent on or off.",
+        "Click to add or remove a hit. Drag from an empty cell to paint \
+         hits or from a hit to erase. Right-click to clear. A taller mark \
+         means higher velocity. A bright top edge marks an accent.",
+        "Select a voice name to edit its sound and lanes. M mutes it and \
+         S solos it. The play key beside the name auditions one hit \
+         without changing the pattern or interrupting the song.",
+        "Selected Voice sets Level, Pan, Tune, Decay and Distortion. \
+         Kit Bus affects all voices.",
+    ]),
+    Terms(&[
+        ("Tin Soldier", "Adjust Snap on a voice or Drive on the kit."),
+        ("Soft Thunder", "Set Punch on a voice or compress the kit."),
+        (
+            "Twin Engine",
+            "Blend goes from synth at 0% to sample at 100%. Voice sample… \
+             opens a WAV or PXD. Find start locates its first hit. Clear \
+             sample restores the built-in layer and resets Start.",
+        ),
+        ("Gray Ghost", "Use Compression and Lo-Fi on the kit."),
+        (
+            "Dusty Mosaic",
+            "Add Noise to a voice. Here and on Gray Ghost, Lo-Fi enables \
+             Bits and Rate. Turning it off keeps both values.",
+        ),
+    ]),
+    Heading("Drum cycles"),
+    Facts(&[
+        "Cycle sets a voice to repeat every 1 to 64 steps. Editing a dim \
+         repeat changes the original hit. Follow length makes the voice \
+         follow Length again.",
+        "Listen and Save sound end the drum loop at the first bar boundary \
+         where Length and all cycles finish together, up to 16 bars. Mute \
+         and Solo keep the same loop length.",
+        "If that takes longer, the loop ends when Length next meets a bar \
+         boundary after every voice has played a full cycle. If Length \
+         alone takes over 16 bars to align, the longest of Length and \
+         the cycles rounds up to a whole bar.",
+        "At Length 16, cycles of 7 and 11 steps give a 16-step loop. \
+         A 17-step cycle gives a 32-step loop.",
+    ]),
+    Heading("Lanes"),
+    Facts(&[
+        "Click or drag on Accent or Slide. Open the Value lane list below \
+         to change from Velocity to another lane. A dot marks a lane with \
+         edits. In Drums all lanes except Filter mod edit one voice.",
+        "Drag across the ruler to select steps. Drag in a value lane to \
+         change them by the same amount. Hold Shift to set one value. A \
+         coral dot marks mixed values. Click the ruler to clear the range.",
+    ]),
+    Terms(&[
+        ("Velocity", "Set the level from 1% to 100%."),
+        (
+            "Probability",
+            "Set the chance that an attack and its repeats play, from 0% \
+             to 100%. Listen and Save sound use the same result. Reseed \
+             tries new choices with the same percentages.",
+        ),
+        (
+            "Micro-timing",
+            "Move an attack by up to half a straight step after swing. \
+             Negative values play earlier. Positive values play later.",
+        ),
+        ("Flam", "Add one to three softer attacks, F1 to F3."),
+        (
+            "Roll",
+            "Play two to eight hits in a step, R2 to R8, including the \
+             first hit. You can use Flam and Roll together.",
+        ),
+        (
+            "Filter mod",
+            "Move the Filter cutoff by up to three octaves either way, \
+             even on rests and ties. This affects the whole kit in Drums. \
+             Removing a note or hit keeps the cutoff edit.",
+        ),
+    ]),
+    Heading("Tools"),
+    Facts(&[
+        "Check the target at the top. With no selection, Tools edits \
+         the pitched loop or the selected drum voice over its cycle. \
+         Filter mod stays on its steps.",
+        "Shift, Reverse, Double time and Half time apply immediately. \
+         Pitched notes also have Invert, Legato and Transpose by one \
+         or twelve semitones.",
+    ]),
+    Terms(&[
+        (
+            "Euclidean",
+            "Space Pulses across Steps. Rotation delays them.",
+        ),
+        ("Humanize", "Vary timing and velocity within the steps."),
+        (
+            "Variation",
+            "Set Similarity to keep more or less of the pattern.",
+        ),
+        (
+            "Randomise",
+            "Set Strength to vary expression. Pitches and cells stay put.",
+        ),
+        (
+            "Stretch",
+            "Fit the pattern, voice or selection to a new length.",
+        ),
+    ]),
+    Steps(&[
+        "Under Generate, select a tool and set its values.",
+        "Select Preview to hear a temporary copy. Changing a value stops \
+         the preview. Select Preview again to hear the change.",
+        "Select Apply to keep the result as one edit. Cancel, Esc or a \
+         click outside Tools stops the preview and keeps the original.",
     ]),
     Heading("Undo"),
     Facts(&[
@@ -543,12 +698,15 @@ pub(super) const STEP_SYNTH: &[Block] = &[
             "toggles; Up or Down sets or clears",
         ),
         ("Velocity", &["Up", "Down"], "one level"),
-    ]),
-    Heading("Synth mode and envelopes"),
-    Facts(&[
-        "Switch Source from Sample to Synth to generate patterns using Saw, Square, or Triangle oscillators, an octave sub, and Octave shift (-2 to +2) without choosing a WAV.",
-        "Under Voice, Amp decay sets exponential volume decay per phrase (or 0 for full gate). Filter env sweeps the enabled Filter cutoff up or down per note with extra sweep on accents, decaying over Env decay.",
-        "Step synth preset loads curated Voice and Effects patches without changing your notes.",
+        ("Value lane", &["Up", "Down"], "change the value by one"),
+        ("Choose pitch", &["Up", "Down"], "on the pitch labels"),
+        (
+            "Audition",
+            &["Space", "Enter"],
+            "on a pitch or drum play key",
+        ),
+        ("Select step", &["Space", "Enter"], "on the ruler"),
+        ("Move focus", &["Tab", "Shift+Tab"], "inside Tools"),
     ]),
     Facts(&[
         "Lane edits also apply to the selected notes. Esc first cancels an active value or list, or goes to a window above the board.",

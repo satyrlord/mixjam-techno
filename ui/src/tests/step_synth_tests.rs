@@ -12,9 +12,19 @@
 
 use super::*;
 
+mod audition;
+mod drum_controls;
+mod drum_grid;
 mod editing;
+#[path = "step_synth_tests/help.rs"]
+mod help_content;
+mod lanes;
 mod layout;
+mod osc_controls;
+mod presets;
+mod preview;
 mod readiness;
+mod transforms;
 mod undo;
 
 /// The window with the Step synth board open and accessible names on.

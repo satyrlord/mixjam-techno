@@ -146,11 +146,21 @@ fn drive_curve(drive: f32) -> impl FnMut(f64) -> f64 {
     }
 }
 
-fn filter_warm_frames(looped: bool, cutoff_hz: f64, filter: &Filter, rate: f64) -> usize {
+fn filter_warm_frames(
+    looped: bool,
+    cutoff_hz: f64,
+    filter: &Filter,
+    rate: f64,
+    modulation: Option<FilterMod<'_>>,
+) -> usize {
     if !looped {
         return 0;
     }
     let res = f64::from(filter.resonance);
+    let extrema = modulation.and_then(|m| m.loop_extrema);
+    let (cutoff_hz, res) = extrema.map_or((cutoff_hz, res), |(low, boost)| {
+        modulated_cutoff_res(cutoff_hz, res, low, boost, rate)
+    });
     let damping = match filter.mode {
         FilterMode::Lp24 => 1.0 - (LADDER_MAX_FB * res).powf(0.25) / SQRT_2,
         _ => 0.5 * SQRT_2 * (SVF_MIN_K / SQRT_2).powf(res),
@@ -169,7 +179,9 @@ fn modulated_cutoff_res(
     boost: f32,
     rate: f64,
 ) -> (f64, f64) {
-    let hz = (base_hz * 2.0_f64.powf(f64::from(oct).clamp(-6.0, 8.0))).clamp(MIN_HZ, rate * 0.48);
+    let hz = (base_hz * 2.0_f64.powf(f64::from(oct).clamp(-6.0, 8.0)))
+        .max(MIN_HZ)
+        .min(rate * 0.48);
     let res = (base_res + f64::from(boost)).clamp(0.0, 0.98);
     (hz, res)
 }
@@ -352,7 +364,7 @@ pub(super) fn apply(
     }
     let mut driven = channel.to_vec();
     let base_hz = f64::from(filter.cutoff_hz).max(MIN_HZ).min(rate * 0.48);
-    let warm_frames = filter_warm_frames(looped, base_hz, filter, rate);
+    let warm_frames = filter_warm_frames(looped, base_hz, filter, rate, modulation);
     match (filter.mode, modulation) {
         (FilterMode::Lp24, Some(m)) => {
             apply_ladder_modulated(&mut driven, filter, rate, looped, warm_frames, m);
@@ -546,6 +558,7 @@ mod tests {
                 Some(FilterMod {
                     cutoff_octaves: &octs,
                     res_boost: &res,
+                    loop_extrema: None,
                 }),
             );
             let d2: Vec<f64> = (2..frames)
@@ -596,6 +609,7 @@ mod tests {
                 Some(FilterMod {
                     cutoff_octaves: &octs,
                     res_boost: &res,
+                    loop_extrema: None,
                 }),
             );
             let rms = |s: &[f64]| (s.iter().map(|x| x * x).sum::<f64>() / s.len() as f64).sqrt();

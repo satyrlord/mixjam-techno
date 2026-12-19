@@ -16,6 +16,8 @@ use mixjam_techno::application::pattern;
 
 #[path = "step_synth/bar_strip.rs"]
 mod bar_strip;
+#[path = "step_synth/drum_grid.rs"]
+mod drum_grid;
 #[path = "step_synth/editor.rs"]
 mod editor;
 #[path = "step_synth/grid.rs"]
@@ -34,6 +36,8 @@ mod parts;
 mod settings;
 #[path = "step_synth/toolbar.rs"]
 mod toolbar;
+#[path = "step_synth/transforms_ui.rs"]
+mod transforms_ui;
 use self::lanes::*;
 use bar_strip::*;
 pub(super) use editor::Editor;
@@ -46,12 +50,13 @@ use parts::*;
 use settings::*;
 pub(super) use toolbar::{hint, toolbar};
 
+#[derive(Clone, Copy)]
 pub(super) struct Source<'a> {
     pub name: &'a str,
     pub available: bool,
     pub missing: bool,
     pub explicit_file: bool,
-    pub synth_mode: bool,
+    pub mode: pattern::SourceMode,
     /// The source's length in ms, when it can be read. Start stays inside it.
     pub length_ms: Option<f64>,
 }
@@ -59,12 +64,21 @@ pub(super) struct Source<'a> {
 impl Source<'_> {
     /// True when the palette's sound is missing and no file replaces it.
     fn missing_audio(&self) -> bool {
-        !self.synth_mode && self.missing && !self.explicit_file
+        self.mode == pattern::SourceMode::Sample && self.missing && !self.explicit_file
     }
 
-    /// True when Listen and Save sound have audio to play.
+    /// True when Sample mode has playable audio, regardless of the active mode.
+    fn sample_ready(&self) -> bool {
+        self.available && !(self.missing && !self.explicit_file)
+    }
+
+    /// True when Listen, pitch audition, and Save sound have audio to play.
     fn playable(&self) -> bool {
-        self.synth_mode || (self.available && !self.missing_audio())
+        self.mode != pattern::SourceMode::Sample || self.sample_ready()
+    }
+
+    fn available_for(&self, mode: pattern::SourceMode) -> bool {
+        mode != pattern::SourceMode::Sample || self.sample_ready()
     }
 }
 
@@ -75,6 +89,12 @@ pub(super) enum Action {
     PaletteSource,
     FindStart,
     Listen,
+    PreviewTool(pattern::Transform),
+    CancelToolPreview,
+    AuditionNote(i8),
+    AuditionDrum(usize),
+    ChooseVoiceSample(usize),
+    FindVoiceStart(usize),
     Stop,
     SaveSound,
     SavePattern,
@@ -135,13 +155,16 @@ pub(super) fn show(
     // Adopt external changes before drawing, but close a pointer gesture only
     // after this frame's controls have made their final edits.
     editor.track(state, true, false);
-    let available = source.playable();
+    let mode = state.source_mode;
     let (action, listen) = theme::with_hardware(|| {
         let mut board = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt("step-synth-board")
                 .max_rect(area),
         );
+        if !controls::layer_allows_input(ui) {
+            board.disable();
+        }
         dialog::hardware_style(&mut board, controls::Palette::Olive);
         board.set_clip_rect(area.intersect(ui.clip_rect()));
         name_accesskit_bounds(
@@ -167,6 +190,7 @@ pub(super) fn show(
             editor,
             icons,
         );
+        let available = source.available_for(state.source_mode);
         let listen = if show_effects {
             effects_pane(
                 &mut board,
@@ -189,7 +213,13 @@ pub(super) fn show(
         };
         (action, listen)
     });
-    editor.track(state, ctx.input(|input| input.pointer.any_down()), true);
+    // On a mode change the host adopts any new sample before closing
+    // this same gesture, including for a preset selected from Drums.
+    let held = mode != state.source_mode || ctx.input(|input| input.pointer.any_down());
+    editor.track(state, held, true);
+    if editor.tools_changed(state) {
+        editor.close_tools(&ctx);
+    }
     if matches!(action, Action::None) {
         listen
     } else {

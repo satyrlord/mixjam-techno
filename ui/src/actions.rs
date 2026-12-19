@@ -25,6 +25,9 @@ pub(super) struct FileRequests {
 
 impl MixJamApp {
     pub(super) fn start_playback(&mut self) {
+        // A cold mix can take time to prepare. End the staged sound
+        // before Play reserves a new transport revision for that mix.
+        self.cancel_tool_preview();
         self.session.start_playback();
         self.sync_notice();
     }

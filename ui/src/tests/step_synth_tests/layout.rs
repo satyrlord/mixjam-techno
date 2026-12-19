@@ -186,11 +186,18 @@ fn step_synth_compact_layout_preserves_the_draft_and_keeps_both_panes_reachable(
         // The scale group sits between the bars and the bar actions, in gaps.
         let scale = step_synth_control_rect(&output, "Scale");
         let randomise = step_synth_control_rect(&output, "Randomise");
+        let tools = step_synth_control_rect(&output, "Pattern tools");
         let bar = step_synth_control_rect(&output, "View bar 4");
         let copy = step_synth_control_rect(&output, "Copy to 2");
         assert!(
-            scale.left() - bar.right() >= 12.0 && copy.left() - randomise.right() >= 12.0,
-            "The scale group {scale:?}..{randomise:?} needs a gap on both sides: {bar:?}, {copy:?}."
+            scale.left() - bar.right() >= 12.0 && copy.left() - tools.right() >= 12.0,
+            "The scale group {scale:?}..{tools:?} needs a gap on both sides: {bar:?}, {copy:?}."
+        );
+        assert!(tools.left() - randomise.right() >= 4.0);
+        assert!(
+            tools
+                .shrink(2.0)
+                .contains_rect(step_synth_text_mesh_bounds(&output, "Tools"))
         );
         assert!(
             randomise.width() <= 32.0,
@@ -368,40 +375,78 @@ fn voice_envelope_controls_scroll_into_view_and_stay_valid() {
     assert!(app.step_synth.state.validate().is_ok());
 }
 
+pub(super) fn assert_board_materials(output: &egui::FullOutput, theme: theme::Theme) {
+    let board = step_synth_board_rect(output);
+    let has_grain = output.shapes.iter().any(|shape| match &shape.shape {
+        egui::Shape::Rect(rect) => {
+            rect.fill_texture_id() != egui::TextureId::default()
+                && board.expand(2.0).contains_rect(rect.rect)
+                && rect.rect.width() > 300.0
+        }
+        _ => false,
+    });
+    let value_font = screen(output).texts().any(|text| {
+        text.label() == "16"
+            && board.contains_rect(text.rect())
+            && text
+                .shape()
+                .galley
+                .job
+                .sections
+                .iter()
+                .any(|s| s.format.font_id.family == theme::value_family())
+    });
+    assert_eq!(has_grain, theme == theme::Theme::Studio, "{theme:?}");
+    assert!(value_font, "{theme:?}");
+}
+
 #[test]
 fn step_synth_opts_in_to_hardware() {
     let mut loop_source_rect = None;
     each_theme(|theme| {
         let (ctx, mut app) = board_fixture();
         let output = settle(&ctx, &mut app, 3);
-        let board = step_synth_board_rect(&output);
         let loop_source = step_synth_control_rect(&output, "Loop source");
         assert_eq!(
             loop_source,
             *loop_source_rect.get_or_insert(loop_source),
             "{theme:?} must keep the same Loop source hit area."
         );
-        let has_grain = output.shapes.iter().any(|shape| match &shape.shape {
-            egui::Shape::Rect(rect) => {
-                rect.fill_texture_id() != egui::TextureId::default()
-                    && board.expand(2.0).contains_rect(rect.rect)
-                    && rect.rect.width() > 300.0
+        assert_board_materials(&output, theme);
+    });
+}
+
+#[test]
+fn long_scales_and_sharp_roots_leave_the_strip_and_the_ruler_clear() {
+    use mixjam_techno::application::pattern::{ROOTS, Scale};
+    each_theme(|_| {
+        let (ctx, mut app) = board_fixture();
+        no_animation(&ctx);
+        let size = Vec2::new(960.0, 720.0);
+        settle_at(&ctx, &mut app, 3, size);
+        for scale in [
+            Scale::MinorPentatonic,
+            Scale::MajorPentatonic,
+            Scale::HarmonicMinor,
+        ] {
+            for root in [1, 4, 6, 9, 11] {
+                app.step_synth.state.root = root;
+                app.step_synth.state.scale = scale;
+                let output = settle_at(&ctx, &mut app, 1, size);
+                let panel = screen(&output);
+                let name = ROOTS[usize::from(root)];
+                let scale_cell = panel.node("Scale").rect();
+                let root_cell = panel.node("Scale root").rect();
+                assert_eq!(panel.node("Scale").value(), Some(scale.label()));
+                assert_eq!(panel.node("Scale root").value(), Some(name));
+                assert!(panel.within(root_cell).text(name).whole(), "{name}");
+                assert!(scale_cell.right() < root_cell.left());
+                assert!(root_cell.right() < panel.node("Randomise").rect().left());
+                assert!(root_cell.bottom() < panel.node("Step ruler").rect().top());
+                let tools = panel.node("Pattern tools").rect();
+                assert!(tools.right() + 8.0 <= panel.node("Copy to 2").rect().left());
             }
-            _ => false,
-        });
-        let value_font = screen(&output).texts().any(|text| {
-            text.label() == "16"
-                && board.contains_rect(text.rect())
-                && text
-                    .shape()
-                    .galley
-                    .job
-                    .sections
-                    .iter()
-                    .any(|s| s.format.font_id.family == theme::value_family())
-        });
-        assert_eq!(has_grain, theme == theme::Theme::Studio, "{theme:?}");
-        assert!(value_font, "{theme:?}");
+        }
     });
 }
 
@@ -448,6 +493,7 @@ fn step_synth_controls_do_not_overlap() {
                 "Scale",
                 "Scale root",
                 "Randomise",
+                "Pattern tools",
                 "Copy to 2",
                 "Fill",
                 "Clear bar",

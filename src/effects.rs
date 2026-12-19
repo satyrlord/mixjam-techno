@@ -476,6 +476,9 @@ pub fn process(input: &Pcm, state: &EffectsState, bpm: f64) -> Result<Pcm, Strin
 pub(crate) struct FilterMod<'a> {
     pub cutoff_octaves: &'a [f32],
     pub res_boost: &'a [f32],
+    /// Lowest cutoff offset and highest resonance boost for a loop with
+    /// step automation. Envelope-only patterns keep their original preroll.
+    pub loop_extrema: Option<(f32, f32)>,
 }
 
 /// Process a Step Synth sequence with optional per-sample cutoff and resonance modulation.
@@ -485,9 +488,32 @@ pub(crate) fn process_synth_voiced(
     bpm: f64,
     filter_mod: Option<FilterMod<'_>>,
 ) -> Result<(Pcm, f32), String> {
-    input.validate_with_peak_limit(4.0)?;
-    let mut output =
-        process_validated(input, state, bpm, f32::MAX, TailMode::WrapLoop, filter_mod)?;
+    process_voiced(input, state, bpm, TailMode::WrapLoop, filter_mod)
+}
+
+/// A momentary preview starts with silent effect buffers. It never wraps a
+/// delay or reverb tail from its end onto the attack.
+pub(crate) fn process_audition(
+    input: &Pcm,
+    state: &EffectsState,
+    bpm: f64,
+    filter_mod: Option<FilterMod<'_>>,
+) -> Result<Pcm, String> {
+    process_voiced(input, state, bpm, TailMode::Trim, filter_mod).map(|(pcm, _)| pcm)
+}
+
+fn process_voiced(
+    input: &Pcm,
+    state: &EffectsState,
+    bpm: f64,
+    tail: TailMode,
+    filter_mod: Option<FilterMod<'_>>,
+) -> Result<(Pcm, f32), String> {
+    // A normalized source can overshoot unity after sinc interpolation.
+    // Reserve room for that overshoot as well as a 12 dB accent. The public
+    // PCM boundary stays at unity after the whole sequence has been scaled.
+    input.validate_with_peak_limit(16.0)?;
+    let mut output = process_validated(input, state, bpm, f32::MAX, tail, filter_mod)?;
     let peak = output
         .samples
         .iter()

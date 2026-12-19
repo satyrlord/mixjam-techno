@@ -84,6 +84,9 @@ impl MixJamApp {
         if focused.is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some()) {
             return;
         }
+        if self.pattern_tools_keyboard(ctx) {
+            return;
+        }
         // A focused button or switch takes Space itself. A dial or fader uses
         // only arrows, Home, and End, so the transport keeps Space there.
         let free = focused.is_none();
@@ -92,6 +95,19 @@ impl MixJamApp {
         self.synth_shortcuts(ctx, synth_board, focused);
         self.file_and_edit_shortcuts(ctx);
         self.workspace_shortcuts(ctx, transport);
+    }
+
+    /// The popup has its own layer. Keep shortcuts on the board even
+    /// where the popup extends above the board into the arrangement.
+    fn pattern_tools_keyboard(&mut self, ctx: &egui::Context) -> bool {
+        if !self.step_synth.grid.tools_open() {
+            return false;
+        }
+        if let Some(redo) = history_key(ctx) {
+            self.dismiss_pattern_tools(ctx);
+            self.step_synth_undo(redo);
+        }
+        true
     }
 
     fn command_window_shortcut(&mut self, ctx: &egui::Context) -> bool {

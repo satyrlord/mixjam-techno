@@ -21,73 +21,246 @@
 
 ### Step synth
 
-Step synth is a board of the lower panel. It plays a source sound as a
-sequence of notes on sixteenth steps. A pattern has from 1 to 64 steps: a
-maximum of four bars. A wide panel shows all four bars at the same time.
+Select **Step synth** in the tool rail to open the lower board. Use it to
+make a loop of pitched notes or drum hits. One step is a sixteenth note.
+Each grid holds four bars of 16 steps. The board keeps both grids when you
+switch sources or fold the panel.
 
-To make a sound:
+#### Make your first beat
 
-1. Choose the source. In **Sample** mode, select **Source file…**, or select
-   a sound in the Sounds panel and then **Palette sound**. A new source sets
-   **Start** to its first hit and disables **Loop source**. In **Synth**
-   mode, the board plays its own oscillator and needs no WAV file. Choose
-   **Saw**, **Sq**, or **Tri**. Then set **Octave** and **Sub**.
-2. Set **Length**, under Pattern, or drag the end marker on the step ruler.
-   **×2** doubles the length and **÷2** halves it. If the new steps are
-   empty, **×2** repeats the loop into them. Steps after the length keep
-   their notes.
-3. To add or remove a note, click a step on the note grid.
-4. To hold a note over more steps, drag its last step.
-5. To accent a note, click its dot in the **Accent** lane under the grid. To
-   slide a note into the next note, click its dot in the **Slide** lane.
-6. To set the level of each note, drag in the **Velocity** lane.
-7. To hear the pattern, select **Listen** at the left of the bar buttons, or
-   press L. Select **Stop**, or press L again, to stop it.
-8. Select **Save sound**, then choose a WAV path.
+1. Select **Drums** under **Source**. Choose **Tin Soldier** under **Kit**.
+2. Set **Length** to 16. Click the **Kick** row at steps 1, 5, 9 and 13.
+3. Add a **Closed hat** at steps 3, 7, 11 and 15. Shift-click the first
+   kick to accent it.
+4. Select **Listen** beside the bar buttons or press L. Select **Stop** or
+   press L again to stop playback.
+5. Select **Save sound** and choose a WAV path. Use the new sound in the
+   **Step synth** category to place a clip in the arrangement.
 
-If the pattern peaks over full scale, **Listen** and **Save sound** lower the
-full pattern to full scale. Accents and filter drive can cause this. The status
-line tells how many dB.
+To start with a drum groove instead, scroll down to **Preset** on a blank
+drum grid. Select **Tin Electro** and press L.
 
-**Save sound** writes the WAV file and adds it to the Step synth category.
-Beside the WAV file, it writes the pattern as `Name.pattern.json`. **Load**,
-under Pattern, opens this file. The arrangement uses it to show the clips of
-the sound as notes. **Save**, under Pattern, saves only the editable pattern
-as JSON. If the BPM of a loaded pattern is not a tempo choice, it moves to the
-nearest choice. The status line tells you. If the application cannot save the
-pattern, it shows the error and does not change the existing files.
+#### Choose a source and preset
 
-Other Step synth controls:
+- In **Sample**, select a sound in the Sounds panel or a clip in the
+  arrangement. Then select **Palette sound**. To use a WAV or PXD file,
+  select **Source file…**. A new source sets **Start** to the first hit
+  and turns **Loop source** off. Use **Find start** to locate that hit
+  again. **Loop source** repeats the audio while a note sounds.
+- **Synth** needs no audio file. Choose **Saw**, **Sq** (square) or **Tri**
+  (triangle). Set **Octave** from -2 to +2. **Sub** adds a square wave one
+  octave lower. Raise **Osc 2** to mix in a second oscillator. **Detune**
+  shifts its pitch by up to 50 cents in either direction.
+- **Drums** plays a built-in kit. Each row has its own sound and rhythm.
 
-- **Gate** sets how much of its last step a note plays, in percent. With
-  swing, the step is the swung one, so a note on the beat plays longer than
-  a note off the beat.
-- **Preset**, under Voice, loads one of eight voice and effects presets and
-  keeps all notes and rhythm.
-- **Swing**, **Accent**, and **Slide time** set the timing and the voice.
-  **Amp decay** reduces each note to silence. **Filter env** and **Env decay**
-  sweep the filter cutoff at each note.
-- **Scale** and its root, in the top row of the grid, shade the pitch rows.
-  All notes stay playable. **Randomise**, beside them, writes a new line in
-  the scale for the length of the pattern.
-- The grid opens on the octave of the notes. The olive **0** row is the
-  source pitch.
-- To apply a lane edit to many steps, drag on the step ruler to select them.
-- **Copy to 2** (or 3, or 4) copies the bar in view onto the next bar.
-  **Clear bar** clears the bar in view.
-- The undo and redo keys after **Notes** and **Effects** reverse and restore
-  the last edit of the board. The status line names the edit. With
-  the pointer over the board, or the keyboard focus in it, Ctrl+Z and
-  Ctrl+Y do the same. Elsewhere they act on the song.
-- **Fill** copies the bar in view onto every bar. **Clear**, under Pattern,
-  clears every bar.
-- **Effects** shows the six shared bays (**Filter**, **Modulation**, **Echo**,
-  **Robotize**, **Reverb**, and **Distortion / output**), and **Notes** returns
-  to the grid. In Effects view, the strip beside **Listen** lights the playing
-  step. The pattern plays as a loop, so the echo and filter tails at its end
-  return at its start. The Echo dial marked **Beats** sets the delay from
-  1/16 to 2 beats. A shorter delay in an older pattern file opens at 1/16 beat.
-  **Cutoff** and **Color** show their values in Hz.
+**Preset** has 15 choices. All keep your pitched notes. A pitched preset
+sets the source mode, voice and effects. To hear two oscillators, try
+**Dual Acid Squelch** or **Wide Detune Rave**.
+
+A drum preset sets the kit, **Kit Bus** and effects. If the kit stays the
+same, each voice keeps its settings and sample. The preset adds a groove
+only if every voice follows **Length** and the drum grid is blank. A hit,
+an edited step value or **Filter mod** anywhere in the 64 steps prevents
+this, even outside the loop.
+
+When you change kits with **Kit** or **Preset**, matching voices keep their
+steps and cycles. **Hat** matches **Closed hat**. The new kit replaces the
+voice settings and sample layers. The status bar counts hits without a
+match, including hidden hits. Press Ctrl+Z over the board to restore the
+previous kit and its hits.
+
+#### Edit drum voices
+
+Select a voice name to see its **Selected Voice** controls and lanes.
+Use **M** to mute and **S** to solo. The play key beside the voice auditions
+one hit. Audition leaves the pattern and song playback unchanged.
+
+Click a cell to add or remove a hit. Drag from an empty cell to paint hits
+or from a hit to erase them. Right-click a hit to clear it. A taller mark
+means higher velocity. A bright upper edge marks an accent.
+
+Set **Level**, **Pan**, **Tune**, **Decay** and **Distortion** per voice.
+**Kit Bus** sets the level and sound of the entire kit.
+
+| Kit | Preset | Voice controls | Kit Bus |
+| --- | --- | --- | --- |
+| Tin Soldier | Tin Electro | Snap | Tone and Drive |
+| Soft Thunder | Thunder Sub Boom | Punch | Tone and Compression |
+| Twin Engine | Twin Engine Techno | Blend, Start and Attack | Filter |
+| Gray Ghost | Ghost Crushed Kit | Standard controls | Compression and Lo-Fi |
+| Dusty Mosaic | Dusty Perc Groove | Noise | Filter and Lo-Fi |
+
+In **Twin Engine**, **Blend** goes from synth at 0% to sample at 100%.
+Select **Voice sample…** to use a WAV or PXD file. **Start** is a percentage
+of the file length. **Find start** sets it to the first hit. **Attack**
+fades in both layers. **Clear sample** restores the built-in layer and
+resets **Start**. On the two digital kits, **Lo-Fi** enables **Bits** and
+**Rate**. Turning it off keeps both values.
+
+Some hits cut off another sound even if you mute the row. The open and
+closed hats cut each other off. So do **Kick** and **Sub kick** in Soft
+Thunder, and **Conga** and **Bongo** in Dusty Mosaic.
+
+#### Set the loop and voice cycles
+
+Set **Length** from 1 to 64 steps or drag the end marker on the ruler.
+**÷2** halves the length. The steps past the end keep their contents.
+**×2** doubles the length up to 64 steps. It repeats the loop into empty
+new steps. Voices with fixed cycles keep their own length.
+
+For a drum rhythm that repeats independently, select a voice and set
+**Cycle** from 1 to 64 steps. A dim repeat refers to the original step.
+Editing either one changes both. Select **Follow length** to make the
+voice follow **Length** again.
+
+**Listen** and **Save sound** use the same loop. Pitched patterns repeat
+until the pattern ends on a bar boundary. For example, 12 steps repeat four
+times to make 48 steps. A drum loop lasts at most 16 bars (256 steps).
+Mute and Solo keep the same loop length.
+
+1. The drum loop ends at the first bar boundary where **Length** and all
+   voice cycles finish together.
+2. If that takes more than 16 bars, the loop uses the fewest complete
+   repeats of **Length** that end on a bar boundary and include at least
+   one full cycle of each voice.
+3. If **Length** alone takes more than 16 bars to align, the loop uses
+   the longest of **Length** and the voice cycles, rounded up to a whole bar.
+
+At **Length** 16, cycles of 3 and 4 give 48 steps. Cycles of 7 and 11 give
+16 steps. A 17-step cycle gives 32 steps. All voices restart when the WAV
+loops.
+
+#### Play and edit pitched notes
+
+**Sample** and **Synth** share the pitch grid. Click a pitch label to
+audition one note. The grid opens near your notes. Row **0** marks the
+source pitch. Use **−** and **+** beside the ruler to change the octave in
+view. **Scale** and its root shade rows outside the scale. The root list
+uses A for the source pitch. All pitches stay available.
+
+Click a cell to place a note. Click the note to remove it. Drag the last
+step sideways to change its duration. A longer note replaces the notes it
+covers. Shift-click a note to accent it. Alt-click to slide to the next
+pitch. **Accent** sets the boost in dB. **Slide time** sets the glide in ms.
+
+**Swing** delays every second sixteenth from 50% (straight) to 75%. **Gate**
+sets how much of the last step sounds. With swing, notes on the beat can
+sound longer than notes off the beat. A note that slides ignores **Gate**.
+**Amp decay** fades each phrase. **Filter env** sweeps the active **Filter**
+cutoff up or down. Accents increase the sweep. **Env decay** sets its duration.
+
+#### Edit step values
+
+Click or drag on **Accent** or **Slide** under the grid. Drums hides
+**Slide**. Open the **Velocity** list to choose a numeric lane. A dot
+marks each lane with edits. In Drums, the lanes edit the selected voice
+except for **Filter mod**.
+
+- **Velocity** sets the level from 1% to 100%.
+- **Probability** sets the chance that an attack and its repeats play,
+  from 0% to 100%. The saved pattern repeats the same choices. Select
+  **Reseed** to try new choices with the same percentages.
+- **Micro-timing** moves the attack after swing by up to half a straight
+  step. Negative values play earlier. Positive values play later.
+- **Flam** adds one to three softer attacks, shown as F1 to F3.
+- **Roll** plays two to eight hits in a step, shown as R2 to R8. The count
+  includes the first hit. You can combine **Flam** and **Roll**.
+- **Filter mod** moves the **Filter** effect cutoff by up to three octaves
+  either way. Turn on **Filter** in **Effects** to hear it. This lane works
+  on rests and ties. It affects the whole kit and follows **Length**.
+  Removing a note or hit keeps its cutoff value.
+
+Drag across the ruler to select steps. A coral dot means the selected
+values differ. Drag in the lane to change them by the same amount.
+Shift-drag to set them to one value. Click the ruler to clear the selection.
+
+#### Copy, generate and transform
+
+The bar buttons select the bar to edit. **Copy to 2** copies bar 1 to bar 2.
+Use **Copy to 3** or **Copy to 4** for the next bars. **Fill** copies the
+chosen bar to all others. **Clear bar** empties the chosen bar. These
+commands skip repeats and hidden steps in fixed voice cycles. **Clear**
+under Pattern empties all 64 steps of the active grid, including **Filter
+mod**. It keeps the settings.
+
+**Randomise** beside **Tools** writes a new line in the selected scale
+or a new groove across all drum voices. In **Tools**, check the target at
+the top. With no selection, a tool edits the pitched loop or the selected
+drum voice over its cycle. The cutoff values stay on their original steps.
+
+Under **Transform**, **Shift** moves the pattern one step and wraps at
+the end. **Reverse** keeps ties with their notes. **Double time** and
+**Half time** keep the loop length. Half time drops hits past the end.
+Pitched notes also have **Invert**, **Legato** and **Transpose** by one or
+twelve semitones. These commands apply immediately.
+
+Under **Generate**, choose a tool and adjust its values.
+
+- **Euclidean** spaces **Pulses** across **Steps**. **Rotation** delays them.
+- **Humanize** varies timing and velocity within the steps.
+- **Variation** changes rhythm and expression. It can change notes within
+  the scale. Raise **Similarity** to keep more of the original.
+- **Randomise** varies expression by **Strength**. The hits stay in their
+  cells and the pitches stay the same.
+- **Stretch** fits events to a new loop or voice length. For a selection,
+  the result stays within the selected steps.
+
+Select **Preview** to hear a temporary copy. A change to a generator
+setting stops the preview. Select **Preview** again to hear the change.
+Select **Apply** to commit the result as one edit. **Cancel**, Esc or a
+click outside the popup stops the preview and leaves the draft unchanged.
+
+#### Effects, saving and reopening
+
+**Effects** shows **Filter**, **Modulation**, **Echo**, **Robotize**,
+**Reverb** and **Distortion / output**. The strip beside **Listen** lights
+the playing step. Echo and filter tails wrap to the start of the loop.
+**Beats** sets the echo delay from 1/16 to 2 beats. Shorter delays in older
+files open at 1/16 beat. **Cutoff** and **Color** show Hz. Select **Notes**
+to return to the grid.
+
+If the peak exceeds full scale, **Listen** and **Save sound** reduce the
+level of the whole pattern. The status bar shows the reduction in dB.
+
+- **Save sound** adds the WAV to Step synth at the pattern tempo. It writes
+  `Name.pattern.json` beside the WAV. The arrangement reads this file to
+  show notes or drum hits on a clip. If the pattern save fails, the
+  application reports the error and keeps the existing files.
+- **Save** under Pattern writes only the editable JSON file. It keeps both
+  grids, settings, effects and source paths. Keep the source files with your
+  work. The pattern does not contain the audio.
+- **Load** opens a pattern and keeps the bar in view. If a Sample source
+  is missing, the board uses the palette sound and reports the change. It
+  does the same when you switch back to Sample after the file went missing. For
+  a missing Twin Engine layer, select **Voice sample…** to replace it or
+  **Clear sample** to restore the built-in layer. **Blend** at 0% uses only
+  the synth.
+- On load, the board uses the nearest available tempo and reports any
+  change. The choices are 120, 125, 130, 135, 140, 160 and 180 BPM.
+
+#### Keyboard and undo
+
+| Action | Keys |
+| --- | --- |
+| Move between controls, including those in Tools | Tab or Shift+Tab |
+| Move in either grid | Arrow keys |
+| Place or clear a note or hit | Space or Enter |
+| Choose a pitch on the pitch labels | Up or Down |
+| Audition a pitch or a drum play key | Space or Enter |
+| Go to the first or last active step in view | Home or End |
+| Change the bar page in the grid | Ctrl+Left or Ctrl+Right |
+| Change the octave in the pitch grid | Page Up or Page Down |
+| Move the step cursor on the ruler or a lane | Left or Right |
+| Select a step on the ruler | Space or Enter |
+| Extend a selection on the ruler | Shift+Left or Shift+Right |
+| Toggle Accent or Slide on its lane | Space or Enter |
+| Set or clear Accent or Slide, or adjust a value | Up or Down |
+| Start or stop Listen | L |
+
+With the pointer or focus on the board or its toolbar, Ctrl+Z undoes a
+pattern edit, including a load. Ctrl+Y or Ctrl+Shift+Z redoes it. The undo
+and redo keys after **Notes** and **Effects** do the same. The status bar
+names the edit. Elsewhere these shortcuts act on the song.
 
 ### Recording
 

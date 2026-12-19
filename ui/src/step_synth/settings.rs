@@ -3,17 +3,19 @@
 use super::super::hardware;
 use super::*;
 
+#[path = "settings/drums.rs"]
+mod drums;
+
 /// The settings column: source, pattern, tempo, and voice. It
 /// scrolls on its own, so the grid keeps the panel's height.
 pub(super) fn settings(
     ui: &mut egui::Ui,
     rect: Rect,
-    source: Source<'_>,
+    mut source: Source<'_>,
     state: &mut StepSynthState,
     editor: &mut Editor,
     icons: Option<&RailIcons>,
 ) -> Action {
-    let mut action = Action::None;
     let mut column = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("step-synth-settings")
@@ -22,29 +24,42 @@ pub(super) fn settings(
     );
     column.set_clip_rect(rect.intersect(ui.clip_rect()));
     scroll_style(&mut column);
-    egui::ScrollArea::vertical()
+    let panel = egui::ScrollArea::vertical()
         .id_salt("step-synth-scroll")
         .auto_shrink([false, false])
         .max_height(rect.height())
         .show(&mut column, |ui| {
             let width = rect.width() - 12.0;
-            let (bounds, _) =
-                ui.allocate_exact_size(Vec2::new(width, SETTINGS_HEIGHT), Sense::hover());
+            let (bounds, _) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::hover());
             let at = Place {
                 origin: bounds.min,
                 width,
             };
-            if let Some(next) = source_section(ui, at, &source, state, editor) {
-                action = next;
+            controls::section(ui, at.rect(0.0, 0.0, width, 20.0), "Source");
+            source_mode_keys(ui, at, state, editor);
+            source.mode = state.source_mode;
+            if let Some(kit) = state.active_drums_mut() {
+                let pattern_at = drums::kit_section(ui, at, kit, editor);
+                let action = pattern_section(ui, pattern_at, state, editor, icons, true);
+                let layer = drums::voice_section(ui, pattern_at.down(136.0), state, editor);
+                return layer.or(action).unwrap_or(Action::None);
             }
-            if let Some(next) = pattern_section(ui, at, state, editor, icons, source.playable()) {
-                action = next;
-            }
-            tempo_section(ui, at, state, editor);
+            let (action, offset) = if source.mode == pattern::SourceMode::Synth {
+                synth_source_controls(ui, at, state, editor);
+                (None, OSCILLATOR_ROW_PITCH)
+            } else {
+                (sample_source_controls(ui, at, &source, state, editor), 0.0)
+            };
+            let at = at.down(offset);
+            let pattern =
+                pattern_section(ui, at.down(186.0), state, editor, icons, source.playable());
+            tempo_section(ui, at.down(322.0), state, editor);
             voice_section(ui, at, state, editor);
+            ui.expand_to_include_y(at.origin.y + SETTINGS_HEIGHT);
+            pattern.or(action).unwrap_or(Action::None)
         });
     super::super::view::name_scroll_area(&column, "step-synth-scroll", "Step synth settings");
-    action
+    panel.inner
 }
 
 /// Where the column's content sits: its top left and its width.
@@ -55,6 +70,13 @@ struct Place {
 }
 
 impl Place {
+    fn down(self, y: f32) -> Self {
+        Self {
+            origin: self.point(0.0, y),
+            ..self
+        }
+    }
+
     fn point(self, x: f32, y: f32) -> Pos2 {
         self.origin + Vec2::new(x, y)
     }
@@ -76,39 +98,69 @@ fn named_change<T: PartialEq>(editor: &mut Editor, before: T, after: T, what: &'
     }
 }
 
+fn settings_key(ui: &mut egui::Ui, rect: Rect, spec: Key<'_>) -> Response {
+    let response = key(ui, rect, spec);
+    controls::reveal_focus(ui, &response);
+    response
+}
+
 fn source_mode_keys(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, editor: &mut Editor) {
-    let half = at.half();
-    for (x, text, mode, hint) in [
+    let width = (at.width - 12.0) / 3.0;
+    for (index, (text, mode, hint)) in [
         (
-            0.0,
             "Sample",
             pattern::SourceMode::Sample,
             "Play the selected WAV or palette sound.",
         ),
         (
-            half + 6.0,
             "Synth",
             pattern::SourceMode::Synth,
             "Play the built-in oversampled oscillator without an audio sample.",
         ),
-    ] {
+        (
+            "Drums",
+            pattern::SourceMode::Drums,
+            "Play a drum kit. Switching sources keeps both grids.",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let selected = state.source_mode == mode;
-        if key(
+        let response = settings_key(
             ui,
-            at.rect(x, 24.0, half, 24.0),
+            at.rect(index as f32 * (width + 6.0), 24.0, width, 24.0),
             Key {
                 selected: Some(selected),
                 ..Key::new(&format!("Source mode {text}"), text)
             },
         )
-        .hover_hint(hint)
-        .clicked()
-            && !selected
-        {
-            state.source_mode = mode;
+        .hover_hint(hint);
+        if response.clicked() && !selected {
+            state.set_source_mode(mode);
             editor.edit("the source mode change");
         }
     }
+}
+
+fn sample_readout(ui: &mut egui::Ui, rect: Rect, name: &str, text: &str, full: &str) {
+    controls::well(ui, rect);
+    let (source_font, source_color) = well_text_style(12.5);
+    let label = ui.put(
+        rect.shrink2(Vec2::new(8.0, 4.0)),
+        egui::Label::new(
+            egui::RichText::new(text)
+                .font(source_font)
+                .color(source_color),
+        )
+        .truncate(),
+    );
+    named(&label, egui::WidgetType::Label, name);
+    ui.ctx().accesskit_node_builder(label.id, |node| {
+        node.set_label(name);
+        node.set_value(full);
+    });
+    label.hover_hint(full);
 }
 
 fn sample_source_controls(
@@ -119,24 +171,13 @@ fn sample_source_controls(
     editor: &mut Editor,
 ) -> Option<Action> {
     let (width, half) = (at.width, at.half());
-    let source_rect = at.rect(0.0, 54.0, width, 28.0);
-    controls::well(ui, source_rect);
-    let (source_font, source_color) = well_text_style(12.5);
-    let label = ui.put(
-        source_rect.shrink2(Vec2::new(8.0, 4.0)),
-        egui::Label::new(
-            egui::RichText::new(source.name)
-                .font(source_font)
-                .color(source_color),
-        )
-        .truncate(),
+    sample_readout(
+        ui,
+        at.rect(0.0, 54.0, width, 28.0),
+        "Step synth source sound",
+        source.name,
+        source.name,
     );
-    named(&label, egui::WidgetType::Label, "Step synth source sound");
-    ui.ctx().accesskit_node_builder(label.id, |node| {
-        node.set_label("Step synth source sound");
-        node.set_value(source.name);
-    });
-    label.hover_hint(source.name);
     let mut action = None;
     for (x, text, selected, next, hint) in [
         (
@@ -155,7 +196,7 @@ fn sample_source_controls(
              The pattern file keeps the choice.",
         ),
     ] {
-        if key(
+        if settings_key(
             ui,
             at.rect(x, 88.0, half, 28.0),
             Key {
@@ -197,7 +238,7 @@ fn sample_source_controls(
          cut the silence before the sound's first hit, so notes play on the beat.",
     );
     named_change(editor, before, state.start_ms, "the start change");
-    let response = key(
+    let response = settings_key(
         ui,
         at.rect(half + 6.0, 122.0, half, 28.0),
         Key {
@@ -271,7 +312,7 @@ fn synth_source_controls(
     .enumerate()
     {
         let selected = state.osc_waveform == wave;
-        if key(
+        if settings_key(
             ui,
             at.rect(i as f32 * (third + 6.0), 54.0, third, 28.0),
             Key {
@@ -293,7 +334,7 @@ fn synth_source_controls(
         *pattern::OSC_OCTAVE_RANGE.end(),
     );
     let before_oct = state.osc_octave;
-    if key(
+    if settings_key(
         ui,
         at.rect(width - 108.0, 88.0, 28.0, 28.0),
         Key {
@@ -322,7 +363,7 @@ fn synth_source_controls(
         well_font,
         well_color,
     );
-    if key(
+    if settings_key(
         ui,
         at.rect(width - 28.0, 88.0, 28.0, 28.0),
         Key {
@@ -338,27 +379,20 @@ fn synth_source_controls(
     }
     named_change(editor, before_oct, state.osc_octave, "the octave change");
 
-    let mut sub_pct = f64::from(state.osc_sub) * 100.0;
-    dial(
+    let before_sub = state.osc_sub;
+    oscillator_dial(
         ui,
         at.rect(0.0, 122.0, half, 48.0),
-        &mut sub_pct,
+        &mut state.osc_sub,
+        100.0,
         controls::RotarySpec {
-            name: "Sub",
-            low: 0.0,
-            high: 100.0,
-            reset: 0.0,
             step: 2.0,
             decimals: 0,
-            logarithmic: false,
-            choices: &[],
-            size: controls::DialSize::Medium(36.0),
+            ..dial_spec("Sub")
         },
         "Sub mixes a square oscillator one octave below the primary waveform.",
     );
-    let next_sub = (sub_pct / 100.0).clamp(0.0, 1.0) as f32;
-    named_change(editor, state.osc_sub, next_sub, "the sub level change");
-    state.osc_sub = next_sub;
+    named_change(editor, before_sub, state.osc_sub, "the sub level change");
 
     let pitch_well = at.rect(half + 6.0, 132.0, half, 28.0);
     controls::well(ui, pitch_well);
@@ -372,24 +406,70 @@ fn synth_source_controls(
         pitch_font,
         pitch_color,
     );
+    second_oscillator(ui, at, state, editor);
 }
 
-/// The source's mode (Sample or Synth) and its controls.
-fn source_section(
+fn dial_spec(name: &str) -> controls::RotarySpec<'_> {
+    controls::RotarySpec {
+        name,
+        low: 0.0,
+        high: 100.0,
+        reset: 0.0,
+        step: 1.0,
+        decimals: 1,
+        logarithmic: false,
+        choices: &[],
+        size: controls::DialSize::Medium(36.0),
+    }
+}
+
+fn oscillator_dial(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    value: &mut f32,
+    scale: f64,
+    spec: controls::RotarySpec<'_>,
+    hint: &str,
+) {
+    let mut display = f64::from(*value) * scale;
+    dial(ui, rect, &mut display, spec, hint);
+    if display.is_finite() {
+        *value = (display.clamp(spec.low, spec.high) / scale) as f32;
+    }
+}
+
+fn second_oscillator(
     ui: &mut egui::Ui,
     at: Place,
-    source: &Source<'_>,
     state: &mut StepSynthState,
     editor: &mut Editor,
-) -> Option<Action> {
-    controls::section(ui, at.rect(0.0, 0.0, at.width, 20.0), "Source");
-    source_mode_keys(ui, at, state, editor);
-    if state.source_mode == pattern::SourceMode::Synth {
-        synth_source_controls(ui, at, state, editor);
-        None
-    } else {
-        sample_source_controls(ui, at, source, state, editor)
-    }
+) {
+    let y = 122.0 + OSCILLATOR_ROW_PITCH;
+    let half = at.half();
+    let mix = state.osc2_mix;
+    oscillator_dial(
+        ui,
+        at.rect(0.0, y, half, 48.0),
+        &mut state.osc2_mix,
+        100.0,
+        dial_spec("Osc 2"),
+        "Set the second oscillator level in percent. At 0, the second oscillator is silent.",
+    );
+    named_change(editor, mix, state.osc2_mix, "the Osc 2 mix change");
+    let detune = state.osc2_detune_cents;
+    oscillator_dial(
+        ui,
+        at.rect(half + 6.0, y, half, 48.0),
+        &mut state.osc2_detune_cents,
+        1.0,
+        controls::RotarySpec {
+            low: f64::from(*pattern::OSC2_DETUNE_RANGE.start()),
+            high: f64::from(*pattern::OSC2_DETUNE_RANGE.end()),
+            ..dial_spec("Detune")
+        },
+        "Adjust the pitch of Osc 2 in cents relative to the first oscillator.",
+    );
+    named_change(editor, detune, state.osc2_detune_cents, "the Detune change");
 }
 
 fn pattern_length_row(
@@ -400,10 +480,10 @@ fn pattern_length_row(
 ) {
     let width = at.width;
     let before = state.length;
-    left_text(ui, at.point(2.0, 226.0), "Length", 13.0, roles().legend);
+    left_text(ui, at.point(2.0, 40.0), "Length", 13.0, roles().legend);
     length_control(
         ui,
-        at.rect(width - 132.0, 214.0, 52.0, 24.0),
+        at.rect(width - 132.0, 28.0, 52.0, 24.0),
         &mut state.length,
     );
     for (x, text, name, double, next, hint, disabled) in [
@@ -422,14 +502,14 @@ fn pattern_length_row(
             "Halve length",
             false,
             pattern::halved_length(state.length),
-            "Halve length: the steps past the new end keep their notes.",
+            "Halve the pattern length. Steps past the new end keep their contents.",
             "The pattern is at its shortest length, 1 step.",
         ),
     ] {
         let enabled = next != state.length;
-        let response = key(
+        let response = settings_key(
             ui,
-            at.rect(x, 212.0, 34.0, 28.0),
+            at.rect(x, 26.0, 34.0, 28.0),
             Key {
                 enabled,
                 ..Key::new(name, text)
@@ -477,13 +557,13 @@ fn pattern_file_row(
             "Save pattern",
             RailIcon::Save,
             Action::SavePattern,
-            "Save the editable pattern as a JSON file: its notes, settings, \
-             effects, scale, and source file.",
+            "Save the editable pattern as a JSON file with both grids, settings, \
+             effects, and source paths.",
         ),
     ] {
-        if key(
+        if settings_key(
             ui,
-            at.rect(x, 246.0, third, 28.0),
+            at.rect(x, 60.0, third, 28.0),
             Key {
                 glyph: Glyph::rail(icons, icon),
                 ..Key::new(name, text)
@@ -496,16 +576,16 @@ fn pattern_file_row(
         }
     }
     let empty = pattern::pattern_is_empty(state);
-    let response = key(
+    let response = settings_key(
         ui,
-        at.rect(2.0 * third + 12.0, 246.0, third, 28.0),
+        at.rect(2.0 * third + 12.0, 60.0, third, 28.0),
         Key {
             enabled: !empty,
             ..Key::new("Clear pattern", "Clear")
         },
     );
     let response = if empty {
-        response.disabled_hint("The pattern has no notes.")
+        response.disabled_hint("The active grid is empty.")
     } else {
         response.hover_hint(
             "Clear pattern: empty all four bars. The settings and effects stay. \
@@ -530,12 +610,12 @@ fn pattern_section(
     available: bool,
 ) -> Option<Action> {
     let width = at.width;
-    controls::section(ui, at.rect(0.0, 186.0, width, 20.0), "Pattern");
+    controls::section(ui, at.rect(0.0, 0.0, width, 20.0), "Pattern");
     pattern_length_row(ui, at, state, editor);
     let mut action = pattern_file_row(ui, at, state, editor, icons);
-    let response = key(
+    let response = settings_key(
         ui,
-        at.rect(0.0, 280.0, width, 28.0),
+        at.rect(0.0, 94.0, width, 28.0),
         Key {
             enabled: available,
             primary: true,
@@ -553,26 +633,27 @@ fn pattern_section(
     action
 }
 
-/// BPM, Swing, and Gate.
+/// BPM and Swing for both grids. Only pitched notes have a gate.
 fn tempo_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, editor: &mut Editor) {
     let (width, half) = (at.width, at.half());
     let before = (state.bpm, state.swing, state.gate);
-    controls::section(ui, at.rect(0.0, 322.0, width, 20.0), "Tempo");
-    left_text(ui, at.point(2.0, 360.0), "BPM", 13.0, roles().legend);
+    controls::section(ui, at.rect(0.0, 0.0, width, 20.0), "Tempo");
+    left_text(ui, at.point(2.0, 38.0), "BPM", 13.0, roles().legend);
     ui.scope_builder(
-        egui::UiBuilder::new().max_rect(at.rect(44.0, 348.0, width - 44.0, 24.0)),
+        egui::UiBuilder::new().max_rect(at.rect(44.0, 26.0, width - 44.0, 24.0)),
         |ui| {
             form_style(ui);
-            name_control(
+            let response = name_control(
                 bpm_picker(ui, "Step synth BPM", &mut state.bpm, width - 44.0),
                 "Step synth BPM",
             );
+            controls::reveal_focus(ui, &response);
         },
     );
     let mut swing = f64::from(state.swing);
     dial(
         ui,
-        at.rect(0.0, 382.0, half, 48.0),
+        at.rect(0.0, 60.0, half, 48.0),
         &mut swing,
         controls::RotarySpec {
             name: "Swing",
@@ -589,10 +670,15 @@ fn tempo_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
          50 is straight, 67 a triplet feel, and 75 a dotted feel.",
     );
     state.swing = swing.round() as u8;
+    named_change(editor, before.0, state.bpm, "the BPM change");
+    named_change(editor, before.1, state.swing, "the swing change");
+    if state.active_drums().is_some() {
+        return;
+    }
     let mut gate = f64::from(state.gate);
     dial(
         ui,
-        at.rect(half + 6.0, 382.0, half, 48.0),
+        at.rect(half + 6.0, 60.0, half, 48.0),
         &mut gate,
         controls::RotarySpec {
             name: "Gate",
@@ -609,46 +695,71 @@ fn tempo_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
          A note that slides into the next one ignores it.",
     );
     state.gate = gate.round() as u8;
-    named_change(editor, before.0, state.bpm, "the BPM change");
-    named_change(editor, before.1, state.swing, "the swing change");
     named_change(editor, before.2, state.gate, "the gate change");
 }
 
-fn voice_preset_combo(
+fn settings_combo(
     ui: &mut egui::Ui,
     rect: Rect,
+    name: &str,
+    current: &str,
+    menu: impl FnOnce(&mut egui::Ui),
+) -> Response {
+    // A fast click can arrive with the last pointer move. Give the
+    // control the drag hit so the column cannot claim that earlier
+    // movement and scroll the menu anchor out of view.
+    choice_at(ui, rect, name, current, 340.0, menu).interact(Sense::DRAG)
+}
+
+fn unmapped_notice(count: usize) -> String {
+    let noun = if count == 1 { "trigger" } else { "triggers" };
+    format!("{count} unmapped {noun}.")
+}
+
+fn apply_preset(
+    preset: &pattern::StepSynthPreset,
     state: &mut StepSynthState,
     editor: &mut Editor,
 ) {
+    let from = state.drums.as_ref().map(|kit| kit.kit);
+    let change = preset.apply(state);
+    let mut notice = format!("Applied {}.", preset.name);
+    if let Some(kit) = state.active_drums() {
+        if let Some(previous) = from {
+            editor.map_voice(previous, kit.kit);
+        }
+        if change.added_groove {
+            notice.push_str(" Added a groove to the empty kit.");
+        } else if from != Some(kit.kit) {
+            notice.push(' ');
+            notice.push_str(&unmapped_notice(change.unmapped));
+        }
+    }
+    editor.edit_saying("the preset change", notice);
+}
+
+fn preset_row(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, editor: &mut Editor) {
+    left_text(ui, at.point(2.0, 13.0), "Preset", 13.0, roles().legend);
+    let rect = at.rect(52.0, 0.0, at.width - 52.0, 26.0);
     let current = pattern::matching_step_synth_preset(state).unwrap_or("Custom");
-    let ctx = ui.ctx().clone();
-    let mut combo_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    form_style(&mut combo_ui);
-    let combo = egui::ComboBox::from_id_salt("step-synth-preset")
-        .selected_text(current)
-        .width(rect.width())
-        .truncate()
-        .height(340.0);
-    let response = view::tall_menu(&ctx, || {
-        combo.show_ui(&mut combo_ui, |ui| {
-            theme::without_hardware(|| {
-                for preset in pattern::step_synth_presets() {
-                    if ui
-                        .selectable_label(preset.name == current, preset.name)
-                        .clicked()
-                    {
-                        preset.apply(state);
-                        editor.edit("the preset change");
-                        ui.close();
-                    }
-                }
-            });
-        })
+    settings_combo(ui, rect, "Step synth preset", current, |ui| {
+        for preset in pattern::step_synth_presets() {
+            let hint = if preset.drums.is_some() {
+                "Set the kit, bus and effects. Keep matching hits. Add a groove on an empty grid."
+            } else {
+                "Set the source mode, voice and effects. Keep both grids."
+            };
+            let choice = egui::Button::selectable(preset.name == current, preset.name)
+                .sense(Sense::click_and_drag());
+            if ui.add(choice).hover_hint(hint).clicked() {
+                apply_preset(preset, state, editor);
+                ui.close();
+            }
+        }
     })
-    .response;
-    controls::reveal_focus(ui, &response);
-    form::choice_named(&response, "Step synth preset", current);
-    response.hover_hint("Load Voice and Effects preset while keeping all notes.");
+    .hover_hint(format!(
+        "Preset {current}. Choose a voice or kit and its effects. Ctrl+Z restores the pattern."
+    ));
 }
 
 fn snap_amp_decay(before: f64, raw: f64) -> f64 {
@@ -669,8 +780,7 @@ fn snap_amp_decay(before: f64, raw: f64) -> f64 {
 fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, editor: &mut Editor) {
     let (width, half) = (at.width, at.half());
     controls::section(ui, at.rect(0.0, 444.0, width, 20.0), "Voice");
-    left_text(ui, at.point(2.0, 483.0), "Preset", 13.0, roles().legend);
-    voice_preset_combo(ui, at.rect(52.0, 470.0, width - 52.0, 26.0), state, editor);
+    preset_row(ui, at.down(470.0), state, editor);
 
     let before = (
         state.accent_db,
@@ -808,7 +918,7 @@ pub(super) fn effects_pane(
             rect.min + Vec2::new(LISTEN_WIDTH + 12.0, 6.0),
             Pos2::new(rect.right() - 10.0, rect.top() + 22.0),
         ),
-        usize::from(state.length),
+        usize::from(state.playback_steps()),
         playing,
     );
     let effects_rect = Rect::from_min_max(rect.min + Vec2::new(0.0, 36.0), rect.max);

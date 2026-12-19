@@ -1,7 +1,7 @@
 //! Step Synth voice rendering: stereo 48-tap Kaiser-sinc sample resampling,
 //! standalone 8x PolyBLEP synth phrases, legato 303 amp decay, and accent filter sweeps.
 use super::osc::{OscPhraseConfig, Oscillator, render_osc_phrase};
-use super::{END_FADE_SECONDS, Note, SourceMode, StepSynthState};
+use super::{END_FADE_SECONDS, NOTE_RANGE, Note, SourceMode, StepSynthState};
 use crate::{
     audio::{Pcm, resample},
     effects::{self, FilterMod},
@@ -18,7 +18,7 @@ struct Timing {
 
 impl Timing {
     fn new(state: &StepSynthState, sample_rate: f64) -> Self {
-        let frames_per_step = sample_rate * 60.0 / state.bpm / 4.0;
+        let frames_per_step = state.frames_per_step(sample_rate);
         let total_frames = (state.sequence_steps() as f64 * frames_per_step).round() as usize;
         let amp_decay = if state.amp_decay_ms > 0.0 {
             let tau = (state.amp_decay_ms / 1000.0 / 3.0).max(0.001);
@@ -152,6 +152,7 @@ fn render_sample_phrase(
     let source_frames = source.frames() as f64;
     let start_idx = slice.start_frame as usize;
     let loop_frames = source_frames - slice.start_frame;
+    let rate_ratio = f64::from(source.sample_rate) / timing.sample_rate;
     let mut position = slice.start_frame;
     let mut written_end = slice.start;
     for (offset, (&semi, &gain)) in slice.semitones.iter().zip(slice.gains).enumerate() {
@@ -161,7 +162,7 @@ fn render_sample_phrase(
         if position >= source_frames {
             break;
         }
-        let speed = 2.0_f64.powf(semi / 12.0);
+        let speed = rate_ratio * 2.0_f64.powf(semi / 12.0);
         let frame_vals = read_source_frame(
             source,
             slice.start_frame,
@@ -283,28 +284,60 @@ impl EnvState {
     }
 }
 
+fn filter_active(state: &StepSynthState) -> bool {
+    state.effects.filter.enabled && state.effects.filter.wet > 0.0
+}
+
 fn build_filter_mod(
     state: &StepSynthState,
     notes: &[Note],
     timing: &Timing,
+    has_lane: bool,
 ) -> Option<(Vec<f32>, Vec<f32>)> {
-    if state.filter_env_amount.abs() <= 1e-6
-        || !state.effects.filter.enabled
-        || state.effects.filter.wet <= 0.0
-        || timing.total_frames == 0
-    {
+    if !filter_active(state) || timing.total_frames == 0 {
         return None;
     }
-    let mut env = EnvState::new(state, timing.sample_rate);
-    env.run_pass(notes, timing, false);
-    env.run_pass(notes, timing, true)
+    let (mut octaves, boosts) = if !notes.is_empty() && state.filter_env_amount.abs() > 1e-6 {
+        let mut env = EnvState::new(state, timing.sample_rate);
+        env.run_pass(notes, timing, false);
+        env.run_pass(notes, timing, true)?
+    } else if has_lane {
+        (
+            vec![0.0; timing.total_frames],
+            vec![0.0; timing.total_frames],
+        )
+    } else {
+        return None;
+    };
+    if has_lane {
+        add_filter_lane(state, timing, &mut octaves);
+    }
+    Some((octaves, boosts))
+}
+
+/// Cutoff follows the swung grid, including rests and ties. Start the ramp
+/// from the loop's final value so the first frame does not jump at the seam.
+fn add_filter_lane(state: &StepSynthState, timing: &Timing, octaves: &mut [f32]) {
+    let total = state.sequence_steps();
+    let value = |i| f32::from(state.filter_mod(i)) * 0.03;
+    let mut previous = value(total - 1);
+    for index in 0..total {
+        let target = value(index);
+        let start = timing.frame(state.step_time(index));
+        let end = timing.frame(state.step_time(index + 1));
+        let mut ramp = super::drums::LinearGlide::new(previous, target, timing.sample_rate);
+        for sample in &mut octaves[start..end] {
+            *sample += ramp.advance();
+        }
+        previous = target;
+    }
 }
 
 fn render_synth_voices(state: &StepSynthState, notes: &[Note], timing: &Timing) -> Vec<f32> {
     let mut samples = vec![0.0_f32; timing.total_frames * 2];
     let mut semitones = Vec::new();
     let mut gains = Vec::new();
-    let mut osc = Oscillator::new();
+    let mut osc = Oscillator::new(state.osc2_mix, state.osc2_detune_cents);
     let cfg = OscPhraseConfig {
         wave: state.osc_waveform,
         sub: state.osc_sub,
@@ -328,7 +361,7 @@ fn render_sample_voices(
     timing: &Timing,
     out_channels: usize,
 ) -> Result<Vec<f32>, String> {
-    let start_frame = (state.start_ms / 1000.0 * timing.sample_rate).round();
+    let start_frame = (state.start_ms / 1000.0 * f64::from(src.sample_rate)).round();
     if start_frame >= src.frames() as f64 {
         return Err(format!(
             "The source start, {:.0} ms, is past the end of the source.",
@@ -360,6 +393,41 @@ fn render_sample_voices(
     Ok(samples)
 }
 
+fn pitched_voice(
+    source: Option<&Pcm>,
+    state: &StepSynthState,
+    notes: &[Note],
+    timing: &Timing,
+) -> Result<Pcm, String> {
+    let (channels, samples) = if state.source_mode == SourceMode::Synth {
+        (2, render_synth_voices(state, notes, timing))
+    } else {
+        let src = source.ok_or("Choose a nonempty sample.")?;
+        let ch = usize::from(src.channels);
+        (ch, render_sample_voices(src, state, notes, timing, ch)?)
+    };
+    Ok(Pcm {
+        sample_rate: timing.sample_rate as u32,
+        channels: channels as u16,
+        samples,
+    })
+}
+
+fn filter_slices(buffers: &(Vec<f32>, Vec<f32>), has_lane: bool) -> FilterMod<'_> {
+    // Both channels need the same settling time. Find a conservative
+    // bound once, including the accent envelope on the cutoff lane.
+    let loop_extrema = has_lane.then(|| {
+        let low = buffers.0.iter().copied().fold(0.0, f32::min);
+        let boost = buffers.1.iter().copied().fold(0.0, f32::max);
+        (low, boost)
+    });
+    FilterMod {
+        cutoff_octaves: &buffers.0,
+        res_boost: &buffers.1,
+        loop_extrema,
+    }
+}
+
 pub(super) fn render_measured(
     source: Option<&Pcm>,
     state: &StepSynthState,
@@ -367,29 +435,134 @@ pub(super) fn render_measured(
 ) -> Result<(Pcm, f64), String> {
     state.validate()?;
     let timing = Timing::new(state, f64::from(sample_rate));
-    let notes = state.notes();
-    let (out_channels, samples) = if state.source_mode == SourceMode::Synth {
-        (2, render_synth_voices(state, &notes, &timing))
+    let (input, notes) = if let Some(drums) = state.active_drums() {
+        let pcm = super::drums::render_loop(state, drums, sample_rate, timing.total_frames)?;
+        (pcm, Vec::new())
     } else {
-        let src = source.ok_or("Choose a nonempty sample.")?;
-        let ch = usize::from(src.channels);
-        (ch, render_sample_voices(src, state, &notes, &timing, ch)?)
+        let notes = super::schedule::notes(state, sample_rate);
+        (pitched_voice(source, state, &notes, &timing)?, notes)
     };
-
-    let mod_bufs = build_filter_mod(state, &notes, &timing);
-    let filter_mod = mod_bufs.as_ref().map(|(oct, res)| FilterMod {
-        cutoff_octaves: oct,
-        res_boost: res,
-    });
-    let (pcm, gain) = effects::process_synth_voiced(
-        &Pcm {
-            sample_rate,
-            channels: out_channels as u16,
-            samples,
-        },
-        &state.effects,
-        state.bpm,
-        filter_mod,
-    )?;
+    let has_lane = (0..usize::from(state.length)).any(|i| state.filter_mod(i) != 0);
+    let mod_bufs = build_filter_mod(state, &notes, &timing, has_lane);
+    let filter_mod = mod_bufs.as_ref().map(|m| filter_slices(m, has_lane));
+    let (pcm, gain) = effects::process_synth_voiced(&input, &state.effects, state.bpm, filter_mod)?;
     Ok((pcm, -20.0 * f64::from(gain).log10()))
+}
+
+fn audition_timing(state: &StepSynthState, sample_rate: u32) -> Result<Timing, String> {
+    state.validate()?;
+    if !(1..=384_000).contains(&sample_rate) {
+        return Err("Choose a supported sample rate for audition.".into());
+    }
+    let mut timing = Timing::new(state, f64::from(sample_rate));
+    timing.total_frames = (timing.sample_rate * 0.350).round().max(1.0) as usize;
+    Ok(timing)
+}
+
+fn audition_output(
+    state: &StepSynthState,
+    input: &Pcm,
+    modulation: Option<FilterMod<'_>>,
+) -> Result<Pcm, String> {
+    let mut pcm = effects::process_audition(input, &state.effects, state.bpm, modulation)?;
+    let frames = pcm.frames() as usize;
+    let fade = (f64::from(pcm.sample_rate) * END_FADE_SECONDS)
+        .round()
+        .max(1.0) as f32;
+    for (i, frame) in pcm
+        .samples
+        .chunks_exact_mut(usize::from(pcm.channels))
+        .enumerate()
+    {
+        let gain = (i.min(frames - i - 1) as f32 / fade).min(1.0);
+        for sample in frame {
+            *sample *= gain;
+        }
+    }
+    Ok(pcm)
+}
+
+fn validate_pitch_source(state: &StepSynthState, source: Option<&Pcm>) -> Result<(), String> {
+    match state.source_mode {
+        SourceMode::Sample => source.ok_or("Choose a nonempty sample.")?.validate(),
+        SourceMode::Synth => Ok(()),
+        SourceMode::Drums => Err("Choose a drum voice to audition.".into()),
+    }
+}
+
+/// Play the current voice at one pitch. The draft's sequence, probability,
+/// ties, and step automation have no bearing on the momentary audition.
+pub fn render_audition_note(
+    source: Option<&Pcm>,
+    state: &StepSynthState,
+    note: i8,
+    sample_rate: u32,
+) -> Result<Pcm, String> {
+    let timing = audition_timing(state, sample_rate)?;
+    if !NOTE_RANGE.contains(&note) {
+        return Err("Set the audition pitch from -48 to +48 semitones.".into());
+    }
+    validate_pitch_source(state, source)?;
+    let notes = [Note {
+        start: 0.0,
+        end: timing.total_frames as f64 / timing.frames_per_step,
+        note,
+        gain: 1.0,
+        accent: false,
+        slide_in: false,
+    }];
+    let input = pitched_voice(source, state, &notes, &timing)?;
+    let envelope = if filter_active(state) && state.filter_env_amount.abs() > 1e-6 {
+        EnvState::new(state, timing.sample_rate).run_pass(&notes, &timing, true)
+    } else {
+        None
+    };
+    audition_output(
+        state,
+        &input,
+        envelope.as_ref().map(|m| filter_slices(m, false)),
+    )
+}
+
+/// Hear the chosen voice alone through its kit bus and the pattern effects.
+pub fn render_audition_drum_voice(
+    state: &StepSynthState,
+    voice_index: usize,
+    sample_rate: u32,
+) -> Result<Pcm, String> {
+    let timing = audition_timing(state, sample_rate)?;
+    let kit = state
+        .active_drums()
+        .ok_or("Select Drums to audition a drum voice.")?;
+    let input = super::drums::audition(kit, voice_index, sample_rate, timing.total_frames)?;
+    audition_output(state, &input, None)
+}
+
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+
+    #[test]
+    fn cutoff_ramps_linearly_for_eight_ms_at_the_seam_and_on_the_swung_grid() {
+        let mut state = StepSynthState {
+            bpm: 120.0,
+            swing: 75,
+            length: 2,
+            ..Default::default()
+        };
+        state.effects.filter.enabled = true;
+        state.steps[0].filter_mod = 100;
+        state.steps[1].filter_mod = -100;
+        let timing = Timing::new(&state, 8000.0);
+        let (octaves, _) = build_filter_mod(&state, &[], &timing, true).unwrap();
+        // At 8 kHz the ramp spans 64 frames and swing delays step two to frame 1500.
+        assert_eq!(octaves.last(), Some(&-3.0));
+        for i in 0..64 {
+            let rising = -3.0 + 6.0 * (i + 1) as f32 / 64.0;
+            assert_eq!(octaves[i], rising);
+            assert_eq!(octaves[1500 + i], -rising);
+        }
+        assert!(octaves[64..1500].iter().all(|&x| x == 3.0));
+        assert!(octaves[1564..2000].iter().all(|&x| x == -3.0));
+    }
 }

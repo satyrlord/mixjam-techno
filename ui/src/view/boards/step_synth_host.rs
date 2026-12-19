@@ -108,7 +108,7 @@ impl MixJamApp {
     /// undo step. The first source after a load or a start keeps the pattern's
     /// settings. Returns the source's length in ms, when it can be read.
     pub(super) fn step_synth_adopt_source(&mut self) -> Option<f64> {
-        if self.step_synth.state.source_mode == pattern::SourceMode::Synth {
+        if self.step_synth.state.source_mode != pattern::SourceMode::Sample {
             return None;
         }
         let (revision, key) = self.step_synth_source_key();
@@ -122,8 +122,23 @@ impl MixJamApp {
         self.adopt_step_synth_source_pcm(revision, key, source)
     }
 
+    /// In Sample mode, drop a source file that no longer exists so the board
+    /// uses the palette sound. Other modes keep the dormant path.
+    pub(super) fn drop_missing_sample_source(&mut self) -> Option<std::path::PathBuf> {
+        let state = &mut self.step_synth.state;
+        if state.source_mode != pattern::SourceMode::Sample {
+            return None;
+        }
+        state.source.take_if(|source| !source.exists())
+    }
+
+    pub(crate) fn finish_step_synth_source_edit(&mut self) {
+        self.step_synth_adopt_source();
+        self.step_synth.grid.finish_edit(&self.step_synth.state);
+    }
+
     pub(super) fn save_step_synth_sound(&mut self) {
-        match self.step_synth_pcm() {
+        match self.step_synth_pcm(&self.step_synth.state) {
             Ok((pcm, note)) => {
                 self.step_synth_say("Choose a WAV path to save the sound.", false);
                 self.step_synth.save_note = note;
@@ -155,8 +170,22 @@ impl MixJamApp {
         true
     }
 
+    fn audition_note(&mut self, note: i8) {
+        let source = self.source_id();
+        match self
+            .session
+            .step_synth_audition_note(&self.step_synth.state, source, note)
+        {
+            Ok(()) => self.step_synth_say(format!("Audition pitch {note:+}."), false),
+            Err(error) => self.step_synth_say(error, true),
+        }
+    }
+
     pub(super) fn handle_step_synth_action(&mut self, action: step_synth::Action) {
-        if self.handle_step_synth_io_action(action) {
+        if self.handle_step_synth_io_action(action)
+            || self.handle_drum_action(action)
+            || self.handle_pattern_playback(action)
+        {
             return;
         }
         match action {
@@ -168,16 +197,84 @@ impl MixJamApp {
                 self.step_synth.state.source = None;
                 self.step_synth.feedback = Default::default();
                 self.message(DEFAULT_STATUS);
+                self.finish_step_synth_source_edit();
             }
             step_synth::Action::FindStart => self.step_synth_find_start(),
-            step_synth::Action::Listen | step_synth::Action::Stop => self.step_synth_listen(),
+            step_synth::Action::AuditionNote(note) => self.audition_note(note),
             _ => {}
+        }
+    }
+
+    fn audition_drum(&mut self, row: usize) {
+        let state = &self.step_synth.state;
+        let name = state
+            .active_drums()
+            .map_or("drum", |d| d.kit.voice_name(row));
+        match self.session.step_synth_audition_drum(state, row) {
+            Ok(()) => self.step_synth_say(format!("Audition {name}."), false),
+            Err(error) => self.step_synth_say(error, true),
+        }
+    }
+
+    fn handle_drum_action(&mut self, action: step_synth::Action) -> bool {
+        match action {
+            step_synth::Action::ChooseVoiceSample(row) => {
+                self.ask_path(FileRequest::Pattern(PatternFile::VoiceSample(row)));
+            }
+            step_synth::Action::FindVoiceStart(row) => {
+                let path = self
+                    .step_synth
+                    .state
+                    .active_drums()
+                    .and_then(|d| d.voices.get(row))
+                    .and_then(|voice| voice.sample.clone());
+                if let Some(path) = path {
+                    self.set_voice_sample(row, path);
+                }
+            }
+            step_synth::Action::AuditionDrum(row) => self.audition_drum(row),
+            _ => return false,
+        }
+        true
+    }
+
+    pub(crate) fn set_voice_sample(&mut self, row: usize, path: std::path::PathBuf) {
+        let Some(voice) = self
+            .step_synth
+            .state
+            .active_drums_mut()
+            .filter(|kit| kit.kit == pattern::DrumKitKind::TwinEngine)
+            .and_then(|kit| kit.voices.get_mut(row))
+        else {
+            self.step_synth_say("Select a Twin Engine voice before choosing a sample.", true);
+            return;
+        };
+        match Session::drum_sample_start(&path) {
+            Ok(start) => {
+                let same = voice.sample.as_ref() == Some(&path);
+                self.step_synth.grid.edit(if same {
+                    "the layer start change"
+                } else {
+                    "the voice sample change"
+                });
+                voice.sample = Some(path);
+                voice.start = start;
+                self.step_synth.grid.finish_edit(&self.step_synth.state);
+                self.step_synth_say(
+                    format!("Voice sample starts at {:.1}%.", start * 100.0),
+                    false,
+                );
+            }
+            Err(error) => {
+                self.step_synth_say(format!("Cannot open the voice sample. {error}"), true)
+            }
         }
     }
 
     /// The Step synth board of the lower panel, and what its controls ask for.
     pub(super) fn step_synth_board(&mut self, ui: &mut egui::Ui) {
         let (name, available, missing, explicit_file) = self.step_synth_source();
+        let mode = self.step_synth.state.source_mode;
         let length_ms = self.step_synth_adopt_source();
         let playing = self
             .step_synth_playing()
@@ -190,7 +287,7 @@ impl MixJamApp {
                 available,
                 missing,
                 explicit_file,
-                synth_mode: self.step_synth.state.source_mode == pattern::SourceMode::Synth,
+                mode,
                 length_ms,
             },
             &mut self.step_synth.state,
@@ -200,31 +297,28 @@ impl MixJamApp {
             playing,
             icons.as_deref(),
         );
+        // A click outside the popup can also request a one-shot. Stop
+        // the staged pattern before starting the new audition.
+        self.reconcile_pattern_tools(ui.ctx());
+        if self.step_synth.state.source_mode != mode {
+            // A dormant source file can disappear while another mode is
+            // active. Fall back as a load does, in the same undo step.
+            let lost = self.drop_missing_sample_source();
+            self.finish_step_synth_source_edit();
+            if let Some(lost) = lost {
+                self.step_synth_say(
+                    format!(
+                        "The source file, {}, is missing. The pattern plays the palette sound.",
+                        lost.display()
+                    ),
+                    false,
+                );
+            }
+        }
         if let Some(notice) = self.step_synth.grid.take_notice() {
             self.step_synth_say(notice, false);
         }
         self.handle_step_synth_action(action);
-    }
-
-    /// The pattern step Listen is playing, while its preview lasts.
-    pub(super) fn step_synth_playing(&mut self) -> Option<usize> {
-        if self.step_synth.listening.as_ref().is_some_and(|heard| {
-            !heard.is_current(
-                self.session.is_previewing(),
-                self.session.preview_revision(),
-            )
-        }) {
-            self.step_synth.listening = None;
-            // The preview ended on its own: its Listening text is stale.
-            if !self.status_error && self.status.starts_with("Listening to the Step synth") {
-                self.message("Preview ended.");
-                self.step_synth_notice();
-            }
-        }
-        self.step_synth
-            .listening
-            .as_ref()
-            .map(|heard| heard.step(heard.start.elapsed()))
     }
 
     /// Take back the Step synth board's last note edit, or with `redo` put
@@ -244,43 +338,6 @@ impl MixJamApp {
             None => "No Step synth edit to undo.".into(),
         };
         self.step_synth_say(text, false);
-    }
-
-    /// Listen to the Step synth pattern, or stop it while it plays. The
-    /// board's Listen key and the L key both run it.
-    pub(crate) fn step_synth_listen(&mut self) {
-        if self.step_synth_playing().is_some() {
-            // Pause keeps the song's position, as stopping a preview should.
-            self.pause();
-            self.step_synth.listening = None;
-            self.message("Preview stopped.");
-            self.step_synth_notice();
-            return;
-        }
-        match self.step_synth_pcm() {
-            Ok((pcm, note)) => {
-                let previous = self.session.preview_revision();
-                self.play_pcm(
-                    pcm,
-                    &format!(
-                        "Listening to the Step synth pattern.{}",
-                        note.unwrap_or_default()
-                    ),
-                );
-                let state = &self.step_synth.state;
-                self.step_synth.listening = (self.session.is_previewing()
-                    && self.session.preview_revision() != previous)
-                    .then(|| StepSynthAudition {
-                        start: std::time::Instant::now(),
-                        bpm: state.bpm,
-                        length: state.length,
-                        swing: state.swing,
-                        preview_revision: self.session.preview_revision(),
-                    });
-            }
-            Err(error) => self.error(error),
-        }
-        self.step_synth_notice();
     }
 
     /// The Mixer's toolbar: Export tracks, which writes each track and FX

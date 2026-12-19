@@ -259,9 +259,9 @@ fn step_synth_source_undo_redo_preserves_start_and_loop_after_redraw() {
                 Some(second.clone()),
             );
         }
-        settle(&ctx, &mut app, 3);
         let after = app.step_synth.state.clone();
         assert_ne!(after.source, before.source);
+        assert_eq!(after.loop_source, load);
         app.step_synth_undo(false);
         settle(&ctx, &mut app, 3);
         assert_eq!(
@@ -275,6 +275,63 @@ fn step_synth_source_undo_redo_preserves_start_and_loop_after_redraw() {
             "Redo must keep the restored source settings after redraw: load={load}."
         );
     }
+}
+
+#[test]
+fn find_start_records_the_new_position_before_the_next_frame() {
+    let dir = mixjam_techno::test_folder::TestFolder::new("step-synth-find-start");
+    let path = dir.join("attack.wav");
+    let mut samples = vec![0.0; 1000];
+    samples[300..].fill(0.5);
+    Pcm {
+        sample_rate: 1000,
+        channels: 1,
+        samples,
+    }
+    .write_wav(&path)
+    .unwrap();
+    let (ctx, mut app) = board_fixture();
+    app.step_synth.state.source = Some(path);
+    settle(&ctx, &mut app, 2);
+    let before = app.step_synth.state.clone();
+    app.step_synth_find_start();
+    let after = app.step_synth.state.clone();
+    assert!(after.start_ms > 200.0);
+    app.step_synth_undo(false);
+    assert_eq!(app.step_synth.state, before);
+    app.step_synth_undo(true);
+    assert_eq!(app.step_synth.state, after);
+}
+
+#[test]
+fn returning_to_sample_adopts_the_new_palette_in_the_preset_undo_step() {
+    use mixjam_techno::application::pattern::SourceMode;
+    let (ctx, mut app, _dir) = sample_conflicts_fixture("step-return-to-sample");
+    app.session.confirm_sample_conflicts().unwrap();
+    app.conflicts.open = false;
+    ctx.enable_accesskit();
+    no_animation(&ctx);
+    app.boards.module = BottomModule::StepSynth;
+    app.selection.sample = Some(1_000_000);
+    app.step_synth.state.loop_source = true;
+    app.step_synth.state.start_ms = 80.0;
+    settle(&ctx, &mut app, 3);
+    click_named(&ctx, &mut app, "Source mode Drums");
+    let before = app.step_synth.state.clone();
+    app.selection.sample = Some(1_000_001);
+    click_named(&ctx, &mut app, "Step synth preset");
+    click_named(&ctx, &mut app, "Clean Sample");
+    settle(&ctx, &mut app, 2);
+    let after = app.step_synth.state.clone();
+    assert_eq!(after.source_mode, SourceMode::Sample);
+    assert!(!after.loop_source);
+    assert_eq!(after.start_ms, 0.0);
+    app.step_synth_undo(false);
+    assert_eq!(app.step_synth.state, before);
+    assert_eq!(app.status, "Undid the preset change.");
+    app.step_synth_undo(true);
+    settle(&ctx, &mut app, 2);
+    assert_eq!(app.step_synth.state, after);
 }
 
 #[test]
@@ -371,4 +428,30 @@ fn step_synth_uses_playable_audio_to_set_source_length() {
 
     assert_eq!(app.source_id(), Some(1_000_000));
     assert_eq!(app.step_synth.adopted.as_ref().unwrap().1, None);
+}
+
+#[test]
+fn the_first_randomise_of_each_board_differs_and_undo_takes_it_back() {
+    // Fresh boards start from the same pattern seed. The clock must still
+    // make their first Randomise differ, as it would across launches.
+    let lines: Vec<_> = (0..3)
+        .map(|_| {
+            let (ctx, mut app) = board_fixture();
+            app.step_synth
+                .state
+                .set_source_mode(mixjam_techno::application::pattern::SourceMode::Synth);
+            let output = settle(&ctx, &mut app, 3);
+            let before = app.step_synth.state.clone();
+            activate_control(&ctx, &mut app, &output, "Randomise");
+            let line = app.step_synth.state.steps.clone();
+            assert_ne!(line, before.steps);
+            press(&ctx, &mut app, egui::Key::Z, egui::Modifiers::COMMAND);
+            assert_eq!(app.step_synth.state, before);
+            line
+        })
+        .collect();
+    assert!(
+        lines.windows(2).any(|pair| pair[0] != pair[1]),
+        "Every fresh board wrote the same line."
+    );
 }

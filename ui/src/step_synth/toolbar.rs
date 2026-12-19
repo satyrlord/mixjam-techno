@@ -12,6 +12,8 @@ pub(in super::super) fn hint(source: &Source<'_>, show_effects: bool) -> &'stati
         "Choose a source file or select a sound in the palette."
     } else if show_effects {
         "Adjust the pattern effects. Notes returns to the grid."
+    } else if source.mode == pattern::SourceMode::Drums {
+        "Drag to paint. Shift-click to accent. Right-click to clear."
     } else {
         "Click places or clears a note. Drag a note's end to hold it."
     }
@@ -28,6 +30,9 @@ pub(in super::super) fn toolbar(
     let missing = source.missing_audio();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width.max(0.0), 28.0), Sense::hover());
     let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    if !controls::layer_allows_input(ui) {
+        strip.disable();
+    }
     dialog::hardware_style(&mut strip, controls::Palette::Olive);
     pane_switch(&mut strip, rect.min, show_effects);
     let (action, x) = history_keys(&mut strip, rect.min + Vec2::new(154.0, 0.0), &history);

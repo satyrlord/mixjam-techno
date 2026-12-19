@@ -59,20 +59,27 @@ fn eval_waveform(wave: OscWaveform, phase: f64, dt: f64) -> f64 {
 
 pub(super) struct Oscillator {
     phase: f64,
+    second_phase: f64,
+    second_mix: f64,
+    second_ratio: f64,
     sub_phase: f64,
 }
 
 impl Oscillator {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(mix: f32, cents: f32) -> Self {
         prepare_tables();
         Self {
             phase: 0.0,
+            second_phase: 0.0,
+            second_mix: f64::from(mix),
+            second_ratio: 2.0_f64.powf(f64::from(cents) / 1200.0),
             sub_phase: 0.0,
         }
     }
 
     pub(super) fn reset(&mut self) {
         self.phase = 0.0;
+        self.second_phase = 0.0;
         self.sub_phase = 0.0;
     }
 
@@ -80,7 +87,13 @@ impl Oscillator {
     fn tick_8x(&mut self, wave: OscWaveform, sub_weight: f64, freq_hz: f64, rate: f64) -> f32 {
         let dt = (freq_hz / (OVERSAMPLE as f64 * rate)).clamp(1e-7, 0.49);
         let sub_dt = 0.5 * dt;
-        let main = eval_waveform(wave, self.phase, dt);
+        let mut main = eval_waveform(wave, self.phase, dt);
+        if self.second_mix > 0.0 {
+            let second_dt = (dt * self.second_ratio).min(0.45 / OVERSAMPLE as f64);
+            let second = eval_waveform(wave, self.second_phase, second_dt);
+            main += self.second_mix * (second - main);
+            self.second_phase = (self.second_phase + second_dt).fract();
+        }
         let combined = if sub_weight > 0.0 {
             let sub = eval_waveform(OscWaveform::Square, self.sub_phase, sub_dt);
             let norm = 0.70 / (1.0 + 0.65 * sub_weight);

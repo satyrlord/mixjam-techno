@@ -84,8 +84,10 @@ fewer.
 | [B1](ui-inventory/lower-panel.md#b1-mixer) | Mixer | Board |
 | [B2](ui-inventory/lower-panel.md#b2-mastering) | Mastering | Board |
 | [B3](ui-inventory/lower-panel.md#b3-fx-returns) | FX returns | Board |
-| [B4.1](ui-inventory/lower-panel.md#b41-step-synth-notes) | Step synth: Notes | Board view |
+| [B4.1](ui-inventory/lower-panel.md#b41-step-synth-notes) | Step synth Notes in Sample mode | Board view |
 | [B4.2](ui-inventory/lower-panel.md#b42-step-synth-effects) | Step synth: Effects | Board view |
+| [B4.3](ui-inventory/lower-panel.md#b43-step-synth-in-synth-mode) | Step synth Notes in Synth mode | Board view |
+| [B4.4](ui-inventory/lower-panel.md#b44-step-synth-in-drums-mode) | Step synth Notes in Drums mode | Board view |
 | [T1](ui-inventory/tool-windows.md#t1-sample-editor) | Sample editor | Tool window |
 | [T2](ui-inventory/tool-windows.md#t2-time-stretcher) | Time Stretcher | Tool window |
 | [T3](ui-inventory/tool-windows.md#t3-effect-studio) | Effect Studio | Tool window |
@@ -116,6 +118,7 @@ fewer.
 | [P4](ui-inventory/dialogs-and-popups.md#p4-message-history) | Message history | Popup |
 | [P5](ui-inventory/dialogs-and-popups.md#p5-fade-curve-menu) | Fade curve menu | Popup |
 | [P6](ui-inventory/dialogs-and-popups.md#p6-mastering-preset-list) | Mastering preset list | Popup |
+| [P7](ui-inventory/lower-panel.md#p7-step-synth-pattern-tools) | Step synth pattern tools | Popup |
 | [V1.1](ui-inventory/dialogs-and-popups.md#v11-analyzer) | Visualizer: Analyzer | OS window tab |
 | [V1.2](ui-inventory/dialogs-and-popups.md#v12-sample) | Visualizer: Sample | OS window tab |
 | [V1.3](ui-inventory/dialogs-and-popups.md#v13-party) | Visualizer: Party | OS window tab |
@@ -126,8 +129,8 @@ The screen entries are on these pages:
 
 - [Main window](ui-inventory/main-window.md): the regions M1 to M10 and the
   Inspector
-- [Lower panel](ui-inventory/lower-panel.md): the panel frame and the boards
-  B0 to B4.2
+- [Lower panel](ui-inventory/lower-panel.md) covers the panel frame and
+  boards B0 to B4.4 and the pattern tools popup P7.
 - [Tool windows](ui-inventory/tool-windows.md): the sound tools and mixing
   windows T1 to T6
 - [Utility windows](ui-inventory/utility-windows.md): Options, libraries,
@@ -149,6 +152,9 @@ apply to it.
 | Rail with icons only | M2 | `rail-icons` |
 | Small window: panels share the room | M4, B0 | `sounds-panel` at 960x720 |
 | Missing audio | M9, T1, T2, T3, B4.1, U6 | `missing`, `missing-edit`, `missing-stretch`, `missing-effects`, `missing-step-synth`, `missing-details` |
+| Selected steps and value lanes | B4.3, B4.4 | `step-synth-micro`, `step-synth-flam`, `step-synth-roll`, `step-synth-probability`, `step-synth-filter` |
+| Drum voice cycles and mute | B4.4 | `step-synth-tin`, `step-synth-thunder`, `step-synth-twin`, `step-synth-ghost`, `step-synth-dusty` |
+| Pattern tools on notes and drums | B4.3, B4.4, P7 | `step-synth-tools`, `step-synth-drum-tools` |
 | Collapsed window | T1 to T6, U1 to U7, D2 to D7 | None |
 | Unapplied Options changes | U1.1 to U1.3 | `options-unapplied` |
 | Mastering board on bypass | B2, B1 Master strip | `master-bypass` |
@@ -167,10 +173,10 @@ capture all views.
 | --- | --- | --- | --- | --- |
 | S1 | Window shell: header, collapse, resize, focus, modal names | T1 to T6, U1 to U7, D2 to D7 | `ui/src/dialog.rs` | [Windows](design/layout.md#windows), [shared shell](design/components-shared-controls.md#shared-shell-and-controls) |
 | S2 | Shared controls: buttons, header icons, rotaries, sliders, value fields, switches, footer status text | All screens | `ui/src/controls.rs`, `ui/src/controls/` | [shared controls](design/components-shared-controls.md#shared-shell-and-controls) |
-| S3 | Studio hardware painters: panels, knobs, keys, faders, lamps, displays | M0, M1, B1 to B4.2, T1 to T6.4, U7, V1 in Studio | `ui/src/hardware.rs`, `ui/src/hardware/` | [Overview](DESIGN.md#overview) |
+| S3 | Studio hardware painters: panels, knobs, keys, faders, lamps, displays | M0, M1, B1 to B4.4, T1 to T6.4, U7, V1 in Studio | `ui/src/hardware.rs`, `ui/src/hardware/` | [Overview](DESIGN.md#overview) |
 | S4 | Themes, materials, and grain | All screens | `ui/src/theme.rs`, `ui/src/grain.rs`, `ui/src/mixer/material.rs`, `ui/src/master/enclosure.rs` | [Themes](design/themes.md), [Colors](design/colors.md), [Typography](design/typography.md), [Elevation and shapes](design/elevation-and-shapes.md) |
 | S5 | Effect bays and response scopes | T3, B4.2 | `ui/src/effects_rack.rs` | [Effect Studio](design/components-tools.md#effect-studio) |
-| S6 | Brand mark and rail icons (prepared PNGs) | M1, M2, M3, B4.1, B4.2 | `assets/` | [Visual assets](DEVELOPMENT.md#visual-assets) |
+| S6 | Brand mark and rail icons (prepared PNGs) | M1, M2, M3, B4.1 to B4.4 | `assets/` | [Visual assets](DEVELOPMENT.md#visual-assets) |
 
 ## Outside the inventory
 

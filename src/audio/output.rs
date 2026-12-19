@@ -455,6 +455,19 @@ impl Output {
         volume: f32,
     ) -> Result<Playback, String> {
         let playback = self.input.start(source, volume)?;
+        self.check_playback(playback)
+    }
+
+    pub(super) fn audition(
+        &mut self,
+        source: PlaybackSource,
+        volume: f32,
+    ) -> Result<Playback, String> {
+        let playback = self.input.audition(source, volume)?;
+        self.check_playback(playback)
+    }
+
+    fn check_playback(&self, playback: Playback) -> Result<Playback, String> {
         if self.failed() {
             return Err("The audio output was lost. Start playback again to reopen it.".into());
         }

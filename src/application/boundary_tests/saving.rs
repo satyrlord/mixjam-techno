@@ -304,6 +304,51 @@ fn saving_a_sequence_publishes_its_wav_and_pattern_before_registration() {
 }
 
 #[test]
+fn a_drum_sequence_renders_and_reopens_without_a_palette_or_a_device() {
+    use crate::synth::{DrumKitKind, DrumState, SourceMode};
+    let dir = fixture_dir();
+    let path = dir.join("beat.wav");
+    let mut session = Session::headless(Arc::new(Library::empty()), Project::default()).unwrap();
+    let mut kit = DrumState::new(DrumKitKind::SoftThunder);
+    kit.voices[0].steps[0].trigger = true;
+    kit.voices[3].steps[4].trigger = true;
+    kit.voices[3].steps[4].flam = 1;
+    let state = StepSynthState {
+        drums: Some(kit),
+        source_mode: SourceMode::Drums,
+        source: Some(dir.join("unused-pitched-source.wav")),
+        ..Default::default()
+    };
+    let (pcm, _) = session.step_synth_pcm(None, &state).unwrap();
+    assert_eq!(pcm.channels, 2);
+    assert!(pcm.samples.iter().any(|&v| v.abs() > 0.1));
+    session.save_sequence(&pcm, &path, &state).unwrap();
+    let saved = session.load_pattern(&pattern_beside(&path)).unwrap();
+    assert_eq!(saved, state);
+    let (again, _) = session.step_synth_pcm(None, &saved).unwrap();
+    assert!(again.samples == pcm.samples);
+    let preview = session.preview_revision();
+    assert!(session.step_synth_audition_drum(&state, 0).is_err());
+    assert_eq!(preview, session.preview_revision());
+}
+
+#[test]
+fn find_layer_start_can_skip_more_than_two_seconds() {
+    let dir = fixture_dir();
+    let path = dir.join("delayed.wav");
+    let mut samples = vec![0.0; 3001];
+    samples[2701..].fill(0.5);
+    Pcm {
+        samples,
+        sample_rate: 1000,
+        channels: 1,
+    }
+    .write_wav(&path)
+    .unwrap();
+    assert_eq!(Session::drum_sample_start(&path).unwrap(), 0.9);
+}
+
+#[test]
 fn a_blocked_sequence_pattern_preserves_the_wav_and_session() {
     let dir = fixture_dir();
     let path = dir.join("sequence.wav");

@@ -6,9 +6,11 @@ pub(super) const BOARD_INSET: f32 = 2.0;
 /// The lower panel's height that shows the whole board: the 512-point board,
 /// and the panel's margins, top row, and the spacing under it.
 pub(in super::super) const MODULE_HEIGHT: f32 = 512.0 + 2.0 * BOARD_INSET + 64.0;
-/// The settings column's width, and the height of its content.
+/// The settings column's width and its content height in Sample mode.
 pub(super) const SETTINGS_WIDTH: f32 = 232.0;
 pub(super) const SETTINGS_HEIGHT: f32 = 672.0;
+/// Synth mode adds a 48-point pair of dials and a 6-point gap below Sub.
+pub(super) const OSCILLATOR_ROW_PITCH: f32 = 54.0;
 /// Steps a pattern stores, and the steps in a bar.
 pub(super) const STEPS: usize = pattern::STEPS;
 pub(super) const BAR: usize = pattern::BAR_STEPS;
@@ -21,9 +23,9 @@ pub(super) const CELL_HEIGHT: f32 = 14.0;
 pub(super) const ROWS: i8 = 12;
 /// The octaves the rows can shift by.
 pub(super) const OCTAVES: std::ops::RangeInclusive<i8> = -3..=3;
-/// The width of the label column at the left of the grid and lanes.
-pub(super) const GUTTER: f32 = 50.0;
-/// The Accent, Slide, and Velocity lanes together.
+/// Space for the value lane selector beside sixteen 28-point steps.
+pub(super) const GUTTER: f32 = 104.0;
+/// The Accent, Slide, and numeric lanes together.
 pub(super) const LANES_HEIGHT: f32 = 94.0;
 /// Listen's width with its text, and the grid width below which it shows
 /// its icon alone.
@@ -31,7 +33,7 @@ pub(super) const LISTEN_WIDTH: f32 = 86.0;
 pub(super) const LISTEN_TEXT_WIDTH: f32 = 620.0;
 /// The bar strip's width from which its keys are full size and Randomise
 /// shows its word.
-pub(super) const STRIP_WIDE_WIDTH: f32 = 820.0;
+pub(super) const STRIP_WIDE_WIDTH: f32 = 876.0;
 
 /// Where the grid column's steps sit: the first step in view, how many show,
 /// and where each one starts.

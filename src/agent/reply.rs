@@ -335,21 +335,48 @@ pub struct StepSynthView {
     pub shown: bool,
     /// The effects pane is in place of the note grid.
     pub effects_shown: bool,
+    pub tools_open: bool,
+    /// Always present, even when the pattern omits the default Sample mode.
+    pub source_mode: crate::synth::SourceMode,
+    /// The matching preset name, or None for custom settings.
+    pub preset: Option<&'static str>,
     pub view_bar: usize,
     /// The octave in view, from -3 to 3. The 25 pitch rows go from
     /// `12 * octave - 12` to `12 * octave + 12` semitones.
     pub octave: i8,
     /// The first and last selected step.
     pub selection: Option<[usize; 2]>,
-    /// The value lanes (Accent, Slide, Velocity) in which the selected notes
-    /// differ. The board draws a dot at the left of each such lane.
+    /// The numeric lane selected in the grid.
+    pub value_lane: &'static str,
+    /// All lanes with different values in the selection, including hidden lanes.
     pub mixed_lanes: Vec<&'static str>,
-    /// The scale's root as a note name; the pattern stores it in semitones.
+    /// The scale's root as a note name.
     pub root_name: &'static str,
-    /// Each note: where it starts, its pitch, and how many steps it holds.
+    /// The pitched grid in Sample and Synth modes. Empty in Drums mode.
     pub notes: Vec<StepNoteView>,
+    /// The active drum grid. The pattern keeps both grids across mode changes.
+    pub drums: Option<StepDrumsView>,
     /// The whole pattern, as a pattern file holds it.
     pub pattern: crate::synth::StepSynthState,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct StepDrumsView {
+    pub kit: &'static str,
+    /// The selected voice, counted from 1.
+    pub voice: usize,
+    pub voice_name: &'static str,
+    /// The voices in the same order as in the pattern.
+    pub rows: Vec<DrumRowView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DrumRowView {
+    pub name: &'static str,
+    /// The voice cycle or the pattern length when Follow length is on.
+    pub cycle_length: u8,
+    /// Stored trigger positions from 1 to 64, including those past the cycle.
+    pub triggers: Vec<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

@@ -178,11 +178,22 @@ pub(super) fn knob_accesskit_range(
     range: RangeInclusive<f32>,
 ) {
     let enabled = control_allows_input(ui, response);
-    ui.ctx().accesskit_node_builder(response.id, |node| {
+    numeric_accesskit_range(response, value, range, KNOB_STEP, enabled);
+}
+
+/// Announce edit bounds and omit actions that cannot change the value.
+pub(super) fn numeric_accesskit_range<T: Copy + PartialOrd + Into<f64>>(
+    response: &Response,
+    value: T,
+    range: RangeInclusive<T>,
+    step: f64,
+    enabled: bool,
+) {
+    response.ctx.accesskit_node_builder(response.id, |node| {
         use egui::accesskit::Action;
-        node.set_min_numeric_value(f64::from(*range.start()));
-        node.set_max_numeric_value(f64::from(*range.end()));
-        node.set_numeric_value_step(KNOB_STEP);
+        node.set_min_numeric_value((*range.start()).into());
+        node.set_max_numeric_value((*range.end()).into());
+        node.set_numeric_value_step(step);
         if enabled {
             node.add_action(Action::SetValue);
             if value < *range.end() {

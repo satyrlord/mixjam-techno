@@ -3,6 +3,80 @@
 use super::*;
 
 #[test]
+fn loading_a_shorter_kit_maps_the_voice_and_is_immediately_undoable() {
+    use mixjam_techno::application::pattern::{DrumKitKind, DrumState, SourceMode};
+    let (ctx, mut app) = fixture();
+    let dir = mixjam_techno::test_folder::TestFolder::new("step-synth-load-kit");
+    let path = dir.join("tin.pattern.json");
+    app.boards.module = BottomModule::StepSynth;
+    let board = &mut app.step_synth;
+    board.state.source_mode = SourceMode::Drums;
+    board.state.drums = Some(DrumState::new(DrumKitKind::TwinEngine));
+    board.grid.drum_voice = 6;
+    board.grid.selection = Some((2, 6));
+    board.bar = 2;
+    let before = board.state.clone();
+    let mut tin = before.clone();
+    tin.drums = Some(DrumState::new(DrumKitKind::TinSoldier));
+    app.session.save_pattern(&path, &tin).unwrap();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.finish_path(FileRequest::Pattern(PatternFile::Load), Some(path));
+    assert_eq!(app.step_synth.grid.drum_voice, 4, "Closed hat");
+    assert_eq!(app.step_synth.grid.selection, None);
+    assert_eq!(app.step_synth.bar, 2);
+    assert_eq!(app.step_synth.state, tin);
+    app.step_synth_undo(false);
+    assert_eq!(app.step_synth.state, before);
+    assert_eq!(app.step_synth.grid.drum_voice, 6);
+    assert_eq!(app.status, "Undid the pattern load.");
+    app.step_synth_undo(true);
+    assert_eq!(app.step_synth.state, tin);
+    assert_eq!(app.step_synth.grid.drum_voice, 4);
+}
+
+#[test]
+fn twin_engine_loads_only_the_chosen_voice_and_undo_restores_the_original_layer() {
+    use mixjam_techno::application::pattern::{DrumKitKind, DrumState, SourceMode};
+    let (ctx, mut app) = fixture();
+    let dir = mixjam_techno::test_folder::TestFolder::new("step-voice-layer");
+    let path = dir.join("layer.wav");
+    let mut pcm = Pcm {
+        sample_rate: 1000,
+        channels: 1,
+        samples: vec![0.0; 1001],
+    };
+    pcm.samples[301..].fill(0.5);
+    pcm.write_wav(&path).unwrap();
+    app.boards.module = BottomModule::StepSynth;
+    app.step_synth.state.source_mode = SourceMode::Drums;
+    app.step_synth.state.drums = Some(DrumState::new(DrumKitKind::TwinEngine));
+    app.step_synth.state.source = Some(dir.join("pitched-only.wav"));
+    let before = app.step_synth.state.clone();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let request = || FileRequest::Pattern(PatternFile::VoiceSample(2));
+    app.finish_path(request(), None);
+    assert_eq!(app.step_synth.state, before);
+    app.finish_path(request(), Some(dir.join("absent.wav")));
+    assert!(app.status_error);
+    assert_eq!(app.step_synth.state, before);
+    app.finish_path(request(), Some(path.clone()));
+    let mut expected = before.clone();
+    let voice = &mut expected.drums.as_mut().unwrap().voices[2];
+    voice.sample = Some(path);
+    voice.start = 0.3;
+    assert_eq!(app.step_synth.state, expected);
+    app.step_synth_undo(false);
+    assert_eq!(app.step_synth.state, before);
+    app.step_synth_undo(true);
+    assert_eq!(app.step_synth.state, expected);
+    let saved = dir.join("kit.pattern.json");
+    app.finish_path(FileRequest::Pattern(PatternFile::Save), Some(saved.clone()));
+    app.step_synth.state = before;
+    app.finish_path(FileRequest::Pattern(PatternFile::Load), Some(saved));
+    assert_eq!(app.step_synth.state, expected);
+}
+
+#[test]
 fn step_synth_file_source_can_recover_a_missing_palette_source_and_reports_read_errors_locally() {
     let (ctx, mut app) = missing_fixture();
     ctx.enable_accesskit();

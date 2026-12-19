@@ -340,6 +340,7 @@ impl MixJamApp {
             data.insert_temp(hover_hints_id(), self.session.options().show_tooltips)
         });
         if self.session.is_player_mode() {
+            self.dismiss_pattern_tools(ctx);
             self.draw_player(ctx);
             name_open_menus(ctx);
             return;
@@ -384,6 +385,7 @@ impl MixJamApp {
         self.command_list(ctx);
         self.sample_conflicts_dialog(ctx);
         self.path_prompt_dialog(ctx);
+        self.clear_step_synth_selection(ctx);
         self.loading_overlay(ctx);
         name_open_menus(ctx);
         self.draw_visualizer(ctx);
@@ -396,6 +398,28 @@ impl MixJamApp {
         self.session
             .loading_state()
             .filter(|loading| !(loading.cancellable_scan && self.libraries.open))
+    }
+
+    fn ruler_escape_blocked(&self, ctx: &egui::Context) -> bool {
+        let typing = ctx
+            .memory(|memory| memory.focused())
+            .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
+        self.blocking_modal(ctx).is_some()
+            || self.commands.is_some()
+            || self.workspace_loading().is_some()
+            || self.step_synth.grid.tools_open()
+            || egui::Popup::is_any_open(ctx)
+            || typing
+    }
+
+    fn clear_step_synth_selection(&mut self, ctx: &egui::Context) {
+        let allowed = self.step_synth.grid.take_ruler_escape();
+        if !allowed || self.ruler_escape_blocked(ctx) {
+            return;
+        }
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.step_synth.grid.selection = None;
+        }
     }
 
     pub(super) fn loading_overlay(&mut self, ctx: &egui::Context) {

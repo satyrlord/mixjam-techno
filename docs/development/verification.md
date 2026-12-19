@@ -178,6 +178,17 @@ The capture cases include these views:
 - `fx-board` shows the four FX Returns cards. `fx-deep-edit`,
   `fx-deep-edit-delay`, and `fx-deep-edit-reverb` open the editors for Drive,
   Delay, and Reverb.
+- `step-synth` shows the Sample controls. `step-synth-osc` shows the two
+  oscillator controls and a pitched phrase. `step-synth-effects` shows
+  the six effect bays.
+- `step-synth-tin`, `step-synth-thunder`, `step-synth-twin`,
+  `step-synth-ghost` and `step-synth-dusty` show all five drum kits.
+  Each has a seven-step voice cycle and a muted row.
+- `step-synth-micro`, `step-synth-flam` and `step-synth-roll` show a
+  pitched selection. `step-synth-filter` shows cutoff changes across a
+  drum pattern. `step-synth-probability` shows the selected voice.
+- `step-synth-tools` and `step-synth-drum-tools` open the pattern tools
+  for pitched notes and a drum voice.
 
 The Mixer cases cover these states:
 

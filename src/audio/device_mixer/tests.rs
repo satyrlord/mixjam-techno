@@ -171,6 +171,147 @@ fn volume_and_pause_take_effect_at_the_next_buffer() {
 }
 
 #[test]
+fn audition_gain_and_stop_leave_the_song_running() {
+    let (mut mixer, mut input) = mixer(2, Mix::SAMPLE_RATE);
+    let song = input.start(source(pcm(1, vec![0.25; 32])), 1.0).unwrap();
+    let cursor = song.cursor();
+    let note = input.audition(source(pcm(1, vec![0.5; 32])), 0.5).unwrap();
+    let mut out = [0.0_f32; 4];
+    mixer.fill(&mut out, &mut ());
+    assert_eq!(out, [0.5; 4]);
+    note.set_volume(0.0);
+    mixer.fill(&mut out, &mut ());
+    assert_eq!(out, [0.25; 4]);
+    note.set_volume(1.0);
+    mixer.fill(&mut out, &mut ());
+    assert_eq!(out, [0.75; 4]);
+    drop(note);
+    let next = input
+        .audition(source(pcm(1, vec![-0.5, 0.0, 0.5])), 1.0)
+        .unwrap();
+    mixer.fill(&mut out, &mut ());
+    assert_eq!(out, [-0.25, -0.25, 0.25, 0.25]);
+    mixer.fill(&mut out, &mut ());
+    assert_eq!(out, [0.75, 0.75, 0.25, 0.25]);
+    assert!(!next.is_playing());
+    assert!(cursor.is_playing());
+    assert_eq!(cursor.played_frames(), 10);
+    assert_eq!(mixer.held.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn audition_releases_across_a_source_block_while_the_next_attack_starts() {
+    let (mut mixer, mut input) = mixer(2, Mix::SAMPLE_RATE);
+    let song = input.start(source(pcm(1, vec![0.125; 1024])), 1.0).unwrap();
+    let old = input
+        .audition(source(pcm(2, [0.5, 0.0].repeat(1024))), 1.0)
+        .unwrap();
+    let mut held = [[0.0_f32; 2]; PlaybackSource::BLOCK_FRAMES];
+    mixer.fill(held.as_flattened_mut(), &mut ());
+    assert_eq!(held, [[0.625, 0.125]; PlaybackSource::BLOCK_FRAMES]);
+
+    // Replace at frame 256. The old note must refill, then fade on the
+    // left. The new note starts at zero and rises on the right immediately.
+    old.fade_out();
+    let next = input
+        .audition(source(pcm(2, vec![0.0, 0.0, 0.0, 0.25, 0.0, 0.0])), 1.0)
+        .unwrap();
+    let mut out = [[0.0_f32; 2]; 140];
+    mixer.fill(out[..64].as_flattened_mut(), &mut ());
+    assert!(old.is_playing());
+    mixer.fill(out[64..].as_flattened_mut(), &mut ());
+    for (i, [left, right]) in out.into_iter().enumerate() {
+        let remaining = 132_usize.saturating_sub(i + 1);
+        let expected = 0.125 + 0.5 * remaining as f32 / 132.0;
+        assert!((left - expected).abs() < 1e-6, "frame {i}: {left}");
+        assert_eq!(right, if i == 1 { 0.375 } else { 0.125 });
+    }
+    assert!(!old.is_playing());
+    assert!(!next.is_playing());
+    assert_eq!(song.cursor().played_frames(), 256 + 140);
+    assert_eq!(mixer.held.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn queued_and_muted_auditions_release_without_touching_the_song() {
+    let (mut mixer, mut input) = mixer(1, 48_000);
+    let sound = || source(pcm(1, vec![0.5; 1024]));
+    let _song = input.start(sound(), 0.5).unwrap();
+    let queued = input.audition(sound(), 1.0).unwrap();
+    queued.fade_out();
+    let muted = input.audition(sound(), 0.0).unwrap();
+    let mut out = [0.0_f32; 144];
+    mixer.fill(&mut out, &mut ());
+    assert_eq!(out, [0.25; 144]);
+    assert_eq!(queued.cursor().played_frames(), 0);
+    assert!(!queued.is_playing());
+    muted.fade_out();
+    mixer.fill(&mut out[..143], &mut ());
+    assert!(muted.is_playing());
+    mixer.fill(&mut out[143..], &mut ());
+    assert_eq!(out, [0.25; 144]);
+    assert!(!muted.is_playing());
+    assert_eq!(mixer.held.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn muted_auditions_leave_over_unity_primary_samples_unclamped() {
+    let (mut mixer, mut input) = mixer(1, Mix::SAMPLE_RATE);
+    let _song = input.start(source(pcm(1, vec![0.75; 64])), 2.0).unwrap();
+    let note = input.audition(source(pcm(1, vec![0.5; 64])), 0.0).unwrap();
+    let mut out = [0.0_f32; 8];
+    mixer.fill(&mut out, &mut ());
+    assert_eq!(out, [1.5; 8]);
+    note.set_volume(0.5);
+    mixer.fill(&mut out, &mut ());
+    assert_eq!(out, [1.0; 8]);
+}
+
+#[test]
+fn audition_crossfades_are_limited_after_both_voices_contribute() {
+    let render = |swap| {
+        let (mut mixer, mut input) = mixer(1, Mix::SAMPLE_RATE);
+        let signal = |value| source(pcm(1, vec![value; 512]));
+        let _song = input.start(signal(0.875), 1.0).unwrap();
+        let old = input.audition(signal(0.75), 1.0).unwrap();
+        mixer.fill(&mut [0.0_f32; 16], &mut ());
+        old.fade_out();
+        let _new = input.audition(signal(-0.375), 1.0).unwrap();
+        mixer.admit();
+        if swap {
+            mixer.voices.swap(1, 2);
+        }
+        let mut frames = [0.0_f32; 132];
+        mixer.fill(&mut frames, &mut ());
+        assert_eq!(frames[0], 1.0);
+        assert_eq!(frames[65], 0.875);
+        assert_eq!(frames[131], 0.5);
+        frames
+    };
+    for (a, b) in render(false).into_iter().zip(render(true)) {
+        assert!((a - b).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn audition_follows_the_seek_blend_even_in_an_earlier_slot() {
+    let (mut mixer, mut input) = mixer(4, Mix::SAMPLE_RATE);
+    let note = input
+        .audition(source(pcm(2, vec![0.0, 0.0, 0.75, -0.75, 0.5, -0.5])), 1.0)
+        .unwrap();
+    let primary = |level: f32| source(pcm(2, [level, -level].repeat(4)));
+    let _old = input.start(primary(0.25), 1.0).unwrap();
+    let _new = input.start(primary(0.75), 1.0).unwrap();
+    let mut out = [0.0_f32; 8];
+    mixer.fill(&mut out, &mut ());
+    assert_eq!(out, [0.5, -0.5, 0.0, 0.0, 1.0, -1.0, 0.0, 0.0]);
+    note.end();
+    mixer.fill(&mut out, &mut ());
+    assert_eq!(out, [0.5, -0.5, 0.0, 0.0, 0.5, -0.5, 0.0, 0.0]);
+    assert!(!note.is_playing());
+}
+
+#[test]
 fn another_rate_reads_between_source_frames() {
     // Four source frames at 44.1 kHz, rising by 0.1 a frame, read at 88.2 kHz.
     let (mut mixer, mut input) = mixer(1, 2 * Mix::SAMPLE_RATE);
@@ -301,6 +442,19 @@ fn the_callback_neither_allocates_nor_frees_after_warm_up() {
     let first = input.start(play(0, None), 1.0).unwrap();
     device.callbacks(50);
     device.quiet("steady playback", 200);
+
+    let note = input
+        .audition(source(pcm(1, vec![0.125; 2205])), 0.5)
+        .unwrap();
+    device.quiet("a one-shot over the song", 2);
+    note.fade_out();
+    let replacement = input
+        .audition(source(pcm(1, vec![0.0625; 2205])), 0.5)
+        .unwrap();
+    device.quiet("a one-shot release and replacement", 8);
+    assert!(!note.is_playing());
+    assert!(!replacement.is_playing());
+    assert_eq!(flight.mixer_sources(), 1);
 
     // Live edits: the board, the buses, the levels, and the volume.
     let mut chain = project.master;

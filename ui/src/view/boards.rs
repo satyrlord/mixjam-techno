@@ -96,6 +96,8 @@ pub(in super::super) struct StepSynthAudition {
     pub(in super::super) length: u8,
     pub(in super::super) swing: u8,
     pub(in super::super) preview_revision: u64,
+    /// Only previews started inside Pattern tools stop when it closes.
+    pub(in super::super) tool: bool,
 }
 
 impl StepSynthAudition {
@@ -159,6 +161,9 @@ impl MixJamApp {
     }
 
     pub(in super::super) fn bottom(&mut self, ctx: &egui::Context) {
+        if self.session.layout().maximised || !self.board_shown(BottomModule::StepSynth) {
+            self.dismiss_pattern_tools(ctx);
+        }
         if self.session.layout().maximised {
             return;
         }
@@ -195,20 +200,7 @@ impl MixJamApp {
                     .fill(roles().panel)
                     .inner_margin(BOTTOM_PANEL_MARGIN),
             )
-            .show(ctx, |ui| {
-                ui.set_min_height(ui.available_height());
-                let row_spacing = ui.spacing().item_spacing.y;
-                ui.spacing_mut().item_spacing.y = 0.0;
-                self.bottom_toolbar(ui);
-                ui.spacing_mut().item_spacing.y = row_spacing;
-                ui.add_space(BOARD_GAP);
-                match self.boards.module {
-                    BottomModule::Mixer => self.mixer(ui),
-                    BottomModule::Mastering => self.mastering(ui),
-                    BottomModule::FxReturns => self.effects_module(ui),
-                    BottomModule::StepSynth => self.step_synth_board(ui),
-                }
-            });
+            .show(ctx, |ui| self.board_contents(ui));
         help::note_board_rect(ctx, panel.response.rect);
         Self::paint_panel_grip(
             ctx,
@@ -216,6 +208,27 @@ impl MixJamApp {
             panel.response.rect,
             "Lower panel height",
         );
+    }
+
+    fn board_contents(&mut self, ui: &mut egui::Ui) {
+        // A new modal draws later in the frame. The egui layer guard
+        // still describes the preceding frame at this point.
+        if self.boards.module == BottomModule::StepSynth && self.blocking_modal(ui.ctx()).is_some()
+        {
+            ui.disable();
+        }
+        ui.set_min_height(ui.available_height());
+        let row_spacing = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        self.bottom_toolbar(ui);
+        ui.spacing_mut().item_spacing.y = row_spacing;
+        ui.add_space(BOARD_GAP);
+        match self.boards.module {
+            BottomModule::Mixer => self.mixer(ui),
+            BottomModule::Mastering => self.mastering(ui),
+            BottomModule::FxReturns => self.effects_module(ui),
+            BottomModule::StepSynth => self.step_synth_board(ui),
+        }
     }
 
     /// Paint a bottom panel's resize splitter and name its drag edge for screen readers.
@@ -294,7 +307,7 @@ impl MixJamApp {
                 available,
                 missing,
                 explicit_file,
-                synth_mode: self.step_synth.state.source_mode == pattern::SourceMode::Synth,
+                mode: self.step_synth.state.source_mode,
                 length_ms: self.step_synth.adopted.as_ref().and_then(|(_, ms)| *ms),
             };
             self.step_synth.hint =
@@ -744,6 +757,7 @@ mod tests {
             length: 3,
             swing: 75,
             preview_revision: 7,
+            tool: false,
         };
         let step = |heard: &StepSynthAudition, ms| heard.step(std::time::Duration::from_millis(ms));
         assert_eq!(
@@ -771,3 +785,5 @@ mod tests {
 
 #[path = "boards/step_synth_host.rs"]
 mod step_synth_host;
+#[path = "boards/step_synth_playback.rs"]
+mod step_synth_playback;

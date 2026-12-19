@@ -722,7 +722,7 @@ fn presets_apply_voice_and_effects_without_modifying_user_notes() {
     state.source = Some(PathBuf::from("kick.wav"));
     let saved_steps = state.steps.clone();
     let presets = step_synth_presets();
-    assert_eq!(presets.len(), 8);
+    assert_eq!(presets.len(), 15);
     for preset in presets {
         preset.apply(&mut state);
         state.validate().unwrap();
