@@ -27,6 +27,9 @@ Read `state.step_synth` before an edit. Steps, bars, and voices count from 1.
   steps. Click the ruler with `pointer=true` to clear the selection.
 
 Set `Length` from 1 to 64 steps and `Swing` from 50 to 75 percent.
+Click `Extend to 32`, for example, to include bar 2 without copying notes.
+Use `Go to selected steps` to return to the start of a selection and
+`Clear step selection` to deselect without changing the pattern.
 `Step synth BPM` accepts 120, 125, 130, 135, 140, 160, or 180.
 Use `View bar 1` through `View bar 4` to reach other steps.
 
@@ -35,7 +38,9 @@ Use `View bar 1` through `View bar 4` to reach other steps.
 In Sample and Synth, `notes` lists the stored notes. Each entry gives
 `step`, duration in `steps`, `pitch` in semitones, `note` name, `velocity`,
 `accent`, and `slide`. The names go from A at the source pitch to G#.
-`root_name` gives the scale root. Read the description of a cell such as
+`root_name` gives the relative scale root. In Synth, the `Scale root` menu
+shows the sounding pitch and relative root together, for example `C2 (A)`.
+Read the description of a cell such as
 `Step 16, -12 semitones` with `ui all=true contains="Step 16"` to check
 the relative note and scale membership. Synth also gives the sounding pitch.
 
@@ -122,7 +127,9 @@ with `Mixed`. A numeric edit shifts the selected values together.
 ### Pattern tools
 
 The bar strip actions `New line` and `New groove` replace the whole pitched
-loop or every drum voice's active cycle. They ignore and clear the selection.
+loop or every drum voice's active cycle. With a selection, click
+`Replace whole loop` or `Replace all voices` to confirm. Use `Cancel` to
+keep the draft and selection.
 
 Click `Pattern tools` to edit the selection or the active loop. In Drums,
 the tools affect the selected voice. `Shift left`, `Shift right`, `Reverse`,

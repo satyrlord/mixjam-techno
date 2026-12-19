@@ -508,7 +508,6 @@ pub(super) fn voice_section(
         }
     }
     tempo_section(ui, tempo_at, state, editor);
-    preset_row(ui, tempo_at.down(118.0), state, editor);
-    ui.expand_to_include_y(tempo_at.origin.y + 156.0);
+    ui.expand_to_include_y(tempo_at.origin.y + 120.0);
     action
 }

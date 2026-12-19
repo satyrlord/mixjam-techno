@@ -2,6 +2,12 @@
 //! the board's undo. None of it is saved with the pattern.
 use super::*;
 
+#[derive(Clone, Copy, Debug, Default)]
+struct PitchView {
+    octave: i8,
+    offset: Option<f32>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(in super::super) struct Editor {
     /// Octaves the 25 pitch rows are shifted by, within `OCTAVES`.
@@ -19,14 +25,14 @@ pub(in super::super) struct Editor {
     /// The step shared by the pitch cursor, ruler, and value lanes.
     pub(super) step: usize,
     seed: u64,
-    history: pattern::PatternHistory,
+    history: pattern::PatternHistory<PitchView>,
     /// True when the notes ruler may consume an unhandled Escape this frame.
     ruler_escape: bool,
     /// The board's rectangle last frame, where Ctrl+Z undoes its edits.
     board: Option<Rect>,
-    /// True once the grid has scrolled to the notes. A load, New line, or
-    /// new source clears it, so the grid opens where the music is.
-    centred: bool,
+    /// Last vertical scroll offset. None centres the grid on the next draw.
+    pub(super) pitch_offset: Option<f32>,
+    pub(super) restore_pitch: bool,
     /// What the board's last edit did, for the status line.
     notice: Option<String>,
 }
@@ -36,10 +42,15 @@ impl Editor {
         self.tool_target.is_some()
     }
 
+    pub(in super::super) fn popup_open(&self, ctx: &egui::Context) -> bool {
+        self.tools_open() || bar_strip::confirm_open(ctx)
+    }
+
     pub(in super::super) fn close_tools(&mut self, ctx: &egui::Context) {
         if self.tool_target.take().is_some() {
             transforms_ui::close_tools(ctx);
         }
+        bar_strip::close_confirm(ctx);
     }
 
     pub(super) fn tools_changed(&self, state: &StepSynthState) -> bool {
@@ -56,8 +67,11 @@ impl Editor {
         if let Some(drums) = state.active_drums() {
             self.drum_voice = self.drum_voice.min(drums.voices.len().saturating_sub(1));
         }
+        if !board {
+            self.history.remember_outside_context(self.pitch_view());
+        }
         if self.history.track(state, held, board) {
-            self.centred = false;
+            self.pitch_offset = None;
         }
     }
 
@@ -99,9 +113,17 @@ impl Editor {
         std::mem::take(&mut self.ruler_escape)
     }
 
-    /// Scroll the grid to the notes when it next shows.
-    pub(in super::super) fn recentre(&mut self) {
-        self.centred = false;
+    fn pitch_view(&self) -> PitchView {
+        PitchView {
+            octave: self.octave,
+            offset: self.pitch_offset,
+        }
+    }
+
+    /// Only edits that move the view should move it back on Undo.
+    fn recentre(&mut self) {
+        self.history.remember_context(self.pitch_view());
+        self.pitch_offset = None;
     }
 
     /// The board's rectangle if it showed since the last call. The keyboard
@@ -150,7 +172,14 @@ impl Editor {
         redo: bool,
     ) -> Option<&'static str> {
         let previous = state.drums.as_ref().map(|kit| kit.kit);
-        let what = self.history.undo(state, redo)?;
+        let (what, view) = self
+            .history
+            .undo_with_context(state, redo, self.pitch_view())?;
+        if let Some(view) = view {
+            self.octave = view.octave;
+            self.pitch_offset = view.offset;
+            self.restore_pitch = true;
+        }
         self.adopt_grid(previous, state);
         Some(what)
     }
@@ -159,10 +188,9 @@ impl Editor {
     /// of the notes when it is out of view. Returns the pitch row to scroll
     /// to, or `None` when the grid has already centred.
     pub(super) fn centre_on_notes(&mut self, state: &StepSynthState) -> Option<i8> {
-        if self.centred {
+        if self.pitch_offset.is_some() {
             return None;
         }
-        self.centred = true;
         let middle = pattern::pitch_middle(state).unwrap_or(12 * i32::from(self.octave));
         if !shown_pitches(self.octave).contains(&middle) {
             self.octave =

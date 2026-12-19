@@ -6,7 +6,7 @@ use super::*;
 #[path = "settings/drums.rs"]
 mod drums;
 
-/// Only the settings scroll. Both save actions stay visible in the footer.
+/// Preset and the save actions frame the scrolling settings.
 pub(super) fn settings(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -16,7 +16,22 @@ pub(super) fn settings(
     icons: Option<&RailIcons>,
 ) -> Action {
     let footer = rect.with_min_y(rect.bottom() - 28.0);
-    let rect = rect.with_max_y(footer.top() - 6.0);
+    preset_row(
+        ui,
+        Place {
+            origin: rect.min,
+            width: rect.width(),
+        },
+        state,
+        editor,
+    );
+    // Use the plate's right inset for a wider wheel and drag target,
+    // keeping 2 points clear of the plate edge and bevel.
+    let width = rect.width() - 12.0;
+    let rect = rect
+        .with_min_y(rect.top() + 34.0)
+        .with_max_y(footer.top() - 6.0)
+        .with_max_x(rect.right() + 4.0);
     let mut column = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("step-synth-settings")
@@ -25,12 +40,14 @@ pub(super) fn settings(
     );
     column.set_clip_rect(rect.intersect(ui.clip_rect()));
     scroll_style(&mut column);
+    let scroll = &mut column.style_mut().spacing.scroll;
+    scroll.bar_inner_margin = 2.0;
+    scroll.bar_width = 14.0;
     let panel = egui::ScrollArea::vertical()
         .id_salt("step-synth-scroll")
         .auto_shrink([false, false])
         .max_height(rect.height())
         .show(&mut column, |ui| {
-            let width = rect.width() - 12.0;
             let (bounds, _) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::hover());
             let at = Place {
                 origin: bounds.min,
@@ -110,7 +127,7 @@ fn source_mode_keys(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, ed
         (
             "Sample",
             pattern::SourceMode::Sample,
-            "Play the selected WAV or palette sound.",
+            "Play the chosen WAV or PXD file, or the selected palette sound.",
         ),
         (
             "Synth",
@@ -192,7 +209,7 @@ fn sample_source_controls(
             "Source file…",
             source.explicit_file,
             Action::ChooseSource,
-            "Choose a WAV file to play instead of the palette sound. \
+            "Choose a WAV or PXD file to play instead of the palette sound. \
              The pattern file keeps the choice.",
         ),
     ] {
@@ -607,7 +624,9 @@ fn save_keys(
         },
     );
     let response = if available {
-        response.hover_hint("Render the pattern to a WAV file and add it to Step synth.")
+        response.hover_hint(
+            "Add the WAV to Step synth and save the editable .pattern.json file beside it.",
+        )
     } else {
         response.disabled_hint(NO_SOURCE)
     };
@@ -728,17 +747,25 @@ fn preset_row(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, editor: 
     let rect = at.rect(52.0, 0.0, at.width - 52.0, 26.0);
     let current = pattern::matching_step_synth_preset(state).unwrap_or("Custom");
     settings_combo(ui, rect, "Step synth preset", current, |ui| {
-        for preset in pattern::step_synth_presets() {
-            let hint = if preset.drums.is_some() {
-                "Set the kit, bus and effects. Keep matching hits. Add a groove on an empty grid."
+        use pattern::SourceMode::{Drums, Sample, Synth};
+        for (mode, label) in [(Sample, "Sample"), (Synth, "Synth"), (Drums, "Drums")] {
+            ui.label(egui::RichText::new(label).size(12.0).color(roles().muted));
+            let hint = if mode == Drums {
+                "Set the kit, bus and effects. Keep matching hits. \
+                 Add a groove on an empty grid."
             } else {
                 "Set the source mode, voice and effects. Keep both grids."
             };
-            let choice = egui::Button::selectable(preset.name == current, preset.name)
-                .sense(Sense::click_and_drag());
-            if ui.add(choice).hover_hint(hint).clicked() {
-                apply_preset(preset, state, editor);
-                ui.close();
+            for preset in pattern::step_synth_presets()
+                .iter()
+                .filter(|preset| preset.source_mode == mode)
+            {
+                let choice = egui::Button::selectable(preset.name == current, preset.name)
+                    .sense(Sense::click_and_drag());
+                if ui.add(choice).hover_hint(hint).clicked() {
+                    apply_preset(preset, state, editor);
+                    ui.close();
+                }
             }
         }
     })
@@ -761,11 +788,11 @@ fn snap_amp_decay(before: f64, raw: f64) -> f64 {
     }
 }
 
-/// Presets, Accent, Slide time, Amp decay, Filter envelope depth, and Env decay.
+/// Accent, Slide time, Amp decay, Filter envelope depth, and Env decay.
 fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, editor: &mut Editor) {
     let (width, half) = (at.width, at.half());
     controls::section(ui, at.rect(0.0, 410.0, width, 20.0), "Voice");
-    preset_row(ui, at.down(436.0), state, editor);
+    let at = at.down(436.0);
 
     let before = (
         state.accent_db,
@@ -776,7 +803,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
     );
     dial(
         ui,
-        at.rect(0.0, 470.0, half, 48.0),
+        at.rect(0.0, 0.0, half, 48.0),
         &mut state.accent_db,
         controls::RotarySpec {
             name: "Accent",
@@ -793,7 +820,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
     );
     dial(
         ui,
-        at.rect(half + 6.0, 470.0, half, 48.0),
+        at.rect(half + 6.0, 0.0, half, 48.0),
         &mut state.slide_ms,
         controls::RotarySpec {
             name: "Slide time",
@@ -811,7 +838,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
     let mut amp_decay = state.amp_decay_ms;
     dial(
         ui,
-        at.rect(0.0, 524.0, half, 48.0),
+        at.rect(0.0, 54.0, half, 48.0),
         &mut amp_decay,
         controls::RotarySpec {
             name: "Amp decay",
@@ -830,7 +857,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
     let mut env_pct = f64::from(state.filter_env_amount) * 100.0;
     dial(
         ui,
-        at.rect(half + 6.0, 524.0, half, 48.0),
+        at.rect(half + 6.0, 54.0, half, 48.0),
         &mut env_pct,
         controls::RotarySpec {
             name: "Filter env",
@@ -848,7 +875,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
     state.filter_env_amount = (env_pct / 100.0).clamp(-1.0, 1.0) as f32;
     dial(
         ui,
-        at.rect(0.0, 578.0, half, 48.0),
+        at.rect(0.0, 108.0, half, 48.0),
         &mut state.filter_env_decay_ms,
         controls::RotarySpec {
             name: "Env decay",

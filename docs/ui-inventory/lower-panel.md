@@ -19,8 +19,8 @@ the board.
   - Mastering: the preset selector, Bypass all, the board state, and
     Mastering help.
   - FX returns: Clear all FX tails.
-  - Step synth: Notes, Effects, undo, redo, Import details, and Step synth
-    help.
+  - Step synth: Notes, Effects, undo, redo, loop range, Extend to N,
+    selection, Deselect, Import details and Step synth help.
 - **Edge** excludes the board bodies (B1 to B4.4) and the preset list (P6).
 - **Code**: `ui/src/view/boards.rs`, `ui/src/view/boards/step_synth_host.rs`,
   `ui/src/room.rs`.
@@ -84,7 +84,8 @@ the board.
   and lanes. Sample shows the source name, Palette sound, Source file…,
   Start, Find start and Loop source. The column also holds Pattern, Tempo,
   Voice and the 15 choices in Step synth preset.
-  - The footer keeps Save pattern and Save sound visible as settings scroll.
+  - Preset stays above the scrolling controls. Save pattern and Save sound
+    stay in the footer.
   - The bar strip holds Listen, bar keys, Scale, Scale root, New line,
     Tools, Copy to, Fill and Clear bar.
   - Each pitch label plays one note. Check octave changes and ties.
@@ -134,8 +135,8 @@ the board.
 
 - **Opens** from Notes with `Source mode Drums`.
 - **Palette** is Olive.
-- **Holds** Drum kit, Kit Bus, Pattern, Selected Voice, Tempo and Step synth
-  preset. Check each kit, including Twin Engine sample layers and the
+- **Holds** Step synth preset, Drum kit, Kit Bus, Pattern, Selected Voice
+  and Tempo. Check each kit, including Twin Engine sample layers and the
   Lo-Fi controls on Gray Ghost and Dusty Mosaic.
   - Each of six to nine rows has a voice key, M, S and a play key. The
     first row uses `Select Kick`, `Kick mute`, `Kick solo` and

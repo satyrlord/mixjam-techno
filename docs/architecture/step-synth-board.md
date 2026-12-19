@@ -11,7 +11,8 @@ voices. The Accent lane and one numeric lane show below either grid.
 The Slide lane appears only for pitched notes.
 
 The board is an accessible tab panel named Step synth, and agents scope to it.
-Its pane switch, undo keys, and Import details are in a named Step synth
+Its pane switch, undo keys, loop and selection controls, and Import
+details are in a named Step synth
 toolbar in the top row of the panel. The agent scopes this toolbar with the
 board. The board is 512 points high, and the panel gives it its whole height
 when the window has the space. Text, grid cells, switches, and input stay
@@ -110,6 +111,9 @@ as "Undid Clear bar.". The undo and redo keys of the toolbar return
 `step_synth::Action::Undo` and `Action::Redo`. A load and New line change the
 notes from outside the grid. After such a change, the next frame moves the grid
 to the octave nearest the middle of the notes and scrolls to it.
+For edits that automatically center the grid, history also exchanges
+transient view data on Undo and Redo. Only the UI interprets this data
+as an octave and a vertical scroll offset. Scrolling alone adds no edit.
 `ui/src/input.rs` sends Ctrl+Z and Ctrl+Y to the board history if the pointer
 or the focus is in the board or its toolbar. Elsewhere it sends them to the
 song history. Input ownership uses the visible interaction area and the layer,

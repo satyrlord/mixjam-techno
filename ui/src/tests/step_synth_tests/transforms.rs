@@ -401,6 +401,194 @@ fn check_panel(output: &egui::FullOutput, size: Vec2, mode: SourceMode, tool: &G
 }
 
 #[test]
+fn selected_steps_require_confirmation_before_replacing_a_loop_or_kit() {
+    for (mode, action, confirm) in [
+        (SourceMode::Synth, "New line", "Replace whole loop"),
+        (SourceMode::Drums, "New groove", "Replace all voices"),
+    ] {
+        let (ctx, mut app) = tools_fixture(mode);
+        let before = app.step_synth.state.clone();
+        app.step_synth.grid.selection = Some((4, 7));
+        let output = settle(&ctx, &mut app, 3);
+        let popup = activate_control(&ctx, &mut app, &output, action);
+        assert_eq!(app.step_synth.state, before);
+        assert_eq!(screen(&popup).named_count(confirm), 1);
+        let nodes = crate::agent::nodes(popup.platform_output.accesskit_update.as_ref().unwrap());
+        for label in [confirm, "Cancel"] {
+            let scoped = nodes
+                .iter()
+                .any(|node| node.label == label && node.window.as_deref() == Some("Step synth"));
+            assert!(scoped, "{label} must be in the Step synth agent scope.");
+        }
+        assert_eq!(focused_label(&popup), Some("Cancel"));
+        press(&ctx, &mut app, Key::Escape, Modifiers::NONE);
+        let output = settle(&ctx, &mut app, 2);
+        assert_eq!(app.step_synth.grid.selection, Some((4, 7)));
+        assert!(!egui::Popup::is_any_open(&ctx));
+        assert_eq!(focused_label(&output), Some(action));
+        let popup = activate_control(&ctx, &mut app, &output, action);
+        let output = activate_control(&ctx, &mut app, &popup, "Cancel");
+        assert_eq!(app.step_synth.grid.selection, Some((4, 7)));
+        assert_eq!(app.step_synth.state, before);
+        let popup = activate_control(&ctx, &mut app, &output, action);
+        let output = activate_control(&ctx, &mut app, &popup, confirm);
+        assert!(app.step_synth.grid.selection.is_none());
+        assert_ne!(app.step_synth.state, before);
+        activate_control(&ctx, &mut app, &output, "Undo pattern edit");
+        assert_eq!(app.step_synth.state, before);
+    }
+}
+
+#[test]
+fn return_to_an_offscreen_selection_or_clear_it_without_changing_notes() {
+    let (ctx, mut app) = tools_fixture(SourceMode::Synth);
+    app.step_synth.grid.selection = Some((4, 7));
+    let before = app.step_synth.state.clone();
+    let output = settle(&ctx, &mut app, 3);
+    let later = activate_control(&ctx, &mut app, &output, "View bar 4");
+    let restored = activate_control(&ctx, &mut app, &later, "Go to selected steps");
+    assert_eq!(app.step_synth.bar, 0);
+    assert_eq!(app.step_synth.grid.selection, Some((4, 7)));
+    activate_control(&ctx, &mut app, &restored, "Clear step selection");
+    assert!(app.step_synth.grid.selection.is_none());
+    assert_eq!(app.step_synth.state, before);
+}
+
+#[test]
+fn outside_loop_distinguishes_fixed_drum_cycles_from_follow_length() {
+    let (ctx, mut app) = tools_fixture(SourceMode::Drums);
+    let output = settle(&ctx, &mut app, 3);
+    let later = activate_control(&ctx, &mut app, &output, "View bar 2");
+    assert!(screen(&later).text("Outside loop · 16").whole());
+    app.step_synth.state.active_drums_mut().unwrap().voices[1].cycle_length = Some(7);
+    let fixed = settle(&ctx, &mut app, 2);
+    assert!(screen(&fixed).text("Cycle 7 · Len 16").whole());
+    let extended = activate_control(&ctx, &mut app, &fixed, "Extend to 32");
+    assert!(screen(&extended).text("Cycle 7 · Len 32").whole());
+}
+
+#[test]
+fn loop_warning_tracks_the_cursor_independently_of_the_copy_bar() {
+    let (ctx, mut app) = tools_fixture(SourceMode::Synth);
+    let output = settle(&ctx, &mut app, 3);
+    let later = activate_control(&ctx, &mut app, &output, "View bar 2");
+    let inside = activate_control(&ctx, &mut app, &later, "Step 1, +5 semitones");
+    assert_eq!(app.step_synth.bar, 1);
+    assert!(screen(&inside).text("Loop 1–16").whole());
+    assert_eq!(screen(&inside).named_count("Extend to 32"), 0);
+    let end = activate_control(&ctx, &mut app, &inside, "View bar 4");
+    assert_eq!(screen(&end).named_count("Extend to 64"), 1);
+}
+
+#[test]
+fn later_bars_offer_an_undoable_extension_without_copying_the_loop() {
+    let (ctx, mut app) = tools_fixture(SourceMode::Synth);
+    app.step_synth.state.steps[20] = Step::note(4);
+    let before = app.step_synth.state.clone();
+    let output = settle(&ctx, &mut app, 3);
+    let later = activate_control(&ctx, &mut app, &output, "View bar 2");
+    assert_eq!(app.step_synth.state, before);
+    assert!(screen(&later).text("Outside loop · 16").whole());
+    let extended = activate_control(&ctx, &mut app, &later, "Extend to 32");
+    assert_eq!(app.step_synth.state.length, 32);
+    assert_eq!(app.step_synth.state.steps, before.steps);
+    activate_control(&ctx, &mut app, &extended, "Undo pattern edit");
+    assert_eq!(app.step_synth.state, before);
+}
+
+#[test]
+fn replacement_confirmation_keeps_tab_ctrl_z_and_dismissal_on_the_board() {
+    let (ctx, mut app) = tools_fixture(SourceMode::Synth);
+    let song_before = app.session.project().bpm;
+    let next_bpm = if song_before == 140.0 { 125.0 } else { 140.0 };
+    let edited = app.session.edit(EditCommand::SetTempo(next_bpm));
+    app.apply(edited);
+    assert_eq!(app.session.project().bpm, next_bpm);
+
+    let pattern_start = app.step_synth.state.clone();
+    let output = settle(&ctx, &mut app, 3);
+    let _ = activate_control(&ctx, &mut app, &output, "Step 2, +0 semitones");
+    assert_ne!(app.step_synth.state, pattern_start);
+    app.step_synth.grid.selection = Some((4, 4));
+    let selected = settle(&ctx, &mut app, 2);
+    assert!(screen(&selected).text("Bar 1 · Step 5").whole());
+    let popup = activate_control(&ctx, &mut app, &selected, "New line");
+    assert!(screen(&popup).text("Selected step 5").whole());
+    assert_eq!(focused_label(&popup), Some("Cancel"));
+    press(&ctx, &mut app, Key::Tab, Modifiers::NONE);
+    let tabbed = settle(&ctx, &mut app, 1);
+    assert_eq!(focused_label(&tabbed), Some("Replace whole loop"));
+    press(&ctx, &mut app, Key::Tab, Modifiers::NONE);
+    let wrapped = settle(&ctx, &mut app, 1);
+    assert_eq!(focused_label(&wrapped), Some("Cancel"));
+
+    // Ctrl+Z while the popup is open must close it and undo Step synth, not the song.
+    press(&ctx, &mut app, Key::Z, Modifiers::COMMAND);
+    let _ = settle(&ctx, &mut app, 2);
+    assert!(!egui::Popup::is_any_open(&ctx));
+    assert_eq!(app.session.project().bpm, next_bpm);
+    assert_eq!(app.step_synth.state, pattern_start);
+
+    // Deselect and pane switches must also clear the popup from egui memory.
+    app.step_synth.grid.selection = Some((4, 7));
+    let reselected = settle(&ctx, &mut app, 2);
+    let popup = activate_control(&ctx, &mut app, &reselected, "New line");
+    assert!(egui::Popup::is_any_open(&ctx));
+    let _ = activate_control(&ctx, &mut app, &popup, "Clear step selection");
+    assert!(!egui::Popup::is_any_open(&ctx));
+    app.step_synth.grid.selection = Some((0, 3));
+    let clean = settle(&ctx, &mut app, 2);
+    assert!(!egui::Popup::is_any_open(&ctx));
+    let popup = activate_control(&ctx, &mut app, &clean, "New line");
+    assert!(egui::Popup::is_any_open(&ctx));
+    let _ = activate_control(&ctx, &mut app, &popup, "Effects pane");
+    assert!(!egui::Popup::is_any_open(&ctx));
+}
+
+#[test]
+fn sub_bar_loops_and_keyboard_paging_keep_extend_aligned_with_outside_loop() {
+    let (ctx, mut app) = tools_fixture(SourceMode::Synth);
+    no_animation(&ctx);
+    let size = Vec2::new(960.0, 720.0);
+    app.step_synth.state.length = 8;
+    let inside = settle_at(&ctx, &mut app, 3, size);
+    assert!(screen(&inside).text("Loop 1–8").whole());
+    assert_eq!(screen(&inside).named_count("Extend to 16"), 0);
+
+    let _ = activate_control(&ctx, &mut app, &inside, "Step 9, +0 semitones");
+    let outside = settle_at(&ctx, &mut app, 2, size);
+    assert!(screen(&outside).text("Outside loop · 8").whole());
+    assert_eq!(screen(&outside).named_count("Extend to 16"), 1);
+
+    let _ = activate_control(&ctx, &mut app, &outside, "Extend to 16");
+    let bar1 = settle_at(&ctx, &mut app, 2, size);
+    assert_eq!(app.step_synth.state.length, 16);
+    assert!(screen(&bar1).text("Loop 1–16").whole());
+
+    // Keyboard page turn updates the toolbar on the first follow-up frame.
+    let cell = screen(&bar1).node("Step 1, +0 semitones").id();
+    frame_at_size(
+        &ctx,
+        &mut app,
+        vec![access_request(cell, Action::Focus)],
+        Modifiers::NONE,
+        size,
+    );
+    let _ = settle_at(&ctx, &mut app, 1, size);
+    frame_at_size(
+        &ctx,
+        &mut app,
+        vec![key_event(Key::ArrowRight, Modifiers::COMMAND)],
+        Modifiers::COMMAND,
+        size,
+    );
+    let paged = frame_at_size(&ctx, &mut app, vec![], Modifiers::NONE, size);
+    assert_eq!(app.step_synth.bar, 1);
+    assert!(screen(&paged).text("Outside loop · 16").whole());
+    assert_eq!(screen(&paged).named_count("Extend to 32"), 1);
+}
+
+#[test]
 fn tools_fit_the_bar_strip_and_the_flat_popup_in_both_grid_modes() {
     each_theme(|_| {
         for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {

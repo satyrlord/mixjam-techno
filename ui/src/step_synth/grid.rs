@@ -30,18 +30,23 @@ pub(super) fn grid_column(
     } else {
         GUTTER
     };
-    let columns = Columns::fit(rect.left() + gutter, width - gutter, *view_bar);
-    editor.step = editor.step.clamp(columns.first, columns.last());
     let action = bar_strip(
         ui,
         Rect::from_min_size(rect.min, Vec2::new(rect.width(), 28.0)),
         state,
         view_bar,
-        columns.bars(),
+        Columns::bars_that_fit(width - gutter),
         editor,
         playing,
         available,
     );
+    // A bar key can switch pages before the ruler and grid read the cursor.
+    let columns = Columns::fit(rect.left() + gutter, width - gutter, *view_bar);
+    let clamped = editor.step.clamp(columns.first, columns.last());
+    if clamped != editor.step {
+        editor.step = clamped;
+        ui.ctx().request_repaint();
+    }
     let ruler = Rect::from_min_max(
         Pos2::new(rect.left(), rect.top() + 36.0),
         Pos2::new(rect.right(), rect.top() + 58.0),

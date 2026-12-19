@@ -299,6 +299,7 @@ fn read_keys(
             editor.drum_voice = (editor.drum_voice + 1).min(drums.voices.len() - 1);
         }
         page_keys(input, view_bar, columns);
+        editor.step = Columns::clamp_step_to_page(columns.bars(), *view_bar, editor.step);
         if input.consume_key(Modifiers::NONE, Key::Space)
             || input.consume_key(Modifiers::NONE, Key::Enter)
         {

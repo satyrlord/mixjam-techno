@@ -51,11 +51,18 @@ pub(super) fn note_grid(
     let mut child = controls::clipped_top_down_child(ui, rect);
     form_style(&mut child);
     scroll_style(&mut child);
+    const GRID: &str = "step-synth-notes";
+    if std::mem::take(&mut editor.restore_pitch) {
+        // Discard the previous scroll animation, even on an immediate Undo.
+        let mut restored = egui::scroll_area::State::default();
+        restored.offset.y = editor.pitch_offset.unwrap_or_default();
+        restored.store(ui.ctx(), child.make_persistent_id(egui::Id::new(GRID)));
+    }
     // Open on the notes: the octave nearest their middle, scrolled to it.
     let centre = editor.centre_on_notes(state);
     let mut keys = GridKeys::default();
     let scroll = egui::ScrollArea::vertical()
-        .id_salt("step-synth-notes")
+        .id_salt(GRID)
         .auto_shrink([false, false])
         .max_height(rect.height())
         .show(&mut child, |ui| {
@@ -64,6 +71,7 @@ pub(super) fn note_grid(
             show_note_grid_body(ui, frame, state, editor, &mut keys);
             audition
         });
+    editor.pitch_offset = Some(scroll.state.offset.y);
     label_note_grid_scroll(ui, scroll.id);
     apply_grid_key_paging(&keys, editor, view_bar, columns);
     scroll.inner
@@ -401,6 +409,7 @@ fn apply_grid_key_paging(
             .clamp(0, pattern::BARS as i32 - 1) as usize;
         if bar / bars != *view_bar / bars {
             *view_bar = bar;
+            editor.step = Columns::clamp_step_to_page(bars, bar, editor.step);
         }
     }
 }

@@ -13,10 +13,11 @@ Its messages and its idle hint show in the status bar.
 ## Board layout
 
 A settings column 232 points wide holds the source, pattern, tempo and
-voice controls. The scroll area has 638 points of content in Sample mode
-and 692 in Synth mode. The kits use 732 points, or 834 for Twin Engine. If the
-lower panel is shorter, the column scrolls on its own. A focused dial or
-list scrolls into view.
+voice controls. Preset stays above the scroll area. Its menu groups the
+choices by Sample, Synth and Drums. The settings scroll independently
+between Preset and the save keys. Use the 14-point scroll bar to move
+past dials without changing their values. A focused dial or list scrolls
+into view.
 
 Source starts with three equal keys. Their accessible names are Source
 mode Sample, Source mode Synth and Source mode Drums. Switching modes
@@ -61,7 +62,7 @@ The bar strip has four groups, with a hairline in each gap:
 - Scale, Scale root, New line and Tools,
 - at the right end, Copy to N, Fill, and Clear bar.
 
-At 876 points or more, the gaps are 16 points and the keys are full size.
+At 952 points or more, the gaps are 16 points and the keys are full size.
 A narrower strip has 12-point gaps. For pitched notes it shows a shorter
 Scale list and only the die icon for New line. Drums keeps the full
 New groove key and omits the scale controls.
@@ -85,6 +86,13 @@ status line says so. A loaded pattern keeps its own Start. The Start dial stops
 1 ms before the end of the source.
 
 ## Bars and length
+
+The toolbar shows the loop range. For a fixed drum voice, it shows the
+cycle and global length. Outside loop marks a cursor beyond the end of
+the pitched loop or a drum row that follows Length. Extend to N
+sets Length to the end of that bar without copying steps. Fixed drum
+cycles stay unchanged. The selection key returns to the first selected
+step, including from Effects. Deselect clears only the selection.
 
 The bar buttons choose the viewed bar and bring its page of bars into view:
 
@@ -138,7 +146,8 @@ the voice controls into view. The preview leaves the pattern unchanged.
 
 The lanes edit the selected voice, except for Filter mod, which affects
 the whole kit. Drums hides the pitch, scale, Slide and Gate controls.
-New groove replaces the active cycle of every voice, even with a selection.
+New groove replaces the active cycle of every voice. With steps selected,
+choose Replace all voices to confirm or Cancel to keep the selection.
 When the kit changes, matching voices keep their hits and cycles. The
 status bar reports the number of unmapped hits. Undo restores the kit.
 

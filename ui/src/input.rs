@@ -100,7 +100,7 @@ impl MixJamApp {
     /// The popup has its own layer. Keep shortcuts on the board even
     /// where the popup extends above the board into the arrangement.
     fn pattern_tools_keyboard(&mut self, ctx: &egui::Context) -> bool {
-        if !self.step_synth.grid.tools_open() {
+        if !self.step_synth.grid.popup_open(ctx) {
             return false;
         }
         if let Some(redo) = history_key(ctx) {

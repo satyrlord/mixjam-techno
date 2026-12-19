@@ -411,7 +411,7 @@ fn step_synth_feedback_is_dropped_when_the_source_changes_but_kept_for_its_own_r
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
         app.step_synth.feedback.message.as_deref(),
-        Some("Saved sequence.wav to Step synth."),
+        Some("Saved sequence.wav and sequence.pattern.json."),
         "Saving must keep the save confirmation while retaining the palette source."
     );
     assert_eq!(

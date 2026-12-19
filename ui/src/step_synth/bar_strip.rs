@@ -48,7 +48,17 @@ pub(super) fn bar_strip(
     );
     let mut x = rect.left() + listen_width + gap;
     divider(ui, rect, x - gap / 2.0);
-    x = bar_keys(ui, rect, x, &strip, state.length, view_bar, bars, playing) + gap;
+    x = bar_keys(
+        ui,
+        rect,
+        x,
+        &strip,
+        state.length,
+        view_bar,
+        bars,
+        playing,
+        editor,
+    ) + gap;
     divider(ui, rect, x - gap / 2.0);
     let drums = state.active_drums().is_some();
     if !drums {
@@ -139,11 +149,12 @@ fn bar_keys(
     view_bar: &mut usize,
     bars: usize,
     playing: Option<usize>,
+    editor: &mut Editor,
 ) -> f32 {
-    let bar_width = if strip.wide { 36.0 } else { 24.0 };
+    let (bar_width, space) = if strip.wide { (36.0, 4.0) } else { (22.0, 2.0) };
     for bar in 0..pattern::BARS {
         let cell = Rect::from_min_size(
-            Pos2::new(x + bar as f32 * (bar_width + 4.0), rect.top()),
+            Pos2::new(x + bar as f32 * (bar_width + space), rect.top()),
             Vec2::new(bar_width, 28.0),
         );
         let name = format!("View bar {}", bar + 1);
@@ -167,31 +178,45 @@ fn bar_keys(
         );
         if response.clicked() {
             *view_bar = bar;
+            editor.step = bar * BAR;
         }
     }
-    x + pattern::BARS as f32 * bar_width + 12.0
+    x + pattern::BARS as f32 * (bar_width + space) - space
+}
+
+fn compact_scale(scale: pattern::Scale) -> &'static str {
+    use pattern::Scale;
+    match scale {
+        Scale::Chromatic => "Chrom",
+        Scale::Phrygian => "Phryg",
+        Scale::HarmonicMinor => "Harm m",
+        Scale::MinorPentatonic => "Min pent",
+        Scale::MajorPentatonic => "Maj pent",
+        _ => scale.label(),
+    }
 }
 
 fn scale_combo(ui: &mut egui::Ui, rect: Rect, state: &mut StepSynthState, editor: &mut Editor) {
-    choice_at(
-        ui,
-        rect,
-        "Scale",
-        state.scale.label(),
-        f32::INFINITY,
-        |ui| {
-            for scale in pattern::Scale::ALL {
-                if ui
-                    .selectable_value(&mut state.scale, scale, scale.label())
-                    .clicked()
-                {
-                    editor.edit("the scale change");
-                    ui.close();
-                }
+    let full = state.scale.label();
+    let caption = if rect.width() < 100.0 {
+        compact_scale(state.scale)
+    } else {
+        full
+    };
+    let response = choice_at(ui, rect, "Scale", caption, f32::INFINITY, |ui| {
+        for scale in pattern::Scale::ALL {
+            if ui
+                .selectable_value(&mut state.scale, scale, scale.label())
+                .clicked()
+            {
+                editor.edit("the scale change");
+                ui.close();
             }
-        },
-    )
-    .hover_hint(format!(
+        }
+    });
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_value(full));
+    response.hover_hint(format!(
         "Scale: {}. It shades the pitch rows, and New line writes in it. \
          Every note stays playable.",
         state.scale.label()
@@ -200,20 +225,28 @@ fn scale_combo(ui: &mut egui::Ui, rect: Rect, state: &mut StepSynthState, editor
 
 fn root_combo(ui: &mut egui::Ui, rect: Rect, state: &mut StepSynthState, editor: &mut Editor) {
     let selected = pattern::ROOTS[usize::from(state.root % 12)];
-    choice_at(ui, rect, "Scale root", selected, f32::INFINITY, |ui| {
+    let synth = state.source_mode == pattern::SourceMode::Synth;
+    let octave = state.osc_octave;
+    let caption = |root: u8, name: &str| {
+        if synth {
+            format!("{} ({name})", synth_pitch(octave, root as i8))
+        } else {
+            name.to_owned()
+        }
+    };
+    let current = caption(state.root % 12, selected);
+    let response = choice_at(ui, rect, "Scale root", &current, f32::INFINITY, |ui| {
         for (root, name) in pattern::ROOTS.iter().enumerate() {
-            if ui
-                .selectable_value(&mut state.root, root as u8, *name)
-                .clicked()
-            {
+            let entry = ui.selectable_value(&mut state.root, root as u8, caption(root as u8, name));
+            if entry.clicked() {
                 editor.edit("the root change");
                 ui.close();
             }
         }
-    })
-    .hover_hint(if state.source_mode == pattern::SourceMode::Synth {
+    });
+    response.hover_hint(if synth {
         format!(
-            "Relative root {selected} sounds {}. A is the oscillator's base pitch.",
+            "Sounding root {}. Relative root ({selected}). A is the base pitch.",
             synth_pitch(state.osc_octave, (state.root % 12) as i8)
         )
     } else {
@@ -232,9 +265,9 @@ fn scale_group(
     editor: &mut Editor,
 ) -> f32 {
     let (scale_width, root_width) = if strip.wide {
-        (136.0, 52.0)
+        (164.0, 96.0)
     } else {
-        (68.0, 44.0)
+        (74.0, 74.0)
     };
     let cell =
         |x, width| Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(width, rect.height()));
@@ -257,15 +290,15 @@ fn randomise_key(
     let (name, hint) = if state.active_drums().is_some() {
         (
             "New groove",
-            "Replace the active cycle of every voice now, even with steps selected. Ctrl+Z undoes it.",
+            "Replace the active cycle of every voice. With steps selected, confirm first. Ctrl+Z undoes it.",
         )
     } else {
         (
             "New line",
-            "Replace the whole loop in this scale now, even with steps selected. Ctrl+Z undoes it.",
+            "Replace the whole loop in this scale. With steps selected, confirm first. Ctrl+Z undoes it.",
         )
     };
-    if key(
+    let response = key(
         ui,
         Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(width, 28.0)),
         Key {
@@ -273,12 +306,130 @@ fn randomise_key(
             ..Key::new(name, if wide { name } else { "" })
         },
     )
-    .hover_hint(hint)
-    .clicked()
-    {
+    .hover_hint(hint);
+    let replace = match editor.selection {
+        Some((first, last)) => {
+            confirm_replacement(ui, &response, first, last, state.active_drums().is_some())
+        }
+        None => {
+            close_confirm(ui.ctx());
+            response.clicked()
+        }
+    };
+    if replace {
         editor.randomise(state);
     }
     x + width + 4.0
+}
+
+const CONFIRM_POPUP: &str = "step-synth-confirm-replace";
+
+pub(super) fn close_confirm(ctx: &egui::Context) {
+    egui::Popup::close_id(ctx, egui::Id::new(CONFIRM_POPUP));
+}
+
+pub(super) fn confirm_open(ctx: &egui::Context) -> bool {
+    egui::Popup::is_id_open(ctx, egui::Id::new(CONFIRM_POPUP))
+}
+
+fn open_confirm(ui: &egui::Ui, anchor: &Response) -> Option<bool> {
+    let ctx = ui.ctx();
+    let id = egui::Id::new(CONFIRM_POPUP);
+    if !controls::layer_allows_input(ui) {
+        close_confirm(ctx);
+        return None;
+    }
+    let just_opened = anchor.clicked() && !egui::Popup::is_id_open(ctx, id);
+    if anchor.clicked() {
+        egui::Popup::toggle_id(ctx, id);
+    }
+    if egui::Popup::is_id_open(ctx, id)
+        && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        close_confirm(ctx);
+        anchor.request_focus();
+    }
+    let open = egui::Popup::is_id_open(ctx, id);
+    ctx.accesskit_node_builder(anchor.id, |node| node.set_expanded(open));
+    open.then_some(just_opened)
+}
+
+fn confirm_replacement(
+    ui: &egui::Ui,
+    anchor: &Response,
+    first: usize,
+    last: usize,
+    drums: bool,
+) -> bool {
+    let Some(just_opened) = open_confirm(ui, anchor) else {
+        return false;
+    };
+    let ctx = ui.ctx();
+    transforms_ui::cycle_focus(ctx, CONFIRM_POPUP);
+    let (first, last) = (first.min(last), first.max(last));
+    let heading = if first == last {
+        format!("Selected step {}", first + 1)
+    } else {
+        format!("Selected steps {}–{}", first + 1, last + 1)
+    };
+    let (action, detail) = if drums {
+        (
+            "Replace all voices",
+            "New groove replaces each voice's active cycle, including unselected steps.",
+        )
+    } else {
+        (
+            "Replace whole loop",
+            "New line replaces the whole loop, including unselected steps.",
+        )
+    };
+    theme::without_hardware(|| {
+        egui::Popup::from_response(anchor)
+            .id(egui::Id::new(CONFIRM_POPUP))
+            .open_memory(None)
+            .align(egui::RectAlign::TOP_END)
+            .gap(4.0)
+            .width(264.0)
+            .frame(egui::Frame::popup(&ctx.style()).inner_margin(10))
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_width(242.0);
+                form::ring::begin(ui.ctx(), CONFIRM_POPUP);
+                ui.strong(heading);
+                ui.label(detail);
+                let confirmed = replacement_buttons(ui, anchor, action, just_opened);
+                transforms_ui::end_popup_scope(ui);
+                confirmed
+            })
+            .is_some_and(|popup| popup.inner)
+    })
+}
+
+fn replacement_buttons(
+    ui: &mut egui::Ui,
+    anchor: &Response,
+    action: &str,
+    just_opened: bool,
+) -> bool {
+    ui.horizontal(|ui| {
+        let replace = ui
+            .add_sized([150.0, 28.0], egui::Button::new(action))
+            .hover_hint("Replace the pattern beyond the selection. Ctrl+Z undoes it.");
+        form::register(&replace);
+        let cancel = ui
+            .add_sized([82.0, 28.0], egui::Button::new("Cancel"))
+            .hover_hint("Keep the pattern and the selected steps.");
+        form::register(&cancel);
+        if just_opened {
+            cancel.request_focus();
+        }
+        if cancel.clicked() || replace.clicked() {
+            close_confirm(ui.ctx());
+            anchor.request_focus();
+        }
+        replace.clicked()
+    })
+    .inner
 }
 
 /// Copy to N, Fill, and Clear bar, at the strip's right end, for the viewed
@@ -300,10 +451,11 @@ fn bar_actions(
     let (copy_width, fill_width, clear_width) = if strip.wide {
         (80.0, 52.0, 82.0)
     } else {
-        (72.0, 44.0, 64.0)
+        (64.0, 36.0, 64.0)
     };
-    let fill_left = right - clear_width - 4.0 - fill_width;
-    let copy_left = fill_left - 4.0 - copy_width;
+    let space = if strip.wide { 4.0 } else { 2.0 };
+    let fill_left = right - clear_width - space - fill_width;
+    let copy_left = fill_left - space - copy_width;
     divider(ui, rect, copy_left - strip.gap / 2.0);
     copy_key(
         ui,

@@ -576,10 +576,12 @@ impl MixJamApp {
             }
             if group == "Step synth" {
                 let note = self.step_synth.save_note.take().unwrap_or_default();
+                let pattern = mixjam_techno::application::pattern_beside(path);
                 self.step_synth_say(
                     format!(
-                        "Saved {} to Step synth.{note}",
-                        path.file_name().unwrap_or_default().to_string_lossy()
+                        "Saved {} and {}.{note}",
+                        path.file_name().unwrap_or_default().to_string_lossy(),
+                        pattern.file_name().unwrap_or_default().to_string_lossy()
                     ),
                     false,
                 );

@@ -73,9 +73,10 @@ impl Standalone {
                                 800.0,
                                 source(mode),
                                 effects,
-                                step_synth::History {
-                                    undo: false,
-                                    redo: false,
+                                step_synth::Toolbar {
+                                    state,
+                                    grid: &mut Default::default(),
+                                    bar: view_bar,
                                     icons: None,
                                 },
                             )
@@ -115,6 +116,12 @@ fn step_synth_source_readiness_disables_audio_actions_but_keeps_draft_and_recove
         }
         let (mut output, _) = board.render(vec![]);
         let ready = available && (!missing || explicit_file);
+        let hint = |label| accessible_node(&output, label).1.description().unwrap();
+        assert!(hint("Source file…").contains("WAV or PXD"));
+        if ready {
+            assert!(hint("Save sound").contains("WAV"));
+            assert!(hint("Save sound").contains(".pattern.json"));
+        }
         for label in ["Listen", "Save sound"] {
             assert_eq!(
                 !accessible_node(&output, label).1.is_disabled(),

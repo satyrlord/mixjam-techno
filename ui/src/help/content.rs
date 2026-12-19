@@ -485,7 +485,7 @@ pub(super) const STEP_SYNTH: &[Block] = &[
     ]),
     Heading("Presets and kit changes"),
     Facts(&[
-        "Scroll down to Preset. The 15 presets set the source mode, sound \
+        "Use Preset above Source. The 15 presets set the source mode, sound \
          and effects. All keep your pitched notes.",
         "A drum preset sets the kit, Kit Bus and effects. If the kit stays \
          the same, each voice keeps its settings and sample.",
@@ -503,6 +503,7 @@ pub(super) const STEP_SYNTH: &[Block] = &[
         "25 pitch rows show +12 to -12 semitones around the octave in view, and the olive 0 row keeps the source pitch. The grid opens on the octave nearest the notes.",
         "The − and + keys beside the step ruler, or Page Up and Page Down, shift the rows by up to three octaves. A coral edge marks a note above or below them.",
         "The scale root is relative. A means the source pitch. In Synth, the left column of the grid shows the sounding pitch.",
+        "Synth shows the sounding root first and the relative root in parentheses. C2 (A) means the source pitch is C2.",
         "A circle marks each row outside the scale. All pitches stay playable. New line replaces the whole loop in the selected scale.",
         "Click a pitch label to hear a note without editing the grid. \
          Drag a note's end to replace covered notes with ties.",
@@ -532,6 +533,9 @@ pub(super) const STEP_SYNTH: &[Block] = &[
     Heading("Pattern"),
     Facts(&[
         "Length, under Pattern, sets how many steps repeat; drag its end marker on the ruler. The steps after it keep their notes.",
+        "Outside loop means the step is after the loop end. Select Extend to include the rest of the bar without copying any notes.",
+        "Select the step range in the toolbar to return to the selection. Deselect keeps your notes and hits.",
+        "With steps selected, New line and New groove ask before replacing the loop or all voices. Cancel keeps the selection.",
         "×2 and ÷2 double and halve the length; ×2 repeats the loop into the new steps when they are empty.",
         "Copy to copies the viewed bar, the one picked last, onto the next bar. Fill copies it onto every bar, and Clear bar empties it. Clear, under Pattern, empties every bar.",
         "Notes and Effects, at the left of the top row, switch between the note grid and the pattern effects. While Listen plays, the strip beside them lights the playing step.",

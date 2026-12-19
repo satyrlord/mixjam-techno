@@ -221,11 +221,18 @@ pub(super) fn lock_arrows(ui: &egui::Ui, response: &Response) {
 }
 
 pub(super) fn scroll_style(ui: &mut egui::Ui) {
-    let scroll = &mut ui.style_mut().spacing.scroll;
-    scroll.floating = false;
-    scroll.bar_width = 6.0;
-    scroll.bar_inner_margin = 4.0;
-    scroll.bar_outer_margin = 0.0;
+    let face = roles().face;
+    let ink = roles().legend;
+    let style = ui.style_mut();
+    style.spacing.scroll.floating = false;
+    style.spacing.scroll.foreground_color = false;
+    style.spacing.scroll.bar_width = 6.0;
+    style.spacing.scroll.bar_inner_margin = 4.0;
+    style.spacing.scroll.bar_outer_margin = 0.0;
+    style.visuals.extreme_bg_color = face;
+    style.visuals.widgets.inactive.bg_fill = face.lerp_to_gamma(ink, 0.26);
+    style.visuals.widgets.hovered.bg_fill = face.lerp_to_gamma(ink, 0.42);
+    style.visuals.widgets.active.bg_fill = face.lerp_to_gamma(ink, 0.58);
 }
 
 pub(super) fn form_style(ui: &mut egui::Ui) {
@@ -263,6 +270,7 @@ pub(super) fn choice_at(
     let mut child = ui.new_child(egui::UiBuilder::new().id_salt(name).max_rect(rect));
     form_style(&mut child);
     if rect.width() < 80.0 {
+        child.style_mut().override_font_id = Some(FontId::proportional(11.5));
         let spacing = child.spacing_mut();
         spacing.button_padding = Vec2::new(4.0, 3.0);
         spacing.icon_width = 12.0;

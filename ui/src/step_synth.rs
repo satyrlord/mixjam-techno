@@ -104,10 +104,11 @@ pub(super) enum Action {
     Redo,
 }
 
-/// What the board's undo and redo keys can restore, and their icons.
-pub(super) struct History<'a> {
-    pub undo: bool,
-    pub redo: bool,
+/// The top row shares the draft and cursor with the board below it.
+pub(super) struct Toolbar<'a> {
+    pub state: &'a mut StepSynthState,
+    pub grid: &'a mut Editor,
+    pub bar: &'a mut usize,
     pub icons: Option<&'a RailIcons>,
 }
 
@@ -156,24 +157,9 @@ pub(super) fn show(
     // after this frame's controls have made their final edits.
     editor.track(state, true, false);
     let mode = state.source_mode;
+    let popup_open = egui::Popup::is_any_open(&ctx);
     let (action, listen) = theme::with_hardware(|| {
-        let mut board = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt("step-synth-board")
-                .max_rect(area),
-        );
-        if !controls::layer_allows_input(ui) {
-            board.disable();
-        }
-        dialog::hardware_style(&mut board, controls::Palette::Olive);
-        board.set_clip_rect(area.intersect(ui.clip_rect()));
-        name_accesskit_bounds(
-            &ctx,
-            board.unique_id(),
-            egui::accesskit::Role::TabPanel,
-            "Step synth",
-            area,
-        );
+        let mut board = board_panel(ui, area);
         let inner = area.shrink(BOARD_INSET + 8.0);
         let settings_rect =
             Rect::from_min_size(inner.min, Vec2::new(SETTINGS_WIDTH, inner.height()));
@@ -213,16 +199,51 @@ pub(super) fn show(
         };
         (action, listen)
     });
-    // On a mode change the host adopts any new sample before closing
-    // this same gesture, including for a preset selected from Drums.
-    let held = mode != state.source_mode || ctx.input(|input| input.pointer.any_down());
-    editor.track(state, held, true);
-    if editor.tools_changed(state) {
-        editor.close_tools(&ctx);
-    }
+    finish_input(&ctx, editor, state, mode, popup_open);
     if matches!(action, Action::None) {
         listen
     } else {
         action
+    }
+}
+
+fn board_panel(ui: &mut egui::Ui, area: Rect) -> egui::Ui {
+    let mut board = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("step-synth-board")
+            .max_rect(area),
+    );
+    if !controls::layer_allows_input(ui) {
+        board.disable();
+    }
+    dialog::hardware_style(&mut board, controls::Palette::Olive);
+    board.set_clip_rect(area.intersect(ui.clip_rect()));
+    name_accesskit_bounds(
+        ui.ctx(),
+        board.unique_id(),
+        egui::accesskit::Role::TabPanel,
+        "Step synth",
+        area,
+    );
+    board
+}
+
+fn finish_input(
+    ctx: &egui::Context,
+    editor: &mut Editor,
+    state: &StepSynthState,
+    mode: pattern::SourceMode,
+    popup_open: bool,
+) {
+    // A menu above the ruler can dismiss itself before the ruler draws.
+    // Keep that Escape from clearing the range it was opened for.
+    if popup_open && !egui::Popup::is_any_open(ctx) {
+        ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    }
+    // The host adopts any new sample before closing a mode change.
+    let held = mode != state.source_mode || ctx.input(|input| input.pointer.any_down());
+    editor.track(state, held, true);
+    if editor.tools_changed(state) {
+        editor.close_tools(ctx);
     }
 }

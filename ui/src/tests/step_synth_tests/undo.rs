@@ -431,6 +431,57 @@ fn step_synth_uses_playable_audio_to_set_source_length() {
 }
 
 #[test]
+fn compact_grid_undo_and_redo_restore_each_automatic_pitch_move() {
+    use egui::accesskit::Action;
+    let (ctx, mut app) = board_fixture();
+    no_animation(&ctx);
+    app.step_synth.state.steps.fill(Step::default());
+    app.step_synth.state.steps[0] = Step::note(0);
+    let size = Vec2::new(960.0, 720.0);
+    let view = |app: &mut MixJamApp| {
+        let output = settle_at(&ctx, app, 3, size);
+        let octave = app.step_synth.grid.octave;
+        let middle = format!("Step 1, {:+} semitones", octave * 12);
+        (octave, step_synth_control_rect(&output, &middle).top())
+    };
+    let send = |app: &mut MixJamApp, name: &str, action| {
+        let output = settle_at(&ctx, app, 3, size);
+        let request = access_request(screen(&output).node(name).id(), action);
+        frame_at_size(&ctx, app, vec![request], egui::Modifiers::NONE, size);
+    };
+
+    // The user's scroll position differs from centring on the original note.
+    let centred = view(&mut app);
+    send(&mut app, "Step 1, -12 semitones", Action::Focus);
+    let original = view(&mut app);
+    assert_ne!(centred, original);
+    send(&mut app, "Pattern tools", Action::Click);
+    send(&mut app, "Transpose +12", Action::Click);
+    let transposed = view(&mut app);
+    assert_ne!(transposed, original);
+    let board = &mut app.step_synth;
+    let mut loaded = board.state.clone();
+    loaded.steps[0] = Step::note(-30);
+    board.grid.load(&mut board.state, loaded);
+    let low = view(&mut app);
+    assert_ne!(low.0, transposed.0);
+    app.step_synth.state.steps[0] = Step::note(30);
+    let outside = view(&mut app);
+    assert_ne!(outside.0, low.0);
+    send(&mut app, "New line", Action::Click);
+    let generated = view(&mut app);
+
+    for expected in [outside, low, transposed, original] {
+        app.step_synth_undo(false);
+        assert_eq!(view(&mut app), expected);
+    }
+    for expected in [transposed, low, outside, generated] {
+        app.step_synth_undo(true);
+        assert_eq!(view(&mut app), expected);
+    }
+}
+
+#[test]
 fn the_first_randomise_of_each_board_differs_and_undo_takes_it_back() {
     // Fresh boards start from the same pattern seed. The clock must still
     // make their first lines differ, as they would across launches.

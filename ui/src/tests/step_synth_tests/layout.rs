@@ -458,6 +458,40 @@ fn step_synth_opts_in_to_hardware() {
 }
 
 #[test]
+fn synth_root_shows_sounding_and_relative_notes_in_the_compact_strip() {
+    each_theme(|_| {
+        let (ctx, mut app) = board_fixture();
+        app.step_synth
+            .state
+            .set_source_mode(mixjam_techno::application::pattern::SourceMode::Synth);
+        for (root, text) in [(0, "C2 (A)"), (6, "F#2 (D#)")] {
+            app.step_synth.state.root = root;
+            let output = settle_at(&ctx, &mut app, 3, Vec2::new(960.0, 720.0));
+            let panel = screen(&output);
+            let cell = panel.node("Scale root").rect();
+            assert!(panel.within(cell).text(text).whole(), "{text}");
+            assert_eq!(panel.node("Scale root").value(), Some(text));
+        }
+    });
+}
+
+#[test]
+fn wide_strip_shows_every_scale_in_full() {
+    each_theme(|_| {
+        let (ctx, mut app) = board_fixture();
+        no_animation(&ctx);
+        for scale in mixjam_techno::application::pattern::Scale::ALL {
+            app.step_synth.state.scale = scale;
+            let output = settle(&ctx, &mut app, 3);
+            let panel = screen(&output);
+            let field = panel.node("Scale").rect();
+            assert!(panel.within(field).text(scale.label()).whole(), "{scale:?}");
+            assert!(field.right() < panel.node("Scale root").rect().left());
+        }
+    });
+}
+
+#[test]
 fn long_scales_and_sharp_roots_leave_the_strip_and_the_ruler_clear() {
     use mixjam_techno::application::pattern::{ROOTS, Scale};
     each_theme(|_| {
@@ -477,6 +511,13 @@ fn long_scales_and_sharp_roots_leave_the_strip_and_the_ruler_clear() {
                 let panel = screen(&output);
                 let name = ROOTS[usize::from(root)];
                 let scale_cell = panel.node("Scale").rect();
+                let caption = match scale {
+                    Scale::MinorPentatonic => "Min pent",
+                    Scale::MajorPentatonic => "Maj pent",
+                    Scale::HarmonicMinor => "Harm m",
+                    _ => unreachable!(),
+                };
+                assert!(panel.within(scale_cell).text(caption).whole(), "{caption}");
                 let root_cell = panel.node("Scale root").rect();
                 assert_eq!(panel.node("Scale").value(), Some(scale.label()));
                 assert_eq!(panel.node("Scale root").value(), Some(name));
@@ -557,6 +598,89 @@ fn step_synth_controls_do_not_overlap() {
                     pair[0].1,
                     pair[1].0,
                     pair[1].1
+                );
+            }
+            let scroll_bar = screen(&output)
+                .node("Step synth settings vertical scroll bar")
+                .rect();
+            let listen = step_synth_control_rect(&output, "Listen");
+            assert!(
+                scroll_bar.right() + 2.0 <= listen.left(),
+                "{theme:?} {size:?}: settings scroll bar {scroll_bar:?} must stay clear of the plate edge"
+            );
+        }
+    });
+}
+
+#[test]
+fn dense_step_synth_toolbar_controls_fit_without_overlap_across_themes() {
+    each_theme(|theme| {
+        for size in [Vec2::new(960.0, 720.0), Vec2::new(1440.0, 1000.0)] {
+            let (ctx, mut app) = missing_fixture();
+            app.session.set_theme_fixture(theme);
+            ctx.enable_accesskit();
+            no_animation(&ctx);
+            app.select_clip(1, false);
+            app.boards.module = BottomModule::StepSynth;
+            app.step_synth.state.length = 48;
+            app.step_synth.bar = 3;
+            app.step_synth.grid.selection = Some((48, 63));
+            let mut output = settle_at(&ctx, &mut app, 3, size);
+            output = activate_control(&ctx, &mut app, &output, "View bar 4");
+            output = settle_at(&ctx, &mut app, 2, size);
+            let panel = screen(&output);
+            let warning = panel.text("Outside loop · 48");
+            assert!(
+                warning.whole() && warning.rows() == 1,
+                "{theme:?} {size:?}: Outside loop label wrapped or clipped"
+            );
+            let viewport = Rect::from_min_size(Pos2::ZERO, size).expand(0.5);
+            let names = [
+                "Notes pane",
+                "Effects pane",
+                "Undo pattern edit",
+                "Redo pattern edit",
+                "Extend to 64",
+                "Go to selected steps",
+                "Clear step selection",
+                "Import details",
+                "Step synth help",
+            ];
+            let mut rects: Vec<_> = names
+                .into_iter()
+                .map(|name| (name, step_synth_accessible_node(&output, name).1))
+                .map(|(name, _)| (name, panel.node(name).rect()))
+                .collect();
+            for (name, rect) in &rects {
+                assert!(
+                    viewport.contains_rect(*rect),
+                    "{theme:?} {size:?} {name}: {rect:?}"
+                );
+            }
+            assert!(
+                warning.rect().right() <= panel.node("Extend to 64").rect().left() + 0.5,
+                "{theme:?} {size:?}: warning {:?} overlaps Extend to 64",
+                warning.rect()
+            );
+            rects.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+            for pair in rects.windows(2) {
+                assert!(
+                    pair[0].1.right() <= pair[1].1.left() + 0.5,
+                    "{theme:?} {size:?}: {} ({:?}) overlaps {} ({:?})",
+                    pair[0].0,
+                    pair[0].1,
+                    pair[1].0,
+                    pair[1].1
+                );
+            }
+            for (control, expected) in [
+                ("Extend to 64", "Extend to 64"),
+                ("Clear step selection", "Deselect"),
+            ] {
+                let text = panel.within(panel.node(control).rect()).text(expected);
+                assert!(
+                    text.whole() && text.rows() == 1,
+                    "{theme:?} {size:?} {control}"
                 );
             }
         }

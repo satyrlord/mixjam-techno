@@ -8,7 +8,7 @@ pub(super) const BOARD_INSET: f32 = 2.0;
 pub(in super::super) const MODULE_HEIGHT: f32 = 512.0 + 2.0 * BOARD_INSET + 64.0;
 /// The settings column's width and its scrollable height in Sample mode.
 pub(super) const SETTINGS_WIDTH: f32 = 232.0;
-pub(super) const SETTINGS_HEIGHT: f32 = 638.0;
+pub(super) const SETTINGS_HEIGHT: f32 = 604.0;
 /// Synth mode adds a 48-point pair of dials and a 6-point gap below Sub.
 pub(super) const OSCILLATOR_ROW_PITCH: f32 = 54.0;
 /// Steps a pattern stores, and the steps in a bar.
@@ -33,7 +33,7 @@ pub(super) const LISTEN_WIDTH: f32 = 86.0;
 pub(super) const LISTEN_TEXT_WIDTH: f32 = 620.0;
 /// The bar strip's width from which its keys are full size and New line
 /// shows its word.
-pub(super) const STRIP_WIDE_WIDTH: f32 = 876.0;
+pub(super) const STRIP_WIDE_WIDTH: f32 = 952.0;
 
 /// Where the grid column's steps sit: the first step in view, how many show,
 /// and where each one starts.
@@ -46,14 +46,23 @@ pub(super) struct Columns {
 }
 
 impl Columns {
+    pub(super) fn bars_that_fit(grid_width: f32) -> usize {
+        [4, 2, 1]
+            .into_iter()
+            .find(|bars| grid_width / (*bars * BAR) as f32 >= MIN_STEP_WIDTH)
+            .unwrap_or(1)
+    }
+
+    pub(super) fn clamp_step_to_page(bars: usize, view_bar: usize, step: usize) -> usize {
+        let first = view_bar / bars * bars * BAR;
+        step.clamp(first, first + bars * BAR - 1)
+    }
+
     /// The steps in view for `grid_width` points from `left`: as many of
     /// four, two, or one bars as keep each step `MIN_STEP_WIDTH` wide, on
     /// the page that holds `view_bar`.
     pub(super) fn fit(left: f32, grid_width: f32, view_bar: usize) -> Self {
-        let bars = [4, 2, 1]
-            .into_iter()
-            .find(|bars| grid_width / (*bars * BAR) as f32 >= MIN_STEP_WIDTH)
-            .unwrap_or(1);
+        let bars = Self::bars_that_fit(grid_width);
         Self {
             first: view_bar / bars * bars * BAR,
             count: bars * BAR,

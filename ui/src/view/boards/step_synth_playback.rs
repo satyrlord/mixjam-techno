@@ -118,7 +118,10 @@ impl MixJamApp {
     pub(super) fn reconcile_pattern_tools(&mut self, ctx: &egui::Context) {
         if !self.step_synth.grid.tools_open() {
             self.cancel_tool_preview();
-        } else if self.step_synth.effects_expanded || self.blocking_modal(ctx).is_some() {
+        }
+        if self.step_synth.grid.popup_open(ctx)
+            && (self.step_synth.effects_expanded || self.blocking_modal(ctx).is_some())
+        {
             self.dismiss_pattern_tools(ctx);
         }
     }

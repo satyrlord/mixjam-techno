@@ -37,7 +37,7 @@ switch sources or fold the panel.
 5. Select **Save sound** and choose a WAV path. Use the new sound in the
    **Step synth** category to place a clip in the arrangement.
 
-To start with a drum groove instead, scroll down to **Preset** on a blank
+To start with a drum groove, open **Preset** above **Source** on a blank
 drum grid. Select **Tin Electro** and press L.
 
 #### Choose a source and preset
@@ -53,7 +53,9 @@ drum grid. Select **Tin Electro** and press L.
   shifts its pitch by up to 50 cents in either direction.
 - **Drums** plays a built-in kit. Each row has its own sound and rhythm.
 
-**Preset** has 15 choices. All keep your pitched notes. A pitched preset
+**Preset** groups 15 choices by source. Use the scroll bar beside the
+dials to move through settings. The wheel over a dial changes its value.
+All presets keep your pitched notes. A pitched preset
 sets the source mode, voice and effects. To hear two oscillators, try
 **Dual Acid Squelch** or **Wide Detune Rave**.
 
@@ -108,6 +110,10 @@ Set **Length** from 1 to 64 steps or drag the end marker on the ruler.
 **×2** doubles the length up to 64 steps. It repeats the loop into empty
 new steps. Voices with fixed cycles keep their own length.
 
+**Outside loop** means the step follows **Length** and is past the end.
+For example, with 16 steps, select bar 2 and **Extend to 32** to include
+the second bar. This keeps the notes you entered and copies nothing.
+
 For a drum rhythm that repeats independently, select a voice and set
 **Cycle** from 1 to 64 steps. A dim repeat refers to the original step.
 Editing either one changes both. Select **Follow length** to make the
@@ -136,8 +142,9 @@ loops.
 audition one note. The grid opens near your notes. Row **0** marks the
 source pitch. Use **−** and **+** beside the ruler to change the octave in
 view. **Scale** and its root shade rows outside the scale. The root list
-uses A for the source pitch. Synth also shows the sounding pitch on the
-left. A circle marks a row outside the scale. All pitches stay available.
+uses A for the source pitch. In Synth, **C2 (A)** means the sounding pitch
+is C2 and the relative root is A. The grid also shows the sounding pitch
+on the left. A circle marks a row outside the scale. All pitches stay available.
 Coral marks at the top and bottom show notes outside the visible rows.
 
 Click a cell to place a note. Click the note to remove it. Drag the last
@@ -175,6 +182,8 @@ except for **Filter mod**.
 Drag across the ruler to select steps. A coral dot means the selected
 values differ. Drag in the lane to change them by the same amount.
 Shift-drag to set them to one value. Click the ruler to clear the selection.
+The selection stays active when you change bars. Select the range in the
+toolbar to return to its first step or **Deselect** to clear the range.
 
 #### Copy, generate and transform
 
@@ -186,8 +195,10 @@ under Pattern empties all 64 steps of the active grid, including **Filter
 mod**. It keeps the settings.
 
 **New line** replaces the pitched loop in the selected scale. **New groove**
-replaces the active cycle of every drum voice. Both actions ignore and
-clear the selection. Use Ctrl+Z to undo them.
+replaces the active cycle of every drum voice. If you have a selection,
+confirm **Replace whole loop** or **Replace all voices** to continue.
+**Cancel** keeps your selection. With no selection, generation starts
+immediately. Ctrl+Z restores the pattern and the previous pitch view.
 
 In **Tools**, check the target at
 the top. With no selection, a tool edits the pitched loop or the selected

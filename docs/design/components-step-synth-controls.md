@@ -19,8 +19,11 @@ Scale and Scale root shade rows outside the scale and mark them with a
 circle in the gutter. They cut a notch in the
 corner of a note outside the scale. They never block a pitch. The pattern file
 saves them. Their lists show all their rows and do not scroll.
-New line replaces the entire pitched loop in the scale, even with a selection.
-Root A means zero semitones from the source. In Synth, the gutter and
+The compact Scale field uses short names. The menu and accessible value
+keep the full scale name. New line replaces the entire pitched loop in
+the scale. With steps selected, choose Replace whole loop or Cancel.
+Root A means zero semitones from the source. In Synth, the root list shows
+the sounding pitch first and the relative root in parentheses. The gutter and
 accessible cell descriptions also give the sounding oscillator pitch.
 Pitches below C-1 show the oscillator's lower limit of 8 Hz.
 
@@ -47,8 +50,7 @@ states.
 ## Tempo and voice
 
 BPM is the compact tempo slider over 120, 125, 130, 135, 140, 160, and 180.
-In Sample and Synth, Voice starts with the Preset list. In Drums, the
-list follows the tempo controls. These dials have value wells:
+Preset stays above Source in all three modes. These dials have value wells:
 
 - Osc 2, 0 to 100 percent of the main oscillator mix,
 - Detune, -50 to +50 cents relative to the first oscillator,

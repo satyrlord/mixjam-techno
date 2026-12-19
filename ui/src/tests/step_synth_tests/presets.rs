@@ -47,21 +47,48 @@ fn check_menu(ctx: &egui::Context, before: &egui::FullOutput, popup: &egui::Full
 }
 
 #[test]
-fn a_fast_click_on_the_scrolled_preset_list_keeps_its_anchor_in_view() {
+fn scrolling_beside_kit_dials_preserves_the_sound_and_the_preset_anchor() {
     let (ctx, mut app) = preset_board(SourceMode::Drums);
     app.step_synth.state.drums = Some(DrumState::new(DrumKitKind::TwinEngine));
     let output = settle(&ctx, &mut app, 3);
-    focus_control(&ctx, &mut app, &output, LIST);
+    let panel = screen(&output);
+    let pinned = panel.node(LIST).rect();
+    let bar = panel.node("Step synth settings vertical scroll bar").rect();
+    assert!(bar.width() >= 14.0);
+    let top = panel.node("Drum kit").rect().top();
+    let draft = app.step_synth.state.clone();
+    frame(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(bar.center()),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, -180.0),
+                modifiers: Modifiers::NONE,
+            },
+        ],
+        Modifiers::NONE,
+    );
     let away = egui::Event::PointerMoved(Pos2::new(6.0, 58.0));
     frame(&ctx, &mut app, vec![away], Modifiers::NONE);
     let before = settle(&ctx, &mut app, 2);
     let anchor = screen(&before).node(LIST).rect();
+    assert_eq!(pinned, anchor);
+    assert_eq!(draft, app.step_synth.state);
+    assert!(screen(&before).node("Drum kit").rect().top() < top);
     assert!(step_synth_board_rect(&before).contains_rect(anchor));
     click(&ctx, &mut app, anchor.center(), Modifiers::NONE);
     let popup = settle(&ctx, &mut app, 2);
     assert!(egui::Popup::is_any_open(&ctx));
     assert_eq!(screen(&popup).node(LIST).rect(), anchor);
-    assert!(screen(&popup).node("Menu").rect().bottom() <= anchor.top() + 1.0);
+    assert!(
+        !screen(&popup)
+            .node("Menu")
+            .rect()
+            .shrink(1.0)
+            .intersects(anchor)
+    );
 }
 
 #[test]

@@ -148,7 +148,7 @@ fn popup(
     let Some(target) = editor.tool_target.as_deref() else {
         return Request::Cancel;
     };
-    cycle_focus(ctx);
+    cycle_focus(ctx, POPUP);
     theme::without_hardware(|| {
         egui::Popup::from_response(anchor)
             .id(egui::Id::new(POPUP))
@@ -164,7 +164,18 @@ fn popup(
     })
 }
 
-fn cycle_focus(ctx: &egui::Context) {
+pub(super) fn end_popup_scope(ui: &egui::Ui) {
+    form::ring::end(ui.ctx());
+    name_accesskit_bounds(
+        ui.ctx(),
+        ui.unique_id(),
+        egui::accesskit::Role::Toolbar,
+        "Step synth",
+        ui.min_rect(),
+    );
+}
+
+pub(super) fn cycle_focus(ctx: &egui::Context, popup: &str) {
     let reverse = ctx.input(|input| input.modifiers.shift);
     let modifiers = if reverse {
         egui::Modifiers::SHIFT
@@ -172,7 +183,7 @@ fn cycle_focus(ctx: &egui::Context) {
         egui::Modifiers::NONE
     };
     if ctx.input_mut(|input| input.consume_key(modifiers, egui::Key::Tab)) {
-        form::ring::cycle(ctx, POPUP, reverse);
+        form::ring::cycle(ctx, popup, reverse);
     }
 }
 
@@ -258,14 +269,7 @@ impl Tools {
         self.parameters(ui, target);
         let op = self.operation();
         let action = footer(ui, op, available);
-        form::ring::end(ui.ctx());
-        name_accesskit_bounds(
-            ui.ctx(),
-            ui.unique_id(),
-            egui::accesskit::Role::Toolbar,
-            "Step synth",
-            ui.min_rect(),
-        );
+        end_popup_scope(ui);
         match (edit, action) {
             (Some(op), _) => Request::Commit(op),
             (_, Request::None) if before != op => Request::Changed,

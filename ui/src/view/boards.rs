@@ -317,9 +317,10 @@ impl MixJamApp {
                 ui.available_width() - 40.0,
                 source,
                 &mut self.step_synth.effects_expanded,
-                step_synth::History {
-                    undo: self.step_synth.grid.can_undo(false),
-                    redo: self.step_synth.grid.can_undo(true),
+                step_synth::Toolbar {
+                    state: &mut self.step_synth.state,
+                    grid: &mut self.step_synth.grid,
+                    bar: &mut self.step_synth.bar,
                     icons: icons.as_deref(),
                 },
             );

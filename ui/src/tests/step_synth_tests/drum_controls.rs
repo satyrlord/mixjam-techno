@@ -391,8 +391,10 @@ fn drum_controls_do_not_overlap_and_both_columns_scroll_independently() {
                     frame_at_size(&ctx, app, vec![event], egui::Modifiers::NONE, size);
                     settle_at(&ctx, app, 2, size)
                 };
-                let bottom = focus(&mut app, "Step synth preset");
+                let bottom = focus(&mut app, "Swing");
                 let preset = screen(&bottom).node("Step synth preset").rect();
+                assert_eq!(preset, s.node("Step synth preset").rect());
+                assert!(screen(&bottom).node("Swing").rect().bottom() < footer.top());
                 assert_eq!(layout::save_footer(&bottom), footer);
                 assert!(
                     board.with_max_y(footer.top()).contains_rect(preset),
