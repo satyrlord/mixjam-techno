@@ -10,7 +10,7 @@ pub(super) enum Glyph<'a> {
     Rail(&'a RailIcons, RailIcon),
     Play,
     Stop,
-    /// A die's face, for Randomise.
+    /// A die's face, for New line and New groove.
     Dice,
 }
 

@@ -84,7 +84,8 @@ the board.
   and lanes. Sample shows the source name, Palette sound, Source file…,
   Start, Find start and Loop source. The column also holds Pattern, Tempo,
   Voice and the 15 choices in Step synth preset.
-  - The bar strip holds Listen, bar keys, Scale, Scale root, Randomise,
+  - The footer keeps Save pattern and Save sound visible as settings scroll.
+  - The bar strip holds Listen, bar keys, Scale, Scale root, New line,
     Tools, Copy to, Fill and Clear bar.
   - Each pitch label plays one note. Check octave changes and ties.
   - Accent and Slide sit above the Value lane list. Check Velocity,
@@ -141,7 +142,7 @@ the board.
     `Audition Kick`. Each hit has a name such as `Kick, step 1`.
   - Check Cycle length, Follow length and dim repeats. Accent and the
     numeric lanes change the selected voice. Filter mod affects the kit.
-  - The bar strip keeps Randomise and Tools. Drums hides Scale, Scale
+  - The bar strip has New groove and Tools. Drums hides Scale, Scale
     root, Slide and Gate.
 - **Edge** excludes the top row (B0), Effects (B4.2), pattern tools (P7)
   and the Windows file picker.
@@ -162,7 +163,7 @@ the board.
 - **Holds** the target steps, immediate transforms and five generators.
   Check Shift, Reverse, Double time and Half time in both grids. Pitched
   notes also have Invert, Legato and Transpose. Generate offers Euclidean,
-  Humanize, Variation, Randomise and Stretch. The footer has Preview, Apply
+  Humanize, Variation, Vary expression and Stretch. Generate has Preview, Apply
   and Cancel. Check Tab, Shift+Tab, Esc and an outside click.
 - **Edge** excludes the board below the popup (B4.1, B4.3 or B4.4).
 - **Code** is in `ui/src/step_synth/transforms_ui.rs` and

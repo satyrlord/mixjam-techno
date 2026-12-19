@@ -136,7 +136,9 @@ loops.
 audition one note. The grid opens near your notes. Row **0** marks the
 source pitch. Use **−** and **+** beside the ruler to change the octave in
 view. **Scale** and its root shade rows outside the scale. The root list
-uses A for the source pitch. All pitches stay available.
+uses A for the source pitch. Synth also shows the sounding pitch on the
+left. A circle marks a row outside the scale. All pitches stay available.
+Coral marks at the top and bottom show notes outside the visible rows.
 
 Click a cell to place a note. Click the note to remove it. Drag the last
 step sideways to change its duration. A longer note replaces the notes it
@@ -183,12 +185,15 @@ commands skip repeats and hidden steps in fixed voice cycles. **Clear**
 under Pattern empties all 64 steps of the active grid, including **Filter
 mod**. It keeps the settings.
 
-**Randomise** beside **Tools** writes a new line in the selected scale
-or a new groove across all drum voices. In **Tools**, check the target at
+**New line** replaces the pitched loop in the selected scale. **New groove**
+replaces the active cycle of every drum voice. Both actions ignore and
+clear the selection. Use Ctrl+Z to undo them.
+
+In **Tools**, check the target at
 the top. With no selection, a tool edits the pitched loop or the selected
 drum voice over its cycle. The cutoff values stay on their original steps.
 
-Under **Transform**, **Shift** moves the pattern one step and wraps at
+Under **Apply now**, **Shift** moves the pattern one step and wraps at
 the end. **Reverse** keeps ties with their notes. **Double time** and
 **Half time** keep the loop length. Half time drops hits past the end.
 Pitched notes also have **Invert**, **Legato** and **Transpose** by one or
@@ -200,7 +205,7 @@ Under **Generate**, choose a tool and adjust its values.
 - **Humanize** varies timing and velocity within the steps.
 - **Variation** changes rhythm and expression. It can change notes within
   the scale. Raise **Similarity** to keep more of the original.
-- **Randomise** varies expression by **Strength**. The hits stay in their
+- **Vary expression** uses **Strength**. The hits stay in their
   cells and the pitches stay the same.
 - **Stretch** fits events to a new loop or voice length. For a selection,
   the result stays within the selected steps.
@@ -226,7 +231,7 @@ level of the whole pattern. The status bar shows the reduction in dB.
   `Name.pattern.json` beside the WAV. The arrangement reads this file to
   show notes or drum hits on a clip. If the pattern save fails, the
   application reports the error and keeps the existing files.
-- **Save** under Pattern writes only the editable JSON file. It keeps both
+- **Save pattern** writes only the editable JSON file. It keeps both
   grids, settings, effects and source paths. Keep the source files with your
   work. The pattern does not contain the audio.
 - **Load** opens a pattern and keeps the bar in view. If a Sample source

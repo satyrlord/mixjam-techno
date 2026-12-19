@@ -180,7 +180,7 @@ static STUDIO: Roles = Roles {
     grid_line: rgb(96, 104, 112),
     cell_edge: rgb(86, 94, 102),
     cell_hover: rgb(52, 58, 64),
-    cell_alternate: rgb(30, 33, 37),
+    cell_alternate: rgb(15, 17, 20),
     tool_edge: rgb(98, 105, 113),
 };
 

@@ -357,9 +357,8 @@ fn step_synth_feedback_is_dropped_when_the_source_changes_but_kept_for_its_own_r
     assert!(
         screen(&output)
             .nodes()
-            .any(|node| [node.node().label(), node.value()].contains(&Some(
-                "Missing audio. Choose a source file or open Import details."
-            ))),
+            .any(|node| [node.node().label(), node.value()]
+                .contains(&Some("Missing audio. Use Source file or Import details."))),
         "The status bar must return to the missing-audio guidance."
     );
     app.finish_path(

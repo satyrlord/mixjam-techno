@@ -302,6 +302,18 @@ pub(super) fn left_text(ui: &egui::Ui, at: Pos2, text: &str, size: f32, color: C
     );
 }
 
+/// A dark keyline keeps the bright cursor visible on notes and the playhead.
+pub(super) fn paint_step_cursor(ui: &egui::Ui, cell: Rect) {
+    for (inset, width, color) in [(0.0, 1.0_f32, roles().ink), (1.0, 2.0, roles().legend)] {
+        ui.painter().rect_stroke(
+            cell.shrink(inset),
+            2.0,
+            Stroke::new(width, color),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
 /// The focus ring of a focused control, or the hover ring of an enabled one.
 pub(super) fn focus(ui: &egui::Ui, response: &Response, focused: bool, color: Color32) {
     if focused || (response.hovered() && response.enabled()) {

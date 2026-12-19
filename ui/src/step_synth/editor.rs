@@ -24,7 +24,7 @@ pub(in super::super) struct Editor {
     ruler_escape: bool,
     /// The board's rectangle last frame, where Ctrl+Z undoes its edits.
     board: Option<Rect>,
-    /// True once the grid has scrolled to the notes. A load, Randomise, or
+    /// True once the grid has scrolled to the notes. A load, New line, or
     /// new source clears it, so the grid opens where the music is.
     centred: bool,
     /// What the board's last edit did, for the status line.
@@ -216,7 +216,7 @@ impl Editor {
 
     /// Write a new line in the scale over the pattern's length.
     pub(super) fn randomise(&mut self, state: &mut StepSynthState) {
-        // The clock makes the first Randomise of each launch differ. The
+        // The clock makes the first pattern of each launch differ. The
         // saved pattern seed stays as it is.
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -227,15 +227,15 @@ impl Editor {
         self.selection = None;
         if state.active_drums().is_some() {
             self.edit_saying(
-                "Randomise",
+                "New groove",
                 "Wrote a new drum groove. Ctrl+Z takes it back.".into(),
             );
             return;
         }
         self.edit_saying(
-            "Randomise",
+            "New line",
             format!(
-                "Wrote a new {} line in {}. Ctrl+Z takes it back.",
+                "New {} line. Relative root {}. Ctrl+Z undoes it.",
                 state.scale.label(),
                 pattern::ROOTS[usize::from(state.root % 12)]
             ),

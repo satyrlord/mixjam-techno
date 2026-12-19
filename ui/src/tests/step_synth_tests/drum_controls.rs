@@ -254,9 +254,7 @@ fn settings_names(kit: DrumKitKind) -> Vec<String> {
         "Double length",
         "Halve length",
         "Load pattern",
-        "Save pattern",
         "Clear pattern",
-        "Save sound",
         "Step synth BPM",
         "Step synth preset",
     ];
@@ -335,7 +333,7 @@ fn check_grid(s: Screen<'_>, area: Rect, kit: DrumKitKind) {
         "View bar 2",
         "View bar 3",
         "View bar 4",
-        "Randomise",
+        "New groove",
         "Copy to 2",
         "Fill",
         "Clear bar",
@@ -384,6 +382,8 @@ fn drum_controls_do_not_overlap_and_both_columns_scroll_independently() {
                 let split = s.node("Listen").rect().left();
                 let settings = board.with_max_x(split).with_max_y(f32::INFINITY);
                 assert_disjoint(s, settings, settings_names(kit));
+                // The pinned keys sit outside the scrolling content checked above.
+                let footer = layout::save_footer(&output);
                 check_grid(s, board.with_min_x(split), kit);
                 let last = format!("Select {}", kit.voice_name(kit.voice_count() - 1));
                 let focus = |app: &mut MixJamApp, name: &str| {
@@ -393,7 +393,11 @@ fn drum_controls_do_not_overlap_and_both_columns_scroll_independently() {
                 };
                 let bottom = focus(&mut app, "Step synth preset");
                 let preset = screen(&bottom).node("Step synth preset").rect();
-                assert!(board.contains_rect(preset), "{kit:?} {size:?} {preset:?}");
+                assert_eq!(layout::save_footer(&bottom), footer);
+                assert!(
+                    board.with_max_y(footer.top()).contains_rect(preset),
+                    "{kit:?} {size:?} {preset:?}"
+                );
                 assert_eq!(
                     s.node("Kick, step 1").rect(),
                     screen(&bottom).node("Kick, step 1").rect()

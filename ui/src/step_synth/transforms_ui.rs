@@ -230,25 +230,29 @@ impl Target {
     }
 }
 
+fn section_heading(ui: &mut egui::Ui, title: &str, detail: &str) {
+    ui.horizontal(|ui| {
+        ui.label(heading(title, 15.0));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.colored_label(roles().muted, detail);
+        });
+    });
+}
+
 impl Tools {
     fn panel(&mut self, ui: &mut egui::Ui, target: &Target, available: bool) -> Request {
         ui.set_width(WIDTH);
         ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
         ui.spacing_mut().button_padding = Vec2::new(5.0, 4.0);
         form::ring::begin(ui.ctx(), POPUP);
-        ui.horizontal(|ui| {
-            ui.label(heading("Transform", 15.0));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.colored_label(roles().muted, &target.label);
-            });
-        });
+        section_heading(ui, "Apply now", &target.label);
         let mut edit = None;
         self.rhythm_keys(ui, &mut edit);
         if target.pitched {
             pitch_keys(ui, &mut edit);
         }
         ui.separator();
-        ui.label(heading("Generate", 15.0));
+        section_heading(ui, "Generate", "Preview keeps the pattern unchanged.");
         let before = self.operation();
         self.tabs(ui);
         self.parameters(ui, target);
@@ -304,7 +308,7 @@ impl Tools {
                     "Play at half speed. Drop hits beyond the end.",
                 ),
             ] {
-                let response = button(ui, KEY, name, text, hint);
+                let response = immediate_button(ui, KEY, name, text, hint);
                 if self.focus_first && response.enabled() {
                     response.request_focus();
                     self.focus_first = false;
@@ -340,8 +344,8 @@ impl Tools {
                 ),
                 (
                     Randomise,
-                    "Randomise expression",
-                    "Randomise",
+                    "Vary expression",
+                    "Vary expression",
                     "Vary expression without moving hits or changing pitch.",
                 ),
                 (
@@ -352,9 +356,11 @@ impl Tools {
                 ),
             ] {
                 let active = self.generator == kind;
+                // Give the longer expression label the space saved on the other tabs.
+                let width = if kind == Randomise { 120.0 } else { 80.0 };
                 let tab = egui::Button::new(text)
                     .selected(active)
-                    .min_size(Vec2::new(KEY, 28.0));
+                    .min_size(Vec2::new(width, 28.0));
                 let response = control(ui.add(tab), name, hint);
                 ui.ctx().accesskit_node_builder(response.id, |node| {
                     node.set_toggled(active.into());
@@ -444,7 +450,7 @@ impl Tools {
             Generator::Randomise => number(
                 ui,
                 "Strength %",
-                "Randomise strength",
+                "Expression strength",
                 &mut self.strength,
                 0..=100,
                 "At 0%, keep the original expression.",
@@ -463,7 +469,7 @@ impl Tools {
 
 fn pitch_keys(ui: &mut egui::Ui, edit: &mut Option<Transform>) {
     ui.horizontal(|ui| {
-        if button(
+        if immediate_button(
             ui,
             KEY,
             "Invert",
@@ -477,7 +483,7 @@ fn pitch_keys(ui: &mut egui::Ui, edit: &mut Option<Transform>) {
                 snap: false,
             });
         }
-        if button(
+        if immediate_button(
             ui,
             KEY,
             "Legato",
@@ -499,7 +505,7 @@ fn pitch_keys(ui: &mut egui::Ui, edit: &mut Option<Transform>) {
                 "semitones"
             };
             let hint = format!("Shift all pitches by {text} {unit}.");
-            if button(ui, 43.0, &name, &text, &hint).clicked() {
+            if immediate_button(ui, 43.0, &name, &text, &hint).clicked() {
                 *edit = Some(Transform::Transpose(semitones));
             }
         }
@@ -525,9 +531,9 @@ fn number(
     ui.add_space(12.0);
 }
 
-fn button(ui: &mut egui::Ui, width: f32, name: &str, text: &str, hint: &str) -> Response {
+fn immediate_button(ui: &mut egui::Ui, width: f32, name: &str, text: &str, hint: &str) -> Response {
     let button = egui::Button::new(text).min_size(Vec2::new(width, 28.0));
-    control(ui.add(button), name, hint)
+    control(ui.add(button), name, &format!("Apply now. {hint}"))
 }
 
 fn control(response: Response, name: &str, hint: &str) -> Response {
@@ -536,7 +542,6 @@ fn control(response: Response, name: &str, hint: &str) -> Response {
 }
 
 fn footer(ui: &mut egui::Ui, op: Transform, available: bool) -> Request {
-    ui.separator();
     ui.horizontal(|ui| {
         let preview = ui.add_enabled(
             available,
@@ -558,11 +563,9 @@ fn footer(ui: &mut egui::Ui, op: Transform, available: bool) -> Request {
             "Apply the generator as one edit. Ctrl+Z takes it back.",
         );
         focus_outline(ui, &apply, roles().on_light);
-        let cancel = button(
-            ui,
-            KEY,
+        let cancel = control(
+            ui.add(egui::Button::new("Cancel").min_size(Vec2::new(KEY, 28.0))),
             "Cancel pattern tools",
-            "Cancel",
             "Stop the preview and keep the original pattern.",
         );
         if apply.clicked() {

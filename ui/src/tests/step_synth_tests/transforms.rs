@@ -141,8 +141,8 @@ const GENERATORS: [Generator; 5] = [
         op: Transform::Variation { similarity: 0.31 },
     },
     Generator {
-        name: "Randomise expression",
-        fields: &[("Randomise strength", 73)],
+        name: "Vary expression",
+        fields: &[("Expression strength", 73)],
         op: Transform::Randomise { strength: 0.73 },
     },
     Generator {
@@ -360,6 +360,13 @@ fn check_panel(output: &egui::FullOutput, size: Vec2, mode: SourceMode, tool: &G
             assert!(s.find_node(name).is_none());
         }
     }
+    for name in &names {
+        let hint = s.node(name).node().description().unwrap();
+        assert!(hint.starts_with("Apply now."), "{name}: {hint}");
+    }
+    for heading in ["APPLY NOW", "GENERATE"] {
+        assert!(s.text(heading).whole(), "{heading}");
+    }
     names.extend(GENERATORS.map(|g| g.name));
     names.extend(tool.fields.iter().map(|(name, _)| *name));
     names.extend(["Preview pattern", "Apply pattern", "Cancel pattern tools"]);
@@ -385,7 +392,7 @@ fn check_panel(output: &egui::FullOutput, size: Vec2, mode: SourceMode, tool: &G
     for (name, text) in [
         ("Shift left", "Shift ←"),
         ("Double time", "Double time"),
-        ("Randomise expression", "Randomise"),
+        ("Vary expression", "Vary expression"),
     ] {
         let key = s.node(name).rect();
         let caption = s.within(key).text(text);
@@ -400,9 +407,16 @@ fn tools_fit_the_bar_strip_and_the_flat_popup_in_both_grid_modes() {
             for mode in MODES {
                 let (ctx, mut app) = tools_fixture(mode);
                 let before = settle_at(&ctx, &mut app, 3, size);
+                let (action, scope) = if mode == SourceMode::Drums {
+                    ("New groove", "every voice")
+                } else {
+                    ("New line", "whole loop")
+                };
+                let hint = screen(&before).node(action).node().description().unwrap();
+                assert!(hint.contains(scope) && hint.contains("steps selected"));
                 let strip = [
                     "View bar 4",
-                    "Randomise",
+                    action,
                     "Pattern tools",
                     "Copy to 2",
                     "Fill",

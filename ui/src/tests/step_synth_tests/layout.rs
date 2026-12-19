@@ -8,7 +8,8 @@ use super::*;
 fn scroll_to_button(ctx: &egui::Context, app: &mut MixJamApp, size: Vec2, label: &str, text: &str) {
     let mut output = settle_at(ctx, app, 1, size);
     for _ in 0..12 {
-        let board = step_synth_board_rect(&output);
+        let board = step_synth_board_rect(&output)
+            .with_max_y(step_synth_control_rect(&output, "Save sound").top() - 6.0);
         let control = step_synth_control_rect(&output, label);
         if board.contains_rect(control) {
             break;
@@ -33,13 +34,55 @@ fn scroll_to_button(ctx: &egui::Context, app: &mut MixJamApp, size: Vec2, label:
     let glyphs = step_synth_text_mesh_bounds(&output, text);
     let button = step_synth_control_rect(&output, label);
     assert!(
-        step_synth_board_rect(&output).contains_rect(button),
+        screen(&output).within(button).text(text).whole(),
         "{label} must scroll into view."
     );
     assert!(
         button.shrink(2.0).contains_rect(glyphs),
         "{label} must have clear space inside its button."
     );
+}
+
+pub(super) fn save_footer(output: &egui::FullOutput) -> Rect {
+    let panel = screen(output);
+    let [pattern, sound] = ["Save pattern", "Save sound"].map(|name| {
+        assert_eq!(panel.named_count(name), 1);
+        let key = panel.node(name).rect();
+        assert!(step_synth_board_rect(output).contains_rect(key));
+        assert!(
+            panel.within(key).text(name).whole(),
+            "{name} must be visible."
+        );
+        key
+    });
+    assert!(pattern.right() < sound.left());
+    pattern.union(sound)
+}
+
+#[test]
+fn both_save_actions_stay_visible_across_source_and_pane_changes() {
+    use mixjam_techno::application::pattern::SourceMode;
+    each_theme(|_| {
+        for size in [
+            Vec2::new(960.0, 720.0),
+            Vec2::new(1024.0, 768.0),
+            Vec2::new(1440.0, 1000.0),
+        ] {
+            let (ctx, mut app) = board_fixture();
+            no_animation(&ctx);
+            app.selection.sample = Some(1);
+            let mut footer = None;
+            for mode in [SourceMode::Sample, SourceMode::Synth, SourceMode::Drums] {
+                app.step_synth.state.set_source_mode(mode);
+                for effects in [false, true] {
+                    app.step_synth.effects_expanded = effects;
+                    let output = settle_at(&ctx, &mut app, 3, size);
+                    let rect = save_footer(&output);
+                    assert_eq!(rect, *footer.get_or_insert(rect));
+                }
+            }
+        }
+    });
 }
 
 /// Press the rail's Step synth button, which folds or opens the board.
@@ -159,8 +202,6 @@ fn step_synth_compact_layout_preserves_the_draft_and_keeps_both_panes_reachable(
             ("Source file…", "Source file…"),
             ("Palette sound", "Palette sound"),
             ("Clear bar", "Clear bar"),
-            ("Save sound", "Save sound"),
-            ("Save pattern", "Save"),
             ("Load pattern", "Load"),
         ] {
             scroll_to_button(&ctx, &mut app, size, label, text);
@@ -185,7 +226,7 @@ fn step_synth_compact_layout_preserves_the_draft_and_keeps_both_panes_reachable(
         );
         // The scale group sits between the bars and the bar actions, in gaps.
         let scale = step_synth_control_rect(&output, "Scale");
-        let randomise = step_synth_control_rect(&output, "Randomise");
+        let randomise = step_synth_control_rect(&output, "New line");
         let tools = step_synth_control_rect(&output, "Pattern tools");
         let bar = step_synth_control_rect(&output, "View bar 4");
         let copy = step_synth_control_rect(&output, "Copy to 2");
@@ -201,7 +242,7 @@ fn step_synth_compact_layout_preserves_the_draft_and_keeps_both_panes_reachable(
         );
         assert!(
             randomise.width() <= 32.0,
-            "A narrow strip shows Randomise as its icon."
+            "A narrow strip shows New line as its icon."
         );
         let bottom_note = "Step 16, -12 semitones";
         frame_at_size(
@@ -441,7 +482,7 @@ fn long_scales_and_sharp_roots_leave_the_strip_and_the_ruler_clear() {
                 assert_eq!(panel.node("Scale root").value(), Some(name));
                 assert!(panel.within(root_cell).text(name).whole(), "{name}");
                 assert!(scale_cell.right() < root_cell.left());
-                assert!(root_cell.right() < panel.node("Randomise").rect().left());
+                assert!(root_cell.right() < panel.node("New line").rect().left());
                 assert!(root_cell.bottom() < panel.node("Step ruler").rect().top());
                 let tools = panel.node("Pattern tools").rect();
                 assert!(tools.right() + 8.0 <= panel.node("Copy to 2").rect().left());
@@ -492,7 +533,7 @@ fn step_synth_controls_do_not_overlap() {
                 "View bar 4",
                 "Scale",
                 "Scale root",
-                "Randomise",
+                "New line",
                 "Pattern tools",
                 "Copy to 2",
                 "Fill",

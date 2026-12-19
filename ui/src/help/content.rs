@@ -479,8 +479,8 @@ pub(super) const STEP_SYNTH: &[Block] = &[
         "Save sound writes a WAV to Step synth at the pattern's tempo.",
         "A pattern that would clip plays and saves turned down as a whole, and the status line says by how much.",
         "The pattern plays as a loop, so the echo and filter tails at its end come back at its start.",
-        "Save sound also writes Name.pattern.json beside the WAV. Save \
-         under Pattern writes just the editable file. Keep any source \
+        "Save sound also writes Name.pattern.json beside the WAV. Save pattern \
+         writes only the editable file. Keep any source \
          and layer files with the pattern.",
     ]),
     Heading("Presets and kit changes"),
@@ -502,7 +502,8 @@ pub(super) const STEP_SYNTH: &[Block] = &[
         "The pattern has four bars of sixteen steps. The grid shows four, two, or one bar, as many as the board's width allows; the bar buttons bring a bar into view.",
         "25 pitch rows show +12 to -12 semitones around the octave in view, and the olive 0 row keeps the source pitch. The grid opens on the octave nearest the notes.",
         "The − and + keys beside the step ruler, or Page Up and Page Down, shift the rows by up to three octaves. A coral edge marks a note above or below them.",
-        "Scale and its root, A to G# with A as the source pitch, shade the rows outside the scale but never block a pitch. Randomise writes a new line in the scale over the pattern's length.",
+        "The scale root is relative. A means the source pitch. In Synth, the left column of the grid shows the sounding pitch.",
+        "A circle marks each row outside the scale. All pitches stay playable. New line replaces the whole loop in the selected scale.",
         "Click a pitch label to hear a note without editing the grid. \
          Drag a note's end to replace covered notes with ties.",
     ]),
@@ -534,7 +535,7 @@ pub(super) const STEP_SYNTH: &[Block] = &[
         "×2 and ÷2 double and halve the length; ×2 repeats the loop into the new steps when they are empty.",
         "Copy to copies the viewed bar, the one picked last, onto the next bar. Fill copies it onto every bar, and Clear bar empties it. Clear, under Pattern, empties every bar.",
         "Notes and Effects, at the left of the top row, switch between the note grid and the pattern effects. While Listen plays, the strip beside them lights the playing step.",
-        "Load and Save, under Pattern, keep the editable draft in JSON with its source file. Load switches to that source, or to the palette sound when the file is missing, and keeps the viewed bar.",
+        "Save pattern writes the draft and source path to JSON. Load keeps the viewed bar and uses the palette sound if the source is missing.",
         "The tempo choices are 120, 125, 130, 135, 140, 160, and 180 BPM. A loaded tempo between them moves to the nearest one, and the status line says so.",
         "In Drums, bar commands skip repeats and hidden steps of fixed \
          cycles. Clear resets all 64 steps in the active grid, including \
@@ -553,7 +554,7 @@ pub(super) const STEP_SYNTH: &[Block] = &[
     Heading("Drum voices"),
     Facts(&[
         "Choose a kit under Drums. The five kits work without a WAV. \
-         Randomise beside Tools writes a groove across all voices.",
+         New groove replaces the active cycle of every voice, even when steps are selected.",
         "Shift-click a hit to turn its accent on or off.",
         "Click to add or remove a hit. Drag from an empty cell to paint \
          hits or from a hit to erase. Right-click to clear. A taller mark \
@@ -650,7 +651,7 @@ pub(super) const STEP_SYNTH: &[Block] = &[
             "Set Similarity to keep more or less of the pattern.",
         ),
         (
-            "Randomise",
+            "Vary expression",
             "Set Strength to vary expression. Pitches and cells stay put.",
         ),
         (

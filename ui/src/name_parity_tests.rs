@@ -21,6 +21,16 @@ const ALBUM_DATA: &[&str] = &["Open review: ", "Artist filter: ", "Genre filter:
 
 /// Approved renames: an old `role<TAB>name` line and the line that replaces it.
 const RENAMED: &[(&str, &str)] = &[
+    // The full-loop action has a separate name from the expression generator.
+    ("button\tRandomise", "button\tNew line"),
+    (
+        "label\tScale and its root, A to G# with A as the source pitch, shade the rows outside the scale but never block a pitch. Randomise writes a new line in the scale over the pattern's length.",
+        "label\tThe scale root is relative. A means the source pitch. In Synth, the left column of the grid shows the sounding pitch.",
+    ),
+    (
+        "label\tLoad and Save, under Pattern, keep the editable draft in JSON with its source file. Load switches to that source, or to the palette sound when the file is missing, and keeps the viewed bar.",
+        "label\tSave pattern writes the draft and source path to JSON. Load keeps the viewed bar and uses the palette sound if the source is missing.",
+    ),
     // The output limiter stays active during board bypass.
     (
         "label\tEach pedal has an on/off switch at its foot and a lamp beside its name. A \

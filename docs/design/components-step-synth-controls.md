@@ -8,17 +8,21 @@ notes have their own page.
 The grid shows 25 rows: +12 through -12 semitones around the octave in view.
 Row 0 marks the source pitch with a tick at the gutter. It is lime in Studio
 and olive in Aero and Vintage. The grid opens on the octave nearest the middle
-of the notes. It goes there again after a load or Randomise. The − and + keys
+of the notes. It goes there again after a load or New line. The − and + keys
 beside the step ruler show the octave between them. Use these keys or Page Up
 and Page Down to move the view one octave at a time, within three octaves up
-or down. A note outside the rows
-marks the top or bottom edge of the grid in coral. Every note stays valid in
+or down. A note above or below the visible rows marks the top or bottom
+edge in coral across its visible steps, including ties. Every note stays valid in
 the -48 through +48 range.
 
-Scale and Scale root shade the rows outside the scale. They cut a notch in the
+Scale and Scale root shade rows outside the scale and mark them with a
+circle in the gutter. They cut a notch in the
 corner of a note outside the scale. They never block a pitch. The pattern file
 saves them. Their lists show all their rows and do not scroll.
-Randomise writes a new line in the scale over the length of the pattern.
+New line replaces the entire pitched loop in the scale, even with a selection.
+Root A means zero semitones from the source. In Synth, the gutter and
+accessible cell descriptions also give the sounding oscillator pitch.
+Pitches below C-1 show the oscillator's lower limit of 8 Hz.
 
 Click a pitch in the gutter to hear that pitch without editing the pattern.
 Tab reaches the gutter as one stop. Up and Down move between pitches.

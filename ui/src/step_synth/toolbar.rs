@@ -7,7 +7,7 @@ use super::*;
 /// on the pane that `show_effects` picks.
 pub(in super::super) fn hint(source: &Source<'_>, show_effects: bool) -> &'static str {
     if source.missing_audio() {
-        "Missing audio. Choose a source file or open Import details."
+        "Missing audio. Use Source file or Import details."
     } else if !source.playable() {
         "Choose a source file or select a sound in the palette."
     } else if show_effects {

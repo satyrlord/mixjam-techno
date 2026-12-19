@@ -991,7 +991,7 @@ fn agent_edits_one_drum_voice_through_the_value_lane_and_pattern_tools() {
 
     send(&["click", "target=Pattern tools", scope]);
     assert_eq!(send(&["state"])["step_synth"]["tools_open"], true);
-    send(&["click", "target=Randomise expression", scope]);
+    send(&["click", "target=Vary expression", scope]);
     send(&["click", "target=Cancel pattern tools", scope]);
     assert_eq!(send(&["state"])["step_synth"], *view);
 
@@ -1047,6 +1047,29 @@ fn agent_pitch_cells_describe_their_note_and_scale_without_a_new_name() {
     assert_eq!(
         cell(&mut app, "Step 1, +12 semitones"),
         "Note A, not in scale."
+    );
+    app.step_synth
+        .state
+        .set_source_mode(mixjam_techno::application::pattern::SourceMode::Synth);
+    app.step_synth.state.root = 0;
+    send(&mut app, &["state"]);
+    assert_eq!(
+        cell(&mut app, "Step 1, +0 semitones"),
+        "Relative note A, in scale. Sounds C2."
+    );
+    assert_eq!(
+        cell(&mut app, "Pitch grid: step 1, +0 semitones"),
+        "Relative note A, in scale. Sounds C2."
+    );
+    assert_eq!(
+        cell(&mut app, "Step 1, -1 semitone"),
+        "Relative note G#, not in scale. Sounds B1."
+    );
+    app.step_synth.state.osc_octave = 1;
+    send(&mut app, &["state"]);
+    assert_eq!(
+        cell(&mut app, "Step 1, +3 semitones"),
+        "Relative note C, in scale. Sounds D#3."
     );
 }
 

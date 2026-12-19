@@ -98,15 +98,16 @@ moves that BPM to the nearest supported tempo, and the message says so. A
 load replaces the four-bar draft and its source path. In Sample mode a
 missing file falls back to the palette sound with a message. The other
 modes keep the dormant sample path. A switch back to Sample mode applies
-the same fallback, in the same undo step as the mode change. Load keeps the viewed bar, clears the
-selection and maps the selected drum voice by name. Undo can restore the
+the same fallback, in the same undo step as the mode change. Load keeps the
+viewed bar, clears the selection and maps the selected drum voice by name.
+Undo can restore the
 old pattern before the next frame. Clear bar affects only the viewed bar.
 
 `pattern::PatternHistory`, which `step_synth::Editor` holds, keeps the board's
-undo history. Each pointer gesture, bar action, or Randomise that changes the
+undo history. Each gesture, bar action, New line or New groove that changes the
 notes or the length is one step. Each step has a name for the status line, such
 as "Undid Clear bar.". The undo and redo keys of the toolbar return
-`step_synth::Action::Undo` and `Action::Redo`. A load and Randomise change the
+`step_synth::Action::Undo` and `Action::Redo`. A load and New line change the
 notes from outside the grid. After such a change, the next frame moves the grid
 to the octave nearest the middle of the notes and scrolls to it.
 `ui/src/input.rs` sends Ctrl+Z and Ctrl+Y to the board history if the pointer

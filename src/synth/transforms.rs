@@ -63,7 +63,7 @@ impl Transform {
     fn generator_name(self) -> &'static str {
         match self {
             Self::Euclidean { .. } => "Euclidean",
-            Self::Randomise { .. } => "Randomise",
+            Self::Randomise { .. } => "Vary expression",
             Self::Humanize { .. } => "Humanize",
             Self::Variation { .. } => "Variation",
             Self::Stretch(_) => "Stretch",

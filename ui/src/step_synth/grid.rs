@@ -31,6 +31,7 @@ pub(super) fn grid_column(
         GUTTER
     };
     let columns = Columns::fit(rect.left() + gutter, width - gutter, *view_bar);
+    editor.step = editor.step.clamp(columns.first, columns.last());
     let action = bar_strip(
         ui,
         Rect::from_min_size(rect.min, Vec2::new(rect.width(), 28.0)),
@@ -243,11 +244,32 @@ fn step_ruler(
     let response = ui.interact(area, ui.id().with("step-ruler"), Sense::click_and_drag());
     read_ruler_keys(ui, &response, columns, length, editor);
     drag_ruler(ui, &response, columns, editor);
-    name_region(response, "Step ruler").hover_hint(
-        "Drag to select steps; lane edits then apply to all of them. Click to clear the selection.",
+    let response = name_region(response, "Step ruler").hover_hint(
+        "Drag to select steps or use Shift+Left or Shift+Right. Click to clear the selection.",
     );
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        let step = editor.step + 1;
+        node.set_value(match editor.selection {
+            None => format!("Step {step}. No selection."),
+            Some((a, b)) if a == b => format!("Step {step}. Selected step {}.", a + 1),
+            Some((a, b)) => format!(
+                "Step {step}. Selected steps {}–{}.",
+                a.min(b) + 1,
+                a.max(b) + 1
+            ),
+        });
+    });
     paint_ruler_cells(ui, rect, length, columns, editor, playing);
     paint_length_end(ui, rect, state, columns, editor);
+    if response.has_focus() {
+        let step = editor.step;
+        paint_step_cursor(
+            ui,
+            columns
+                .span(step, step + 1, rect.top(), rect.bottom())
+                .shrink2(Vec2::new(1.0, 0.0)),
+        );
+    }
 }
 
 fn paint_ruler_cells(
@@ -263,32 +285,27 @@ fn paint_ruler_cells(
         let cell = columns
             .span(step, step + 1, rect.top(), rect.bottom())
             .shrink2(Vec2::new(1.0, 0.0));
-        if editor.selected(step) {
-            let sel = if hw {
-                theme::HARDWARE_LIT.gamma_multiply(0.35)
-            } else {
-                controls::Palette::Olive.accent().gamma_multiply(0.45)
-            };
-            ui.painter().rect_filled(cell, 2.0, sel);
-        }
-        if playing == Some(step) {
+        let color = if playing == Some(step) {
             let fill = if hw {
                 theme::HARDWARE_LIT
             } else {
                 roles().coral
             };
             ui.painter().rect_filled(cell, 2.0, fill);
-        }
-        let color = ruler_step_color(hw, step >= length, step % 4 == 0, playing == Some(step));
+            roles().ink
+        } else if editor.selected(step) {
+            ui.painter().rect_filled(cell, 2.0, roles().selection);
+            roles().legend
+        } else {
+            ruler_step_color(hw, step >= length, step % 4 == 0)
+        };
         lettering(ui, cell.center(), &format!("{}", step + 1), 11.0, color);
     }
 }
 
-fn ruler_step_color(hw: bool, past_end: bool, beat: bool, playing: bool) -> Color32 {
+fn ruler_step_color(hw: bool, past_end: bool, beat: bool) -> Color32 {
     if hw {
-        if playing {
-            theme::HARDWARE_KEY_INK
-        } else if past_end {
+        if past_end {
             theme::HARDWARE_LEGEND_DIM.gamma_multiply(0.45)
         } else if beat {
             theme::HARDWARE_LEGEND

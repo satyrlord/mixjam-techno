@@ -1,6 +1,6 @@
-//! The bar strip groups Listen, the bar keys, the scale with Randomise and
+//! The bar strip groups Listen, the bar keys, the scale with New line and
 //! Tools, and the bar actions. Hairlines separate the groups.
-//! A narrow strip keeps every control and shows Listen and Randomise as icons.
+//! A narrow strip keeps every control and shows Listen and New line as icons.
 use super::super::hardware;
 use super::*;
 
@@ -192,7 +192,7 @@ fn scale_combo(ui: &mut egui::Ui, rect: Rect, state: &mut StepSynthState, editor
         },
     )
     .hover_hint(format!(
-        "Scale: {}. It shades the pitch rows, and Randomise writes in it. \
+        "Scale: {}. It shades the pitch rows, and New line writes in it. \
          Every note stays playable.",
         state.scale.label()
     ));
@@ -211,7 +211,14 @@ fn root_combo(ui: &mut egui::Ui, rect: Rect, state: &mut StepSynthState, editor:
             }
         }
     })
-    .hover_hint("The scale's root. A is the source pitch.");
+    .hover_hint(if state.source_mode == pattern::SourceMode::Synth {
+        format!(
+            "Relative root {selected} sounds {}. A is the oscillator's base pitch.",
+            synth_pitch(state.osc_octave, (state.root % 12) as i8)
+        )
+    } else {
+        "Relative scale root. A represents the sample's original pitch.".to_owned()
+    });
 }
 
 /// Each list needs its own available width. A shared row lets a long
@@ -247,17 +254,23 @@ fn randomise_key(
     editor: &mut Editor,
 ) -> f32 {
     let width = if wide { 104.0 } else { 28.0 };
-    let hint = if state.active_drums().is_some() {
-        "Write a new drum groove in the active voice cycles. Ctrl+Z takes it back."
+    let (name, hint) = if state.active_drums().is_some() {
+        (
+            "New groove",
+            "Replace the active cycle of every voice now, even with steps selected. Ctrl+Z undoes it.",
+        )
     } else {
-        "Write a new line in the selected scale. Ctrl+Z takes it back."
+        (
+            "New line",
+            "Replace the whole loop in this scale now, even with steps selected. Ctrl+Z undoes it.",
+        )
     };
     if key(
         ui,
         Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(width, 28.0)),
         Key {
             glyph: Glyph::Dice,
-            ..Key::new("Randomise", if wide { "Randomise" } else { "" })
+            ..Key::new(name, if wide { name } else { "" })
         },
     )
     .hover_hint(hint)

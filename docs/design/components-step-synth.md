@@ -13,8 +13,8 @@ Its messages and its idle hint show in the status bar.
 ## Board layout
 
 A settings column 232 points wide holds the source, pattern, tempo and
-voice controls. The content is 672 points high in Sample mode and 726 in
-Synth mode. The drum kits use 766 points, or 868 for Twin Engine. If the
+voice controls. The scroll area has 638 points of content in Sample mode
+and 692 in Synth mode. The kits use 732 points, or 834 for Twin Engine. If the
 lower panel is shorter, the column scrolls on its own. A focused dial or
 list scrolls into view.
 
@@ -39,12 +39,13 @@ in all three modes.
 Pattern holds:
 
 - the Length row with ×2 and ÷2,
-- Load and Save, with the Open and Save rail icons, and Clear,
-- the primary Save sound.
+- Load, with the Open rail icon, and Clear.
+
+The fixed footer keeps Save pattern and Save sound visible in both panes.
+Save pattern uses the Save rail icon. Save sound is the primary action.
 
 Tempo and Voice put their dials in pairs. Each knob has its name and value well
-at its right. The actions are high in the column, so they show without a scroll
-at the usual panel height. Use one noun for each thing: the pattern is the
+at its right. Use one noun for each thing. The pattern is the
 editable notes, and the sound is the rendered WAV.
 
 The grid column fills the remaining width and keeps the height of the panel.
@@ -57,13 +58,13 @@ The bar strip has four groups, with a hairline in each gap:
 
 - Listen,
 - the bar buttons,
-- Scale, Scale root, Randomise and Tools,
+- Scale, Scale root, New line and Tools,
 - at the right end, Copy to N, Fill, and Clear bar.
 
 At 876 points or more, the gaps are 16 points and the keys are full size.
 A narrower strip has 12-point gaps. For pitched notes it shows a shorter
-Scale list and only the die icon for Randomise. Drums keeps the full
-Randomise key and omits the scale controls.
+Scale list and only the die icon for New line. Drums keeps the full
+New groove key and omits the scale controls.
 
 Listen is the board's play key, first in the bar strip. It shows a play
 triangle and the word Listen, and becomes a stop square with Stop while the
@@ -137,7 +138,7 @@ the voice controls into view. The preview leaves the pattern unchanged.
 
 The lanes edit the selected voice, except for Filter mod, which affects
 the whole kit. Drums hides the pitch, scale, Slide and Gate controls.
-Randomise writes a drum groove across all voices.
+New groove replaces the active cycle of every voice, even with a selection.
 When the kit changes, matching voices keep their hits and cycles. The
 status bar reports the number of unmapped hits. Undo restores the kit.
 
@@ -177,7 +178,10 @@ change the selected values by the same amount. Hold Shift to set them to
 one value. A coral dot beside the lane shows a mixed selection. Editing
 a repeat changes its source step only once per selection.
 
-The ruler and each value lane are keyboard stops. They share one step cursor:
+The ruler and each value lane are keyboard stops. They share one step cursor.
+The ruler reports its current step and selection to assistive technology.
+Selected numbers use the theme's legend on its selection fill. The cursor
+outline stays visible over selections, notes, ties and the playhead.
 
 - Left and Right move the cursor. Home goes to the first step in view. End
   goes to the last step in view inside the length.
@@ -196,17 +200,17 @@ and keeps the grid visible during a preview.
 With no selection, a tool edits the active loop or the selected drum
 voice over its cycle. The bar buttons preserve the current selection.
 
-Shift, Reverse, Double time and Half time apply immediately. Pitched
-notes also have Invert, Legato and Transpose by one or twelve semitones
+Under Apply now, Shift, Reverse, Double time and Half time apply immediately.
+Pitched notes also have Invert, Legato and Transpose by one or twelve semitones
 in either direction. Filter modulation stays on the grid.
 
-Select a generator and adjust its values.
+Under Generate, select a generator and adjust its values.
 
 - Euclidean distributes Pulses across Steps. Rotation delays the cycle.
 - Humanize varies timing and velocity without moving notes between cells.
 - Variation uses Similarity to control changes to rhythm and expression.
   For notes it also varies pitch in the scale.
-- Randomise varies expression by the specified Strength.
+- Vary expression uses Strength and preserves the pitches and hit positions.
 - Stretch moves events to fit a new length. It stays inside a selection.
 
 Preview plays a temporary copy. Apply commits one named edit if the

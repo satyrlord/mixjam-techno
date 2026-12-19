@@ -236,8 +236,12 @@ fn step_ruler_keyboard_selection_and_bar_switches_keep_selected_steps() {
     press(&ctx, &mut app, Key::Space, Modifiers::NONE);
     assert_eq!(app.step_synth.grid.selection, Some((0, 0)));
     press(&ctx, &mut app, Key::ArrowRight, Modifiers::SHIFT);
-    press(&ctx, &mut app, Key::ArrowRight, Modifiers::SHIFT);
+    let output = press(&ctx, &mut app, Key::ArrowRight, Modifiers::SHIFT);
     assert_eq!(app.step_synth.grid.selection, Some((0, 2)));
+    assert_eq!(
+        accessible_node(&output, "Step ruler").1.value(),
+        Some("Step 3. Selected steps 1–3.")
+    );
     press(&ctx, &mut app, Key::ArrowLeft, Modifiers::SHIFT);
     assert_eq!(app.step_synth.grid.selection, Some((0, 1)));
     press(&ctx, &mut app, Key::ArrowRight, Modifiers::NONE);

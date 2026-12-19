@@ -4,6 +4,196 @@
 use super::*;
 
 #[test]
+fn cursor_stays_above_tied_notes_and_selected_ruler_steps() {
+    each_theme(|_| {
+        let (ctx, mut app) = board_fixture();
+        no_animation(&ctx);
+        app.step_synth.state.steps[0] = Step::note(0);
+        app.step_synth.state.steps[1] = Step::tie();
+        app.step_synth.grid.selection = Some((0, 2));
+        let output = settle(&ctx, &mut app, 4);
+        let tied = step_synth_control_rect(&output, "Step 2, +0 semitones");
+        let ruler = step_synth_control_rect(&output, "Step ruler");
+        for (label, y) in [
+            ("Step 2, +0 semitones", tied.center().y),
+            ("Step ruler", ruler.center().y),
+        ] {
+            let output = settle(&ctx, &mut app, 1);
+            focus_control(&ctx, &mut app, &output, label);
+            let output = settle(&ctx, &mut app, 2);
+            let center = Pos2::new(tied.center().x, y);
+            let last = output
+                .shapes
+                .iter()
+                .rev()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Rect(r)
+                        if r.rect.contains(center) && s.clip_rect.contains(center) =>
+                    {
+                        Some(r)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(
+                last.stroke,
+                egui::Stroke::new(2.0_f32, roles().legend),
+                "{label}"
+            );
+        }
+        assert!(controls::contrast(roles().selection, roles().legend) >= 4.5);
+        assert_ne!(roles().face, roles().cell_alternate);
+    });
+}
+
+#[test]
+fn drum_cursor_stays_above_selected_accented_hits_and_cycle_dimming() {
+    use mixjam_techno::application::pattern::{DrumStep, SourceMode};
+    each_theme(|_| {
+        let (ctx, mut app) = board_fixture();
+        no_animation(&ctx);
+        app.step_synth.state.set_source_mode(SourceMode::Drums);
+        let kick = &mut app.step_synth.state.active_drums_mut().unwrap().voices[0];
+        kick.cycle_length = Some(2);
+        kick.steps[0] = DrumStep {
+            trigger: true,
+            accent: true,
+            ..DrumStep::default()
+        };
+        app.step_synth.grid.selection = Some((0, 3));
+        let output = settle(&ctx, &mut app, 4);
+        // Step 3 repeats step 1 behind the 2-step cycle and sits inside the selection.
+        let repeat = step_synth_control_rect(&output, "Kick, step 3");
+        focus_control(&ctx, &mut app, &output, "Kick, step 3");
+        let output = settle(&ctx, &mut app, 2);
+        let center = repeat.center();
+        let last = output
+            .shapes
+            .iter()
+            .rev()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.rect.contains(center) && s.clip_rect.contains(center) => {
+                    Some(r)
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(last.stroke, egui::Stroke::new(2.0_f32, roles().legend));
+    });
+}
+
+#[test]
+fn step_ruler_keeps_its_cursor_and_label_in_the_viewed_bar() {
+    let (ctx, mut app) = board_fixture();
+    no_animation(&ctx);
+    let size = Vec2::new(960.0, 720.0);
+    let output = settle_at(&ctx, &mut app, 4, size);
+    let bar2 = step_synth_control_rect(&output, "View bar 2").center();
+    frame_at_size(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(bar2),
+            egui::Event::PointerButton {
+                pos: bar2,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerButton {
+                pos: bar2,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        egui::Modifiers::NONE,
+        size,
+    );
+    // On the very next frame after switching to bar 2, click the ruler without dragging.
+    let output = settle_at(&ctx, &mut app, 1, size);
+    assert_eq!(
+        accessible_node(&output, "Step ruler").1.value(),
+        Some("Step 17. No selection.")
+    );
+    let ruler = step_synth_control_rect(&output, "Step ruler");
+    let pos = ruler.center();
+    let clicked = frame_at_size(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        egui::Modifiers::NONE,
+        size,
+    );
+    let cursor_stroke = egui::Stroke::new(2.0_f32, roles().legend);
+    let cursor_rects: Vec<Rect> = clicked
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Rect(r)
+                if r.stroke == cursor_stroke
+                    && r.rect.top() >= ruler.top()
+                    && r.rect.bottom() <= ruler.bottom() =>
+            {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(!cursor_rects.is_empty(), "Expected step ruler cursor.");
+    assert!(
+        cursor_rects.iter().all(|r| ruler.contains_rect(*r)),
+        "Step ruler cursor must stay inside the ruler: {cursor_rects:?} vs {ruler:?}"
+    );
+}
+
+#[test]
+fn compact_grid_marks_tied_notes_above_and_below_the_scroll_view() {
+    let (ctx, mut app) = board_fixture();
+    no_animation(&ctx);
+    app.step_synth.state.steps.fill(Step::default());
+    for (index, pitch) in [(0, 10), (4, -10)] {
+        app.step_synth.state.steps[index] = Step::note(pitch);
+        app.step_synth.state.steps[index + 1] = Step::tie();
+    }
+    let output = settle_at(&ctx, &mut app, 4, Vec2::new(960.0, 720.0));
+    for (step, above) in [(1, true), (5, false)] {
+        let x = |n| {
+            step_synth_control_rect(&output, &format!("Step {n}, +0 semitones"))
+                .center()
+                .x
+        };
+        assert!(
+            output.shapes.iter().any(|s| {
+                let edge = if above {
+                    s.clip_rect.top() + 2.0
+                } else {
+                    s.clip_rect.bottom() - 2.0
+                };
+                matches!(&s.shape, egui::Shape::Rect(r) if r.fill == roles().coral
+                && r.rect.contains(Pos2::new(x(step), edge))
+                && r.rect.contains(Pos2::new(x(step + 1), edge)))
+            }),
+            "Missing marker at step {step}"
+        );
+    }
+}
+
+#[test]
 fn step_synth_keyboard_selection_edits_flags_and_velocity_in_the_value_lanes() {
     let (ctx, mut app) = board_fixture();
     app.step_synth.state.steps[0] = Step {

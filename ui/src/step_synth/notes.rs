@@ -23,7 +23,7 @@ impl Rows {
     }
 
     fn row_top(self, note: i8) -> f32 {
-        self.top + f32::from((self.top_note - note) as u8) * ROW
+        self.top + f32::from(self.top_note - note) * ROW
     }
 
     fn contains(self, note: i8) -> bool {
@@ -80,6 +80,12 @@ fn note_cell_id(grid_id: egui::Id, note: i8, step: usize) -> egui::Id {
     grid_id.with(("note", note, step))
 }
 
+fn note_cell_rect(columns: Columns, step: usize, y: f32) -> Rect {
+    columns
+        .span(step, step + 1, y + 1.0, y + 1.0 + CELL_HEIGHT)
+        .shrink2(Vec2::new(1.0, 0.0))
+}
+
 fn show_note_grid_body(
     ui: &mut egui::Ui,
     frame: NoteGridFrame,
@@ -104,6 +110,7 @@ fn show_note_grid_body(
         toggle: keys.toggle,
     };
     let edit = show_grid_rows(ui, &painter, frame, state, focus_state);
+    describe_pitch_grid(&grid, cursor, state);
     paint_notes(
         ui,
         &painter,
@@ -113,6 +120,11 @@ fn show_note_grid_body(
         frame.columns,
         editor,
     );
+    if grid.has_focus() {
+        let (note, step) = cursor;
+        let y = frame.rows.row_top(note);
+        paint_step_cursor(ui, note_cell_rect(frame.columns, step, y));
+    }
     apply_note_edit(edit, state, editor);
     ui.ctx()
         .data_mut(|data| data.insert_temp(cursor_id, cursor));
@@ -173,7 +185,6 @@ fn prepare_grid_focus(
         *keys = grid_keys(ui, &grid, frame.rows, frame.columns, length, &mut cursor);
     }
     let reveal = compute_cursor_reveal(requested.is_some(), &grid, cursor != before);
-    describe_pitch_grid(&grid, cursor);
     (grid, cursor, reveal)
 }
 
@@ -200,13 +211,20 @@ fn compute_cursor_reveal(requested: bool, grid: &Response, moved: bool) -> bool 
     grid.has_focus() && (moved || grid.gained_focus())
 }
 
-fn describe_pitch_grid(grid: &Response, cursor: (i8, usize)) {
+fn describe_pitch_grid(grid: &Response, cursor: (i8, usize), state: &StepSynthState) {
     grid.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::WidgetType::Other,
             true,
             format!("Pitch grid: step {}, {}", cursor.1 + 1, semitones(cursor.0)),
         )
+    });
+    grid.ctx.accesskit_node_builder(grid.id, |node| {
+        node.set_description(pitch_description(
+            cursor.0,
+            state.scale.contains(state.root, cursor.0),
+            synth_octave(state),
+        ));
     });
 }
 
@@ -316,6 +334,7 @@ fn show_grid_rows(
                     step,
                     y,
                     in_scale,
+                    synth_octave: synth_octave(state),
                 },
                 *cover,
                 &mut cell_ctx,
@@ -392,6 +411,7 @@ struct NoteRowPos {
     step: usize,
     y: f32,
     in_scale: bool,
+    synth_octave: Option<i8>,
 }
 
 struct NoteCellCtx<'a, F> {
@@ -437,15 +457,7 @@ fn note_cell<F: Fn(i8, usize) -> egui::Id>(
     cover: Option<(usize, i8)>,
     ctx: &mut NoteCellCtx<'_, F>,
 ) {
-    let cell = ctx
-        .columns
-        .span(
-            pos.step,
-            pos.step + 1,
-            pos.y + 1.0,
-            pos.y + 1.0 + CELL_HEIGHT,
-        )
-        .shrink2(Vec2::new(1.0, 0.0));
+    let cell = note_cell_rect(ctx.columns, pos.step, pos.y);
     let held = matching_held_note(cover, pos.note);
     let response = ui.interact(
         cell,
@@ -465,7 +477,7 @@ fn note_cell<F: Fn(i8, usize) -> egui::Id>(
         pos.in_scale,
     );
     describe_note_cell(ui, &response, pos, held.is_some());
-    focus(ui, &response, current, roles().legend);
+    focus(ui, &response, false, roles().legend);
     if *ctx.cursor == (pos.note, pos.step) && ctx.reveal {
         ui.scroll_to_rect(cell, None);
     }
@@ -513,18 +525,22 @@ fn describe_note_cell(ui: &egui::Ui, response: &Response, pos: NoteRowPos, is_he
             format!("Step {}, {}", pos.step + 1, semitones(pos.note)),
         )
     });
-    let scale_desc = if pos.in_scale {
-        "in scale"
-    } else {
-        "not in scale"
-    };
-    let root_name = pattern::ROOTS[usize::from(pos.note.rem_euclid(12) as u8)];
     ui.ctx().accesskit_node_builder(response.id, move |node| {
         node.add_action(egui::accesskit::Action::Focus);
-        // The name keeps the semitones; the note name and
-        // the scale are the description.
-        node.set_description(format!("Note {root_name}, {scale_desc}."));
+        node.set_description(pitch_description(pos.note, pos.in_scale, pos.synth_octave));
     });
+}
+
+fn pitch_description(note: i8, in_scale: bool, octave: Option<i8>) -> String {
+    let scale = if in_scale { "in scale" } else { "not in scale" };
+    let name = pattern::ROOTS[note.rem_euclid(12) as usize];
+    match octave {
+        Some(octave) => format!(
+            "Relative note {name}, {scale}. Sounds {}.",
+            synth_pitch(octave, note)
+        ),
+        None => format!("Note {name}, {scale}."),
+    }
 }
 
 fn maybe_start_tie_drag(
@@ -697,15 +713,28 @@ fn pitch_gutter(
         let y = rows.row_top(note);
         let rect = bounds.with_min_y(y).with_max_y(y + ROW);
         let in_scale = state.scale.contains(state.root, note);
-        row_label(ui.painter(), bounds.left(), y, note, in_scale);
-        if audition_button(&gutter, rect, note, note == tab_stop) {
+        row_label(
+            ui.painter(),
+            bounds.left(),
+            y,
+            note,
+            in_scale,
+            synth_octave(state),
+        );
+        if audition_button(&gutter, rect, note, note == tab_stop, synth_octave(state)) {
             audition = Some(note);
         }
     }
     audition
 }
 
-fn audition_button(ui: &egui::Ui, rect: Rect, note: i8, tab_stop: bool) -> bool {
+fn audition_button(
+    ui: &egui::Ui,
+    rect: Rect,
+    note: i8,
+    tab_stop: bool,
+    octave: Option<i8>,
+) -> bool {
     let sense = if tab_stop {
         Sense::click()
     } else {
@@ -728,22 +757,65 @@ fn audition_button(ui: &egui::Ui, rect: Rect, note: i8, tab_stop: bool) -> bool 
     }
     controls::reveal_focus(ui, &response);
     focus(ui, &response, response.has_focus(), roles().legend);
+    let pitch = octave.map_or_else(
+        || "this pitch".to_owned(),
+        |octave| synth_pitch(octave, note),
+    );
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .hover_hint(
-            "Play this pitch. Use Up or Down to choose a pitch and Space or Enter to hear it.",
-        );
+        .hover_hint(format!(
+            "Play {pitch}. Use Up or Down to choose a pitch and Space or Enter to hear it."
+        ));
     clicked
+}
+
+fn synth_octave(state: &StepSynthState) -> Option<i8> {
+    (state.source_mode == pattern::SourceMode::Synth).then_some(state.osc_octave)
+}
+
+/// The oscillator starts at C2. The pattern's relative names start at A.
+pub(super) fn synth_pitch(octave: i8, offset: i8) -> String {
+    let octave = i16::from(octave);
+    let offset = i16::from(offset);
+    // C-1 (8.18 Hz) is the lowest semitone above the render floor.
+    if 12 * octave + offset < -36 {
+        return "8 Hz".to_owned();
+    }
+    let name = pattern::ROOTS[(offset + 3).rem_euclid(12) as usize];
+    format!("{name}{}", 2 + octave + offset.div_euclid(12))
 }
 
 /// A row's pitch in the gutter. The source pitch, 0, is in the board's
 /// accent, with a tick at the gutter's edge.
-fn row_label(painter: &egui::Painter, left: f32, y: f32, note: i8, in_scale: bool) {
+fn row_label(
+    painter: &egui::Painter,
+    left: f32,
+    y: f32,
+    note: i8,
+    in_scale: bool,
+    octave: Option<i8>,
+) {
     let accent = if theme::hardware() {
         theme::HARDWARE_LIT
     } else {
         controls::Palette::Olive.accent()
     };
+    if let Some(octave) = octave {
+        painter.text(
+            Pos2::new(left + 8.0, y + ROW / 2.0),
+            Align2::LEFT_CENTER,
+            synth_pitch(octave, note),
+            FontId::proportional(11.0),
+            if note == 0 { accent } else { roles().muted },
+        );
+    }
+    if !in_scale {
+        painter.circle_stroke(
+            Pos2::new(left + GUTTER - 44.0, y + ROW / 2.0),
+            2.0,
+            Stroke::new(1.0_f32, roles().muted),
+        );
+    }
     painter.text(
         Pos2::new(left + GUTTER - 8.0, y + ROW / 2.0),
         Align2::RIGHT_CENTER,
@@ -773,28 +845,22 @@ fn row_label(painter: &egui::Painter, left: f32, y: f32, note: i8, in_scale: boo
     }
 }
 
-fn paint_out_of_range_note(
-    ui: &egui::Ui,
-    painter: &egui::Painter,
-    content: Rect,
-    columns: Columns,
-    head: usize,
-    above: bool,
-) {
-    if !columns.contains(head) {
-        return;
+fn hidden_note_marker(bar: Rect, viewport: Rect) -> Option<Rect> {
+    if !viewport.is_positive() || viewport.height() < 4.0 || !bar.is_positive() {
+        return None;
     }
-    let x = columns.x(head) + columns.width / 2.0;
-    let edge = if above {
-        ui.clip_rect().top().max(content.top())
+    let edge = if bar.bottom() <= viewport.top() {
+        viewport.top()
+    } else if bar.top() >= viewport.bottom() {
+        viewport.bottom() - 4.0
     } else {
-        ui.clip_rect().bottom().min(content.bottom()) - 4.0
+        return None;
     };
-    painter.rect_filled(
-        Rect::from_min_size(Pos2::new(x - 6.0, edge), Vec2::new(12.0, 4.0)),
-        1.0,
-        roles().coral,
-    );
+    let inset = 4.0_f32.min(bar.width() * 0.25);
+    Some(Rect::from_min_max(
+        Pos2::new(bar.left() + inset, edge),
+        Pos2::new(bar.right() - inset, edge + 4.0),
+    ))
 }
 
 fn paint_note_bar(
@@ -934,10 +1000,6 @@ fn paint_notes(
         if end < columns.first || head >= columns.end() {
             continue;
         }
-        if !rows.contains(note) {
-            paint_out_of_range_note(ui, painter, content, columns, head, note > rows.top_note);
-            continue;
-        }
         let y = rows.row_top(note);
         let bar = columns
             .span(
@@ -947,7 +1009,45 @@ fn paint_notes(
                 y + 1.0 + CELL_HEIGHT,
             )
             .shrink2(Vec2::new(1.0, 0.0));
-        paint_note_bar(painter, state, rows, columns, head, note, bar);
+        if let Some(marker) = hidden_note_marker(bar, content.intersect(ui.clip_rect())) {
+            painter.rect_filled(marker, 1.0, roles().coral);
+        }
+        // A slide can cross the viewport even when its start is hidden.
+        if rows.contains(note) {
+            paint_note_bar(painter, state, rows, columns, head, note, bar);
+        }
     }
     paint_note_overlays(painter, content, usize::from(state.length), columns, editor);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn synth_pitch_respects_the_oscillator_floor() {
+        assert_eq!(synth_pitch(0, 0), "C2");
+        assert_eq!(synth_pitch(0, -1), "B1");
+        assert_eq!(synth_pitch(0, -36), "C-1");
+        assert_eq!(synth_pitch(-2, -12), "C-1");
+        assert_eq!(synth_pitch(-2, -13), "8 Hz");
+        assert_eq!(synth_pitch(0, -48), "8 Hz");
+        assert_eq!(synth_pitch(2, 48), "C8");
+    }
+
+    #[test]
+    fn hidden_note_marker_ignores_empty_viewports_and_clamps_narrow_bars() {
+        let bar = Rect::from_min_size(Pos2::new(10.0, 0.0), Vec2::new(20.0, 14.0));
+        assert_eq!(hidden_note_marker(bar, Rect::NOTHING), None);
+        let thin_viewport = Rect::from_min_size(Pos2::new(0.0, 40.0), Vec2::new(100.0, 2.0));
+        assert_eq!(hidden_note_marker(bar, thin_viewport), None);
+
+        let viewport = Rect::from_min_size(Pos2::new(0.0, 40.0), Vec2::new(100.0, 80.0));
+        let narrow_bar = Rect::from_min_size(Pos2::new(10.0, 0.0), Vec2::new(6.0, 14.0));
+        let marker = hidden_note_marker(narrow_bar, viewport).expect("marker above viewport");
+        assert!(marker.is_positive(), "{marker:?}");
+        assert!(marker.left() > narrow_bar.left() && marker.right() < narrow_bar.right());
+        assert_eq!(marker.top(), viewport.top());
+        assert_eq!(marker.height(), 4.0);
+    }
 }

@@ -6,9 +6,9 @@ pub(super) const BOARD_INSET: f32 = 2.0;
 /// The lower panel's height that shows the whole board: the 512-point board,
 /// and the panel's margins, top row, and the spacing under it.
 pub(in super::super) const MODULE_HEIGHT: f32 = 512.0 + 2.0 * BOARD_INSET + 64.0;
-/// The settings column's width and its content height in Sample mode.
+/// The settings column's width and its scrollable height in Sample mode.
 pub(super) const SETTINGS_WIDTH: f32 = 232.0;
-pub(super) const SETTINGS_HEIGHT: f32 = 672.0;
+pub(super) const SETTINGS_HEIGHT: f32 = 638.0;
 /// Synth mode adds a 48-point pair of dials and a 6-point gap below Sub.
 pub(super) const OSCILLATOR_ROW_PITCH: f32 = 54.0;
 /// Steps a pattern stores, and the steps in a bar.
@@ -31,7 +31,7 @@ pub(super) const LANES_HEIGHT: f32 = 94.0;
 /// its icon alone.
 pub(super) const LISTEN_WIDTH: f32 = 86.0;
 pub(super) const LISTEN_TEXT_WIDTH: f32 = 620.0;
-/// The bar strip's width from which its keys are full size and Randomise
+/// The bar strip's width from which its keys are full size and New line
 /// shows its word.
 pub(super) const STRIP_WIDE_WIDTH: f32 = 876.0;
 

@@ -433,7 +433,7 @@ fn step_synth_uses_playable_audio_to_set_source_length() {
 #[test]
 fn the_first_randomise_of_each_board_differs_and_undo_takes_it_back() {
     // Fresh boards start from the same pattern seed. The clock must still
-    // make their first Randomise differ, as it would across launches.
+    // make their first lines differ, as they would across launches.
     let lines: Vec<_> = (0..3)
         .map(|_| {
             let (ctx, mut app) = board_fixture();
@@ -442,7 +442,7 @@ fn the_first_randomise_of_each_board_differs_and_undo_takes_it_back() {
                 .set_source_mode(mixjam_techno::application::pattern::SourceMode::Synth);
             let output = settle(&ctx, &mut app, 3);
             let before = app.step_synth.state.clone();
-            activate_control(&ctx, &mut app, &output, "Randomise");
+            activate_control(&ctx, &mut app, &output, "New line");
             let line = app.step_synth.state.steps.clone();
             assert_ne!(line, before.steps);
             press(&ctx, &mut app, egui::Key::Z, egui::Modifiers::COMMAND);

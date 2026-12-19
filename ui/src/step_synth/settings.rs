@@ -6,8 +6,7 @@ use super::*;
 #[path = "settings/drums.rs"]
 mod drums;
 
-/// The settings column: source, pattern, tempo, and voice. It
-/// scrolls on its own, so the grid keeps the panel's height.
+/// Only the settings scroll. Both save actions stay visible in the footer.
 pub(super) fn settings(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -16,6 +15,8 @@ pub(super) fn settings(
     editor: &mut Editor,
     icons: Option<&RailIcons>,
 ) -> Action {
+    let footer = rect.with_min_y(rect.bottom() - 28.0);
+    let rect = rect.with_max_y(footer.top() - 6.0);
     let mut column = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("step-synth-settings")
@@ -40,8 +41,8 @@ pub(super) fn settings(
             source.mode = state.source_mode;
             if let Some(kit) = state.active_drums_mut() {
                 let pattern_at = drums::kit_section(ui, at, kit, editor);
-                let action = pattern_section(ui, pattern_at, state, editor, icons, true);
-                let layer = drums::voice_section(ui, pattern_at.down(136.0), state, editor);
+                let action = pattern_section(ui, pattern_at, state, editor, icons);
+                let layer = drums::voice_section(ui, pattern_at.down(102.0), state, editor);
                 return layer.or(action).unwrap_or(Action::None);
             }
             let (action, offset) = if source.mode == pattern::SourceMode::Synth {
@@ -51,15 +52,14 @@ pub(super) fn settings(
                 (sample_source_controls(ui, at, &source, state, editor), 0.0)
             };
             let at = at.down(offset);
-            let pattern =
-                pattern_section(ui, at.down(186.0), state, editor, icons, source.playable());
-            tempo_section(ui, at.down(322.0), state, editor);
+            let pattern = pattern_section(ui, at.down(186.0), state, editor, icons);
+            tempo_section(ui, at.down(288.0), state, editor);
             voice_section(ui, at, state, editor);
             ui.expand_to_include_y(at.origin.y + SETTINGS_HEIGHT);
             pattern.or(action).unwrap_or(Action::None)
         });
     super::super::view::name_scroll_area(&column, "step-synth-scroll", "Step synth settings");
-    panel.inner
+    save_keys(ui, footer, icons, source.available_for(state.source_mode)).unwrap_or(panel.inner)
 }
 
 /// Where the column's content sits: its top left and its width.
@@ -533,52 +533,30 @@ fn pattern_length_row(
     }
 }
 
-fn pattern_file_row(
+fn pattern_section(
     ui: &mut egui::Ui,
     at: Place,
     state: &mut StepSynthState,
     editor: &mut Editor,
     icons: Option<&RailIcons>,
 ) -> Option<Action> {
-    let mut action = None;
-    let third = (at.width - 12.0) / 3.0;
-    for (x, text, name, icon, next, hint) in [
-        (
-            0.0,
-            "Load",
-            "Load pattern",
-            RailIcon::Open,
-            Action::LoadPattern,
-            "Load an editable pattern from a JSON file.",
-        ),
-        (
-            third + 6.0,
-            "Save",
-            "Save pattern",
-            RailIcon::Save,
-            Action::SavePattern,
-            "Save the editable pattern as a JSON file with both grids, settings, \
-             effects, and source paths.",
-        ),
-    ] {
-        if settings_key(
-            ui,
-            at.rect(x, 60.0, third, 28.0),
-            Key {
-                glyph: Glyph::rail(icons, icon),
-                ..Key::new(name, text)
-            },
-        )
-        .hover_hint(hint)
-        .clicked()
-        {
-            action = Some(next);
-        }
-    }
+    controls::section(ui, at.rect(0.0, 0.0, at.width, 20.0), "Pattern");
+    pattern_length_row(ui, at, state, editor);
+    let half = at.half();
+    let load = settings_key(
+        ui,
+        at.rect(0.0, 60.0, half, 28.0),
+        Key {
+            glyph: Glyph::rail(icons, RailIcon::Open),
+            ..Key::new("Load pattern", "Load")
+        },
+    )
+    .hover_hint("Load an editable pattern from a JSON file.")
+    .clicked();
     let empty = pattern::pattern_is_empty(state);
     let response = settings_key(
         ui,
-        at.rect(2.0 * third + 12.0, 60.0, third, 28.0),
+        at.rect(half + 6.0, 60.0, half, 28.0),
         Key {
             enabled: !empty,
             ..Key::new("Clear pattern", "Clear")
@@ -597,25 +575,31 @@ fn pattern_file_row(
         editor.selection = None;
         editor.edit_saying("Clear pattern", "Cleared the pattern.".into());
     }
-    action
+    load.then_some(Action::LoadPattern)
 }
 
-/// The pattern's length, its file keys, and Save sound.
-fn pattern_section(
+/// The wider pattern key includes the rail's Save icon.
+fn save_keys(
     ui: &mut egui::Ui,
-    at: Place,
-    state: &mut StepSynthState,
-    editor: &mut Editor,
+    rect: Rect,
     icons: Option<&RailIcons>,
     available: bool,
 ) -> Option<Action> {
-    let width = at.width;
-    controls::section(ui, at.rect(0.0, 0.0, width, 20.0), "Pattern");
-    pattern_length_row(ui, at, state, editor);
-    let mut action = pattern_file_row(ui, at, state, editor, icons);
-    let response = settings_key(
+    let pattern = key(
         ui,
-        at.rect(0.0, 94.0, width, 28.0),
+        rect.with_max_x(rect.left() + 116.0),
+        Key {
+            glyph: Glyph::rail(icons, RailIcon::Save),
+            ..Key::new("Save pattern", "Save pattern")
+        },
+    )
+    .hover_hint(
+        "Save the editable pattern as a JSON file with both grids, settings, \
+         effects, and source paths.",
+    );
+    let response = key(
+        ui,
+        rect.with_min_x(pattern.rect.right() + 6.0),
         Key {
             enabled: available,
             primary: true,
@@ -628,9 +612,10 @@ fn pattern_section(
         response.disabled_hint(NO_SOURCE)
     };
     if response.clicked() {
-        action = Some(Action::SaveSound);
+        Some(Action::SaveSound)
+    } else {
+        pattern.clicked().then_some(Action::SavePattern)
     }
-    action
 }
 
 /// BPM and Swing for both grids. Only pitched notes have a gate.
@@ -779,8 +764,8 @@ fn snap_amp_decay(before: f64, raw: f64) -> f64 {
 /// Presets, Accent, Slide time, Amp decay, Filter envelope depth, and Env decay.
 fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, editor: &mut Editor) {
     let (width, half) = (at.width, at.half());
-    controls::section(ui, at.rect(0.0, 444.0, width, 20.0), "Voice");
-    preset_row(ui, at.down(470.0), state, editor);
+    controls::section(ui, at.rect(0.0, 410.0, width, 20.0), "Voice");
+    preset_row(ui, at.down(436.0), state, editor);
 
     let before = (
         state.accent_db,
@@ -791,7 +776,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
     );
     dial(
         ui,
-        at.rect(0.0, 504.0, half, 48.0),
+        at.rect(0.0, 470.0, half, 48.0),
         &mut state.accent_db,
         controls::RotarySpec {
             name: "Accent",
@@ -808,7 +793,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
     );
     dial(
         ui,
-        at.rect(half + 6.0, 504.0, half, 48.0),
+        at.rect(half + 6.0, 470.0, half, 48.0),
         &mut state.slide_ms,
         controls::RotarySpec {
             name: "Slide time",
@@ -826,7 +811,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
     let mut amp_decay = state.amp_decay_ms;
     dial(
         ui,
-        at.rect(0.0, 558.0, half, 48.0),
+        at.rect(0.0, 524.0, half, 48.0),
         &mut amp_decay,
         controls::RotarySpec {
             name: "Amp decay",
@@ -845,7 +830,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
     let mut env_pct = f64::from(state.filter_env_amount) * 100.0;
     dial(
         ui,
-        at.rect(half + 6.0, 558.0, half, 48.0),
+        at.rect(half + 6.0, 524.0, half, 48.0),
         &mut env_pct,
         controls::RotarySpec {
             name: "Filter env",
@@ -863,7 +848,7 @@ fn voice_section(ui: &mut egui::Ui, at: Place, state: &mut StepSynthState, edito
     state.filter_env_amount = (env_pct / 100.0).clamp(-1.0, 1.0) as f32;
     dial(
         ui,
-        at.rect(0.0, 612.0, half, 48.0),
+        at.rect(0.0, 578.0, half, 48.0),
         &mut state.filter_env_decay_ms,
         controls::RotarySpec {
             name: "Env decay",

@@ -149,11 +149,18 @@ impl Rows {
             }
             let name = drums.kit.voice_name(index);
             for (step, cell) in cells.drain(..) {
-                let focused = grid.has_focus() && (index, step) == (editor.drum_voice, editor.step);
-                draw_cell(ui, cell, name, voice, step, focused);
+                draw_cell(ui, cell, name, voice, step);
             }
             let cycle = voice.cycle_length.map_or(length, usize::from);
             paint_note_overlays(ui.painter(), row, cycle, self.columns, editor);
+            if grid.has_focus() && index == editor.drum_voice && self.columns.contains(editor.step)
+            {
+                let cell = self
+                    .columns
+                    .span(editor.step, editor.step + 1, row.top(), row.bottom())
+                    .shrink(1.0);
+                paint_step_cursor(ui, cell);
+            }
         }
     }
 
@@ -360,14 +367,7 @@ fn paint_drag(
     Some(end)
 }
 
-fn draw_cell(
-    ui: &egui::Ui,
-    cell: Response,
-    name: &str,
-    voice: &DrumVoiceState,
-    step: usize,
-    focused: bool,
-) {
+fn draw_cell(ui: &egui::Ui, cell: Response, name: &str, voice: &DrumVoiceState, step: usize) {
     let source = voice.step_index(step);
     let hit = voice.steps[source];
     let face = cell.rect.shrink(1.0);
@@ -381,7 +381,7 @@ fn draw_cell(
     if hit.trigger {
         draw_hit(ui.painter(), face.shrink(2.0), hit);
     }
-    focus(ui, &cell, focused, roles().legend);
+    focus(ui, &cell, false, roles().legend);
     cell.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::Checkbox,

@@ -37,7 +37,7 @@ In Sample and Synth, `notes` lists the stored notes. Each entry gives
 `accent`, and `slide`. The names go from A at the source pitch to G#.
 `root_name` gives the scale root. Read the description of a cell such as
 `Step 16, -12 semitones` with `ui all=true contains="Step 16"` to check
-the note name and scale membership.
+the relative note and scale membership. Synth also gives the sounding pitch.
 
 `Octave down` and `Octave up` move the grid. At `octave` from -3 to +3,
 the 25 rows span 12 semitones on each side of `12 * octave`. In Synth,
@@ -121,6 +121,9 @@ with `Mixed`. A numeric edit shifts the selected values together.
 
 ### Pattern tools
 
+The bar strip actions `New line` and `New groove` replace the whole pitched
+loop or every drum voice's active cycle. They ignore and clear the selection.
+
 Click `Pattern tools` to edit the selection or the active loop. In Drums,
 the tools affect the selected voice. `Shift left`, `Shift right`, `Reverse`,
 `Double time`, and `Half time` apply immediately. Pitched notes also have
@@ -137,7 +140,7 @@ or `Cancel pattern tools` to keep the draft. Use `Undo pattern edit` and
 | Euclidean | `Euclidean rotation` | 0 to Steps minus 1 |
 | Humanize | `Humanize timing`, `Humanize velocity` | 0 to 100 percent |
 | Variation | `Variation similarity` | 0 to 100 percent |
-| Randomise expression | `Randomise strength` | 0 to 100 percent |
+| Vary expression | `Expression strength` | 0 to 100 percent |
 | Stretch pattern | `Stretch length` | 1 to 64 steps within the target |
 
 With a selection, Stretch cannot exceed its span. Without a selection,
@@ -155,7 +158,7 @@ click target="Snare, step 1" window="Step synth"
 set target="Value lane" value="Micro-timing" window="Step synth"
 set target="Micro-timing, step 1" value=-11 window="Step synth"
 click target="Pattern tools" window="Step synth"
-click target="Randomise expression" window="Step synth"
+click target="Vary expression" window="Step synth"
 click target="Cancel pattern tools" window="Step synth"
 state
 ~~~
