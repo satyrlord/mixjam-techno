@@ -137,8 +137,11 @@ def main():
     parser.add_argument("--clear-incremental", action="store_true")
     args = parser.parse_args()
     root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"]).decode().strip()
-    if Path(root).resolve() != Path.cwd() or Path(__file__).resolve().parents[4] != Path.cwd():
+    cwd = Path.cwd().resolve(strict=True)
+    if Path(root).resolve() != cwd or Path(__file__).resolve().parents[4] != cwd:
         raise ValueError("Run this helper from its project root.")
+    # Expand Windows short names in the checkout prefix for the absolute cache path checks.
+    os.chdir(cwd)
     if not os.path.lexists(TARGET):
         print("No target directory.")
     elif args.clear_incremental:

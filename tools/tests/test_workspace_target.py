@@ -39,12 +39,28 @@ class TargetCacheTests(unittest.TestCase):
             self.keep.append(path)
         os.link(self.keep[0], self.session / "metadata.rmeta")
 
-    def invoke(self, *args):
+    def invoke(self, *args, cwd=None):
         return subprocess.run(
             [sys.executable, "-I", "-B", str(HELPER), *args],
-            cwd=self.root, capture_output=True, text=True,
+            cwd=cwd or self.root, capture_output=True, text=True,
             env=dict(os.environ, CARGO_TARGET_DIR=str(self.keep[-1].parent)),
         )
+
+    @unittest.skipUnless(os.name == "nt", "Windows short paths")
+    def test_audit_and_clear_from_short_project_path(self):
+        import ctypes
+
+        short = ctypes.create_unicode_buffer(32768)
+        length = ctypes.windll.kernel32.GetShortPathNameW(str(self.root), short, len(short))
+        self.assertTrue(0 < length < len(short))
+        if Path(short.value) == self.root.resolve():
+            self.skipTest("This volume does not provide a short path.")
+        result = self.invoke(cwd=short.value)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.item.exists())
+        result = self.invoke("--clear-incremental", cwd=short.value)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_audit_counts_hard_links_without_removing_anything(self):
         result = self.invoke()
