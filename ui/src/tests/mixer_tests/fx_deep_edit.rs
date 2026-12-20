@@ -864,7 +864,7 @@ fn fx_cards_lay_out_without_collisions_or_dead_space() {
                         "{at}: {control:?} leaves the card's padding"
                     );
                 }
-                let values: Vec<Rect> = s
+                let mut row: Vec<Rect> = s
                     .within(card)
                     .nodes()
                     .filter(|node| {
@@ -874,7 +874,6 @@ fn fx_cards_lay_out_without_collisions_or_dead_space() {
                     })
                     .map(|node| node.rect())
                     .collect();
-                let mut row = values.clone();
                 if let Some(division) = s.find_node(&format!("FX {bus} left division")) {
                     row.push(division.rect());
                 }

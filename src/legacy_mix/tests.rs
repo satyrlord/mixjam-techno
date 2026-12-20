@@ -71,7 +71,7 @@ fn observed_product_labels_require_a_complete_supported_arrangement() {
         let label = label.as_str();
         let bytes = custom_song(label, &[]);
         assert!(load_bytes(&bytes, &Library::empty()).is_ok(), "{label:?}");
-        let mut invalid = bytes.clone();
+        let mut invalid = bytes;
         *invalid.last_mut().unwrap() = 0;
         assert!(load_bytes(&invalid, &Library::empty()).is_err());
         let mut unknown_source = vec![2];

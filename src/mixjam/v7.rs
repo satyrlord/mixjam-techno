@@ -311,7 +311,7 @@ pub(super) fn convert(
                     id,
                     name: placement.sample_name.trim().to_string(),
                     group_name: "MixJam".into(),
-                    path: source.clone(),
+                    path: source,
                     source_bpm: tempo,
                     source_sample_rate: wave.as_ref().ok().map(|(spec, _)| spec.sample_rate),
                     origin: None,

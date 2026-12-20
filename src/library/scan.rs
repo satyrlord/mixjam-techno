@@ -323,7 +323,7 @@ pub(super) fn list_wav_folder(
                 return Err(format!("Cannot read {}: {e}", folder.display()));
             }
             Err(e) => {
-                skipped.push((folder.clone(), format!("Cannot read the folder: {e}")));
+                skipped.push((folder, format!("Cannot read the folder: {e}")));
                 continue;
             }
         };
