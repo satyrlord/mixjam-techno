@@ -51,6 +51,22 @@ class PruneTargetTests(unittest.TestCase):
         ]
         return subprocess.run(cmd, capture_output=True, text=True, check=True)
 
+    def test_workspace_version_change_bypasses_the_daily_throttle(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="prune-version-") as folder:
+            target = Path(folder) / "target"
+            target.mkdir()
+            manifest = target.parent / "Cargo.toml"
+            args = ("-WorkspaceRoot", folder)
+            manifest.write_text('[workspace.package]\nversion = "1.222.0"\n')
+            self._run_prune(target, *args)
+            stale = _write_sized(target / "debug/deps/mixjam_ui-0123456789abcdef.pdb",
+                                 128, time.time() - 48 * 3600)
+            self._run_prune(target, *args)
+            self.assertTrue(stale.exists())
+            manifest.write_text('[workspace.package]\nversion = "1.222.1"\n')
+            self._run_prune(target, *args)
+            self.assertFalse(stale.exists())
+
     def test_prunes_only_stale_workspace_artifacts(self) -> None:
         now = time.time()
         old = now - 3 * 3600

@@ -6,11 +6,16 @@ They open no window and play no sound. With no command, the executable runs
 `.mixjam` file. Playback waits for **Play**. Player can use paths in the
 source options to find a song's samples. **Edit** loads the full libraries.
 
+The release executable is a Windows GUI application. In PowerShell, pipe its
+output to `Out-Host` to wait for completion and get the correct `$LASTEXITCODE`.
+To process the output in a script, use a pipeline such as `| ConvertFrom-Json`
+for a JSON reply.
+
 ~~~powershell
-.\target\release\mixjam-techno.exe inspect --samples '.\samples'
-.\target\release\mixjam-techno.exe convert --samples '.\samples' --mix 'song.mix' --output 'song.mixjam'
-.\target\release\mixjam-techno.exe render --samples '.\samples' --mix 'song.mixjam' --output 'song.wav'
-.\target\release\mixjam-techno.exe render --samples '.\samples' --mix 'song.mixjam' --stems '.\song tracks'
+.\target\release\mixjam-techno.exe inspect --samples '.\samples' | Out-Host
+.\target\release\mixjam-techno.exe convert --samples '.\samples' --mix 'song.mix' --output 'song.mixjam' | Out-Host
+.\target\release\mixjam-techno.exe render --samples '.\samples' --mix 'song.mixjam' --output 'song.wav' | Out-Host
+.\target\release\mixjam-techno.exe render --samples '.\samples' --mix 'song.mixjam' --stems '.\song tracks' | Out-Host
 ~~~
 
 ## Sample folders
@@ -26,7 +31,7 @@ whose loop lengths do not agree on one tempo. The default is 140. The tempo
 must be a number above zero.
 
 ~~~powershell
-.\target\release\mixjam-techno.exe render --samples '.\drums' --samples '.\loops' --mix 'song.mixjam' --output 'song.wav'
+.\target\release\mixjam-techno.exe render --samples '.\drums' --samples '.\loops' --mix 'song.mixjam' --output 'song.wav' | Out-Host
 ~~~
 
 ## Provider folders

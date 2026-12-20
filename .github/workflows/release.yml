@@ -1,0 +1,216 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to publish (for example v1.222.0). Must match Cargo.toml."
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  package:
+    name: Build and publish Windows release
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+
+      - name: Verify release tag matches Cargo.toml
+        id: version
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content -LiteralPath Cargo.toml -Raw
+          $match = [regex]::Match($manifest, '(?m)^version = "(\d+\.\d+\.\d+)"')
+          if (-not $match.Success) { throw 'Cannot read workspace version from Cargo.toml.' }
+          $ver = $match.Groups[1].Value
+          $tag = if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            $env:INPUT_TAG
+          } else {
+            $env:REF_NAME
+          }
+          if ($tag -cne "v$ver") {
+            throw "Release tag '$tag' does not match Cargo.toml version 'v$ver'."
+          }
+          if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            $commit = git rev-parse --verify "refs/tags/$tag^{commit}"
+            if ($LASTEXITCODE -ne 0 -or $commit -ne (git rev-parse HEAD)) {
+              throw "The checkout does not match $tag."
+            }
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Verify headless tests before packaging
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test -p mixjam-techno -p legacy-format --all-targets --locked
+          cargo test -p mixjam-ui --all-targets --locked -- --skip visualizer::gl_tests --skip visualizer::party::tests::gpu_tests --skip visualizer::video_export::lifecycle_tests
+
+      - name: Build release executable
+        run: cargo build --release --locked
+
+      - name: Stage core app, installer, portable archive, and backdrop pack
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = $env:RELEASE_VERSION
+          $tag = $env:RELEASE_TAG
+          $dist = Join-Path $PWD 'dist'
+          $coreStage = Join-Path $dist 'core-stage'
+          $visStage = Join-Path $dist 'visualizer-stage'
+          New-Item -ItemType Directory -Path $coreStage, $visStage -Force | Out-Null
+
+          # Core bundle: executable + runtime catalogs/reviews/categories + scene tags.
+          Copy-Item -LiteralPath 'target\release\mixjam-techno.exe' -Destination $coreStage
+          foreach ($doc in @('README.md', 'CREDITS.md', 'LICENSE')) {
+            Copy-Item -LiteralPath $doc -Destination $coreStage
+          }
+          foreach ($dir in @('catalog', 'album-review', 'categories')) {
+            $dst = Join-Path $coreStage "assets\$dir"
+            New-Item -ItemType Directory -Path (Split-Path $dst -Parent) -Force | Out-Null
+            Copy-Item -LiteralPath "assets\$dir" -Destination $dst -Recurse
+          }
+          $fonts = Join-Path $coreStage 'assets\fonts'
+          New-Item -ItemType Directory -Path $fonts -Force | Out-Null
+          Copy-Item -Path 'assets\fonts\LICENSE-*.txt' -Destination $fonts
+          $coreVis = Join-Path $coreStage 'assets\visualizer'
+          New-Item -ItemType Directory -Path $coreVis -Force | Out-Null
+          Copy-Item -LiteralPath 'assets\visualizer\scene-tags.json' -Destination $coreVis
+
+          # Post-install Visualizer backdrop pack: 4K landscape PNGs, masks, and depth maps.
+          $packVis = Join-Path $visStage 'assets\visualizer'
+          New-Item -ItemType Directory -Path $packVis -Force | Out-Null
+          Get-ChildItem -LiteralPath 'assets\visualizer' -Filter '*.png' -File | Copy-Item -Destination $packVis
+          if (Test-Path -LiteralPath 'assets\visualizer\README.md') {
+            Copy-Item -LiteralPath 'assets\visualizer\README.md' -Destination $packVis
+          }
+          Copy-Item -LiteralPath 'CREDITS.md' -Destination $visStage
+
+          # Compile per-user Inno Setup installer.
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $candidate = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+            if (Test-Path -LiteralPath $candidate) { $iscc = $candidate }
+          }
+          if (-not $iscc) { throw 'Inno Setup compiler (ISCC.exe) not found on runner.' }
+          & $iscc `
+            "/DMyAppVersion=$ver" `
+            "/DSourceDir=$coreStage" `
+            "/DOutputDir=$dist" `
+            "/DIconFile=$PWD\assets\app\mixjam-techno.ico" `
+            "/DLicenseFile=$PWD\LICENSE" `
+            'installer\mixjam-techno.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup build failed.' }
+
+          $setupExe = Join-Path $dist "mixjam-techno-$tag-windows-x64-setup.exe"
+          $portableZip = Join-Path $dist "mixjam-techno-$tag-windows-x64-portable.zip"
+          $visZip = Join-Path $dist "mixjam-techno-visualizer-backdrops-$tag.zip"
+          if (-not (Test-Path -LiteralPath $setupExe)) { throw "Missing installer output: $setupExe" }
+          Compress-Archive -Path (Join-Path $coreStage '*') -DestinationPath $portableZip -CompressionLevel Optimal
+          Compress-Archive -Path (Join-Path $visStage '*') -DestinationPath $visZip -CompressionLevel NoCompression
+
+          # Verify the files that a portable installation actually receives.
+          $portable = Join-Path $dist 'portable-check'
+          Expand-Archive -LiteralPath $portableZip -DestinationPath $portable
+          $exe = Get-Item -LiteralPath (Join-Path $portable 'mixjam-techno.exe')
+          if ($exe.VersionInfo.ProductVersion -cne $ver) { throw 'Incorrect executable version.' }
+          $help = & $exe.FullName --help | Out-String
+          if ($LASTEXITCODE -ne 0 -or $help -notmatch 'Usage: mixjam-techno') {
+            throw 'The packaged command line failed.'
+          }
+          foreach ($notice in Get-ChildItem 'assets\fonts\LICENSE-*.txt') {
+            $copy = Join-Path $portable "assets\fonts\$($notice.Name)"
+            if ((Get-FileHash $copy).Hash -ne (Get-FileHash $notice.FullName).Hash) {
+              throw "Invalid font notice: $copy"
+            }
+          }
+
+          $repo = $env:GITHUB_REPO
+          $baseUrl = "https://github.com/$repo/releases/download/$tag"
+          $setupHash = (Get-FileHash -LiteralPath $setupExe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $portableHash = (Get-FileHash -LiteralPath $portableZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $visHash = (Get-FileHash -LiteralPath $visZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $setupName = Split-Path $setupExe -Leaf
+          $portableName = Split-Path $portableZip -Leaf
+          $visName = Split-Path $visZip -Leaf
+
+          @(
+            "$setupHash  $setupName"
+            "$portableHash  $portableName"
+            "$visHash  $visName"
+          ) | Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Encoding utf8NoBOM
+
+          $manifest = [ordered]@{
+            schema = 1
+            version = $ver
+            tag = $tag
+            published_at = [DateTime]::UtcNow.ToString('o')
+            release_notes_url = "https://github.com/$repo/releases/tag/$tag"
+            installer = [ordered]@{
+              file = $setupName
+              url = "$baseUrl/$setupName"
+              size = (Get-Item -LiteralPath $setupExe).Length
+              sha256 = $setupHash
+            }
+            core_portable = [ordered]@{
+              file = $portableName
+              url = "$baseUrl/$portableName"
+              size = (Get-Item -LiteralPath $portableZip).Length
+              sha256 = $portableHash
+            }
+            packs = [ordered]@{
+              visualizer_backdrops = [ordered]@{
+                file = $visName
+                url = "$baseUrl/$visName"
+                size = (Get-Item -LiteralPath $visZip).Length
+                sha256 = $visHash
+              }
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $dist 'update-manifest.json') -Encoding utf8NoBOM
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: MixJam Techno ${{ steps.version.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            dist/mixjam-techno-*.exe
+            dist/mixjam-techno-*.zip
+            dist/SHA256SUMS.txt
+            dist/update-manifest.json

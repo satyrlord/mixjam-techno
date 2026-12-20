@@ -628,6 +628,7 @@ impl VideoExportGpu {
             playing_mix: true,
             fullscreen: true,
             video_export_active: Some(true),
+            unavailable_scenes: self.excluded_mask & super::shaders::LANDSCAPE_MASK,
         };
         let auto = AutoAdvanceConfig {
             enabled: self.options.party_auto_advance,

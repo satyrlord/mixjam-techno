@@ -31,9 +31,16 @@ if (-not (Test-Path -LiteralPath $TargetDir -PathType Container)) {
 }
 
 $stampPath = Join-Path $TargetDir '.mixjam-last-prune'
+$manifest = Join-Path $WorkspaceRoot 'Cargo.toml'
+$version = ''
+if ([IO.File]::Exists($manifest)) {
+    $text = [IO.File]::ReadAllText($manifest)
+    $version = [regex]::Match($text, '(?m)^version = "(\d+\.\d+\.\d+)"').Groups[1].Value
+}
 if (-not $Force -and -not $WhatIf -and [IO.File]::Exists($stampPath)) {
     $ageHours = ([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($stampPath)).TotalHours
-    if ($ageHours -lt 24) {
+    $previous = [IO.File]::ReadAllText($stampPath).Trim()
+    if ($ageHours -lt 24 -and $previous -eq $version) {
         exit 0
     }
 }
@@ -269,7 +276,8 @@ try {
     }
 
     if (-not $WhatIf) {
-        [IO.File]::WriteAllText($stampPath, $nowUtc.ToString('o'))
+        # The file time records the last prune. Its contents identify the build.
+        [IO.File]::WriteAllText($stampPath, $version)
     } elseif ($script:removedCount -gt 0) {
         $mb = [Math]::Round($script:removedBytes / 1MB, 1)
         Write-Output ("Would prune {0} stale target entries ({1} MB)." -f $script:removedCount, $mb)

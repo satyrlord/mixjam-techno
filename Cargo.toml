@@ -1,8 +1,9 @@
-# The workspace version is the application version: tools/runtime/cargo.ps1
-# writes it from the Git commit count before each run.
+# The workspace version is the static application version. Update Cargo.toml
+# and Cargo.lock manually for each release.
 [workspace.package]
 version = "1.222.0"
 edition = "2024"
+license = "MIT"
 
 [workspace]
 members = ["crates/legacy-format", "ui"]
@@ -15,6 +16,7 @@ resolver = "3"
 name = "mixjam-techno"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Headless backend of the MixJam Techno 64-track loop sequencer"
 
 [features]

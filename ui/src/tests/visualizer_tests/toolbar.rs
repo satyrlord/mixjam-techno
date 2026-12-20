@@ -47,6 +47,7 @@ fn run_visualizer_stage(
             playing_mix: false,
             fullscreen,
             video_export_active: Some(false),
+            unavailable_scenes: 0,
         };
         match opts.mode {
             VisualizerMode::Analyzer => {

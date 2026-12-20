@@ -4,6 +4,7 @@ use super::{export_dialog, sequencer, shaders, video_export};
 use crate::{FileRequest, MixJamApp, dialog, paths};
 use eframe::egui;
 use mixjam_techno::application::VideoExportConfig;
+use mixjam_techno::application::options::VisualizerOptions;
 use std::path::{Path, PathBuf};
 
 impl MixJamApp {
@@ -23,9 +24,7 @@ impl MixJamApp {
         preset: Option<usize>,
         excluded_mask: u128,
     ) -> Result<(), String> {
-        let opts = &self.session.options().visualizer;
-        let semantic = sequencer::AutoAdvanceConfig::match_scenes(opts, excluded_mask);
-        self.start_video_export_job(ctx, config, preset, excluded_mask, semantic, true)
+        self.start_video_export_job(ctx, config, preset, excluded_mask, None, true)
     }
 
     fn start_video_export_job(
@@ -34,15 +33,18 @@ impl MixJamApp {
         config: VideoExportConfig,
         preset: Option<usize>,
         excluded_mask: u128,
-        semantic: bool,
+        semantic_override: Option<bool>,
         replace_existing: bool,
     ) -> Result<(), String> {
         if self.visualizer.video_export.is_active() {
             return Err("Wait for the current video export to finish.".into());
         }
+        let unavailable = shaders::unavailable_landscape_mask();
+        shaders::check_requested_scene(preset, unavailable)?;
         let mut options = self.session.options().visualizer.clone();
         options.fps_counter = false;
-        let semantic = semantic && options.party_auto_advance;
+        let (excluded_mask, semantic) =
+            export_filter(&options, excluded_mask, unavailable, semantic_override);
         let start_preset =
             resolve_export_start_preset(preset, options.party_preset, excluded_mask, semantic)?;
         let auto_pick_start = preset.is_none();
@@ -90,6 +92,7 @@ impl MixJamApp {
     pub(crate) fn open_video_export_dialog(&mut self, ctx: &egui::Context) {
         let suggested = self.suggested_video_output_path();
         let opts = self.session.options().visualizer.clone();
+        self.visualizer.export_dialog.unavailable_scenes = shaders::unavailable_landscape_mask();
         self.visualizer
             .export_dialog
             .open_with_defaults(&opts, suggested);
@@ -171,13 +174,13 @@ impl MixJamApp {
         let semantic = draft.semantic;
         let auto_start = draft.uses_semantic_start(&self.session.options().visualizer);
         let preset = (!auto_start).then_some(draft.start_preset);
-        let excluded_mask = draft.excluded_mask;
+        let excluded_mask = draft.effective_excluded_mask();
         self.start_video_export_job(
             ctx,
             config,
             preset,
             excluded_mask,
-            semantic,
+            Some(semantic),
             replace_existing,
         )?;
         self.visualizer.export_dialog.feedback = None;
@@ -216,6 +219,18 @@ impl MixJamApp {
         let title = title.replace(|c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c), "_");
         format!("Visualizer - {title}.mp4")
     }
+}
+
+fn export_filter(
+    opts: &VisualizerOptions,
+    excluded: u128,
+    unavailable: u128,
+    semantic_override: Option<bool>,
+) -> (u128, bool) {
+    let effective = excluded | unavailable;
+    let semantic = semantic_override
+        .unwrap_or_else(|| sequencer::AutoAdvanceConfig::match_scenes(opts, effective));
+    (effective, semantic && opts.party_auto_advance)
 }
 
 fn resolve_export_start_preset(
@@ -267,6 +282,27 @@ fn resolve_export_start_preset(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_export_matches_abstract_scenes_after_missing_backdrops_are_excluded() {
+        use mixjam_techno::application::options::{PartyCadence, PartyVoyage};
+        let mut opts = VisualizerOptions {
+            party_auto_advance: true,
+            party_voyage: PartyVoyage::All,
+            ..VisualizerOptions::default()
+        };
+        opts.set_party_auto_advance_cadence(PartyCadence::Semantic);
+        let missing = shaders::LANDSCAPE_MASK & !(1 << 8);
+        assert_eq!(export_filter(&opts, 0, missing, None), (missing, false));
+        assert_eq!(
+            export_filter(&opts, 1 << 8, missing, None),
+            (shaders::LANDSCAPE_MASK, true)
+        );
+        assert_eq!(
+            export_filter(&opts, 1 << 8, missing, Some(false)),
+            (shaders::LANDSCAPE_MASK, false)
+        );
+    }
 
     #[test]
     fn export_uses_an_included_scene_when_the_saved_start_is_excluded() {

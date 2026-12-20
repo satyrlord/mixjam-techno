@@ -163,6 +163,71 @@ pub(super) fn all_landscapes_excluded(excluded_mask: u128) -> bool {
     excluded_mask & LANDSCAPE_MASK == LANDSCAPE_MASK
 }
 
+fn backdrop_available(files: BackdropFiles, has_asset: &mut impl FnMut(&str) -> bool) -> bool {
+    has_asset(files.color) && has_asset(files.mask) && files.depth.is_none_or(has_asset)
+}
+
+/// Bitmask of landscape presets whose runtime PNG backdrop files are missing.
+pub(super) fn unavailable_landscape_mask_with(mut has_asset: impl FnMut(&str) -> bool) -> u128 {
+    let mut missing = 0_u128;
+    for id in LANDSCAPE_CYCLE {
+        if let Some(files) = PRESETS[id].backdrop
+            && !backdrop_available(files, &mut has_asset)
+        {
+            missing |= 1_u128 << id;
+        }
+    }
+    missing
+}
+
+/// Bitmask of landscape presets whose runtime PNG files are not present on disk.
+pub(super) fn unavailable_landscape_mask() -> u128 {
+    unavailable_landscape_mask_with(mixjam_techno::application::has_visualizer_asset)
+}
+
+pub(super) fn is_scene_unavailable(unavailable_mask: u128, preset: usize) -> bool {
+    preset < PRESET_COUNT && unavailable_mask & (1_u128 << preset) != 0
+}
+
+pub(super) fn check_requested_scene(
+    preset: Option<usize>,
+    unavailable: u128,
+) -> Result<(), String> {
+    if let Some(id) = preset
+        && is_scene_unavailable(unavailable, id)
+    {
+        return Err(format!(
+            "Scene {id} is unavailable. Install the Visualizer backdrop pack."
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn first_available_scene(unavailable_mask: u128) -> usize {
+    preset_groups()
+        .flat_map(|(_, scenes)| scenes.iter().copied())
+        .find(|&scene| !is_scene_unavailable(unavailable_mask, scene))
+        .unwrap_or(0)
+}
+
+pub(super) fn available_or_fallback(preset: usize, unavailable_mask: u128) -> usize {
+    let id = preset % PRESET_COUNT;
+    if is_scene_unavailable(unavailable_mask, id) {
+        first_available_scene(unavailable_mask)
+    } else {
+        id
+    }
+}
+
+pub(super) fn voyage_has_available_scenes(voyage: PartyVoyage, unavailable_mask: u128) -> bool {
+    matches!(
+        voyage,
+        PartyVoyage::All | PartyVoyage::Semantic | PartyVoyage::Abstract3d
+    ) || voyage_landscapes(voyage)
+        .iter()
+        .any(|&id| !is_scene_unavailable(unavailable_mask, id))
+}
+
 pub(super) fn voyage_excluded_mask(voyage: PartyVoyage) -> u128 {
     if matches!(voyage, PartyVoyage::All | PartyVoyage::Semantic) {
         return 0;

@@ -5,8 +5,8 @@ use super::super::{HoverHints, controls, dialog, form, name_control};
 use super::sequencer::{AutoAdvanceConfig, is_excluded};
 use super::shaders::{
     ABSTRACT_3D_CYCLE, GATE_CYCLE, LANDSCAPE_CYCLE, LANDSCAPE_MASK, PRESET_COUNT, PRESETS,
-    PresetKind, all_landscapes_excluded, landscape_groups, mixed_destinations, preset_groups,
-    voyage, voyage_excluded_mask,
+    PresetKind, all_landscapes_excluded, is_scene_unavailable, landscape_groups,
+    mixed_destinations, preset_groups, voyage, voyage_excluded_mask, voyage_has_available_scenes,
 };
 use super::video_export::VideoExportProgress;
 use eframe::egui::{self, Align, Layout};
@@ -62,6 +62,7 @@ pub(in super::super) struct VideoExportDialog {
     pub(in super::super) output_path: String,
     pub(in super::super) start_preset: usize,
     pub(in super::super) excluded_mask: u128,
+    pub(in super::super) unavailable_scenes: u128,
     pub(in super::super) semantic: bool,
     start_preset_edited: bool,
     auto_advance: bool,
@@ -100,7 +101,7 @@ impl VideoExportDialog {
             } else {
                 0
             };
-            self.semantic = AutoAdvanceConfig::match_scenes(opts, self.excluded_mask);
+            self.semantic = AutoAdvanceConfig::match_scenes(opts, self.effective_excluded_mask());
         }
         self.ensure_tunnel();
         self.reconcile_start_preset();
@@ -131,11 +132,22 @@ impl VideoExportDialog {
         self.replacement = None;
     }
 
+    pub(in super::super) fn effective_excluded_mask(&self) -> u128 {
+        self.excluded_mask | self.unavailable_scenes
+    }
+
+    pub(in super::super) fn is_unavailable(&self, preset: usize) -> bool {
+        is_scene_unavailable(self.unavailable_scenes, preset)
+    }
+
     pub(in super::super) fn is_excluded(&self, preset: usize) -> bool {
-        is_excluded(self.excluded_mask, preset)
+        is_excluded(self.effective_excluded_mask(), preset)
     }
 
     fn select_start_preset(&mut self, preset: usize) {
+        if self.is_unavailable(preset) {
+            return;
+        }
         if self.start_preset == preset && !self.semantic {
             return;
         }
@@ -153,11 +165,11 @@ impl VideoExportDialog {
     }
 
     fn mixed_tour(&self, auto_advance: bool) -> bool {
-        self.semantic_enabled(auto_advance) && mixed_destinations(self.excluded_mask)
+        self.semantic_enabled(auto_advance) && mixed_destinations(self.effective_excluded_mask())
     }
 
     pub(in super::super) fn set_excluded(&mut self, preset: usize, excluded: bool) {
-        if preset >= PRESET_COUNT {
+        if preset >= PRESET_COUNT || (!excluded && self.is_unavailable(preset)) {
             return;
         }
         let bit = 1_u128 << preset;
@@ -173,15 +185,19 @@ impl VideoExportDialog {
     }
 
     fn apply_voyage(&mut self, voyage: PartyVoyage) {
+        if !voyage_has_available_scenes(voyage, self.unavailable_scenes) {
+            return;
+        }
         self.excluded_mask = (self.excluded_mask & !LANDSCAPE_MASK) | voyage_excluded_mask(voyage);
         self.reconcile_filter();
     }
 
     fn ensure_tunnel(&mut self) {
-        if !all_landscapes_excluded(self.excluded_mask)
+        let effective = self.effective_excluded_mask();
+        if !all_landscapes_excluded(effective)
             && self.included_count(voyage::travel_choices(
                 self.semantic_enabled(self.auto_advance),
-                self.excluded_mask,
+                effective,
             )) == 0
         {
             self.excluded_mask &= !(1_u128 << GATE_CYCLE[0]);
@@ -195,18 +211,26 @@ impl VideoExportDialog {
     }
 
     fn matches_voyage(&self, voyage: PartyVoyage) -> bool {
-        self.excluded_mask & LANDSCAPE_MASK == voyage_excluded_mask(voyage)
+        let effective = self.effective_excluded_mask();
+        if all_landscapes_excluded(effective) {
+            return voyage == PartyVoyage::Abstract3d;
+        }
+        effective & LANDSCAPE_MASK == (voyage_excluded_mask(voyage) | self.unavailable_scenes)
     }
 
     pub(in super::super) fn can_exclude(&self, preset: usize) -> bool {
+        if self.is_unavailable(preset) {
+            return false;
+        }
         if self.is_excluded(preset) {
             return true;
         }
+        let effective = self.effective_excluded_mask();
         let cycle: &[usize] = match PRESETS[preset % PRESET_COUNT].kind {
             PresetKind::Landscape => &LANDSCAPE_CYCLE,
-            PresetKind::Gate if all_landscapes_excluded(self.excluded_mask) => &ABSTRACT_3D_CYCLE,
+            PresetKind::Gate if all_landscapes_excluded(effective) => &ABSTRACT_3D_CYCLE,
             PresetKind::Gate => {
-                voyage::travel_choices(self.semantic_enabled(self.auto_advance), self.excluded_mask)
+                voyage::travel_choices(self.semantic_enabled(self.auto_advance), effective)
             }
         };
         if !cycle.contains(&preset) {
@@ -220,16 +244,17 @@ impl VideoExportDialog {
     }
 
     fn reconcile_start_preset(&mut self) {
+        let effective = self.effective_excluded_mask();
         if !self.is_excluded(self.start_preset)
             && voyage::available(
                 self.start_preset,
                 self.semantic_enabled(self.auto_advance),
-                self.excluded_mask,
+                effective,
             )
         {
             return;
         }
-        if let Some(first) = first_included_scene(self.excluded_mask) {
+        if let Some(first) = first_included_scene(effective) {
             self.start_preset = first;
         }
     }
@@ -454,7 +479,8 @@ fn draw_scenes_section(ui: &mut egui::Ui, state: &mut VideoExportDialog, opts: &
 }
 
 fn scene_filter_label(state: &VideoExportDialog, auto_advance: bool) -> String {
-    if all_landscapes_excluded(state.excluded_mask) {
+    let effective = state.effective_excluded_mask();
+    if all_landscapes_excluded(effective) {
         let abstract_in = state.included_count(&ABSTRACT_3D_CYCLE);
         format!(
             "Filter auto-advance scenes ({abstract_in}/{} abstract & 3D)",
@@ -462,8 +488,7 @@ fn scene_filter_label(state: &VideoExportDialog, auto_advance: bool) -> String {
         )
     } else {
         let landscapes_in = state.included_count(&LANDSCAPE_CYCLE);
-        let choices =
-            voyage::travel_choices(state.semantic_enabled(auto_advance), state.excluded_mask);
+        let choices = voyage::travel_choices(state.semantic_enabled(auto_advance), effective);
         let tunnels_in = state.included_count(choices);
         let others = if state.mixed_tour(auto_advance) {
             let included = voyage::DESTINATIONS
@@ -499,28 +524,41 @@ fn draw_start_preset_menu(
         }
         ui.separator();
     }
-    let current = state.start_preset % PRESET_COUNT;
     for (heading, indices) in preset_groups() {
-        ui.add_space(4.0);
-        ui.colored_label(roles().legend, heading);
-        for &idx in indices {
-            if !voyage::available(
-                idx,
-                state.semantic_enabled(opts.party_auto_advance),
-                state.excluded_mask,
-            ) {
-                continue;
-            }
-            let label = if state.is_excluded(idx) {
-                format!("{} (excluded)", PRESETS[idx].name)
-            } else {
-                PRESETS[idx].name.to_owned()
-            };
-            let selected = !state.uses_semantic_start(opts) && current == idx;
-            if ui.selectable_label(selected, label).clicked() {
-                state.select_start_preset(idx);
-                ui.close();
-            }
+        draw_start_preset_group(ui, state, opts, heading, indices);
+    }
+}
+
+fn draw_start_preset_group(
+    ui: &mut egui::Ui,
+    state: &mut VideoExportDialog,
+    opts: &VisualizerOptions,
+    heading: &str,
+    indices: &[usize],
+) {
+    let current = state.start_preset % PRESET_COUNT;
+    let effective = state.effective_excluded_mask();
+    let semantic = state.semantic_enabled(opts.party_auto_advance);
+    let visible: Vec<usize> = indices
+        .iter()
+        .copied()
+        .filter(|&idx| !state.is_unavailable(idx) && voyage::available(idx, semantic, effective))
+        .collect();
+    if visible.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    ui.colored_label(roles().legend, heading);
+    for idx in visible {
+        let label = if state.is_excluded(idx) {
+            format!("{} (excluded)", PRESETS[idx].name)
+        } else {
+            PRESETS[idx].name.to_owned()
+        };
+        let selected = !state.uses_semantic_start(opts) && current == idx;
+        if ui.selectable_label(selected, label).clicked() {
+            state.select_start_preset(idx);
+            ui.close();
         }
     }
 }
@@ -531,12 +569,12 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog, auto_adva
             roles().help,
             "Unchecked scenes are skipped during auto-advance.",
         );
-        if state.excluded_mask != 0 {
+        if state.excluded_mask & !state.unavailable_scenes != 0 {
             let include = ui.small_button("Include all");
             form::register(&include);
             if include.clicked() {
                 state.excluded_mask = 0;
-                state.scenes_edited = true;
+                state.reconcile_filter();
             }
         }
     });
@@ -555,17 +593,28 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog, auto_adva
     }
     ui.add_space(4.0);
     draw_voyage_filter_buttons(ui, state);
-    let gate_group = if all_landscapes_excluded(state.excluded_mask) {
+    let effective = state.effective_excluded_mask();
+    let gate_group = if all_landscapes_excluded(effective) {
         ("Abstract & 3D", ABSTRACT_3D_CYCLE.as_slice())
     } else {
         (
             "Tunnels",
-            voyage::travel_choices(state.semantic_enabled(auto_advance), state.excluded_mask),
+            voyage::travel_choices(state.semantic_enabled(auto_advance), effective),
         )
     };
-    for (heading, indices) in landscape_groups().chain([gate_group]) {
+    if state.unavailable_scenes & LANDSCAPE_MASK == LANDSCAPE_MASK {
         ui.add_space(4.0);
-        draw_exclusion_group(ui, state, heading, indices);
+        ui.colored_label(
+            roles().help,
+            "Download the Visualizer backdrop pack to unlock landscape scenes.",
+        );
+        ui.add_space(4.0);
+        draw_exclusion_group(ui, state, gate_group.0, gate_group.1);
+    } else {
+        for (heading, indices) in landscape_groups().chain([gate_group]) {
+            ui.add_space(4.0);
+            draw_exclusion_group(ui, state, heading, indices);
+        }
     }
     if state.mixed_tour(auto_advance) {
         ui.add_space(4.0);
@@ -574,12 +623,18 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog, auto_adva
 }
 
 fn draw_voyage_filter_buttons(ui: &mut egui::Ui, state: &mut VideoExportDialog) {
+    if all_landscapes_excluded(state.unavailable_scenes) {
+        return;
+    }
     ui.horizontal_wrapped(|ui| {
         ui.colored_label(roles().legend, "Voyage:");
         for (voyage, label) in PARTY_VOYAGE_CHOICES
             .into_iter()
             .filter(|(voyage, _)| *voyage != PartyVoyage::Semantic)
         {
+            if !voyage_has_available_scenes(voyage, state.unavailable_scenes) {
+                continue;
+            }
             let button = ui.selectable_label(state.matches_voyage(voyage), label);
             form::register(&button);
             if button.clicked() {
@@ -587,6 +642,16 @@ fn draw_voyage_filter_buttons(ui: &mut egui::Ui, state: &mut VideoExportDialog) 
             }
         }
     });
+}
+
+fn exclusion_disabled_hint(unavailable: bool, blocked: bool) -> &'static str {
+    if unavailable {
+        "Download the Visualizer backdrop pack to enable this scene."
+    } else if blocked {
+        "Include the host landscape to enable this variant."
+    } else {
+        "Keep at least one scene of this kind enabled."
+    }
 }
 
 fn draw_exclusion_group(
@@ -598,18 +663,16 @@ fn draw_exclusion_group(
     ui.colored_label(roles().legend, heading);
     ui.horizontal_wrapped(|ui| {
         for &idx in indices {
-            let blocked = indices == voyage::DESTINATIONS && state.is_excluded(voyage::host(idx));
+            let unavailable = state.is_unavailable(idx);
+            let blocked = unavailable
+                || (indices == voyage::DESTINATIONS && state.is_excluded(voyage::host(idx)));
             let mut included = !blocked && !state.is_excluded(idx);
             let response = ui
                 .add_enabled(
                     !blocked && state.can_exclude(idx),
                     egui::Checkbox::new(&mut included, PRESETS[idx].name),
                 )
-                .disabled_hint(if blocked {
-                    "Include the host landscape to enable this variant."
-                } else {
-                    "Keep at least one scene of this kind enabled."
-                });
+                .disabled_hint(exclusion_disabled_hint(unavailable, blocked));
             form::register(&response);
             if response.changed() {
                 state.set_excluded(idx, !included);
@@ -1044,7 +1107,35 @@ mod tests {
         assert!(voyage::available(
             edited.start_preset,
             edited.semantic_enabled(true),
-            edited.excluded_mask
+            edited.effective_excluded_mask()
         ));
+    }
+
+    #[test]
+    fn unavailable_landscapes_stay_excluded_and_reconcile_to_abstract_3d() {
+        let mut dialog = VideoExportDialog {
+            unavailable_scenes: LANDSCAPE_MASK,
+            ..VideoExportDialog::default()
+        };
+        let opts = VisualizerOptions {
+            party_auto_advance: true,
+            party_voyage: PartyVoyage::Arctic,
+            party_preset: ARCTIC_CYCLE[0],
+            ..VisualizerOptions::default()
+        };
+        dialog.open_with_defaults(&opts, None);
+        assert!(all_landscapes_excluded(dialog.effective_excluded_mask()));
+        assert_eq!(dialog.start_preset, ABSTRACT_3D_CYCLE[0]);
+        assert!(dialog.matches_voyage(PartyVoyage::Abstract3d));
+        assert!(!dialog.matches_voyage(PartyVoyage::All));
+        assert!(dialog.is_excluded(ARCTIC_CYCLE[0]));
+        assert!(!dialog.can_exclude(ARCTIC_CYCLE[0]));
+
+        // Attempting to re-enable or select an unavailable landscape is ignored.
+        dialog.set_excluded(ARCTIC_CYCLE[0], false);
+        dialog.select_start_preset(ARCTIC_CYCLE[0]);
+        dialog.apply_voyage(PartyVoyage::Arctic);
+        assert!(dialog.is_excluded(ARCTIC_CYCLE[0]));
+        assert_eq!(dialog.start_preset, ABSTRACT_3D_CYCLE[0]);
     }
 }

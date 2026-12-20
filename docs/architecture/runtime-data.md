@@ -1,11 +1,15 @@
 # Runtime data folders and Album Review
 
-Some application data is beside the executable, and the application reads it at
-run time. The build does not embed it. `src/runtime_data.rs` finds such a
-folder, `assets/<name>`, in the folder of the executable or in up to six
-folders above it. That reaches the installation folder or the repository root
-from `target/release`, `target/debug/deps`, or Cargo's build-dir layout
-(`target/debug/build/<package>/<hash>/out`).
+Some application data is beside the executable or in the user data folder, and
+the application reads it at run time. The build does not embed it.
+`src/runtime_data.rs` searches `assets/<name>` in the folder of the executable
+and up to six folders above it, then falls back to `<data_root>/assets/<name>`.
+That reaches the installation folder, the repository root from `target/release`,
+`target/debug/deps`, or Cargo's build-dir layout
+(`target/debug/build/<package>/<hash>/out`), and downloaded asset packs in user
+data. `runtime_data::find_file` checks the same locations per file so core
+metadata beside the executable can combine with downloaded Visualizer PNGs in
+user data.
 
 `src/catalog/releases.rs` reads the sample identity catalogs,
 `assets/catalog/*.json`. Each file (format 3) describes one release of one

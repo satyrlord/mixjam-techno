@@ -210,6 +210,27 @@ fn agent_visualizer_takes_each_preset_and_names_the_range() {
 }
 
 #[test]
+fn agent_rejects_an_unavailable_scene_without_changing_the_window() {
+    let (ctx, mut app, port) = agent_fixture();
+    let settings = reserve_settings_folder();
+    app.session = app.session.with_settings_root(settings.to_path_buf());
+    separate_windows(&ctx);
+    app.open_visualizer_window(&ctx, Some(VisualizerMode::Party), None, Some(0))
+        .unwrap();
+    shared(&app).unavailable_scenes = 1 << 8;
+    let before = stored(&app).clone();
+    let reply = agent(
+        &ctx,
+        &mut app,
+        &port,
+        &["visualizer", "mode=sample", "preset=8"],
+    );
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert!(reply["error"].as_str().unwrap().contains("backdrop pack"));
+    assert_eq!(stored(&app), &before);
+}
+
+#[test]
 fn agent_video_export_rejects_conflicting_scene_filters_before_preparation() {
     let (ctx, mut app, port) = agent_fixture();
     let settings = reserve_settings_folder();

@@ -1,1 +1,28 @@
-1 ICON "../assets/app/mixjam-techno.ico"
+1 ICON "@ASSETS_APP@/mixjam-techno.ico"
+1 24 "@ASSETS_APP@/mixjam-techno.manifest"
+
+1 VERSIONINFO
+FILEVERSION @VER_MAJOR@,@VER_MINOR@,@VER_PATCH@,0
+PRODUCTVERSION @VER_MAJOR@,@VER_MINOR@,@VER_PATCH@,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "satyrlord\0"
+      VALUE "FileDescription", "MixJam Techno\0"
+      VALUE "FileVersion", "@VER_STR@\0"
+      VALUE "InternalName", "mixjam-techno.exe\0"
+      VALUE "LegalCopyright", "Copyright (c) 2026 satyrlord\0"
+      VALUE "OriginalFilename", "mixjam-techno.exe\0"
+      VALUE "ProductName", "MixJam Techno\0"
+      VALUE "ProductVersion", "@VER_STR@\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

@@ -27,47 +27,6 @@ if ($subcommand -eq 'llvm-cov' -and $env:MIXJAM_ALLOW_LLVM_COV -ne '1') {
 $workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $toolchainRoot = Join-Path (& (Join-Path $PSScriptRoot 'local-data-root.ps1')) 'toolchain'
 
-# The package version must be semantic, and Cargo prints it. Keep it equal to the
-# application version of this checkout: `1.005` is package version `1.5.0`.
-# The major comes from Cargo.toml. The minor is the Git commit count, as in build.rs.
-$versionChanged = $false
-$count = & git -C $workspace rev-list --count HEAD 2>$null
-if ($LASTEXITCODE -eq 0) {
-    $encoding = [Text.UTF8Encoding]::new($false)
-    # Replace each file whole. A concurrent Cargo call then never reads a half-written manifest.
-    function Write-Whole([string]$path, [string]$content) {
-        $staged = '{0}.{1}.tmp' -f $path, $PID
-        try {
-            [IO.File]::WriteAllText($staged, $content, $encoding)
-            [IO.File]::Replace($staged, $path, [NullString]::Value)
-        } finally {
-            if (Test-Path -LiteralPath $staged) {
-                Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
-            }
-        }
-    }
-    $manifest = Join-Path $workspace 'Cargo.toml'
-    $text = [IO.File]::ReadAllText($manifest)
-    $current = [regex]::Match($text, '(?m)^version = "(\d+)\.\d+\.\d+"')
-    if (-not $current.Success) { throw 'Cargo.toml needs a package version of the form major.minor.patch.' }
-    $version = '{0}.{1}.0' -f $current.Groups[1].Value, [int]$count
-    $line = 'version = "' + $version + '"'
-    if ($current.Value -ne $line) {
-        Write-Whole $manifest ($text.Remove($current.Index, $current.Length).Insert($current.Index, $line))
-        $versionChanged = $true
-    }
-    # Check the lockfile even if a previous run already replaced the manifest.
-    $lock = Join-Path $workspace 'Cargo.lock'
-    if ([IO.File]::Exists($lock)) {
-        $text = [IO.File]::ReadAllText($lock)
-        $updated = [regex]::Replace($text, '(?<=name = "mixjam-(?:techno|ui)"\r?\nversion = ")[^"]+', $version)
-        if ($updated -cne $text) {
-            Write-Whole $lock $updated
-            $versionChanged = $true
-        }
-    }
-}
-
 $savedCargo = $env:CARGO_HOME
 $savedRustup = $env:RUSTUP_HOME
 $savedPath = $env:PATH
@@ -89,11 +48,7 @@ if ($result -eq 0 -and $subcommand -and $subcommand -notin @('clean', 'fmt', 'me
     $pruneScript = Join-Path $PSScriptRoot 'prune-target.ps1'
     if (Test-Path -LiteralPath $pruneScript) {
         try {
-            if ($versionChanged) {
-                & $pruneScript -WorkspaceRoot $workspace -DebugMaxAgeMinutes 15 -Force
-            } else {
-                & $pruneScript -WorkspaceRoot $workspace
-            }
+            & $pruneScript -WorkspaceRoot $workspace
         } catch {
             # Target pruning is best-effort and must not fail a successful Cargo run.
         }

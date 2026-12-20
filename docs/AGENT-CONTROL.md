@@ -6,20 +6,21 @@ accepts requests on port 47800 from programs on the same computer.
 `--agent-port PORT` selects another port. Agent control is off unless you start
 the application in this mode.
 
-To send one request, use the `agent` command of the same executable:
+Use the `agent` command of the same executable. In PowerShell, pipe each
+reply to `Out-Host` to wait for it before you send the next request.
 
 ~~~powershell
 $app = '.\target\release\mixjam-techno.exe'
-& $app agent ui                                  # controls on screen
-& $app agent click target=Edit                    # enter the Editor
-& $app agent wait idle=true                       # wait for the libraries
-& $app agent click target="Effects"
-& $app agent click target="Filter" window="Effect Studio"
-& $app agent set target="Cutoff" value=900 window="Effect Studio"
-& $app agent set target="Project BPM" value=160
-& $app agent place sample="Analog kick" track=1 bar=1
-& $app agent state                               # song, selection, modal, status
-& $app agent screenshot path=C:\Temp\window.png
+& $app agent ui | Out-Host
+& $app agent click target=Edit | Out-Host
+& $app agent wait idle=true | Out-Host
+& $app agent click target="Effects" | Out-Host
+& $app agent click target="Filter" window="Effect Studio" | Out-Host
+& $app agent set target="Cutoff" value=900 window="Effect Studio" | Out-Host
+& $app agent set target="Project BPM" value=160 | Out-Host
+& $app agent place sample="Analog kick" track=1 bar=1 | Out-Host
+& $app agent state | Out-Host
+& $app agent screenshot path=C:\Temp\window.png | Out-Host
 ~~~
 
 `agent help` lists all requests. `agent -` reads requests from standard input,

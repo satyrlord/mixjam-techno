@@ -1,0 +1,4 @@
+# Link the Microsoft C Runtime statically so release binaries run on clean
+# Windows installations without the Visual C++ Redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

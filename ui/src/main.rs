@@ -1,5 +1,7 @@
 //! Command-line parsing, presentation, exit codes, and native window wiring.
 //! All backend operations go through the application API.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use mixjam_techno::application::{
     LibraryBinding, MAX_LIBRARY_FOLDERS, MIX_SAMPLE_RATE, Product, SUPPORTED_BPMS, TEST_SUPPORT,
     TRACK_COUNT, agent,
@@ -558,9 +560,29 @@ fn dispatch_command(cli: &CliArgs) -> Result<(), RunError> {
     }
 }
 
+#[cfg(windows)]
+fn attach_parent_console() {
+    use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    // SAFETY: `AttachConsole(ATTACH_PARENT_PROCESS)` attaches the parent terminal when present,
+    // is a no-op if no parent console exists, and preserves already-redirected stdio pipes.
+    let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+}
+
+#[cfg(not(windows))]
+fn attach_parent_console() {}
+
 fn run() -> Result<(), RunError> {
     ensure_production_storage(cfg!(debug_assertions), TEST_SUPPORT)?;
-    let cli = parse_args(std::env::args_os().skip(1))?;
+    let cli = match parse_args(std::env::args_os().skip(1)) {
+        Ok(cli) => cli,
+        Err(error) => {
+            attach_parent_console();
+            return Err(error);
+        }
+    };
+    if !cli.command.is_gui() || cli.agent_request.is_some() || cli.agent_port.is_some() {
+        attach_parent_console();
+    }
     if let Some(request) = &cli.agent_request {
         return run_agent_subcommand(cli.agent_port, request);
     }

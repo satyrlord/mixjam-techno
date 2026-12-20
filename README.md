@@ -13,11 +13,30 @@ The editor also opens MixJam v7 `.mixjam` projects and some legacy `.mix` song
 formats. Album Review keeps deep-listening analyses of reference albums and of
 your own songs, for you and for song-building agents.
 
-## Requirements
+## Windows downloads
+
+Select the installer or the portable ZIP file from
+[GitHub Releases](https://github.com/satyrlord/mixjam-techno/releases).
+Both packages are unsigned. The installer installs the application for your
+account. For the portable version, extract the ZIP file into a writable folder.
+Keep the `assets` folder beside `mixjam-techno.exe`.
+
+The installer keeps existing Album Review files on upgrade and uninstall.
+For a portable upgrade, keep a copy of your edits in `assets\album-review`
+before you replace that folder.
+
+The 45 abstract and 3D scenes work without a download. To add the 60 landscapes
+to the Visualizer, do these steps.
+
+1. Download the Visualizer backdrop ZIP file for the same release.
+2. Extract it into `%LOCALAPPDATA%\MixJam Techno`. If you set
+   `MIXJAM_TECHNO_DATA_DIR`, use that folder instead.
+3. Check that `assets\visualizer\aurora.png` is in that folder.
+4. Open the Visualizer again. If **Export MP4** is open, reopen it too.
+
+## Build requirements
 
 - Windows.
-- Git with a complete checkout history. For a shallow clone, run
-  `git fetch --unshallow`.
 - Rust. `tools/runtime/install-rust.ps1` installs it in `local-data/toolchain/`,
   and does not change the user PATH.
 - The Visual Studio C++ build tools and the Windows SDK.

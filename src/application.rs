@@ -145,7 +145,7 @@ pub use visualizer::director as visualizer_director;
 pub use visualizer::{
     DirectorAudio, LiveBeatClock, LiveTrackPeaks, SampleClipTag, SampleTrackMap,
     SceneBrightnessTier, SceneEnergyTier, SceneTagFile, SceneTagProfile, clean_sample_display_name,
-    read_visualizer_asset, read_visualizer_scene_tags, sample_category_code,
+    has_visualizer_asset, read_visualizer_asset, read_visualizer_scene_tags, sample_category_code,
 };
 use wave_scan::WaveScan;
 pub use wave_scan::WaveScanStatus;

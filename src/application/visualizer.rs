@@ -67,17 +67,31 @@ pub fn read_visualizer_scene_tags() -> Result<SceneTagFile, String> {
     Ok(parsed)
 }
 
-/// Read a runtime Visualizer scene asset from `assets/visualizer/<name>`.
-pub fn read_visualizer_asset(name: &str) -> Result<Vec<u8>, String> {
+fn valid_visualizer_asset_name(name: &str) -> Result<(), String> {
     if std::path::Path::new(name).file_name() != Some(std::ffi::OsStr::new(name))
         || name.contains(['/', '\\', ':'])
     {
         return Err(format!("Invalid visualizer asset name: {name}"));
     }
-    let folder = crate::runtime_data::find(VISUALIZER_ASSET_FOLDER).ok_or_else(|| {
-        format!("Missing runtime folder assets/{VISUALIZER_ASSET_FOLDER} beside the application.")
+    Ok(())
+}
+
+/// Whether a runtime Visualizer scene asset exists beside the application or
+/// in the user data folder.
+pub fn has_visualizer_asset(name: &str) -> bool {
+    valid_visualizer_asset_name(name).is_ok()
+        && crate::runtime_data::find_file(VISUALIZER_ASSET_FOLDER, name).is_some()
+}
+
+/// Read a runtime Visualizer scene asset from `assets/visualizer/<name>`.
+pub fn read_visualizer_asset(name: &str) -> Result<Vec<u8>, String> {
+    valid_visualizer_asset_name(name)?;
+    let path = crate::runtime_data::find_file(VISUALIZER_ASSET_FOLDER, name).ok_or_else(|| {
+        format!(
+            "Missing visualizer asset assets/{VISUALIZER_ASSET_FOLDER}/{name}. \
+             Download the Visualizer backdrop pack to enable landscape scenes."
+        )
     })?;
-    let path = folder.join(name);
     std::fs::read(&path)
         .map_err(|error| format!("Cannot read visualizer asset {}: {error}", path.display()))
 }
@@ -648,7 +662,10 @@ mod tests {
                 error.starts_with("Invalid visualizer asset name"),
                 "{error}"
             );
+            assert!(!has_visualizer_asset(name), "{name}");
         }
+        assert!(has_visualizer_asset("aurora.png"));
+        assert!(!has_visualizer_asset("missing-backdrop.png"));
         assert!(
             read_visualizer_asset("aurora.png")
                 .unwrap()

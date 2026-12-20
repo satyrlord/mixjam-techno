@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Windows checks and build
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python test dependencies
+        run: python -m pip install --upgrade pip numpy
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install Markdown tooling
+        run: npm ci
+
+      - name: Check Rust formatting
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo fmt --all -- --check
+          python tools/check-rust-format.py
+
+      - name: Check raster assets and Markdown
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python tools/assets/check-raster-assets.py
+          npm run lint:md
+          python tools/check-markdown-links.py
+
+      - name: Run Python tests
+        run: python -m unittest discover -s tools/tests -v
+
+      - name: Run Clippy
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy -p mixjam-techno -p legacy-format --all-targets --no-default-features --locked -- -D warnings
+
+      - name: Run headless Rust tests
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test -p mixjam-techno -p legacy-format --all-targets --locked
+          cargo test -p mixjam-techno -p legacy-format --all-targets --no-default-features --locked
+          cargo test -p mixjam-ui --all-targets --locked -- --skip visualizer::gl_tests --skip visualizer::party::tests::gpu_tests --skip visualizer::video_export::lifecycle_tests
+
+      - name: Build release binary
+        run: cargo build --release --locked

@@ -17,7 +17,13 @@ pub(super) fn handle(
         action.reset |= plain_key(ctx, egui::Key::R);
         action.toggle_freeze |= plain_key(ctx, egui::Key::F);
     } else {
-        step_scene(ctx, free, &mut shared.options, &mut shared.options_dirty);
+        step_scene(
+            ctx,
+            free,
+            shared.unavailable_scenes,
+            &mut shared.options,
+            &mut shared.options_dirty,
+        );
     }
     if plain_key(ctx, egui::Key::F9) {
         action.close = true;
@@ -44,7 +50,13 @@ fn choose_mode(ctx: &egui::Context, options: &mut VisualizerOptions, dirty: &mut
     }
 }
 
-fn step_scene(ctx: &egui::Context, free: bool, options: &mut VisualizerOptions, dirty: &mut bool) {
+fn step_scene(
+    ctx: &egui::Context,
+    free: bool,
+    unavailable: u128,
+    options: &mut VisualizerOptions,
+    dirty: &mut bool,
+) {
     let pressed = |bracket, arrow| plain_key(ctx, bracket) || (free && plain_key(ctx, arrow));
     let step = if pressed(egui::Key::OpenBracket, egui::Key::ArrowLeft) {
         -1
@@ -53,7 +65,7 @@ fn step_scene(ctx: &egui::Context, free: bool, options: &mut VisualizerOptions, 
     } else {
         return;
     };
-    options.party_preset = party::step_scene(options.party_preset, step);
+    options.party_preset = party::step_scene_available(options.party_preset, step, unavailable);
     *dirty = true;
 }
 
@@ -190,5 +202,33 @@ mod tests {
         let action = one(egui::Key::F9, true);
         assert!(!action.toggle_fullscreen && action.close);
         assert!(one(egui::Key::F11, false).toggle_fullscreen);
+    }
+
+    #[test]
+    fn scene_keys_skip_unavailable_landscapes() {
+        let ctx = egui::Context::default();
+        let mut shared = party();
+        shared.unavailable_scenes = shaders::LANDSCAPE_MASK;
+        shared.options.party_preset = 0;
+        let none = egui::Modifiers::NONE;
+        press(
+            &ctx,
+            &mut shared,
+            false,
+            tap([egui::Key::OpenBracket]),
+            none,
+        );
+        assert!(!shaders::is_scene_unavailable(
+            shared.unavailable_scenes,
+            shared.options.party_preset
+        ));
+        press(
+            &ctx,
+            &mut shared,
+            false,
+            tap([egui::Key::CloseBracket]),
+            none,
+        );
+        assert_eq!(shared.options.party_preset, 0);
     }
 }

@@ -39,13 +39,9 @@ explicit approval.
    recorded.
 5. Mark each documented check as applicable, blocked, or not available.
    Completion criterion: Every check has one current status.
-6. Compare the package version in `Cargo.toml` with the version that `cargo.ps1`
-   writes from the current commit count.
-   Completion criterion: Any version mismatch between the two files is noted.
-7. In verify mode, if the versions differ, run the `cargo.ps1` checks in an
-   isolated checkout with the same changes. If no isolated checkout is
-   available, report those checks as blocked.
-   Completion criterion: Verify mode does not rewrite the user's manifests.
+6. Compare the workspace version in `Cargo.toml` with the versions of
+   `mixjam-techno` and `mixjam-ui` in `Cargo.lock`.
+   Completion criterion: The versions agree or the report gives each mismatch.
 
 If a check is necessary but has no documented procedure, report the gap. Do not
 invent a pass.

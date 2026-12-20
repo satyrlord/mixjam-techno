@@ -28,6 +28,7 @@ try {
     if ($Samples) { $arguments += @('--source-bpm',$SourceBpm.ToString([Globalization.CultureInfo]::InvariantCulture)) }
     if ($Mix) { $arguments += @('--mix',$Mix) }
     if ($AgentPort) { $arguments += @('--agent-port',$AgentPort) } elseif ($Agent) { $arguments += '--agent' }
-    & $executable @arguments
+    # Wait for the Windows GUI process before reading its exit code.
+    & $executable @arguments | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'The application reported an error.' }
 } finally { Pop-Location }

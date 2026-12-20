@@ -736,3 +736,56 @@ fn three_d_presets_use_glsl_helpers_and_volume_noise_without_wgsl_leftovers() {
     }
     assert!(COMPOSE_FRAG.contains("gate_portal_depth"));
 }
+
+#[test]
+fn unavailable_landscape_mask_marks_missing_backdrops_and_preserves_procedural_scenes() {
+    use mixjam_techno::application::options::PartyVoyage;
+
+    let all_missing = unavailable_landscape_mask_with(|_| false);
+    assert_eq!(all_missing, LANDSCAPE_MASK);
+    let fallback = first_available_scene(all_missing);
+    assert_eq!(PRESETS[fallback].kind, PresetKind::Gate);
+    assert_eq!(
+        available_or_fallback(LANDSCAPE_CYCLE[0], all_missing),
+        fallback
+    );
+    assert_eq!(available_or_fallback(fallback, all_missing), fallback);
+    assert!(voyage_has_available_scenes(PartyVoyage::All, all_missing));
+    assert!(voyage_has_available_scenes(
+        PartyVoyage::Semantic,
+        all_missing
+    ));
+    assert!(voyage_has_available_scenes(
+        PartyVoyage::Abstract3d,
+        all_missing
+    ));
+    for landscape_only in [
+        PartyVoyage::WildEarth,
+        PartyVoyage::AncientRealms,
+        PartyVoyage::Arctic,
+        PartyVoyage::NeonFuture,
+    ] {
+        assert!(
+            !voyage_has_available_scenes(landscape_only, all_missing),
+            "{landscape_only:?}"
+        );
+    }
+
+    // One Arctic landscape with all three files unlocks only that scene and Arctic.
+    let one = ARCTIC_CYCLE[0];
+    let files = PRESETS[one].backdrop.unwrap();
+    let partial = unavailable_landscape_mask_with(|name| {
+        name == files.color || name == files.mask || files.depth == Some(name)
+    });
+    assert_eq!(partial, LANDSCAPE_MASK & !(1_u128 << one));
+    assert!(voyage_has_available_scenes(PartyVoyage::Arctic, partial));
+    assert!(!voyage_has_available_scenes(
+        PartyVoyage::WildEarth,
+        partial
+    ));
+
+    // Missing the surface depth map still marks the landscape unavailable.
+    let missing_depth =
+        unavailable_landscape_mask_with(|name| name == files.color || name == files.mask);
+    assert!(is_scene_unavailable(missing_depth, one));
+}

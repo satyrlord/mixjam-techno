@@ -39,8 +39,8 @@ mod unique_json;
 pub mod video_export;
 mod wav;
 
-/// Application version: manual major and build-time Git commit count.
-pub const APP_VERSION: &str = env!("MIXJAM_APP_VERSION");
+/// Static application version from the workspace `Cargo.toml`.
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Whether this build carries the test fixtures of the `test-support`
 /// feature. A release build must not.

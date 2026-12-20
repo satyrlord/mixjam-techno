@@ -18,7 +18,9 @@ impl PartySequencer {
     }
 
     pub(in super::super) fn render_slot(&self, id: usize) -> usize {
-        if self.integrated {
+        // A saved effect can resume mid-song without a new opening choice.
+        // Use its standalone shader if the landscape for its variant is absent.
+        if self.integrated && !is_excluded(self.excluded_mask, voyage::host(id)) {
             voyage::slot(id)
         } else {
             id

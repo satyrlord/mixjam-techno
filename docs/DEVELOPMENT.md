@@ -17,7 +17,6 @@
 
 The build needs these items:
 
-- Git with a complete checkout history.
 - Rust.
 - The Visual Studio C++ build tools.
 - The Windows SDK.
@@ -30,7 +29,6 @@ The Windows frontend tests use an OpenGL 3.3 core context and `ffmpeg` on
 PATH for [Visualizer verification](development/verification.md#visualizer-tests).
 The headless test command below needs neither tool.
 
-For a shallow clone, run `git fetch --unshallow` before the build.
 `tools/runtime/install-rust.ps1` installs Rust in `local-data/toolchain/`, and
 does not change the user PATH. `tools/runtime/cargo.ps1` runs that toolchain.
 `tools/runtime/install-quality-tools.ps1` adds the pinned measurement tools of
@@ -46,29 +44,22 @@ compatibility authorities. A clone works without them.
 ## Version
 
 The status bar shows the application version at its right margin, with a `v`
-prefix, for example `v1.005`. Select it to open the GitHub repository in the
+prefix, for example `v1.222.0`. Select it to open the GitHub repository in the
 default browser of the operating system. The link requests a new tab, and the
 browser controls the tab or window placement.
 
-`build.rs` combines the manually kept `APP_MAJOR_VERSION` (value 1) with
-`git rev-list --count HEAD`, padded to a minimum of three digits. Five commits
-give `1.005`. Cargo calculates the version again when the Git references
-change. Saved `.mixjam` songs use the same version. The installed application
-does not need Git.
+The workspace `Cargo.toml` holds the static semantic version
+(`major.minor.patch`). The backend exposes it as `APP_VERSION` from
+`CARGO_PKG_VERSION`, and saved `.mixjam` songs record the same value. The build
+and the installed application do not need Git. Update the version in
+`Cargo.toml` and `Cargo.lock` manually before each release.
 
-Cargo needs a semantic package version. Thus `tools/runtime/cargo.ps1` writes
-the same version in that form to the root `Cargo.toml` and `Cargo.lock`:
-`1.005` is `1.5.0`. It replaces a file whole, and only if the version in the
-file is different. The major number of the package version must be equal to
-`APP_MAJOR_VERSION`.
-
-Because each package version creates new Cargo artifact hashes,
-`tools/runtime/cargo.ps1` runs `tools/runtime/prune-target.ps1` after version
-bumps and every 24 hours when no other Cargo or Rust build is active. The
-pruner removes stale versioned workspace files in `target/debug/incremental`,
-`target/debug/deps`, `target/debug/build`, `target/debug/examples`, and
-`target/release`, while keeping third-party dependency caches and
-`target/release/mixjam-techno.exe`.
+`tools/runtime/cargo.ps1` runs `tools/runtime/prune-target.ps1` after a version
+change or after 24 hours if no other Cargo or Rust build is active.
+The pruner removes stale versioned workspace files in
+`target/debug/incremental`, `target/debug/deps`,
+`target/debug/build`, `target/debug/examples`, and `target/release`, while
+keeping third-party dependency caches and `target/release/mixjam-techno.exe`.
 
 ## Checks
 

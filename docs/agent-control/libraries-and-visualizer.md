@@ -36,7 +36,9 @@ and gives the reason.
 
 - `visualizer [action=open|close] [mode=analyzer|sample|party]
   [fullscreen=true|false] [preset=0..104]`: opens, closes, or configures the
-  separate **Visualizer** window. `preset` selects a scene.
+  separate **Visualizer** window. `preset` selects a scene. If a requested
+  landscape is missing, the request fails and keeps the previous settings.
+  Install the [backdrop pack](../../README.md#windows-downloads) to use it.
 - `ui window=Visualizer` lists the controls in that window. Use `click` or
   `set` with `window=Visualizer`. In Party or Sample mode, turn on
   `Auto-advance` to show `Advance timing` and `Voyage`. To select a scene
@@ -53,7 +55,8 @@ and gives the reason.
   The export uses the current project mix unless you supply a WAV. It uses
   the Visualizer picture settings and frame rate unless you override the rate
   (1 to 120 FPS). Use `exclude=[8,14]` to skip scenes 8 and 14. The list
-  sets the export filter independently of the live Voyage. If you include
+  sets the export filter independently of the live Voyage. The export also
+  excludes landscapes with missing files. If you include
   any landscapes, keep at least one gate tunnel. To use **Abstract & 3D**,
   exclude all landscapes (6 to 9, 14 to 53, and 76 to 91). Keep at least one
   other scene. Include any explicit starting scene. If you omit `preset`,

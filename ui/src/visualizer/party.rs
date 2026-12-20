@@ -9,8 +9,10 @@ use super::sequencer::{
     smoothstep,
 };
 use super::shaders::{
-    BackdropFiles, COMPOSE_FRAG, FULLSCREEN_VERT, PRESET_COUNT, PRESETS, Pass, PresetKind,
-    present_fragment_source, preset_fragment_source, preset_groups, voyage, voyage_excluded_mask,
+    BackdropFiles, COMPOSE_FRAG, FULLSCREEN_VERT, LANDSCAPE_MASK, PRESET_COUNT, PRESETS, Pass,
+    PresetKind, available_or_fallback, is_scene_unavailable, present_fragment_source,
+    preset_fragment_source, preset_groups, voyage, voyage_excluded_mask,
+    voyage_has_available_scenes,
 };
 use super::{VisualizerAction, draw_mode_tabs, draw_transport_group, toolbar};
 use eframe::egui::{self, Color32, Rect, Sense, Vec2};
@@ -18,7 +20,7 @@ use eframe::egui_glow::{self, glow};
 use eframe::glow::HasContext as _;
 use mixjam_techno::application::analysis::{BandFeatures, BeatClock};
 use mixjam_techno::application::options::{
-    PARTY_AUTO_ADVANCE_CHOICES, PARTY_VOYAGE_CHOICES, VisualizerOptions,
+    PARTY_AUTO_ADVANCE_CHOICES, PARTY_VOYAGE_CHOICES, PartyVoyage, VisualizerOptions,
 };
 use mixjam_techno::application::{SampleTrackMap, Section};
 use std::num::NonZeroU32;
@@ -48,6 +50,7 @@ pub(in super::super) struct PartyStageState<'a> {
     pub(in super::super) playing_mix: bool,
     pub(in super::super) fullscreen: bool,
     pub(in super::super) video_export_active: Option<bool>,
+    pub(in super::super) unavailable_scenes: u128,
 }
 
 #[derive(Default)]
@@ -314,12 +317,18 @@ pub(super) fn draw_backdrop_stage(
     action: &mut VisualizerAction,
     overlay: impl FnOnce(&egui::Ui, Rect, StageGate),
 ) {
+    let unavailable = stage.unavailable_scenes;
+    let active_scene = available_or_fallback(opts.party_preset, unavailable);
+    if opts.party_preset % PRESET_COUNT != active_scene {
+        opts.party_preset = active_scene;
+    }
     if !stage.fullscreen {
         toolbar::show(ctx, "visualizer-backdrop-bar", |ui| {
             let selected = draw_backdrop_toolbar(
                 ui,
                 stage.playing_mix,
                 stage.video_export_active,
+                unavailable,
                 opts,
                 opts_changed,
                 action,
@@ -330,7 +339,7 @@ pub(super) fn draw_backdrop_stage(
         });
     }
 
-    let excluded_mask = voyage_excluded_mask(opts.party_voyage);
+    let excluded_mask = voyage_excluded_mask(opts.party_voyage) | unavailable;
     super::lock_ok(host).set_repeat_cooldown_seconds(opts.party_repeat_cooldown_seconds);
     let auto_advance = AutoAdvanceConfig {
         enabled: opts.party_auto_advance,
@@ -601,19 +610,25 @@ fn draw_backdrop_toolbar(
     ui: &mut egui::Ui,
     playing_mix: bool,
     video_export_active: Option<bool>,
+    unavailable: u128,
     opts: &mut VisualizerOptions,
     opts_changed: &mut bool,
     action: &mut VisualizerAction,
 ) -> bool {
     draw_mode_tabs(ui, &mut opts.mode, opts_changed);
-    let selected = draw_scene_controls(ui, &mut opts.party_preset, opts_changed);
-    draw_auto_advance_controls(ui, opts, opts_changed);
+    let selected = draw_scene_controls(ui, &mut opts.party_preset, unavailable, opts_changed);
+    draw_auto_advance_controls(ui, opts, unavailable, opts_changed);
     draw_transport_group(ui, playing_mix, video_export_active, action);
     selected
 }
 
-fn draw_scene_controls(ui: &mut egui::Ui, scene: &mut usize, opts_changed: &mut bool) -> bool {
-    let current = *scene % PRESET_COUNT;
+fn draw_scene_controls(
+    ui: &mut egui::Ui,
+    scene: &mut usize,
+    unavailable: u128,
+    opts_changed: &mut bool,
+) -> bool {
+    let current = available_or_fallback(*scene, unavailable);
     let name = PRESETS[current].name;
     let width = toolbar::choice_width(ui, name, 150.0);
     toolbar::group(ui, &[toolbar::KEY_HEIGHT, width, toolbar::KEY_HEIGHT]);
@@ -622,16 +637,16 @@ fn draw_scene_controls(ui: &mut egui::Ui, scene: &mut usize, opts_changed: &mut 
         .hover_hint("Previous scene ([)")
         .clicked()
     {
-        chosen = Some(step_scene(current, -1));
+        chosen = Some(step_scene_available(current, -1, unavailable));
     }
     toolbar::choice(ui, "Scene", name, width, |ui, opened| {
-        draw_scene_menu(ui, current, opened, &mut chosen);
+        draw_scene_menu(ui, current, opened, unavailable, &mut chosen);
     });
     if toolbar::arrow(ui, "Next scene", Vec2::RIGHT)
         .hover_hint("Next scene (])")
         .clicked()
     {
-        chosen = Some(step_scene(current, 1));
+        chosen = Some(step_scene_available(current, 1, unavailable));
     }
     if let Some(id) = chosen {
         *scene = id;
@@ -640,38 +655,117 @@ fn draw_scene_controls(ui: &mut egui::Ui, scene: &mut usize, opts_changed: &mut 
     chosen.is_some()
 }
 
-fn draw_scene_menu(ui: &mut egui::Ui, current: usize, opened: bool, chosen: &mut Option<usize>) {
-    for (group, (heading, scenes)) in preset_groups().enumerate() {
-        toolbar::menu_heading(ui, heading, group == 0);
-        for &scene in scenes {
+fn draw_scene_menu(
+    ui: &mut egui::Ui,
+    current: usize,
+    opened: bool,
+    unavailable: u128,
+    chosen: &mut Option<usize>,
+) {
+    let mut first = true;
+    for (heading, scenes) in preset_groups() {
+        let visible: Vec<usize> = scenes
+            .iter()
+            .copied()
+            .filter(|&scene| !is_scene_unavailable(unavailable, scene))
+            .collect();
+        if visible.is_empty() {
+            continue;
+        }
+        toolbar::menu_heading(ui, heading, first);
+        first = false;
+        for scene in visible {
             if toolbar::menu_row(ui, PRESETS[scene].name, current == scene, opened) {
                 *chosen = Some(scene);
             }
         }
     }
+    if unavailable & LANDSCAPE_MASK != 0 {
+        ui.add_space(4.0);
+        ui.separator();
+        ui.label(
+            egui::RichText::new("Download the Visualizer backdrop pack to unlock landscapes.")
+                .small()
+                .color(roles().muted),
+        );
+    }
 }
 
 /// The scene `step` places from `current` in the order of the scene list,
 /// which starts again after its last scene.
+#[cfg(test)]
 pub(super) fn step_scene(current: usize, step: isize) -> usize {
-    let scenes = || preset_groups().flat_map(|(_, scenes)| scenes).copied();
-    let at = scenes().position(|scene| scene == current).unwrap_or(0);
-    let next = (at as isize + step).rem_euclid(PRESET_COUNT as isize);
-    scenes()
-        .nth(next as usize)
-        .expect("the menu contains every preset")
+    step_scene_available(current, step, 0)
+}
+
+/// The available scene `step` places from `current`, skipping scenes in
+/// `unavailable`.
+pub(super) fn step_scene_available(current: usize, step: isize, unavailable: u128) -> usize {
+    let available: Vec<usize> = preset_groups()
+        .flat_map(|(_, scenes)| scenes.iter().copied())
+        .filter(|&scene| !is_scene_unavailable(unavailable, scene))
+        .collect();
+    if available.is_empty() {
+        return current % PRESET_COUNT;
+    }
+    let at = available
+        .iter()
+        .position(|&scene| scene == current)
+        .unwrap_or(0);
+    let next = (at as isize + step).rem_euclid(available.len() as isize);
+    available[next as usize]
+}
+
+fn effective_party_voyage(voyage: PartyVoyage, unavailable: u128) -> PartyVoyage {
+    if voyage_has_available_scenes(voyage, unavailable) {
+        voyage
+    } else {
+        PartyVoyage::Abstract3d
+    }
+}
+
+fn draw_voyage_choice(
+    ui: &mut egui::Ui,
+    effective_voyage: PartyVoyage,
+    voyage_width: f32,
+    unavailable: u128,
+    opts: &mut VisualizerOptions,
+    opts_changed: &mut bool,
+) {
+    toolbar::choice(
+        ui,
+        "Voyage",
+        effective_voyage.label(),
+        voyage_width,
+        |ui, opened| {
+            for (voyage, label) in PARTY_VOYAGE_CHOICES {
+                if !voyage_has_available_scenes(voyage, unavailable) {
+                    continue;
+                }
+                if toolbar::menu_row(ui, label, effective_voyage == voyage, opened) {
+                    opts.party_voyage = voyage;
+                    *opts_changed = true;
+                }
+            }
+        },
+    )
+    .hover_hint(
+        "Voyage: the scenes that Auto-advance uses. Semantic picks scenes that fit the sound.",
+    );
 }
 
 fn draw_auto_advance_controls(
     ui: &mut egui::Ui,
     opts: &mut VisualizerOptions,
+    unavailable: u128,
     opts_changed: &mut bool,
 ) {
     const TOGGLE: &str = "Auto-advance";
     let current = opts.party_auto_advance_cadence();
     let timing = current.label();
+    let effective_voyage = effective_party_voyage(opts.party_voyage, unavailable);
     let timing_width = toolbar::choice_width(ui, &timing, 0.0);
-    let voyage_width = toolbar::choice_width(ui, opts.party_voyage.label(), 0.0);
+    let voyage_width = toolbar::choice_width(ui, effective_voyage.label(), 0.0);
     let widths = [toolbar::key_width(ui, TOGGLE), timing_width, voyage_width];
     let shown = if opts.party_auto_advance { 3 } else { 1 };
     toolbar::group(ui, &widths[..shown]);
@@ -693,18 +787,13 @@ fn draw_auto_advance_controls(
         "Semantic timing sets scene length. In Abstract & 3D it also matches scenes \
          to tags, energy and tempo.",
     );
-    let current = opts.party_voyage;
-    let label = current.label();
-    toolbar::choice(ui, "Voyage", label, voyage_width, |ui, opened| {
-        for (voyage, label) in PARTY_VOYAGE_CHOICES {
-            if toolbar::menu_row(ui, label, current == voyage, opened) {
-                opts.party_voyage = voyage;
-                *opts_changed = true;
-            }
-        }
-    })
-    .hover_hint(
-        "Voyage: the scenes that Auto-advance uses. Semantic picks scenes that fit the sound.",
+    draw_voyage_choice(
+        ui,
+        effective_voyage,
+        voyage_width,
+        unavailable,
+        opts,
+        opts_changed,
     );
 }
 

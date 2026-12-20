@@ -2,6 +2,7 @@
 name = "legacy-format"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
 description = "File-format readers for the first-generation song profile"
 
 [lints]

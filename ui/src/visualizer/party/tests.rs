@@ -76,7 +76,7 @@ fn voyage_combo_exposes_its_name_and_selected_value() {
     };
     let output = ctx.run(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
-            draw_auto_advance_controls(ui, &mut opts, &mut false);
+            draw_auto_advance_controls(ui, &mut opts, 0, &mut false);
         });
     });
     let tree = output.platform_output.accesskit_update.unwrap();
@@ -108,6 +108,7 @@ fn frame(host: &Arc<Mutex<PartyGlHost>>, playing_mix: bool) -> Arc<PartyUniformF
         playing_mix,
         fullscreen: false,
         video_export_active: Some(false),
+        unavailable_scenes: 0,
     };
     let auto = AutoAdvanceConfig {
         enabled: false,
@@ -180,6 +181,7 @@ fn offline_feedback_keeps_low_frame_rate_step() {
         playing_mix: true,
         fullscreen: true,
         video_export_active: Some(true),
+        unavailable_scenes: 0,
     };
     let mut host = PartyGlHost::default();
     let frame = host.prepare_offline_frame(
@@ -522,4 +524,51 @@ fn view_uniforms_report_depth_and_gate_light_state() {
         "{:?}",
         lit.gate_light
     );
+}
+
+#[test]
+fn step_scene_available_skips_missing_landscapes_and_stage_falls_back() {
+    let first_gate = step_scene_available(0, 0, LANDSCAPE_MASK);
+    assert_eq!(PRESETS[first_gate].kind, PresetKind::Gate);
+    let mut cur = first_gate;
+    for _ in 0..PRESET_COUNT {
+        cur = step_scene_available(cur, 1, LANDSCAPE_MASK);
+        assert_eq!(PRESETS[cur].kind, PresetKind::Gate);
+    }
+
+    let ctx = egui::Context::default();
+    let bands = BandFeatures::default();
+    let beat = BeatClock::default();
+    let stage = PartyStageState {
+        bands: &bands,
+        beat: &beat,
+        sample_map: None,
+        sections: &[],
+        audio_bars: None,
+        generation: 1,
+        playing_mix: false,
+        fullscreen: false,
+        video_export_active: Some(false),
+        unavailable_scenes: LANDSCAPE_MASK,
+    };
+    let host = Arc::new(Mutex::new(PartyGlHost::default()));
+    let mut opts = VisualizerOptions {
+        party_preset: super::super::shaders::LANDSCAPE_CYCLE[0],
+        party_voyage: PartyVoyage::Arctic,
+        ..VisualizerOptions::default()
+    };
+    let mut changed = false;
+    let mut action = VisualizerAction::default();
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        draw_backdrop_stage(
+            ctx,
+            &stage,
+            &host,
+            &mut opts,
+            &mut changed,
+            &mut action,
+            |_, _, _| {},
+        );
+    });
+    assert_eq!(PRESETS[opts.party_preset].kind, PresetKind::Gate);
 }

@@ -136,6 +136,8 @@ pub(super) struct VisualizerShared {
     yielded: Option<Instant>,
     /// The frames that the window draws, for the frame counter.
     fps: fps::FpsMeter,
+    /// Bitmask of landscape scenes whose runtime PNG backdrops are absent.
+    pub(super) unavailable_scenes: u128,
 }
 
 impl Default for VisualizerShared {
@@ -169,6 +171,7 @@ impl Default for VisualizerShared {
             main_drawn: None,
             yielded: None,
             fps: fps::FpsMeter::default(),
+            unavailable_scenes: 0,
         }
     }
 }
@@ -191,21 +194,19 @@ impl MixJamApp {
         preset: Option<usize>,
     ) -> Result<(), String> {
         let opening = !self.visualizer.open;
+        let unavailable = if opening {
+            shaders::unavailable_landscape_mask()
+        } else {
+            lock_ok(&self.visualizer.shared).unavailable_scenes
+        };
+        shaders::check_requested_scene(preset, unavailable)?;
         if opening {
             self.session.open_visualizer()?;
-            self.start_visualizer_window();
+            self.start_visualizer_window(unavailable);
         }
         self.commit_visualizer_edits();
         self.apply_visualizer_open_overrides(mode, preset);
-        if let Ok(mut host) = self.visualizer.party.lock() {
-            if opening {
-                host.reload_tags();
-                host.jump_preset(self.session.options().visualizer.party_preset);
-            }
-            if let Some(id) = preset {
-                host.request_original(id, opening);
-            }
-        }
+        self.configure_party(opening, preset, unavailable);
         self.sync_visualizer_shared();
         if let Ok(mut shared) = self.visualizer.shared.lock()
             && fullscreen.is_some()
@@ -216,8 +217,24 @@ impl MixJamApp {
         Ok(())
     }
 
+    fn configure_party(&self, opening: bool, preset: Option<usize>, unavailable: u128) {
+        if let Ok(mut host) = self.visualizer.party.lock() {
+            if opening {
+                host.reload_tags();
+                let start = shaders::available_or_fallback(
+                    self.session.options().visualizer.party_preset,
+                    unavailable,
+                );
+                host.jump_preset(start);
+            }
+            if let Some(id) = preset {
+                host.request_original(id, opening);
+            }
+        }
+    }
+
     /// Give the window a new viewport at its saved place.
-    fn start_visualizer_window(&mut self) {
+    fn start_visualizer_window(&mut self, unavailable_scenes: u128) {
         self.visualizer.generation = self.visualizer.generation.wrapping_add(1);
         self.visualizer.open = true;
         self.visualizer.placement.initial = self
@@ -233,6 +250,7 @@ impl MixJamApp {
         let theme = self.session.options().theme;
         *shared = VisualizerShared {
             theme,
+            unavailable_scenes,
             ..VisualizerShared::default()
         };
     }
@@ -425,7 +443,8 @@ impl MixJamApp {
         if session_opts.mode != VisualizerMode::Analyzer
             && sequencer::AutoAdvanceConfig::match_scenes(
                 &session_opts,
-                shaders::voyage_excluded_mask(session_opts.party_voyage),
+                shaders::voyage_excluded_mask(session_opts.party_voyage)
+                    | lock_ok(&self.visualizer.shared).unavailable_scenes,
             )
         {
             // Start the opening clips before the detached viewport needs them.
@@ -515,6 +534,7 @@ fn run_visualizer_viewport(
     let options_snapshot = guard.options.clone();
     let frozen = guard.frozen;
     let video_export_active = guard.video_export_active;
+    let unavailable_scenes = guard.unavailable_scenes;
     let now = Instant::now();
     let fps = guard.fps.frame(now);
     let fullscreen_since = frame_in
@@ -537,6 +557,7 @@ fn run_visualizer_viewport(
             playing_mix,
             fullscreen: frame_in.fs_now,
             video_export_active,
+            unavailable_scenes,
         },
         track_peaks: &track_peaks,
         sample_map: &sample_map,

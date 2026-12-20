@@ -1199,6 +1199,19 @@ fn landscape_variants_share_their_hosts_filter_and_cooldown() {
 }
 
 #[test]
+fn a_saved_variant_without_its_host_uses_the_original_shader_mid_song() {
+    let catalog = SceneTagCatalog::load_runtime();
+    let mut seq = PartySequencer::default();
+    seq.jump_to(94);
+    let auto = AutoAdvanceConfig {
+        excluded_mask: 1 << voyage::host(94),
+        ..default_tour()
+    };
+    play(&mut seq, context(&catalog), auto, 4.0);
+    assert_eq!(seq.active_slot(), 94);
+}
+
+#[test]
 fn explicit_manual_and_abstract_starts_keep_the_original_shader() {
     let catalog = SceneTagCatalog::load_runtime();
     for &id in super::super::shaders::standalone_scenes() {
