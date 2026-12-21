@@ -7,9 +7,9 @@ These screens belong to the [UI inventory](../UI-INVENTORY.md). The
 
 ### U1: Options
 
-Options has four pages. Each page is a separate screen.
+Options has five pages. Each page is a separate screen.
 
-- **Opens**: Ctrl+, or the gear in the status bar.
+- **Opens**: Ctrl+, or the Player button or Editor gear.
 - **Palette**: Utility.
 - **Shared frame**: the page selector with its change dots, the scrolling
   body, and the footer with Restore all defaults, the status, Apply, and
@@ -31,14 +31,13 @@ Options has four pages. Each page is a separate screen.
 #### U1.2: Options: Workspace
 
 - **Holds**: Theme, Lane height, Follow playhead on startup, Show section
-  bookmarks, Starting module, and Show tooltips.
+  bookmarks, Starting module, Show tooltips, and Song dialog folder.
 - **Captures**: `options-workspace`.
 
-#### U1.3: Options: Files
+#### U1.3: Options: Libraries
 
-- **Holds**: Song dialog folder (Last used or Fixed folder), the fixed
-  folder field and picker, and the Sample libraries section that opens U2.
-- **Captures**: `options-files`.
+- **Holds**: the sample folder and provider controls described under U2.
+- **Captures**: `options-libraries`.
 
 #### U1.4: Options: Visualizer
 
@@ -48,18 +47,24 @@ Options has four pages. Each page is a separate screen.
   Analyzer section (Reset on Play).
 - **Captures**: `options-visualizer`.
 
+#### U1.5: Options: Updates
+
+- **Holds**: update checks, startup preference, downloads, and backdrop status.
+- **Captures**: `options-updates`.
+- **Code**: `ui/src/downloads.rs`.
+
 ### U2: Sample libraries
 
-- **Opens**: the Sample libraries section of Options: Files. It also opens by
+- **Opens**: the Libraries selector in Options. It also opens by
   itself at startup when the library is empty.
 - **Palette**: Utility.
 - **Holds**: the folder list with Remove, Add library folder, Scan again, the
   scan progress and Cancel, Tempo for files without one, the Folder tempos
-  and skipped-WAV reports, and the optional product providers. The window
-  has no footer.
+  and skipped-WAV reports, and the optional product providers. The page
+  shows Close when the draft is clean.
 - **Edge**: the native folder picker.
 - **Code**: `ui/src/libraries.rs`.
-- **Spec**: [Files and Sample libraries](../design/components-dialogs.md#files-and-sample-libraries),
+- **Spec**: [Libraries and Updates](../design/components-dialogs.md#libraries-and-updates),
   [guide](../user-guide/libraries-and-options.md).
 - **Captures**: `libraries`, `library-tempos`, `library-expanded`,
   `library-providers`, `first-run`.

@@ -136,8 +136,8 @@ synth board.
 ## Options
 
 To open or focus the Options Utility window, click `Options`, or send Ctrl+,
-through `key`. Its `Audio`, `Workspace`, `Files`, and `Visualizer` selectors
-show the controls on each page. Use `set` with labels such as these:
+through `key`. Use the `Audio`, `Workspace`, `Libraries`, `Visualizer`, and
+`Updates` selectors to change pages. Use `set` with these labels:
 
 - `Drive playback oversampling`: `2x` or `Off`.
 - `Sample playback quality`: `High` or `Low`.
@@ -158,15 +158,20 @@ With pending changes, Cancel, Escape, or close opens
 `window="Discard changes?"`, with `Apply changes`, `Discard changes`, and
 `Keep editing`.
 
-To manage folders and providers, click `Open sample libraries` on the Files
-page. It opens `window="Sample libraries"`:
+To manage folders and providers, select the `Libraries` page inside
+`window="Options"`:
 
-- Its actions apply at once. It has no Apply, Cancel, or Done.
-- `Close Sample libraries` closes it, and an active scan continues.
-- Add library folder and Scan again use `Tempo for files without one`.
+- Its actions apply at once. With no pending preference draft edits, the footer
+  shows `Close`. Closing Options lets an active scan continue.
+- `Advanced scan settings` contains `Tempo for files without one`, used by Add
+  library folder and Scan again.
 - `Cancel library scan` cancels a scan.
 - The provider picker is `Choose provider folder`. Its path choice stays a
   modal.
+
+To check for application updates or manage the 4K Visualizer backdrop pack,
+select the `Updates` page inside `window="Options"` (available in both Player
+and Editor). Its actions and `Check for updates on startup` apply at once.
 
 `state` lists the active preferences under `options`, separately from `song`,
 with `options_revision`, `options_error`, `audio_apply_blocked_reason`, and

@@ -11,7 +11,8 @@ use mixjam_techno::application::options::{
     REPEAT_COOLDOWN_STEP_SECONDS, SongFolderMode, Theme, VisualizerOptions,
 };
 
-/// The page on show.
+/// The draft page on show. Instant pages (`Libraries`, `Updates`) are drawn by
+/// `MixJamApp` directly.
 pub(crate) fn page(
     ui: &mut egui::Ui,
     page: Page,
@@ -21,9 +22,9 @@ pub(crate) fn page(
 ) {
     match page {
         Page::Audio => audio(ui, values, facts, actions),
-        Page::Workspace => workspace(ui, values),
-        Page::Files => files(ui, values, facts, actions),
-        Page::Visualizer => visualizer(ui, values),
+        Page::Workspace => workspace(ui, values, facts, actions),
+        Page::Visualizer => visualizer(ui, values, facts, actions),
+        Page::Libraries | Page::Updates => {}
     }
 }
 
@@ -176,7 +177,12 @@ fn buffer_target(ui: &mut egui::Ui, values: &mut AppOptions, facts: &OptionsFact
     }
 }
 
-pub(crate) fn workspace(ui: &mut egui::Ui, values: &mut AppOptions) {
+pub(crate) fn workspace(
+    ui: &mut egui::Ui,
+    values: &mut AppOptions,
+    facts: &OptionsFacts,
+    actions: &mut Vec<Action>,
+) {
     section(ui, WORKSPACE);
     choice(
         ui,
@@ -220,14 +226,16 @@ pub(crate) fn workspace(ui: &mut egui::Ui, values: &mut AppOptions) {
         ui,
         "Hover hints only. Names, focus, and errors stay available.",
     );
+    song_folders_section(ui, values, facts, actions);
 }
 
-pub(crate) fn files(
+fn song_folders_section(
     ui: &mut egui::Ui,
     values: &mut AppOptions,
     facts: &OptionsFacts,
     actions: &mut Vec<Action>,
 ) {
+    ui.separator();
     section(ui, SONG_FOLDERS);
     choice(ui, FOLDER_MODE, &mut values.song_folder_mode, &FOLDER_MODES);
     help(
@@ -235,43 +243,47 @@ pub(crate) fn files(
         "Where Open and Save as start. Existing songs stay in place.",
     );
     if values.song_folder_mode == SongFolderMode::Fixed {
-        ui.label(FIXED_FOLDER);
-        let mut path = values
-            .fixed_song_folder
-            .as_ref()
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let response =
-            ui.add(egui::TextEdit::singleline(&mut path).desired_width(ui.available_width()));
-        named(&response, egui::WidgetType::TextEdit, FIXED_FOLDER);
-        form::register(&response);
-        if response.changed() {
-            values.fixed_song_folder = (!path.is_empty()).then(|| PathBuf::from(path));
-        }
-        if form::button(ui, CHOOSE_FOLDER, controls::ButtonRole::Secondary).clicked() {
-            actions.push(Action::PickFolder);
-        }
-        // The same check that keeps Apply disabled, where the folder is typed.
-        match validation_error(values, &facts.active) {
-            Some(reason) => form::error(ui, reason),
-            None => help(ui, "An existing folder, chosen or typed as a full path."),
-        }
+        fixed_song_folder_controls(ui, values, facts, actions);
     }
     if let Some(warning) = &facts.folder_warning {
         form::error(ui, warning);
     }
-    ui.separator();
-    section(ui, LIBRARIES);
-    help(
-        ui,
-        "Library folders fill the Sounds panel. Changes there take effect right away.",
-    );
-    if form::button(ui, OPEN_LIBRARIES, controls::ButtonRole::Secondary).clicked() {
-        actions.push(Action::OpenLibraries);
+}
+
+fn fixed_song_folder_controls(
+    ui: &mut egui::Ui,
+    values: &mut AppOptions,
+    facts: &OptionsFacts,
+    actions: &mut Vec<Action>,
+) {
+    ui.label(FIXED_FOLDER);
+    let mut path = values
+        .fixed_song_folder
+        .as_ref()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let response =
+        ui.add(egui::TextEdit::singleline(&mut path).desired_width(ui.available_width()));
+    named(&response, egui::WidgetType::TextEdit, FIXED_FOLDER);
+    form::register(&response);
+    if response.changed() {
+        values.fixed_song_folder = (!path.is_empty()).then(|| PathBuf::from(path));
+    }
+    if form::button(ui, CHOOSE_FOLDER, controls::ButtonRole::Secondary).clicked() {
+        actions.push(Action::PickFolder);
+    }
+    match validation_error(values, &facts.active) {
+        Some(reason) => form::error(ui, reason),
+        None => help(ui, "An existing folder, chosen or typed as a full path."),
     }
 }
 
-pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
+pub(crate) fn visualizer(
+    ui: &mut egui::Ui,
+    values: &mut AppOptions,
+    facts: &OptionsFacts,
+    actions: &mut Vec<Action>,
+) {
     let values = &mut values.visualizer;
     section(ui, PICTURE);
     choice(ui, FRAME_RATE, &mut values.frame_rate, &FRAME_RATES);
@@ -335,6 +347,14 @@ pub(crate) fn visualizer(ui: &mut egui::Ui, values: &mut AppOptions) {
         "The Visualizer window's toolbar sets the same values, and changes there apply \
          at once.",
     );
+    if let Some(summary) = &facts.backdrops_summary {
+        ui.separator();
+        section(ui, BACKDROPS_SECTION);
+        help(ui, summary);
+        if form::button(ui, MANAGE_IN_UPDATES, controls::ButtonRole::Secondary).clicked() {
+            actions.push(Action::Show(Page::Updates));
+        }
+    }
 }
 
 /// Include a valid saved cadence even when it is outside the preset list.

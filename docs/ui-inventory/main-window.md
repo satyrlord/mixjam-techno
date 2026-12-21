@@ -76,7 +76,7 @@ The main window regions are flat in all themes, except the transport. See
   tile has the name, the category, the length, and the waveform. It also holds
   the height divider, the empty states (Open sample libraries, Clear filters),
   the sound tooltip, and the folded 28-point bar.
-- **Edge**: the Sample libraries window (U2). A sound that you drag onto the
+- **Edge**: the Libraries page (U2). A sound that you drag onto the
   score belongs to M9 when it drops.
 - **Code**: `ui/src/sounds.rs`, `ui/src/palette.rs`.
 - **Spec**: [Sounds panel](../design/components-shell.md#sounds-panel),

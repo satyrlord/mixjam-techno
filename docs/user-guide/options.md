@@ -1,9 +1,9 @@
 # Options
 
-To open Options, select the **Options** gear at the left end of the status bar,
-or press **Ctrl+,**. The window has four pages: **Audio**, **Workspace**,
-**Files**, and **Visualizer**. The window keeps one height as you change
-pages, up to the height of the screen. A longer page scrolls.
+Press **Ctrl+,** in Player or Editor. You can also select **Options** in
+Player or the gear on the Editor status bar. **Audio**, **Workspace**, and
+**Visualizer** share a draft. Changes on **Libraries** and **Updates** take
+effect independently. These pages show **Close** when the draft is clean.
 
 ## Apply, Cancel, and Restore
 
@@ -11,7 +11,7 @@ pages, up to the height of the screen. A longer page scrolls.
   Apply is available only when there are changes.
 - A dot marks each page that has unapplied changes. The footer shows how many
   there are.
-- **Restore all defaults** puts the defaults of every page in the draft. To
+- **Restore all defaults** resets the three draft pages. To
   save them, select **Apply**.
 
 If the draft has unapplied changes and you select **Cancel**, press Escape, or
@@ -68,7 +68,7 @@ with the active preferences.
   each second. The audio analysis and the peak detection continue.
 
 Before you apply audio changes, stop playback, previews, and recording.
-Options does not stop them for you. You can apply Workspace and Files changes
+Options does not stop them for you. You can apply Workspace changes
 during playback.
 
 ## Workspace page
@@ -92,7 +92,7 @@ bookmarks** has the same saved value as the **Sections** button in the
 toolbar. When tooltips are off, the control names, the keyboard focus, the
 errors, and the visible instructions stay available.
 
-## Files page
+### Song folder on Workspace
 
 **Song dialog folder** sets where Open and Save as start:
 
@@ -138,15 +138,31 @@ not move.
   (**3 min** by default). It applies to both live playback and MP4 export, and
   is disabled while **Auto-advance scenes** is off.
 
-## Sample libraries window
+## Updates page
 
-To open it, select **Open sample libraries** on the **Files** page of Options.
-The library folder, scan, and provider actions in this window apply
-immediately, so it has no Apply or Cancel. Close it with its close button.
+**Check for updates on startup** is on by default. Switch it off to check
+manually. Select **Check for updates** to contact GitHub Releases. When an
+update is available, select **Download update**. Select the same action to
+resume an interrupted download. MixJam Techno checks the package checksum.
+
+- For an installed copy, save your work and stop playback and recording.
+  Select **Restart and install**.
+- For a portable copy, open the archive folder and extract the ZIP file.
+  Back up your edited Album Review files before replacing them.
+
+The **Visualizer 4K backdrops** section shows how many landscapes are
+available. You can download, update, or remove the pack from user data.
+**Remove downloaded backdrops** removes files listed by the downloader.
+
+## Libraries page
+
+In Player, **Choose Library 1 folder** sets the first folder for the next
+Editor session. In Editor, use the [library controls](libraries-and-options.md)
+to add more folders or manage optional product providers.
 
 Folder changes apply after a scan succeeds. The next **Add library
-folder** or **Scan again** uses **Tempo for files without one**. If you close
-the window, the library scan continues and its changes stay. To stop a scan,
+folder** or **Scan again** uses the tempo in **Advanced scan settings**.
+The scan continues when you close the window. To stop a scan,
 select **Cancel library scan**.
 
 ## Options file

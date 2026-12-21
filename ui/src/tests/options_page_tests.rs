@@ -85,7 +85,7 @@ fn each_page_opens_with_an_uppercase_section_title_below_the_bay_top() {
     for (page, title) in [
         (Page::Audio, PLAYBACK_QUALITY),
         (Page::Workspace, WORKSPACE),
-        (Page::Files, SONG_FOLDERS),
+        (Page::Visualizer, PICTURE),
     ] {
         let ctx = context();
         let output = settled(
@@ -105,54 +105,62 @@ fn each_page_opens_with_an_uppercase_section_title_below_the_bay_top() {
 }
 
 #[test]
-fn files_shows_the_fixed_folder_only_in_fixed_mode_and_checks_it_inline() {
+fn workspace_shows_the_fixed_folder_only_in_fixed_mode_and_checks_it_inline() {
     let ctx = context();
     let facts = OptionsFacts::default();
     let mut values = AppOptions::default();
-    let output = settled(&ctx, Page::Files, &mut values, &facts);
+    let output = settled(&ctx, Page::Workspace, &mut values, &facts);
     for name in [FIXED_FOLDER, CHOOSE_FOLDER] {
         assert!(
             !has_control(&output, name),
             "{name} is shown in Last used mode"
         );
     }
-    assert!(has_control(&output, OPEN_LIBRARIES));
     values.song_folder_mode = SongFolderMode::Fixed;
     // No folder yet: the reason that keeps Apply disabled shows under it.
-    let output = settled(&ctx, Page::Files, &mut values, &facts);
+    let output = settled(&ctx, Page::Workspace, &mut values, &facts);
     assert!(has_control(&output, FIXED_FOLDER));
     let reason = values.validate().unwrap_err();
     assert_eq!(screen(&output).text(&reason).color(), roles().coral);
     values.fixed_song_folder = Some(PathBuf::from("relative"));
-    let output = settled(&ctx, Page::Files, &mut values, &facts);
+    let output = settled(&ctx, Page::Workspace, &mut values, &facts);
     let reason = values.validate().unwrap_err();
     assert_eq!(screen(&output).text(&reason).color(), roles().coral);
     // A valid folder shows its help instead.
     values.fixed_song_folder = Some(std::env::temp_dir());
-    let output = settled(&ctx, Page::Files, &mut values, &facts);
+    let output = settled(&ctx, Page::Workspace, &mut values, &facts);
     assert!(screen(&output).shows("An existing folder, chosen or typed as a full path."));
 }
 
 #[test]
-fn files_buttons_report_their_actions() {
+fn workspace_and_visualizer_buttons_report_their_actions() {
     let ctx = context();
-    let facts = OptionsFacts::default();
+    let facts = OptionsFacts {
+        backdrops_summary: Some("Not installed (0 of 60 landscapes).".into()),
+        ..OptionsFacts::default()
+    };
     let mut values = AppOptions {
         song_folder_mode: SongFolderMode::Fixed,
         ..AppOptions::default()
     };
     assert_eq!(
-        click(&ctx, Page::Files, &mut values, &facts, CHOOSE_FOLDER),
+        click(&ctx, Page::Workspace, &mut values, &facts, CHOOSE_FOLDER),
         [Action::PickFolder]
     );
     assert_eq!(
-        click(&ctx, Page::Files, &mut values, &facts, OPEN_LIBRARIES),
-        [Action::OpenLibraries]
+        click(
+            &ctx,
+            Page::Visualizer,
+            &mut values,
+            &facts,
+            MANAGE_IN_UPDATES
+        ),
+        [Action::Show(Page::Updates)]
     );
 }
 
 #[test]
-fn files_checks_that_a_new_fixed_folder_exists_before_apply() {
+fn workspace_checks_that_a_new_fixed_folder_exists_before_apply() {
     let ctx = context();
     let facts = OptionsFacts::default();
     let missing = std::env::temp_dir().join(format!(
@@ -170,7 +178,7 @@ fn files_checks_that_a_new_fixed_folder_exists_before_apply() {
         ..AppOptions::default()
     };
     let reason = values.validate_apply().unwrap_err();
-    let output = settled(&ctx, Page::Files, &mut values, &facts);
+    let output = settled(&ctx, Page::Workspace, &mut values, &facts);
     assert_eq!(screen(&output).text(&reason).color(), roles().coral);
     assert!(!screen(&output).shows("An existing folder, chosen or typed as a full path."));
 }

@@ -19,6 +19,52 @@ fn sample_folder() -> TestFolder {
 }
 
 #[test]
+fn player_library_one_replacement_survives_editor_load() {
+    let old = sample_folder();
+    let second = sample_folder();
+    let replacement = sample_folder();
+    let settings = old.join("settings");
+    let folders = [old.to_path_buf(), second.to_path_buf()];
+    let sources = Sources {
+        samples: &folders,
+        ..Default::default()
+    };
+    let workspace = Workspace::load_in(sources, Startup::Player, &settings, |_| {}).unwrap();
+    let mut session = headless_from_workspace(workspace, settings.clone());
+    session
+        .prepare_library_one_folder(replacement.to_path_buf(), 135.0)
+        .unwrap();
+    let (bpm, _) = session.enter_editor().unwrap();
+    wait_for_scan(&mut session);
+    let expected = [
+        fs::canonicalize(&replacement).unwrap(),
+        fs::canonicalize(&second).unwrap(),
+    ];
+    assert_eq!(session.library().wav_roots(), expected);
+    let saved = project_io::load_wave_config_in(&settings).unwrap().unwrap();
+    assert_eq!(saved.roots, expected);
+    assert_eq!(bpm, 135.0);
+}
+
+#[test]
+fn player_library_one_keeps_unreadable_settings() {
+    let root = sample_folder();
+    let settings = root.join("settings");
+    fs::create_dir(&settings).unwrap();
+    let path = settings.join("sample-folder.json");
+    fs::write(&path, "invalid").unwrap();
+    let workspace =
+        Workspace::load_in(Sources::default(), Startup::Player, &settings, |_| {}).unwrap();
+    let mut session = headless_from_workspace(workspace, settings);
+    assert!(
+        session
+            .prepare_library_one_folder(root.to_path_buf(), 140.0)
+            .is_err()
+    );
+    assert_eq!(fs::read(path).unwrap(), b"invalid");
+}
+
+#[test]
 fn player_defers_saved_folders_and_explicit_providers() {
     let folder = sample_folder();
     let settings = folder.join("settings");

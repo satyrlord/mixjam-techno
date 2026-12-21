@@ -83,7 +83,7 @@ stop playback, or reach the end of the song.
 The Editor can find missing WAV files during the scan. The current playback
 keeps its original audio. Play again or seek to hear the updated sources.
 With no song loaded, **Edit** opens an empty mix. If loading finishes
-without any sounds, the **Sample libraries** window opens.
+without any sounds, Options opens on **Libraries**.
 
 Select **Player** on the Editor status bar to return to the compact window.
 The current song keeps playing at the same volume. A paused song stays

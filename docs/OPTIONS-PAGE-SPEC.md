@@ -12,11 +12,11 @@ application preferences. The defaults keep the full sound quality. A lower CPU
 mode is available for a project that does not play reliably on the user's
 computer.
 
-Options is a native window with four pages: Audio, Workspace, Files, and
-Visualizer. It
-uses the shared Utility shell and controls in the current theme. Library
-management is in the separate Sample libraries tool window, which the Files
-page opens. Options is not a web page, a replacement for the Mixer, or a new
+Options is a native window with five pages: Audio, Workspace, Libraries,
+Visualizer, and Updates. It uses the shared Utility shell and controls in the
+current theme, and opens from both Player and Editor. Audio, Workspace, and
+Visualizer use a draft with Apply and Cancel. Libraries and Updates take effect
+immediately. Options is not a web page, a replacement for the Mixer, or a new
 song editor.
 
 In scope: the controls in [Options pages](options-spec/pages.md), preference

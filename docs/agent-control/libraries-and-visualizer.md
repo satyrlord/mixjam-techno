@@ -7,7 +7,7 @@ These requests belong to [Agent control](../AGENT-CONTROL.md).
 `libraries` lists the library folders in order, and the reason when a folder
 did not load. Its reply also has `max_folders`, `fallback_bpm`, and `scan`.
 `set_libraries folders='["D:/drums","D:/loops"]'` replaces the list with 1 to 9
-folders and scans them, as the Sample libraries window does. One folder can be
+folders and scans them, as the Libraries page does. One folder can be
 text: `folders=D:\drums`. `fallback_bpm=N` sets the tempo for files without
 one, from 1 to 999. If you omit it, the tempo does not change. The sounds
 change when the scan ends. Send `wait idle=true` before you use them. `state`

@@ -48,11 +48,15 @@ prefix, for example `v1.222.0`. Select it to open the GitHub repository in the
 default browser of the operating system. The link requests a new tab, and the
 browser controls the tab or window placement.
 
-The workspace `Cargo.toml` holds the static semantic version
+The workspace `Cargo.toml` holds the baseline semantic version
 (`major.minor.patch`). The backend exposes it as `APP_VERSION` from
 `CARGO_PKG_VERSION`, and saved `.mixjam` songs record the same value. The build
-and the installed application do not need Git. Update the version in
-`Cargo.toml` and `Cargo.lock` manually before each release.
+and the installed application do not need Git. On every push to `main`,
+`.github/workflows/release.yml` runs `tools/runtime/release_version.py` on a
+shallow checkout to auto-increment the release version above the highest
+published GitHub Release (or use a higher manual jump in `Cargo.toml`, such as
+`2.0.0`), builds the per-user installer and portable archive, and publishes a
+GitHub Release with `update-manifest.json`.
 
 `tools/runtime/cargo.ps1` runs `tools/runtime/prune-target.ps1` after a version
 change or after 24 hours if no other Cargo or Rust build is active.

@@ -264,6 +264,7 @@ fn crowded_messages_tighten_only_the_gaps_after_the_shortest_notices() {
     let ctx = egui::Context::default();
     configure_style(&ctx);
     let all = Notices {
+        update: None,
         conflicts: true,
         details: true,
         missing: 1,

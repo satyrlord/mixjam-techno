@@ -83,10 +83,10 @@ fn sample_libraries_name_each_library_folder_control() {
         let library = Library::open_wav_folders_with(roots, 140.0, None, None).unwrap();
         let session = Session::headless(Arc::new(library), Project::default()).unwrap();
         let mut app = MixJamApp::from_session(session, String::new(), false);
-        app.libraries.open = true;
         let context = egui::Context::default();
         configure_style(&context);
         context.enable_accesskit();
+        app.open_sample_libraries(&context);
         for _ in 0..3 {
             frame(&context, &mut app, vec![], egui::Modifiers::NONE);
         }
@@ -128,9 +128,9 @@ fn folder_tempo_list_scrolls_to_provider_controls_at_compact_size() {
     assert_eq!(library.folder_tempos().len(), 60);
     let session = Session::headless(Arc::new(library), Project::default()).unwrap();
     let mut app = MixJamApp::from_session(session, String::new(), false);
-    app.libraries.open = true;
     let context = egui::Context::default();
     configure_style(&context);
+    app.open_sample_libraries(&context);
     let size = Vec2::new(960.0, 720.0);
     for _ in 0..3 {
         frame_at_size(&context, &mut app, vec![], egui::Modifiers::NONE, size);
@@ -302,6 +302,24 @@ fn startup_scan_closes_sample_libraries_only_when_it_fills_the_library() {
 }
 
 #[test]
+fn returning_to_libraries_during_the_startup_scan_keeps_options_open() {
+    let root = mixjam_techno::test_folder::TestFolder::new("mixjam-visit-options");
+    let folder = root.join("samples");
+    sound_folder(&folder);
+    let mut session = Session::headless(Arc::new(Library::empty()), Project::default())
+        .unwrap()
+        .with_settings_root(root.join("settings"));
+    session.start_wave_scan(&[folder], 140.0).unwrap();
+    let mut app = MixJamApp::from_session(session, String::new(), false);
+    let ctx = egui::Context::default();
+    app.open_options_page(&ctx, options::Page::Updates);
+    app.open_options_page(&ctx, options::Page::Libraries);
+    finish_scan(&ctx, &mut app);
+    assert!(!app.session.library().samples.is_empty());
+    assert!(app.sample_libraries_open());
+}
+
+#[test]
 fn adoption_status_and_import_notice_survive_the_next_application_poll() {
     let (context, mut app) = fixture();
     let folder = mixjam_techno::test_folder::TestFolder::new("mixjam-ui-adoption");
@@ -465,7 +483,7 @@ fn closing_sample_libraries_keeps_its_scan_and_the_adopted_folders() {
     assert!(app.sample_libraries_open());
     app.try_scan_library_folders(vec![folder.clone()], 140.0)
         .unwrap();
-    click_named(&ctx, &mut app, "Close Sample libraries");
+    click_named(&ctx, &mut app, "Close Options");
     assert!(!app.sample_libraries_open());
     finish_scan(&ctx, &mut app);
     assert_eq!(
@@ -477,14 +495,14 @@ fn closing_sample_libraries_keeps_its_scan_and_the_adopted_folders() {
 }
 
 #[test]
-fn sample_libraries_window_acts_at_once_with_a_plain_fallback_tempo() {
+fn sample_libraries_page_acts_at_once_with_a_plain_fallback_tempo() {
     let (ctx, mut app, _root) = isolated_fixture();
     app.open_sample_libraries(&ctx);
     let mut output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     for _ in 0..2 {
         output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    // No draft, so no Apply, Cancel, Restore, or Done.
+    // Instant page with a clean draft shows Close, not Apply/Cancel/Restore.
     for name in [
         "Apply",
         "Cancel",
@@ -492,14 +510,16 @@ fn sample_libraries_window_acts_at_once_with_a_plain_fallback_tempo() {
         "Done",
         "Fallback BPM",
     ] {
-        assert!(!has_control(&output, name), "{name} is in Sample libraries");
+        assert!(!has_control(&output, name), "{name} is in Libraries page");
     }
+    assert!(screen(&output).shows("Changes on this page take effect right away."));
+    click_named(&ctx, &mut app, "Advanced scan settings");
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(has_control(&output, "Tempo for files without one"));
-    assert!(screen(&output).shows("Changes take effect right away."));
     assert!(screen(&output).shows("Applies to the next Add library folder or Scan again.",));
-    assert!(app.options.is_none(), "Sample libraries opens alone");
-    click_named(&ctx, &mut app, "Close Sample libraries");
+    click_named(&ctx, &mut app, "Close");
     assert!(!app.sample_libraries_open());
+    assert!(app.options.is_none());
 }
 
 #[test]
@@ -529,19 +549,21 @@ fn long_library_paths_wrap_in_full_without_a_hover() {
 }
 
 #[test]
-fn sample_libraries_opens_beside_options_when_room_and_stays_inside_compact_windows() {
+fn sample_libraries_opens_inside_single_options_window_at_all_supported_sizes() {
     for size in [
         Vec2::new(1440.0, 1000.0),
         Vec2::new(1024.0, 768.0),
         Vec2::new(960.0, 720.0),
     ] {
         let (ctx, mut app, _root) = isolated_fixture();
-        // First paint the startup window without Options, so its centered
-        // geometry is cached before the Files page opens it again.
         app.open_sample_libraries(&ctx);
         for _ in 0..4 {
             frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
         }
+        assert!(app.sample_libraries_open());
+        let rect = dialog::window_rect(&ctx, options::labels::WINDOW).unwrap();
+        let viewport = Rect::from_min_size(Pos2::ZERO, size).shrink(8.0);
+        assert!(viewport.contains_rect(rect), "{size}: {rect:?}");
         frame_at_size(
             &ctx,
             &mut app,
@@ -550,76 +572,7 @@ fn sample_libraries_opens_beside_options_when_room_and_stays_inside_compact_wind
             size,
         );
         assert!(!app.sample_libraries_open());
-        app.options = Some(options::OptionsWindow::new(
-            &app.session,
-            options::Page::Files,
-        ));
-        for _ in 0..4 {
-            frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        }
-        if size.x == 1440.0 {
-            // Move Options to the left so both windows fit side by side.
-            let before = dialog::window_rect(&ctx, options::labels::WINDOW).unwrap();
-            let start = Pos2::new(before.center().x, before.top() + 22.0);
-            pointer(&ctx, &mut app, start, true, egui::Modifiers::NONE);
-            frame(
-                &ctx,
-                &mut app,
-                vec![egui::Event::PointerMoved(start - Vec2::new(8.0, 0.0))],
-                egui::Modifiers::NONE,
-            );
-            let end = start - Vec2::new(before.left(), 0.0);
-            frame(
-                &ctx,
-                &mut app,
-                vec![egui::Event::PointerMoved(end)],
-                egui::Modifiers::NONE,
-            );
-            pointer(&ctx, &mut app, end, false, egui::Modifiers::NONE);
-        }
-        app.open_sample_libraries(&ctx);
-        for _ in 0..4 {
-            frame_at_size(&ctx, &mut app, vec![], egui::Modifiers::NONE, size);
-        }
-        let options = dialog::window_rect(&ctx, options::labels::WINDOW).unwrap();
-        let libraries = dialog::window_rect(&ctx, libraries::TITLE).unwrap();
-        let viewport = Rect::from_min_size(Pos2::ZERO, size).shrink(8.0);
-        assert!(viewport.contains_rect(libraries), "{size}: {libraries:?}");
-        if size.x == 1440.0 {
-            assert!(
-                viewport.right() - options.right() >= libraries.width() + 8.0,
-                "The fixture must leave room beside Options: {options:?}"
-            );
-            assert!(
-                !options.intersects(libraries),
-                "Sample libraries must open beside Options: {options:?} / {libraries:?}"
-            );
-            // Repeated activation expands and focuses the existing window;
-            // it must preserve the person's position and size.
-            let start = Pos2::new(libraries.center().x, libraries.top() + 22.0);
-            pointer(&ctx, &mut app, start, true, egui::Modifiers::NONE);
-            frame(
-                &ctx,
-                &mut app,
-                vec![egui::Event::PointerMoved(start + Vec2::new(8.0, 0.0))],
-                egui::Modifiers::NONE,
-            );
-            let end = start + Vec2::new(32.0, 0.0);
-            frame(
-                &ctx,
-                &mut app,
-                vec![egui::Event::PointerMoved(end)],
-                egui::Modifiers::NONE,
-            );
-            pointer(&ctx, &mut app, end, false, egui::Modifiers::NONE);
-            let moved = dialog::window_rect(&ctx, libraries::TITLE).unwrap();
-            assert!(moved.left() > libraries.left(), "The window must move.");
-            app.open_sample_libraries(&ctx);
-            for _ in 0..3 {
-                frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-            }
-            assert_eq!(dialog::window_rect(&ctx, libraries::TITLE), Some(moved));
-        }
+        assert!(app.options.is_none());
     }
 }
 
@@ -634,11 +587,8 @@ fn scan_labels_format_the_path_and_agent_status_keeps_its_spelling() {
         .unwrap();
     assert_eq!(app.status, format!("Scanning {}…", path.display()));
     // Draw the window before the next application poll adopts the scan.
-    let render = |app: &mut MixJamApp| {
-        ctx.run(egui::RawInput::default(), |ctx| {
-            app.sample_libraries_window(ctx)
-        })
-    };
+    let render =
+        |app: &mut MixJamApp| ctx.run(egui::RawInput::default(), |ctx| app.options_window(ctx));
     render(&mut app);
     let output = render(&mut app);
     let label = format!("Scanning {}", display_paths(&path.to_string_lossy()));
@@ -655,7 +605,7 @@ fn loading_overlay_shows_animated_progress_during_scan_and_clears_when_ready() {
     let (ctx, mut app, root) = isolated_fixture();
     let folder = root.join("samples");
     sound_folder(&folder);
-    app.libraries.open = false;
+    app.options = None;
     assert_eq!(app.session.loading_state(), None);
 
     app.try_scan_library_folders(vec![folder], 140.0).unwrap();
@@ -681,9 +631,9 @@ fn loading_overlay_shows_animated_progress_during_scan_and_clears_when_ready() {
         assert!(!screenshot_requested(&mut app));
     }
     assert_eq!(app.blocking_modal(&ctx), Some("Loading"));
-    app.libraries.open = true;
+    app.open_sample_libraries(&ctx);
     assert_eq!(app.blocking_modal(&ctx), None);
-    app.libraries.open = false;
+    app.options = None;
 
     let draw_overlay = |app: &mut MixJamApp| {
         ctx.run(
@@ -724,7 +674,7 @@ fn command_list_capture_shows_the_list_after_startup_loading() {
     let ctx = egui::Context::default();
     configure_style(&ctx);
     ctx.enable_accesskit();
-    app.libraries.open = false;
+    app.options = None;
     app.try_scan_library_folders(vec![folder], 140.0).unwrap();
     assert_eq!(app.blocking_modal(&ctx), Some("Loading"));
     // Draw without polling so the startup scan still takes precedence.

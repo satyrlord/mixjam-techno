@@ -26,9 +26,14 @@ For a portable upgrade, keep a copy of your edits in `assets\album-review`
 before you replace that folder.
 
 The 45 abstract and 3D scenes work without a download. To add the 60 landscapes
-to the Visualizer, do these steps.
+to the Visualizer, open **Options**, select **Updates**, then select
+**Download 4K backdrops**. The application checks GitHub Releases on startup.
+You can turn off **Check for updates on startup** on the same page.
 
-1. Download the Visualizer backdrop ZIP file for the same release.
+To install the backdrops manually, follow these steps.
+
+1. Select **Visualizer 4K backdrop pack** in the release notes. Releases can
+   share a ZIP file when the images have not changed.
 2. Extract it into `%LOCALAPPDATA%\MixJam Techno`. If you set
    `MIXJAM_TECHNO_DATA_DIR`, use that folder instead.
 3. Check that `assets\visualizer\aurora.png` is in that folder.
@@ -66,10 +71,10 @@ the full Visualizer.
 
 Select **Edit** to open the Editor. Playback continues while sample libraries
 load in the background. The **Sounds** panel shows the progress. If you have
-no song or samples, the **Sample libraries** window opens after loading. Select
+no song or samples, Options opens on **Libraries** after loading. Select
 **Add library folder**, then select a folder of WAV files. To open it later,
 select the **Options** gear on the status bar, or press **Ctrl+,**.
-Then select **Files** and **Open sample libraries**. Settings, the scan cache,
+Then select **Libraries**. Settings, the scan cache,
 and generated audio use `%LOCALAPPDATA%\MixJam Techno`. To use another writable
 folder, set `MIXJAM_TECHNO_DATA_DIR`.
 

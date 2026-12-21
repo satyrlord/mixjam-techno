@@ -58,12 +58,19 @@ pub(in super::super) struct PartyGlHost {
     sequencer: PartySequencer,
     tag_catalog: Option<Arc<SceneTagCatalog>>,
     gl_res: Option<PartyGlResources>,
+    backdrops_changed: bool,
     /// Why the window with this generation has no backdrop. The next window
     /// tries again.
     failed: Option<(u64, String)>,
 }
 
 impl PartyGlHost {
+    /// Only the paint callback has the current GL context for disposal.
+    pub(super) fn invalidate_backdrops(&mut self) {
+        self.backdrops_changed = true;
+        self.failed = None;
+    }
+
     pub(super) fn has_gl_resources(&self) -> bool {
         self.gl_res.is_some()
     }
@@ -616,7 +623,13 @@ fn draw_backdrop_toolbar(
     action: &mut VisualizerAction,
 ) -> bool {
     draw_mode_tabs(ui, &mut opts.mode, opts_changed);
-    let selected = draw_scene_controls(ui, &mut opts.party_preset, unavailable, opts_changed);
+    let selected = draw_scene_controls(
+        ui,
+        &mut opts.party_preset,
+        unavailable,
+        opts_changed,
+        action,
+    );
     draw_auto_advance_controls(ui, opts, unavailable, opts_changed);
     draw_transport_group(ui, playing_mix, video_export_active, action);
     selected
@@ -627,6 +640,7 @@ fn draw_scene_controls(
     scene: &mut usize,
     unavailable: u128,
     opts_changed: &mut bool,
+    action: &mut VisualizerAction,
 ) -> bool {
     let current = available_or_fallback(*scene, unavailable);
     let name = PRESETS[current].name;
@@ -640,7 +654,7 @@ fn draw_scene_controls(
         chosen = Some(step_scene_available(current, -1, unavailable));
     }
     toolbar::choice(ui, "Scene", name, width, |ui, opened| {
-        draw_scene_menu(ui, current, opened, unavailable, &mut chosen);
+        draw_scene_menu(ui, current, opened, unavailable, &mut chosen, action);
     });
     if toolbar::arrow(ui, "Next scene", Vec2::RIGHT)
         .hover_hint("Next scene (])")
@@ -661,6 +675,7 @@ fn draw_scene_menu(
     opened: bool,
     unavailable: u128,
     chosen: &mut Option<usize>,
+    action: &mut VisualizerAction,
 ) {
     let mut first = true;
     for (heading, scenes) in preset_groups() {
@@ -688,6 +703,9 @@ fn draw_scene_menu(
                 .small()
                 .color(roles().muted),
         );
+        if toolbar::menu_row(ui, "Download 4K backdrops…", false, false) {
+            action.open_downloads = true;
+        }
     }
 }
 

@@ -161,6 +161,40 @@ const RENAMED: &[(&str, &str)] = &[
         "label\tStudio pairs a flat workspace with graphite hardware. Aero uses colorful plastic, \
          and Vintage uses brushed metal. Apply switches the theme, even during playback.",
     ),
+    // Sample libraries and Download Manager folded into Options (owner decision 2026-12-21).
+    ("button\tFiles", "button\tLibraries"),
+    ("button\tOpen sample libraries", "button\tLibraries"),
+    ("other\tSAMPLE LIBRARIES", "other\tOPTIONS"),
+    ("button\tClose Sample libraries", "button\tClose Options"),
+    (
+        "button\tCollapse Sample libraries",
+        "button\tCollapse Options",
+    ),
+    (
+        "label\tLibrary folders fill the Sounds panel. Changes there take effect right away.",
+        "label\tChanges on this page take effect right away.",
+    ),
+    (
+        "label\tChanges take effect right away.",
+        "label\tChanges on this page take effect right away.",
+    ),
+    (
+        "label\tAdd a folder of WAV files to fill the Sounds panel.",
+        "label\tGet WAV sample packs from official stores or public collections, extract them to \
+         a folder, then add that folder below.",
+    ),
+    (
+        "label\tTempo for files without one",
+        "button\tAdvanced scan settings",
+    ),
+    (
+        "number\tTempo for files without one",
+        "button\tAdvanced scan settings",
+    ),
+    (
+        "label\tApplies to the next Add library folder or Scan again.",
+        "button\tAdvanced scan settings",
+    ),
 ];
 
 fn sample(id: u32, name: &str, group: &str) -> Sample {
@@ -423,9 +457,6 @@ fn every_name() -> BTreeSet<String> {
         names(&context, &mut app, &mut found);
     }
     app.options = None;
-    app.libraries.open = true;
-    names(&context, &mut app, &mut found);
-    app.libraries.open = false;
 
     app.files.pending_action = Some(PendingAction::New);
     names(&context, &mut app, &mut found);

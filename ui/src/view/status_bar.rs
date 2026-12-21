@@ -125,6 +125,7 @@ struct Notices {
     details: bool,
     missing: usize,
     reduced: bool,
+    update: Option<String>,
 }
 
 type NoticeParts = Vec<(Notice, Vec<(String, Color32)>)>;
@@ -170,33 +171,15 @@ impl Notices {
     fn parts(&self, level: usize) -> Vec<(Notice, Vec<(String, Color32)>)> {
         let mut notices = Vec::new();
         if self.conflicts {
-            notices.push((
-                Notice::Conflicts,
-                vec![(
-                    if level < 3 {
-                        "Sample conflicts"
-                    } else {
-                        "Conflicts"
-                    }
-                    .to_owned(),
-                    roles().warning,
-                )],
-            ));
+            let text = if level < 3 {
+                "Sample conflicts"
+            } else {
+                "Conflicts"
+            };
+            notices.push((Notice::Conflicts, vec![(text.to_owned(), roles().warning)]));
         }
         if self.details {
-            let mut parts = Vec::new();
-            if self.missing > 0 {
-                let count = if level == 0 {
-                    format!("{} missing · silent", self.missing)
-                } else {
-                    format!("{} missing", self.missing)
-                };
-                parts.push((count, roles().coral));
-            }
-            if self.missing == 0 || level < 2 {
-                parts.push(("Import details".to_owned(), roles().text));
-            }
-            notices.push((Notice::Details, parts));
+            notices.push((Notice::Details, self.details_parts(level)));
         }
         if self.reduced {
             let text = if level < 3 {
@@ -206,7 +189,31 @@ impl Notices {
             };
             notices.push((Notice::Reduced, vec![(text.to_owned(), roles().warning)]));
         }
+        if let Some(ver) = &self.update {
+            let text = if level < 2 {
+                format!("Update v{ver}")
+            } else {
+                "Update".to_owned()
+            };
+            notices.push((Notice::Update, vec![(text, roles().accent)]));
+        }
         notices
+    }
+
+    fn details_parts(&self, level: usize) -> Vec<(String, Color32)> {
+        let mut parts = Vec::new();
+        if self.missing > 0 {
+            let count = if level == 0 {
+                format!("{} missing · silent", self.missing)
+            } else {
+                format!("{} missing", self.missing)
+            };
+            parts.push((count, roles().coral));
+        }
+        if self.missing == 0 || level < 2 {
+            parts.push(("Import details".to_owned(), roles().text));
+        }
+        parts
     }
 }
 
@@ -215,6 +222,37 @@ enum Notice {
     Conflicts,
     Details,
     Reduced,
+    Update,
+}
+
+fn notice_chip_meta(notice: Notice, missing: usize) -> (&'static str, Option<String>, String) {
+    match notice {
+        Notice::Conflicts => (
+            "Sample conflicts",
+            None,
+            "Sample choices are not confirmed. Opens Sample conflicts.".to_owned(),
+        ),
+        Notice::Details if missing > 0 => (
+            "Import details",
+            Some(format!("{} play silence", plural_samples(missing))),
+            "Missing samples play silence. Import details shows their saved references.".to_owned(),
+        ),
+        Notice::Details => (
+            "Import details",
+            None,
+            "Opens the import notices and the song's source details.".to_owned(),
+        ),
+        Notice::Reduced => (
+            "Reduced quality",
+            Some(REDUCED.to_owned()),
+            format!("{REDUCED}. Opens Options."),
+        ),
+        Notice::Update => (
+            "App update",
+            None,
+            "A newer version of MixJam Techno is available. Opens Options on Updates.".to_owned(),
+        ),
+    }
 }
 
 /// The full text of the reduced-quality notice.
@@ -308,6 +346,7 @@ impl MixJamApp {
                 || missing > 0,
             missing,
             reduced: self.session.options().quality_reduced(),
+            update: self.downloads.available_update_version(),
         };
         let busy_spinner = self.status_busy();
         // The history mark leads the status once there is a message to show.
@@ -472,45 +511,25 @@ impl MixJamApp {
         missing: usize,
     ) {
         for (notice, parts) in notices {
-            let (name, value, hint) = match notice {
-                Notice::Conflicts => (
-                    "Sample conflicts",
-                    None,
-                    "Sample choices are not confirmed. Opens Sample conflicts.".to_owned(),
-                ),
-                Notice::Details if missing > 0 => (
-                    "Import details",
-                    Some(format!("{} play silence", plural_samples(missing))),
-                    "Missing samples play silence. Import details shows their saved \
-                     references."
-                        .to_owned(),
-                ),
-                Notice::Details => (
-                    "Import details",
-                    None,
-                    "Opens the import notices and the song's source details.".to_owned(),
-                ),
-                Notice::Reduced => (
-                    "Reduced quality",
-                    Some(REDUCED.to_owned()),
-                    format!("{REDUCED}. Opens Options."),
-                ),
-            };
+            let (name, value, hint) = notice_chip_meta(notice, missing);
             if notice_chip(ui, &parts, name, value.as_deref())
                 .hover_hint(hint)
                 .clicked()
             {
-                match notice {
-                    Notice::Conflicts => {
-                        self.conflicts.open = true;
-                        self.conflicts.error = None;
-                    }
-                    Notice::Details => self.sample_import.details_open = true,
-                    Notice::Reduced => {
-                        self.run_command(commands::Command::Options, ctx);
-                    }
-                }
+                self.activate_notice(notice, ctx);
             }
+        }
+    }
+
+    fn activate_notice(&mut self, notice: Notice, ctx: &egui::Context) {
+        match notice {
+            Notice::Conflicts => {
+                self.conflicts.open = true;
+                self.conflicts.error = None;
+            }
+            Notice::Details => self.sample_import.details_open = true,
+            Notice::Reduced => self.run_command(commands::Command::Options, ctx),
+            Notice::Update => self.open_download_manager(ctx),
         }
     }
 

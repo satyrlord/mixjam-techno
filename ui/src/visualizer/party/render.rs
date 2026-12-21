@@ -119,10 +119,11 @@ pub(super) struct PartyGlResources {
 
 impl PartyGlHost {
     pub(super) fn ensure_resources(&mut self, gl: &glow::Context, generation: u64, size: [i32; 2]) {
-        if self
-            .gl_res
-            .as_ref()
-            .is_some_and(|r| r.generation != generation)
+        if std::mem::take(&mut self.backdrops_changed)
+            || self
+                .gl_res
+                .as_ref()
+                .is_some_and(|r| r.generation != generation)
         {
             self.destroy(gl);
         }

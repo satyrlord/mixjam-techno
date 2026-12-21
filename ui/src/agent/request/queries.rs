@@ -68,7 +68,7 @@ impl MixJamApp {
 
     fn agent_libraries_query(&self) -> Start {
         Start::Reply(Body::Libraries {
-            folders: self.session.library().wav_roots().to_vec(),
+            folders: self.session.saved_library_folders().to_vec(),
             unloaded: wire::unloaded_views(&self.session),
             max_folders: MAX_LIBRARY_FOLDERS,
             fallback_bpm: self.libraries.fallback_bpm,

@@ -30,6 +30,7 @@ pub(super) enum Command {
     ExportVideo,
     Player,
     Options,
+    Downloads,
     Help,
     PlayPause,
     StepSynthListen,
@@ -123,6 +124,10 @@ const DESCRIPTIONS: &[(Command, &str)] = &[
     (Command::ExportVideo, "Export Party Visualizer video as MP4"),
     (Command::Player, "Return to the read-only Player"),
     (Command::Options, "Audio, theme, workspace and folders"),
+    (
+        Command::Downloads,
+        "App updates, Visualizer 4K backdrops, and sample library setup",
+    ),
     (Command::Help, "Manual and shortcuts"),
     (Command::PlayPause, "Play or pause the song"),
     (
@@ -215,6 +220,7 @@ impl Command {
         all.extend([
             Self::Player,
             Self::Options,
+            Self::Downloads,
             Self::Help,
             Self::PlayPause,
             Self::StepSynthListen,
@@ -265,6 +271,7 @@ impl Command {
     const PANEL_NAMES: &'static [(Self, &'static str)] = &[
         (Self::ExportVideo, "Export MP4…"),
         (Self::Player, "Player"),
+        (Self::Downloads, "Updates and downloads"),
         (Self::PlayPause, "Play or pause"),
         (Self::StepSynthListen, "Listen to the Step synth pattern"),
         (Self::Duplicate, "Duplicate selection"),
@@ -321,6 +328,7 @@ impl Command {
             (Command::ExportVideo, "View"),
             (Command::Player, "Application"),
             (Command::Options, "Application"),
+            (Command::Downloads, "Application"),
             (Command::Help, "Application"),
             (Command::PlayPause, "Transport"),
             (Command::StepSynthListen, "Transport"),
@@ -500,6 +508,7 @@ impl MixJamApp {
             Command::ExportVideo => self.open_video_export_dialog(ctx),
             Command::Player => self.open_player_command(ctx),
             Command::Options => self.open_options(ctx),
+            Command::Downloads => self.open_download_manager(ctx),
             Command::Help => self.help.main = true,
             _ => return false,
         }
@@ -687,9 +696,19 @@ impl MixJamApp {
             Command::Edit => self.sample_edit.open,
             Command::Stretch => self.stretch.open,
             Command::AlbumReview => self.album_review.open,
+            _ => return self.app_window_command_active(command),
+        })
+    }
+
+    fn app_window_command_active(&self, command: Command) -> Option<bool> {
+        Some(match command {
             Command::Visualizer => self.visualizer.open,
             Command::ExportVideo => self.visualizer.export_dialog.open,
             Command::Options => self.options.is_some(),
+            Command::Downloads => self
+                .options
+                .as_ref()
+                .is_some_and(|window| window.page == options::Page::Updates),
             _ => return None,
         })
     }

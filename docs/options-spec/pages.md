@@ -79,16 +79,39 @@ also as an accessible workspace status.
 | Show section bookmarks | The existing saved value, otherwise On | Shares one current value with the Sections toggle in the toolbar. Both update the same preference. Neither edits the song or its section data. |
 | Starting module | Sounds | Choices: Sounds, Mixer, Mastering, FX returns. Sounds opens the Sounds panel and folds the lower panel. Mixer opens the lower panel on the Mixer board. Mastering and FX returns open the lower panel on that board. Applies at the next start, not when a project opens. Capture and verification modes keep their explicit view overrides. |
 | Show tooltips | On | Controls hover hints. Never removes accessible names, descriptions, focus indication, errors, or necessary visible instructions. |
-
-### Files
-
-| Control | Default | Required behavior |
-| --- | --- | --- |
 | Song dialog folder | Last used | Choices: Last used, Fixed folder. Last used starts song Open and Save as in the last-used folder. Fixed folder uses a folder that the user selects, as an absolute path, as the initial location of song Open and Save as. |
 | Fixed song folder | None | Visible only when Fixed folder is selected. A text field and the `Choose fixed song folder` button set it. Apply validates that the directory exists. If it is not available later, keep the configured path and show a message. Use the last-used or default folder. Never move existing songs. |
 
 A path selection does not commit a preference. If the user cancels the picker,
 the draft does not change.
+
+### Libraries
+
+The Libraries page holds the complete sample library experience directly inside
+Options:
+
+- Store and collection links (`eJay Shop`, `Magix Store`, `Archive.org Sample
+  CDs`), shown inline when no library folder is configured and collapsed under
+  `Get sample packs` once folders exist.
+- Folder registration, Library 1 replacement, and removal, in configured order.
+- Scan progress and `Cancel library scan`.
+- `Advanced scan settings` containing the fallback BPM (**Tempo for files
+  without one**).
+- The folder-tempo report of each folder and messages for skipped WAV files and
+  unreadable folders.
+- `Optional product providers` management.
+
+In Player mode, Libraries lets the user open the sample pack links and choose
+Library 1 for the next Editor session.
+
+The folder and provider actions run through the existing Session services and
+storage, not through the options draft. A successful scan adopts its folder
+changes. Options Apply, Cancel, and Restore all defaults do not commit library
+changes and do not undo them. When no preference draft edits are pending, the
+footer shows `Changes on this page take effect right away.` and `Close`. With
+an empty library at Editor startup, Options opens on Libraries and closes when
+the first scan finds sounds (unless the user navigated away or edited draft
+preferences).
 
 ### Visualizer
 
@@ -110,32 +133,21 @@ and Voyage on upgrade.
 
 The Analyzer gets no grain and no blur. The Visualizer toolbar changes its
 values at once. When it changes one while Options is open, the draft is stale.
+A `4K backdrops` summary at the bottom of Visualizer reports landscape
+readiness and switches to `Updates` in place.
 
-### Sample libraries
+### Updates
 
-Files ends with a Sample libraries section. It has one help line and
-`Open sample libraries`. That button opens the Sample libraries tool window
-beside Options. The draft stays as it is. That window holds the complete
-library feature:
+The Updates page holds application updates and the optional 4K Visualizer
+backdrop pack directly inside Options:
 
-- Folder registration and removal, in the configured order.
-- Scan progress and cancellation.
-- The fallback BPM (**Tempo for files without one**).
-- The folder-tempo report of each folder.
-- The messages for skipped WAV files and folders that the application cannot
-  read.
-- Optional product-provider management.
+- Current version, installation type (Installed or Portable), and GitHub
+  Releases update status, with `Check for updates`, resumable SHA-256-verified
+  download, and silent installer restart or Explorer reveal.
+- `Check for updates on startup` (on by default), applied immediately on toggle
+  without affecting pending draft edits on other pages.
+- `Visualizer 4K backdrops` readiness, resumable download or update, and
+  removal from user data without restarting.
 
-Sample libraries has no rail action. The Options entry is a gear, a prepared
-PNG, at the left end of the status bar. Use `Cancel library scan` to make scan
-cancellation different from Options Cancel.
-
-The folder and provider actions run through the existing Session services and
-storage, not through the options draft. A successful scan adopts its folder
-changes. Add library folder and Scan again use the fallback BPM. Options Apply
-and Cancel do not commit library changes, and they do not undo them.
-
-The window shows `Changes take effect right away.` It has no Apply, Cancel,
-Restore, or Done. Its close button closes it at once, and a scan that runs
-continues. With an empty library at startup, the window opens by itself and
-closes when the first scan finds sounds.
+Like Libraries, Updates takes effect immediately and shows `Close` when no
+draft preference edits are pending.

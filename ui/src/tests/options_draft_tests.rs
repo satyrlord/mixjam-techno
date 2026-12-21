@@ -27,10 +27,10 @@ fn edited(facts: &OptionsFacts) -> OptionsDraft {
 #[test]
 fn a_new_draft_is_clean_and_apply_says_why_it_waits() {
     let facts = facts();
-    let draft = OptionsDraft::new(&facts, Page::Files);
-    assert_eq!(draft.page, Page::Files);
+    let draft = OptionsDraft::new(&facts, Page::Workspace);
+    assert_eq!(draft.page, Page::Workspace);
     assert!(!draft.pending(&facts));
-    assert_eq!(draft.changes(&facts), [0, 0, 0, 0]);
+    assert_eq!(draft.changes(&facts), [0; 5]);
     assert_eq!(draft.status(&facts), "");
     assert_eq!(
         draft.apply_blocked(&facts).as_deref(),
@@ -50,7 +50,7 @@ fn changes_are_counted_on_the_page_that_shows_them() {
     draft.values.visualizer.frame_rate = VisualizerFrameRate::Fps30;
     draft.values.visualizer.film_grain = true;
     draft.values.visualizer.fps_counter = true;
-    assert_eq!(draft.changes(&facts), [2, 1, 2, 3]);
+    assert_eq!(draft.changes(&facts), [2, 3, 0, 3, 0]);
     assert_eq!(draft.status(&facts), labels::unapplied(8));
     assert_eq!(labels::unapplied(1), "1 unapplied change");
     assert_eq!(draft.apply_blocked(&facts), None);
@@ -69,7 +69,7 @@ fn semantic_visualizer_cadence_counts_as_one_change_and_can_be_reverted() {
         .visualizer
         .set_party_auto_advance_cadence(PartyCadence::Semantic);
     assert!(draft.pending(&facts));
-    assert_eq!(draft.changes(&facts), [0, 0, 0, 1]);
+    assert_eq!(draft.changes(&facts), [0, 0, 0, 1, 0]);
     let merged = facts
         .active
         .visualizer
@@ -81,7 +81,7 @@ fn semantic_visualizer_cadence_counts_as_one_change_and_can_be_reverted() {
         .visualizer
         .set_party_auto_advance_cadence(PartyCadence::Fixed(12));
     assert!(!draft.pending(&facts));
-    assert_eq!(draft.changes(&facts), [0; 4]);
+    assert_eq!(draft.changes(&facts), [0; 5]);
 }
 
 #[test]
@@ -104,13 +104,13 @@ fn reverting_a_non_canonical_saved_cadence_leaves_the_draft_clean() {
             .visualizer
             .set_party_auto_advance_cadence(PartyCadence::Fixed(8));
         assert!(draft.pending(&facts));
-        assert_eq!(draft.changes(&facts), [0, 0, 0, 1]);
+        assert_eq!(draft.changes(&facts), [0, 0, 0, 1, 0]);
         draft
             .values
             .visualizer
             .set_party_auto_advance_cadence(expected);
         assert!(!draft.pending(&facts));
-        assert_eq!(draft.changes(&facts), [0; 4]);
+        assert_eq!(draft.changes(&facts), [0; 5]);
         assert!(draft.status(&facts).is_empty());
         assert!(
             !facts
@@ -131,12 +131,12 @@ fn the_visualizer_windows_own_values_never_make_a_draft_pending() {
     facts.active.visualizer.mode = VisualizerMode::Party;
     facts.active.visualizer.window_rect = Some([10.0, 10.0, 800.0, 600.0]);
     assert!(!draft.pending(&facts));
-    assert_eq!(draft.changes(&facts), [0; 4]);
+    assert_eq!(draft.changes(&facts), [0; 5]);
 
     let mut edited = draft;
     edited.values.visualizer.frame_blend = true;
     assert!(edited.pending(&facts));
-    assert_eq!(edited.changes(&facts), [0, 0, 0, 1]);
+    assert_eq!(edited.changes(&facts), [0, 0, 0, 1, 0]);
 }
 
 #[test]
@@ -233,19 +233,18 @@ fn restore_reload_and_page_actions_stay_in_the_draft() {
     let mut facts = facts();
     facts.active.show_tooltips = false;
     let mut draft = OptionsDraft::new(&facts, Page::Audio);
-    assert_eq!(draft.update(Action::Show(Page::Files), &facts), None);
-    assert_eq!(draft.page, Page::Files);
+    assert_eq!(draft.update(Action::Show(Page::Libraries), &facts), None);
+    assert_eq!(draft.page, Page::Libraries);
     draft.update(Action::Restore, &facts);
     assert_eq!(draft.values, AppOptions::default());
     assert!(draft.restored && draft.pending(&facts));
-    assert_eq!(draft.changes(&facts), [0, 1, 0, 0]);
+    assert_eq!(draft.changes(&facts), [0, 1, 0, 0, 0]);
     draft.update(Action::Reload, &facts);
     assert!(!draft.restored && !draft.pending(&facts));
-    assert_eq!(draft.page, Page::Files, "Reload keeps the page");
+    assert_eq!(draft.page, Page::Libraries, "Reload keeps the page");
     for (action, effect) in [
         (Action::PickFolder, Effect::PickFolder),
         (Action::SaveCapture, Effect::SaveCapture),
-        (Action::OpenLibraries, Effect::OpenLibraries),
     ] {
         assert_eq!(draft.update(action, &facts), Some(effect));
     }
@@ -262,7 +261,7 @@ fn restored_defaults_stay_pending_while_they_replace_an_invalid_file() {
     assert!(!draft.pending(&facts));
     draft.update(Action::Restore, &facts);
     assert!(draft.pending(&facts));
-    assert_eq!(draft.changes(&facts), [0; 4]);
+    assert_eq!(draft.changes(&facts), [0; 5]);
     assert_eq!(draft.status(&facts), labels::DEFAULTS_PENDING);
     assert!(matches!(
         draft.update(Action::Apply, &facts),
@@ -295,7 +294,7 @@ fn a_new_unavailable_fixed_folder_blocks_apply_but_an_accepted_one_keeps_its_fal
             .as_nanos()
     ));
     assert!(!missing.exists());
-    let mut draft = OptionsDraft::new(&facts, Page::Files);
+    let mut draft = OptionsDraft::new(&facts, Page::Workspace);
     draft.values.song_folder_mode = SongFolderMode::Fixed;
     draft.values.fixed_song_folder = Some(missing);
     let reason = draft.values.validate_apply().unwrap_err();
@@ -317,7 +316,7 @@ fn a_fixed_folder_is_checked_once_a_second_and_again_at_apply() {
     let facts = facts();
     let root = reserve_settings_folder();
     let folder = root.join("songs");
-    let mut draft = OptionsDraft::new(&facts, Page::Files);
+    let mut draft = OptionsDraft::new(&facts, Page::Workspace);
     draft.values.song_folder_mode = SongFolderMode::Fixed;
     draft.values.fixed_song_folder = Some(folder.clone());
     let missing = draft.invalid(&facts).expect("The folder does not exist.");
@@ -340,7 +339,7 @@ fn applying_a_missing_fixed_folder_records_the_error_and_closes_the_prompt() {
     let root = reserve_settings_folder();
     let folder = root.join("songs");
     std::fs::create_dir(&folder).unwrap();
-    let mut draft = OptionsDraft::new(&facts, Page::Files);
+    let mut draft = OptionsDraft::new(&facts, Page::Workspace);
     draft.values.song_folder_mode = SongFolderMode::Fixed;
     draft.values.fixed_song_folder = Some(folder.clone());
     assert_eq!(draft.apply_blocked(&facts), None);

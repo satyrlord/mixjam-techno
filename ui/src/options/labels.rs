@@ -13,6 +13,8 @@ pub(crate) const WINDOW: &str = "Options";
 // Footer and prompt actions.
 pub(crate) const APPLY: &str = "Apply";
 pub(crate) const CANCEL: &str = "Cancel";
+pub(crate) const CLOSE: &str = "Close";
+pub(crate) const INSTANT_PAGE_NOTE: &str = "Changes on this page take effect right away.";
 /// Restore puts the defaults of every page in the draft, not only the
 /// page on show; the name says so.
 pub(crate) const RESTORE: &str = "Restore all defaults";
@@ -40,8 +42,9 @@ pub(crate) fn page(page: Page) -> &'static str {
     match page {
         Page::Audio => "Audio",
         Page::Workspace => "Workspace",
-        Page::Files => "Files",
+        Page::Libraries => "Libraries",
         Page::Visualizer => "Visualizer",
+        Page::Updates => "Updates",
     }
 }
 
@@ -109,13 +112,14 @@ pub(crate) const STARTING_MODULES: [(StartingModule, &str); 4] = [
     (StartingModule::Effects, "FX returns"),
 ];
 
-// Files page.
+// Song folders (Workspace) and Updates/Libraries labels.
 pub(crate) const SONG_FOLDERS: &str = "Song folders";
 pub(crate) const FOLDER_MODE: &str = "Song dialog folder";
 pub(crate) const FIXED_FOLDER: &str = "Fixed song folder";
 pub(crate) const CHOOSE_FOLDER: &str = "Choose fixed song folder";
-pub(crate) const LIBRARIES: &str = "Sample libraries";
-pub(crate) const OPEN_LIBRARIES: &str = "Open sample libraries";
+pub(crate) const CHECK_UPDATES_ON_STARTUP: &str = "Check for updates on startup";
+pub(crate) const BACKDROPS_SECTION: &str = "4K backdrops";
+pub(crate) const MANAGE_IN_UPDATES: &str = "Manage in Updates";
 
 pub(crate) const FOLDER_MODES: [(SongFolderMode, &str); 2] = [
     (SongFolderMode::LastUsed, "Last used"),

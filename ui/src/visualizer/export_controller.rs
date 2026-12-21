@@ -39,6 +39,9 @@ impl MixJamApp {
         if self.visualizer.video_export.is_active() {
             return Err("Wait for the current video export to finish.".into());
         }
+        if self.downloads.changing_backdrops() {
+            return Err("Wait for the backdrop download to finish before exporting video.".into());
+        }
         let unavailable = shaders::unavailable_landscape_mask();
         shaders::check_requested_scene(preset, unavailable)?;
         let mut options = self.session.options().visualizer.clone();
@@ -119,26 +122,27 @@ impl MixJamApp {
             &opts,
             progress.as_ref(),
         );
+        self.handle_export_dialog_command(ctx, cmd);
+    }
+
+    fn handle_export_dialog_command(
+        &mut self,
+        ctx: &egui::Context,
+        cmd: export_dialog::ExportDialogCommand,
+    ) {
+        use export_dialog::ExportDialogCommand as Cmd;
         match cmd {
-            export_dialog::ExportDialogCommand::None
-            | export_dialog::ExportDialogCommand::Close => {}
-            export_dialog::ExportDialogCommand::BrowseOutput => {
-                self.ask_path(FileRequest::ExportVideo(paths::VideoFile::Output));
-            }
-            export_dialog::ExportDialogCommand::BrowseAudio => {
-                self.ask_path(FileRequest::ExportVideo(paths::VideoFile::Audio));
-            }
-            export_dialog::ExportDialogCommand::StartExport => {
-                self.run_video_export_from_dialog(ctx, false);
-            }
-            export_dialog::ExportDialogCommand::ReplaceOutput => {
-                self.run_video_export_from_dialog(ctx, true);
-            }
-            export_dialog::ExportDialogCommand::CancelExport => {
+            Cmd::None | Cmd::Close => {}
+            Cmd::BrowseOutput => self.ask_path(FileRequest::ExportVideo(paths::VideoFile::Output)),
+            Cmd::BrowseAudio => self.ask_path(FileRequest::ExportVideo(paths::VideoFile::Audio)),
+            Cmd::StartExport => self.run_video_export_from_dialog(ctx, false),
+            Cmd::ReplaceOutput => self.run_video_export_from_dialog(ctx, true),
+            Cmd::CancelExport => {
                 if self.visualizer.video_export.cancel(ctx) {
                     self.message("Cancelling video export…");
                 }
             }
+            Cmd::OpenDownloads => self.open_download_manager(ctx),
         }
     }
 

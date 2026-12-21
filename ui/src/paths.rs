@@ -38,6 +38,7 @@ pub(super) enum FileRequest {
         stretch: Option<StretchSettings>,
     },
     LibraryFolder(Option<Product>),
+    LibraryOneFolder,
     OptionsFolder,
     ResolveMissing(u32),
     ExportVideo(VideoFile),
@@ -235,10 +236,11 @@ fn library_folder_title(product: Option<Product>) -> String {
 
 impl MixJamApp {
     pub(super) fn path_spec(&self, request: &FileRequest) -> PathSpec {
-        use PathKind::{Folder, OpenFile, SaveFile};
+        use PathKind::{OpenFile, SaveFile};
         let fields: SpecFields = match request {
             FileRequest::Song(file) => return self.song_path_spec(file),
             FileRequest::Pattern(file) => return self.pattern_path_spec(file),
+            FileRequest::ExportVideo(file) => return self.video_path_spec(file),
             FileRequest::ImportSound => ("Import sound".into(), OpenFile, WAV, None, None),
             FileRequest::SaveSound { name, .. } => (
                 "Save sound".into(),
@@ -247,20 +249,37 @@ impl MixJamApp {
                 Some(format!("{name}.wav")),
                 None,
             ),
-            FileRequest::LibraryFolder(product) => {
-                (library_folder_title(*product), Folder, None, None, None)
+            FileRequest::ResolveMissing(id) => {
+                (self.missing_path_title(*id), OpenFile, WAV, None, None)
             }
-            FileRequest::OptionsFolder => (
+            _ => return self.folder_path_spec(request),
+        };
+        fields.into()
+    }
+
+    fn folder_path_spec(&self, request: &FileRequest) -> PathSpec {
+        let fields: SpecFields = match request {
+            FileRequest::LibraryFolder(product) => (
+                library_folder_title(*product),
+                PathKind::Folder,
+                None,
+                None,
+                None,
+            ),
+            FileRequest::LibraryOneFolder => (
+                "Choose Library 1 folder".into(),
+                PathKind::Folder,
+                None,
+                None,
+                self.session.saved_library_folders().first().cloned(),
+            ),
+            _ => (
                 "Choose fixed song folder".into(),
-                Folder,
+                PathKind::Folder,
                 None,
                 None,
                 self.draft_song_folder(),
             ),
-            FileRequest::ResolveMissing(id) => {
-                (self.missing_path_title(*id), OpenFile, WAV, None, None)
-            }
-            FileRequest::ExportVideo(file) => return self.video_path_spec(file),
         };
         fields.into()
     }
@@ -704,7 +723,6 @@ impl MixJamApp {
         match request {
             FileRequest::Song(file) => self.finish_song_file(file, path),
             FileRequest::Pattern(file) => self.finish_pattern_file(file, path),
-            FileRequest::OptionsFolder => self.select_options_folder(path),
             FileRequest::ImportSound => self.select_import_path(path),
             FileRequest::SaveSound {
                 pcm,
@@ -713,9 +731,18 @@ impl MixJamApp {
                 stretch,
                 ..
             } => self.save_tool_sound(&pcm, &path, group, source_bpm, stretch),
-            FileRequest::LibraryFolder(product) => self.finish_library_path(product, &path),
             FileRequest::ResolveMissing(id) => self.resolve_missing_sample_with(id, &path),
             FileRequest::ExportVideo(file) => self.finish_video_path(file, &path),
+            other => self.finish_folder_path(other, path),
+        }
+    }
+
+    fn finish_folder_path(&mut self, request: FileRequest, path: PathBuf) {
+        match request {
+            FileRequest::OptionsFolder => self.select_options_folder(path),
+            FileRequest::LibraryFolder(product) => self.finish_library_path(product, &path),
+            FileRequest::LibraryOneFolder => self.set_library_one_folder(&path),
+            _ => {}
         }
     }
 

@@ -13,7 +13,7 @@ These parts have their own page,
 ## Playback preferences
 
 Before an Apply of the Audio preferences, playback, pending playback, previews,
-and recording must stop. Workspace and Files changes do not need a stopped
+and recording must stop. Workspace changes do not need a stopped
 transport. A playback-quality change makes the prepared mixes invalid and
 advances the render revision. Thus an older worker result cannot replace the
 new quality. `src/playback_quality.rs` supplies the Drive quality, the master

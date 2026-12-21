@@ -22,7 +22,7 @@ for a JSON reply.
 
 `--samples PATH` selects a WAV folder. To use more than one library folder, give
 `--samples` up to 9 times. The application merges the folders into one set of
-sounds, as the Sample libraries window does. The application skips a folder that
+sounds, as the Libraries page does. The application skips a folder that
 it cannot read and prints a warning on standard error. The command fails when it
 cannot read any folder.
 

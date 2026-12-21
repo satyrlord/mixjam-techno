@@ -96,9 +96,10 @@ fewer.
 | [T6.1-T6.4](ui-inventory/tool-windows.md#t6-fx-deep-edit) | FX deep edit: one per effect | Tool window tab |
 | [U1.1](ui-inventory/utility-windows.md#u11-options-audio) | Options: Audio | Utility window tab |
 | [U1.2](ui-inventory/utility-windows.md#u12-options-workspace) | Options: Workspace | Utility window tab |
-| [U1.3](ui-inventory/utility-windows.md#u13-options-files) | Options: Files | Utility window tab |
+| [U1.3](ui-inventory/utility-windows.md#u13-options-libraries) | Options: Libraries | Utility window tab |
 | [U1.4](ui-inventory/utility-windows.md#u14-options-visualizer) | Options: Visualizer | Utility window tab |
-| [U2](ui-inventory/utility-windows.md#u2-sample-libraries) | Sample libraries | Utility window |
+| [U1.5](ui-inventory/utility-windows.md#u15-options-updates) | Options: Updates | Utility window tab |
+| [U2](ui-inventory/utility-windows.md#u2-sample-libraries) | Sample libraries | Libraries page controls |
 | [U3.1](ui-inventory/utility-windows.md#u31-album-review-grid) | Album Review: grid | Utility window view |
 | [U3.2](ui-inventory/utility-windows.md#u32-album-review-album-page) | Album Review: album page | Utility window view |
 | [U4.1-U4.14](ui-inventory/utility-windows.md#u4-help) | Help: one per page | Utility window tab |
@@ -156,7 +157,7 @@ apply to it.
 | Drum voice cycles and mute | B4.4 | `step-synth-tin`, `step-synth-thunder`, `step-synth-twin`, `step-synth-ghost`, `step-synth-dusty` |
 | Pattern tools on notes and drums | B4.3, B4.4, P7 | `step-synth-tools`, `step-synth-drum-tools` |
 | Collapsed window | T1 to T6, U1 to U7, D2 to D7 | None |
-| Unapplied Options changes | U1.1 to U1.3 | `options-unapplied` |
+| Unapplied Options changes | U1.1 and U1.2 | `options-unapplied` |
 | Mastering board on bypass | B2, B1 Master strip | `master-bypass` |
 
 The panel room rules are in

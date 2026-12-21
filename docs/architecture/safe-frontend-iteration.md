@@ -76,7 +76,7 @@ Run the commands in [Checks](../DEVELOPMENT.md#checks):
 
 - The headless suite (`-p mixjam-techno -p legacy-format
   --no-default-features`) checks the backend without the frontend and
-  without the cover downloads.
+  without cover, update, or backdrop downloads.
 - The full suite checks native pointer and keyboard input, selection,
   scrolling, and accessible actions.
 

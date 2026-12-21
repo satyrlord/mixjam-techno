@@ -125,6 +125,22 @@ fn agent_scopes_step_synth_toolbar_controls_with_its_board() {
 }
 
 #[test]
+fn player_reports_the_new_library_before_edit_scans_it() {
+    let (ctx, mut app, port) = agent_fixture();
+    let root = reserve_settings_folder();
+    let folder = root.join("sounds");
+    std::fs::create_dir_all(&folder).unwrap();
+    app.session = app.session.with_settings_root(root.to_path_buf());
+    app.session.enter_player().unwrap();
+    app.set_library_one_folder(&folder);
+    let reply = agent(&ctx, &mut app, &port, &["libraries"]);
+    assert_eq!(reply["folders"], serde_json::json!([folder]));
+    let state = agent(&ctx, &mut app, &port, &["state"]);
+    assert_eq!(state["song"]["library"]["folders"], reply["folders"]);
+    assert!(app.session.wave_scan().is_none());
+}
+
+#[test]
 fn agent_rejected_library_request_preserves_fallback_tempo() {
     let (context, mut app, port) = agent_fixture();
     let fallback_bpm = app.libraries.fallback_bpm;

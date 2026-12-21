@@ -12,7 +12,6 @@ fn fixture() -> (egui::Context, MixJamApp) {
     app.capture.path = None;
     // This fixture tests workspace input, not the empty-library startup page.
     app.options = None;
-    app.libraries.open = false;
     (ctx, app)
 }
 
@@ -297,8 +296,8 @@ fn collapsed_sample_libraries_expands_for_player_find_samples_and_empty_edit_off
     ctx.enable_accesskit();
     app.session = app.session.with_settings_root(settings);
 
-    // 1. Empty-library startup offer after Edit expands a previously collapsed window.
-    dialog::set_collapsed(&ctx, libraries::TITLE, true);
+    // 1. Empty-library startup offer after Edit expands a previously collapsed Options window.
+    dialog::set_collapsed(&ctx, options::labels::WINDOW, true);
     app.session.enter_player().unwrap();
     app.show_player(&ctx);
     click_labeled_button(&ctx, &mut app, "Edit");
@@ -309,10 +308,10 @@ fn collapsed_sample_libraries_expands_for_player_find_samples_and_empty_edit_off
         std::thread::sleep(Duration::from_millis(2));
     }
     frame(&ctx, &mut app, vec![]);
-    assert!(app.libraries.open);
-    assert!(!dialog::is_collapsed(&ctx, libraries::TITLE));
+    assert!(app.sample_libraries_open());
+    assert!(!dialog::is_collapsed(&ctx, options::labels::WINDOW));
 
-    // 2. Find samples in Player expands a previously collapsed Sample libraries window.
+    // 2. Find samples in Player expands a previously collapsed Options window onto Libraries.
     let origin = mixjam_techno::test_folder::TestFolder::new("mixjam-missing-find");
     let wav = origin.join("missing.wav");
     Pcm {
@@ -328,7 +327,7 @@ fn collapsed_sample_libraries_expands_for_player_find_samples_and_empty_edit_off
     app.session.save(&song).unwrap();
     drop(origin);
 
-    dialog::set_collapsed(&ctx, libraries::TITLE, true);
+    dialog::set_collapsed(&ctx, options::labels::WINDOW, true);
     app.session.enter_player().unwrap();
     app.show_player(&ctx);
     app.session.open(&song).unwrap();
@@ -336,6 +335,6 @@ fn collapsed_sample_libraries_expands_for_player_find_samples_and_empty_edit_off
 
     click_labeled_button(&ctx, &mut app, "Find samples");
     assert!(!app.session.is_player_mode());
-    assert!(app.libraries.open);
-    assert!(!dialog::is_collapsed(&ctx, libraries::TITLE));
+    assert!(app.sample_libraries_open());
+    assert!(!dialog::is_collapsed(&ctx, options::labels::WINDOW));
 }

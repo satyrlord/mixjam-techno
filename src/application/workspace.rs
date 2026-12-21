@@ -52,6 +52,10 @@ pub(super) struct WindowState {
 }
 
 impl WindowState {
+    pub(super) fn folders(&self) -> &[PathBuf] {
+        &self.roots
+    }
+
     pub(super) fn set_folders(&mut self, roots: &[PathBuf], bpm: f64) {
         self.roots = roots.to_vec();
         self.source_bpm = Some(bpm);

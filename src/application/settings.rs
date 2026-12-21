@@ -166,11 +166,12 @@ impl Session {
     ) -> Result<bool, String> {
         // The Options window owns the Visualizer page's settings; the
         // Visualizer window owns the rest, which can change while a draft is
-        // open.
+        // open. The Updates page owns `check_updates_on_startup` immediately.
         draft.visualizer = self
             .options
             .visualizer
             .with_page_settings(&draft.visualizer);
+        draft.check_updates_on_startup = self.options.check_updates_on_startup;
         if !self.validate_options_draft(&draft, expected_revision, restore_invalid)? {
             return Ok(false);
         }
@@ -244,6 +245,21 @@ impl Session {
             return Ok(());
         }
         crate::options::save(&self.settings_root, &self.options)
+    }
+
+    /// Save the startup update-check toggle immediately from Options -> Updates.
+    /// Does not make an open Options draft stale, and preserves an invalid or
+    /// future options file on disk.
+    pub fn set_check_updates_on_startup(&mut self, enabled: bool) -> Result<(), String> {
+        if enabled == self.options.check_updates_on_startup {
+            return Ok(());
+        }
+        self.validate_options_version_and_changes(true, false)?;
+        let mut next = self.options.clone();
+        next.check_updates_on_startup = enabled;
+        crate::options::save(&self.settings_root, &next)?;
+        self.options = next;
+        Ok(())
     }
 
     fn validate_options_draft(

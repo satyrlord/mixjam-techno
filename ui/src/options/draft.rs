@@ -19,15 +19,28 @@ pub(crate) enum Page {
     #[default]
     Audio,
     Workspace,
-    Files,
+    Libraries,
     Visualizer,
+    Updates,
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 4] = [Self::Audio, Self::Workspace, Self::Files, Self::Visualizer];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Audio,
+        Self::Workspace,
+        Self::Libraries,
+        Self::Visualizer,
+        Self::Updates,
+    ];
 
     pub(crate) fn index(self) -> usize {
         self as usize
+    }
+
+    /// Pages whose controls take effect immediately rather than through the
+    /// Options draft and Apply footer.
+    pub(crate) fn is_instant(self) -> bool {
+        matches!(self, Self::Libraries | Self::Updates)
     }
 }
 
@@ -50,6 +63,10 @@ pub(crate) struct OptionsFacts {
     pub(crate) buffer_status: String,
     /// A problem with the song folder setting that is already active.
     pub(crate) folder_warning: Option<String>,
+    /// Compact 4K backdrop readiness line shown on the Visualizer page.
+    pub(crate) backdrops_summary: Option<String>,
+    /// Whether a newer application release is available on the Updates page.
+    pub(crate) update_available: bool,
 }
 
 impl OptionsFacts {
@@ -80,7 +97,6 @@ pub(crate) enum Action {
     KeepEditing,
     PickFolder,
     SaveCapture,
-    OpenLibraries,
 }
 
 /// What the window must do for an action.
@@ -96,7 +112,6 @@ pub(crate) enum Effect {
     Close,
     PickFolder,
     SaveCapture,
-    OpenLibraries,
 }
 
 /// The values being edited, and the state of their window.
@@ -118,7 +133,7 @@ pub(crate) struct OptionsDraft {
 
 /// Unapplied edits per page, in `Page::ALL` order. The destructuring is
 /// exhaustive, so a new option field must be given a page here.
-fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 4] {
+fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 5] {
     let AppOptions {
         schema_version: _,
         drive_playback_oversampling,
@@ -136,6 +151,7 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 4] {
         lane_height,
         song_folder_mode,
         fixed_song_folder,
+        check_updates_on_startup: _,
         visualizer,
     } = draft;
     // The Visualizer window owns the rest of its values.
@@ -180,11 +196,10 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 4] {
             *show_tooltips != active.show_tooltips,
             *theme != active.theme,
             *lane_height != active.lane_height,
-        ]),
-        count(&[
             *song_folder_mode != active.song_folder_mode,
             *fixed_song_folder != active.fixed_song_folder,
         ]),
+        0,
         count(&[
             *frame_rate != shown.frame_rate,
             *film_grain != shown.film_grain,
@@ -198,6 +213,7 @@ fn page_changes(draft: &AppOptions, active: &AppOptions) -> [usize; 4] {
             *party_repeat_cooldown_seconds != shown.party_repeat_cooldown_seconds,
             *reset_on_play != shown.reset_on_play,
         ]),
+        0,
     ]
 }
 
@@ -285,18 +301,19 @@ impl OptionsDraft {
     }
 
     /// A value differs from the active one. The Visualizer window's own values
-    /// (its mode, geometry, and preset) can change while the draft is open, and
-    /// Apply keeps them, so only the Visualizer page's settings count.
+    /// (its mode, geometry, and preset) and the Updates page's instant startup
+    /// toggle can change while the draft is open, and Apply keeps them.
     fn edited(&self, facts: &OptionsFacts) -> bool {
         let AppOptions { visualizer, .. } = &self.values;
         let ours = AppOptions {
             visualizer: facts.active.visualizer.with_page_settings(visualizer),
+            check_updates_on_startup: facts.active.check_updates_on_startup,
             ..self.values.clone()
         };
         ours != facts.active
     }
 
-    pub(crate) fn changes(&self, facts: &OptionsFacts) -> [usize; 4] {
+    pub(crate) fn changes(&self, facts: &OptionsFacts) -> [usize; 5] {
         page_changes(&self.values, &facts.active)
     }
 
@@ -344,46 +361,65 @@ impl OptionsDraft {
     }
 
     pub(crate) fn update(&mut self, action: Action, facts: &OptionsFacts) -> Option<Effect> {
+        if let Some(effect) = utility_action(action) {
+            return Some(effect);
+        }
         match action {
             Action::Show(page) => self.page = page,
-            Action::Restore => {
-                self.values = AppOptions::default();
-                self.restored = true;
-                self.error = None;
-                self.saved = false;
-            }
+            Action::Restore => self.restore_defaults(),
             Action::Reload => self.reload(facts),
             Action::Apply | Action::ApplyAndClose => {
-                forget_folder_check();
-                if let Some(reason) = self.apply_blocked(facts) {
-                    self.failed(reason);
-                    self.confirm_discard = false;
-                    return None;
-                }
-                self.error = None;
-                let close = action == Action::ApplyAndClose;
-                if close {
-                    self.confirm_discard = false;
-                }
-                return Some(Effect::Apply {
-                    values: self.values.clone(),
-                    revision: self.revision,
-                    restored: self.restored,
-                    close,
-                });
+                return self.prepare_apply(action == Action::ApplyAndClose, facts);
             }
-            Action::Close if self.pending(facts) => self.confirm_discard = true,
-            Action::Close => return Some(Effect::Close),
-            Action::Discard => {
-                self.confirm_discard = false;
-                return Some(Effect::Close);
+            Action::Close | Action::Discard | Action::KeepEditing => {
+                return self.handle_close_action(action, facts);
             }
-            Action::KeepEditing => self.confirm_discard = false,
-            Action::PickFolder => return Some(Effect::PickFolder),
-            Action::SaveCapture => return Some(Effect::SaveCapture),
-            Action::OpenLibraries => return Some(Effect::OpenLibraries),
+            _ => {}
         }
         None
+    }
+
+    fn handle_close_action(&mut self, action: Action, facts: &OptionsFacts) -> Option<Effect> {
+        match action {
+            Action::Close if self.pending(facts) => {
+                self.confirm_discard = true;
+                None
+            }
+            Action::Close | Action::Discard => {
+                self.confirm_discard = false;
+                Some(Effect::Close)
+            }
+            _ => {
+                self.confirm_discard = false;
+                None
+            }
+        }
+    }
+
+    fn restore_defaults(&mut self) {
+        self.values = AppOptions::default();
+        self.restored = true;
+        self.error = None;
+        self.saved = false;
+    }
+
+    fn prepare_apply(&mut self, close: bool, facts: &OptionsFacts) -> Option<Effect> {
+        forget_folder_check();
+        if let Some(reason) = self.apply_blocked(facts) {
+            self.failed(reason);
+            self.confirm_discard = false;
+            return None;
+        }
+        self.error = None;
+        if close {
+            self.confirm_discard = false;
+        }
+        Some(Effect::Apply {
+            values: self.values.clone(),
+            revision: self.revision,
+            restored: self.restored,
+            close,
+        })
     }
 
     /// The Session applied the draft; `facts` are read after it.
@@ -408,4 +444,12 @@ impl OptionsDraft {
         let page = self.page;
         *self = Self::new(facts, page);
     }
+}
+
+fn utility_action(action: Action) -> Option<Effect> {
+    Some(match action {
+        Action::PickFolder => Effect::PickFolder,
+        Action::SaveCapture => Effect::SaveCapture,
+        _ => return None,
+    })
 }

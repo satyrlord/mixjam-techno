@@ -95,16 +95,18 @@ defaults, their validation, and their persistence in `options.json` under
 and `apply_options`. The option values carry no display labels. The frontend
 names them.
 
-The Options frontend has four parts, so its look can change without the
+The Options frontend has these parts, so its look can change without the
 Session:
 
 - `ui/src/options/draft.rs`: `OptionsDraft`, a plain controller with no egui
   and no Session. It takes `OptionsFacts` and the person's `Action`s.
   `OptionsFacts` are plain values that the window reads from the Session once
   per frame. It returns `Effect`s, which the window runs.
-- `ui/src/options/pages.rs`: the Audio, Workspace, Files, and Visualizer
-  pages as free
-  functions over the draft's values and the facts.
+- `ui/src/options/pages.rs`: Audio, Workspace, and Visualizer controls for
+  the draft.
+- `ui/src/libraries.rs` and `ui/src/downloads.rs`: Libraries and Updates.
+  The startup check switch saves through Session without changing the draft
+  revision. Apply preserves the saved switch value.
 - `ui/src/options/labels.rs`: every word the window shows or names, shared
   with the tests.
 - `ui/src/options.rs`: the window shell, the page selector, the fixed footer,

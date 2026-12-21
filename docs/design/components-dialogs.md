@@ -3,7 +3,8 @@
 ## Options
 
 Options uses the Utility hardware shell. A vertical selector with Audio,
-Workspace, Files, and Visualizer is beside a body that scrolls. Until the user
+Workspace, Libraries, Visualizer, and Updates sits beside a scrolling body.
+Until the user
 resizes the window, it keeps the height of the tallest page shown since it
 opened, up to the height of the screen. So the footer does not move between
 pages. A longer page scrolls. A fixed action row holds the tertiary Restore all
@@ -17,7 +18,7 @@ At 960x720, 1024x768, and 1440x1000, all controls and actions must be
 reachable without horizontal scrolling. Ctrl+, opens or focuses the window.
 Section titles use the 15-point uppercase heading face. A section title is
 4 points below the edge of the bay, or 8 points after an earlier section. On
-Workspace and Files, each control has a maximum of one help line. Switches,
+Workspace, each control has a maximum of one help line. Switches,
 such as Mute previews and Show tooltips, use the shared switch.
 
 Apply is enabled only while the draft differs from the active options. It is
@@ -61,7 +62,7 @@ It keeps the peaks between the draws and the OVER latch of the audio engine.
 ### Changes and errors
 
 Audio changes show that the transport must stop, until playback, previews, and
-recording stop. Workspace and Files changes stay available during playback. When
+recording stop. Workspace changes stay available during playback. When
 the preferences change outside the window, show stale-draft feedback with Reload
 active options. Keep the draft edits until the user selects Reload active
 options. Show persistence and validation errors in the window. Restore all
@@ -76,14 +77,14 @@ Each color has one meaning:
 The application checks the fixed song folder where the user types it, with the
 same words that keep Apply disabled.
 
-### Files and Sample libraries
+### Libraries and Updates
 
-Files holds the song folder choice. Its fixed-folder field and picker show
-only in Fixed folder mode. A Sample libraries section under it opens the
-Sample libraries tool window.
+Workspace holds the song folder choice. Its field and picker appear only in
+Fixed folder mode. Libraries and Updates use a Close button and an immediate
+action notice when the draft is clean. Updates shows the application version,
+update status, startup switch, and backdrop availability.
 
-The Sample libraries tool window holds all library management. It has no
-footer, because its actions apply at once:
+The Libraries page in Editor has these controls:
 
 - folder registration and removal,
 - progress and scan cancellation,
@@ -108,7 +109,7 @@ These windows use the same shell and controls as the musical tools:
 
 - Help, Time Stretcher help, Effect Studio help, Mastering help, FX returns
   help, Step synth help, and Sample editor help,
-- Options, Sample libraries, Album Review, Import details, and Recorded take,
+- Options, Album Review, Import details, and Recorded take,
 - Save your changes?, Discard changes?, Sample conflicts, Choose path, and
   Import sound.
 

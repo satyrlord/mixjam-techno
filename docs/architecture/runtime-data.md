@@ -107,8 +107,16 @@ GUI build, `album_review/covers.rs` also owns the download:
 `CoverLoader` runs reads, downloads, and decodes on a background thread, and the
 window polls it. A downloaded image must decode before it enters the cache.
 An explicit download can replace a corrupt cached image. A cache clear waits
-until the window has taken all pending cover results. The cover download is the
-only network access of the application.
+until the window has taken all pending cover results.
+
+`src/downloads.rs` owns the updates and backdrop downloads backend exposed on
+the `Updates` page of Options (using the same `ureq` + `rustls` stack under the
+`covers` feature, zero network access under `--no-default-features`). It checks
+GitHub Releases `update-manifest.json`, downloads SHA-256-verified app updates
+and the optional 4K Visualizer backdrop pack with HTTP `Range` resume, extracts
+verified PNGs into `<data_root>/assets/visualizer/`, and launches the per-user
+installer on restart. Cover downloads and Options Updates requests are the only
+network access of the application.
 
 `ui/src/album_review.rs` is the window, with its state, grid, album page, and
 chart in `ui/src/album_review/`. It keeps the filter, the sort, the

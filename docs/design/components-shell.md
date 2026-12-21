@@ -36,7 +36,7 @@ action names.
 ## Library loading
 
 A library scan shows Legend status text above a recessed dark progress rail.
-The Sample libraries tool window holds them. While the application lists the
+The Libraries page holds them. While the application lists the
 files, a segment in the selection color moves along the rail. When the total is
 known, the fill shows the completed fraction. The Cancel library scan button
 sits beside the rail. The rail fits the available space and is 80 to 300

@@ -2,20 +2,29 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*.*.*"
+    branches: [main]
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Existing release tag to publish (for example v1.222.0). Must match Cargo.toml."
-        required: true
+      bump:
+        description: "Version increment when auto-bumping above the latest release"
+        required: false
+        default: "minor"
+        type: choice
+        options:
+          - minor
+          - patch
+          - major
+      version:
+        description: "Optional explicit semantic version (for example 2.0.0)"
+        required: false
+        default: ""
         type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-main
   cancel-in-progress: false
 
 env:
@@ -23,41 +32,62 @@ env:
 
 jobs:
   package:
-    name: Build and publish Windows release
+    name: Auto-version, build, and publish Windows release
     runs-on: windows-latest
     steps:
-      - name: Check out repository
+      - name: Check out repository (shallow, no Git history required)
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          fetch-depth: 1
 
-      - name: Verify release tag matches Cargo.toml
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compute and apply next release version
         id: version
         shell: pwsh
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-          REF_NAME: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ github.repository }}
+          BUMP_KIND: ${{ inputs.bump || 'minor' }}
+          EXPLICIT_VER: ${{ inputs.version || '' }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $manifest = Get-Content -LiteralPath Cargo.toml -Raw
-          $match = [regex]::Match($manifest, '(?m)^version = "(\d+\.\d+\.\d+)"')
-          if (-not $match.Success) { throw 'Cannot read workspace version from Cargo.toml.' }
-          $ver = $match.Groups[1].Value
-          $tag = if ($env:EVENT_NAME -eq 'workflow_dispatch') {
-            $env:INPUT_TAG
-          } else {
-            $env:REF_NAME
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'User-Agent' = 'mixjam-techno-release'
           }
-          if ($tag -cne "v$ver") {
-            throw "Release tag '$tag' does not match Cargo.toml version 'v$ver'."
-          }
-          if ($env:EVENT_NAME -eq 'workflow_dispatch') {
-            $commit = git rev-parse --verify "refs/tags/$tag^{commit}"
-            if ($LASTEXITCODE -ne 0 -or $commit -ne (git rev-parse HEAD)) {
-              throw "The checkout does not match $tag."
+          # A failed lookup must never be treated as an empty release history.
+          $tags = @()
+          $reservedTags = @()
+          $page = 1
+          do {
+            $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:GITHUB_REPO/releases?per_page=100&page=$page" -Headers $headers
+            if ($releases -isnot [array]) { throw 'Invalid release list.' }
+            foreach ($rel in $releases) {
+              if ($rel.draft -or $rel.prerelease) {
+                $reservedTags += [string]$rel.tag_name
+              } elseif ($rel.tag_name) {
+                $tags += [string]$rel.tag_name
+              }
             }
-          }
+            $page++
+          } while ($releases.Count -eq 100)
+          $tagsFile = Join-Path $env:RUNNER_TEMP 'release-tags.json'
+          ConvertTo-Json -InputObject @($tags) | Set-Content -LiteralPath $tagsFile -Encoding utf8NoBOM
+
+          $argsList = @('tools/runtime/release_version.py', 'next', '--tags-json', $tagsFile, '--bump', $env:BUMP_KIND, '--apply')
+          if ($env:EXPLICIT_VER) { $argsList += @('--explicit', $env:EXPLICIT_VER) }
+          $ver = (& python @argsList).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $ver) { throw 'Failed to compute next release version.' }
+          $tag = "v$ver"
+          $existing = git ls-remote --refs --tags origin "refs/tags/$tag"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot check for an existing release tag.' }
+          if ($existing -or $reservedTags -ccontains $tag) { throw "Release tag $tag is already in use." }
+          Write-Host "Publishing version $ver (tag $tag)"
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
@@ -80,15 +110,18 @@ jobs:
         run: cargo build --release --locked
 
       - name: Stage core app, installer, portable archive, and backdrop pack
+        id: package
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           GITHUB_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
           $ver = $env:RELEASE_VERSION
           $tag = $env:RELEASE_TAG
+          $repo = $env:GITHUB_REPO
           $dist = Join-Path $PWD 'dist'
           $coreStage = Join-Path $dist 'core-stage'
           $visStage = Join-Path $dist 'visualizer-stage'
@@ -111,15 +144,6 @@ jobs:
           New-Item -ItemType Directory -Path $coreVis -Force | Out-Null
           Copy-Item -LiteralPath 'assets\visualizer\scene-tags.json' -Destination $coreVis
 
-          # Post-install Visualizer backdrop pack: 4K landscape PNGs, masks, and depth maps.
-          $packVis = Join-Path $visStage 'assets\visualizer'
-          New-Item -ItemType Directory -Path $packVis -Force | Out-Null
-          Get-ChildItem -LiteralPath 'assets\visualizer' -Filter '*.png' -File | Copy-Item -Destination $packVis
-          if (Test-Path -LiteralPath 'assets\visualizer\README.md') {
-            Copy-Item -LiteralPath 'assets\visualizer\README.md' -Destination $packVis
-          }
-          Copy-Item -LiteralPath 'CREDITS.md' -Destination $visStage
-
           # Compile per-user Inno Setup installer.
           $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
           if (-not $iscc) {
@@ -138,10 +162,8 @@ jobs:
 
           $setupExe = Join-Path $dist "mixjam-techno-$tag-windows-x64-setup.exe"
           $portableZip = Join-Path $dist "mixjam-techno-$tag-windows-x64-portable.zip"
-          $visZip = Join-Path $dist "mixjam-techno-visualizer-backdrops-$tag.zip"
           if (-not (Test-Path -LiteralPath $setupExe)) { throw "Missing installer output: $setupExe" }
           Compress-Archive -Path (Join-Path $coreStage '*') -DestinationPath $portableZip -CompressionLevel Optimal
-          Compress-Archive -Path (Join-Path $visStage '*') -DestinationPath $visZip -CompressionLevel NoCompression
 
           # Verify the files that a portable installation actually receives.
           $portable = Join-Path $dist 'portable-check'
@@ -159,20 +181,74 @@ jobs:
             }
           }
 
-          $repo = $env:GITHUB_REPO
+          # Reuse previous Visualizer backdrop pack if PNG contents have not changed.
+          $contentHash = (& python tools/runtime/release_version.py backdrop-hash --dir assets/visualizer).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $contentHash) { throw 'Failed to hash visualizer backdrops.' }
+          $reusedPack = $null
+          try {
+            $prev = Invoke-RestMethod -Uri "https://github.com/$repo/releases/latest/download/update-manifest.json" -Headers @{ 'User-Agent' = 'mixjam-techno-release' }
+            $pack = $prev.packs.visualizer_backdrops
+            if ($prev.schema -eq 1 -and $pack.content_sha256 -eq $contentHash -and
+                $pack.sha256 -match '^[0-9a-f]{64}$' -and
+                $pack.file -cmatch '^mixjam-techno-visualizer-backdrops-(v[0-9]+\.[0-9]+\.[0-9]+)\.zip$') {
+              # The original asset can be several releases older than the manifest.
+              $packTag = $Matches[1]
+              $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/$packTag" -Headers @{
+                Authorization = "Bearer $env:GH_TOKEN"
+                Accept = 'application/vnd.github+json'
+              }
+              $asset = $release.assets | Where-Object { $_.name -ceq $pack.file }
+              if ($asset.state -eq 'uploaded' -and $asset.size -eq $pack.size -and
+                  $asset.browser_download_url -ceq $pack.url -and $asset.digest -eq "sha256:$($pack.sha256)") {
+                $reusedPack = $pack
+                Write-Host "Reusing unchanged Visualizer backdrop pack: $($reusedPack.url)"
+              }
+            }
+          } catch {
+            Write-Host "Cannot verify the previous pack. Building a new Visualizer backdrop pack."
+          }
+
           $baseUrl = "https://github.com/$repo/releases/download/$tag"
           $setupHash = (Get-FileHash -LiteralPath $setupExe -Algorithm SHA256).Hash.ToLowerInvariant()
           $portableHash = (Get-FileHash -LiteralPath $portableZip -Algorithm SHA256).Hash.ToLowerInvariant()
-          $visHash = (Get-FileHash -LiteralPath $visZip -Algorithm SHA256).Hash.ToLowerInvariant()
           $setupName = Split-Path $setupExe -Leaf
           $portableName = Split-Path $portableZip -Leaf
-          $visName = Split-Path $visZip -Leaf
-
-          @(
+          $checksumLines = @(
             "$setupHash  $setupName"
             "$portableHash  $portableName"
-            "$visHash  $visName"
-          ) | Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Encoding utf8NoBOM
+          )
+
+          if ($null -ne $reusedPack) {
+            $visPackEntry = [ordered]@{
+              file = [string]$reusedPack.file
+              url = [string]$reusedPack.url
+              size = [int64]$reusedPack.size
+              sha256 = [string]$reusedPack.sha256
+              content_sha256 = $contentHash
+            }
+          } else {
+            $packVis = Join-Path $visStage 'assets\visualizer'
+            New-Item -ItemType Directory -Path $packVis -Force | Out-Null
+            Get-ChildItem -LiteralPath 'assets\visualizer' -Filter '*.png' -File | Copy-Item -Destination $packVis
+            if (Test-Path -LiteralPath 'assets\visualizer\README.md') {
+              Copy-Item -LiteralPath 'assets\visualizer\README.md' -Destination $packVis
+            }
+            Copy-Item -LiteralPath 'CREDITS.md' -Destination $visStage
+            $visZip = Join-Path $dist "mixjam-techno-visualizer-backdrops-$tag.zip"
+            Compress-Archive -Path (Join-Path $visStage '*') -DestinationPath $visZip -CompressionLevel NoCompression
+            $visHash = (Get-FileHash -LiteralPath $visZip -Algorithm SHA256).Hash.ToLowerInvariant()
+            $visName = Split-Path $visZip -Leaf
+            $checksumLines += "$visHash  $visName"
+            $visPackEntry = [ordered]@{
+              file = $visName
+              url = "$baseUrl/$visName"
+              size = (Get-Item -LiteralPath $visZip).Length
+              sha256 = $visHash
+              content_sha256 = $contentHash
+            }
+          }
+
+          $checksumLines | Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Encoding utf8NoBOM
 
           $manifest = [ordered]@{
             schema = 1
@@ -193,21 +269,19 @@ jobs:
               sha256 = $portableHash
             }
             packs = [ordered]@{
-              visualizer_backdrops = [ordered]@{
-                file = $visName
-                url = "$baseUrl/$visName"
-                size = (Get-Item -LiteralPath $visZip).Length
-                sha256 = $visHash
-              }
+              visualizer_backdrops = $visPackEntry
             }
           }
           $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $dist 'update-manifest.json') -Encoding utf8NoBOM
+          "backdrops_url=$($visPackEntry.url)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: MixJam Techno ${{ steps.version.outputs.tag }}
+          body: "Download the [Visualizer 4K backdrop pack](${{ steps.package.outputs.backdrops_url }})."
           generate_release_notes: true
           files: |
             dist/mixjam-techno-*.exe

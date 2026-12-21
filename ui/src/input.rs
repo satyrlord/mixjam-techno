@@ -126,11 +126,10 @@ impl MixJamApp {
         false
     }
 
-    fn utility_keyboard(&self, ctx: &egui::Context) -> bool {
+    pub(super) fn utility_keyboard(&self, ctx: &egui::Context) -> bool {
         // A window with a form ring keeps Tab inside it while it is on top.
         let ringed = [
             (self.options.is_some(), options::labels::WINDOW),
-            (self.sample_libraries_open(), libraries::TITLE),
             (
                 self.visualizer.export_dialog.open,
                 visualizer::export_dialog::WINDOW_TITLE,

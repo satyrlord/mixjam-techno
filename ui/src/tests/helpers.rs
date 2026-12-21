@@ -75,10 +75,9 @@ pub(super) fn isolated_fixture() -> (egui::Context, MixJamApp, TestFolder) {
     ctx.enable_accesskit();
     configure_style(&ctx);
     let mut app = MixJamApp::from_session(session, "Isolated fixture".into(), false);
-    // An empty library opens Sample libraries at launch; the tests open
+    // An empty library opens Options on Libraries at launch; the tests open
     // what they use.
     app.options = None;
-    app.libraries.open = false;
     app.libraries.close_after_scan = false;
     app.capture.path = None;
     (ctx, app, root)

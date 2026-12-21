@@ -52,7 +52,10 @@ impl MixJamApp {
         if let Err(error) = self.session.open_visualizer() {
             self.error(error);
         }
-        if self.blocking_modal(ctx).is_none() && !egui::Popup::is_any_open(ctx) {
+        if self.blocking_modal(ctx).is_none()
+            && !egui::Popup::is_any_open(ctx)
+            && !self.utility_keyboard(ctx)
+        {
             self.player_keys(ctx);
         }
         self.file_drop(ctx);
@@ -67,6 +70,7 @@ impl MixJamApp {
             .frame(egui::Frame::new().fill(roles().canvas).inner_margin(10))
             .show(ctx, |ui| self.player_body(ui, ctx));
         self.path_prompt_dialog(ctx);
+        self.options_window(ctx);
         self.loading_overlay(ctx);
         self.draw_visualizer(ctx);
         self.agent_keep_alive(ctx);
@@ -77,12 +81,8 @@ impl MixJamApp {
     /// jump, Page Up and Page Down change the song, and Ctrl+Z puts back the
     /// last Remove or Clear. A focused control keeps its own keys.
     fn player_keys(&mut self, ctx: &egui::Context) {
-        let command = |key| ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, key));
-        if command(egui::Key::O) {
-            return self.request_action(PendingAction::Open, ctx);
-        }
-        if command(egui::Key::Z) {
-            return self.undo_playlist();
+        if self.player_command_keys(ctx) {
+            return;
         }
         let focused = ctx.memory(|memory| memory.focused());
         if !(focused.is_none() || focused == controls::arrow_key_focus(ctx)) {
@@ -93,6 +93,20 @@ impl MixJamApp {
         }
         self.player_gain_keys(ctx);
         self.player_song_keys(ctx);
+    }
+
+    fn player_command_keys(&mut self, ctx: &egui::Context) -> bool {
+        let command = |key| ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, key));
+        if command(egui::Key::O) {
+            self.request_action(PendingAction::Open, ctx);
+        } else if command(egui::Key::Comma) {
+            self.open_options(ctx);
+        } else if command(egui::Key::Z) {
+            self.undo_playlist();
+        } else {
+            return false;
+        }
+        true
     }
 
     fn player_song_keys(&mut self, ctx: &egui::Context) {
@@ -355,10 +369,11 @@ impl MixJamApp {
             )
         };
         let ready = self.files.path_prompt.is_none() && !self.session.is_opening_song();
-        self.player_theme(&mut ui, key(263.0, 98.0));
+        self.player_options_button(&mut ui, ctx, key(344.0, 96.0), ready);
+        self.player_theme(&mut ui, key(240.0, 96.0));
         if controls::button_at(
             &mut ui,
-            key(157.0, 82.0),
+            key(144.0, 74.0),
             "load",
             "Load",
             ButtonRole::Primary,
@@ -371,7 +386,7 @@ impl MixJamApp {
         }
         controls::button_at(
             &mut ui,
-            key(69.0, 69.0),
+            key(64.0, 64.0),
             "edit",
             "Edit",
             ButtonRole::Secondary,
@@ -379,6 +394,39 @@ impl MixJamApp {
         )
         .hover_hint("Open the Editor and load sample libraries.")
         .clicked()
+    }
+
+    fn player_options_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        rect: Rect,
+        ready: bool,
+    ) {
+        let update_ver = self.downloads.available_update_version();
+        let (label, role) = if update_ver.is_some() {
+            ("Update", ButtonRole::Primary)
+        } else {
+            ("Options", ButtonRole::Secondary)
+        };
+        let hint = update_ver
+            .as_deref()
+            .map(|ver| format!("MixJam Techno v{ver} is available. Open Options on Updates."))
+            .unwrap_or_else(|| {
+                "Open Options for audio, workspace, sample libraries, visualizer, and updates \
+                 (Ctrl+,)."
+                    .into()
+            });
+        if controls::button_at(ui, rect, "player-options", label, role, ready)
+            .hover_hint(hint)
+            .clicked()
+        {
+            if update_ver.is_some() {
+                self.open_options_page(ctx, options::Page::Updates);
+            } else {
+                self.open_options(ctx);
+            }
+        }
     }
 
     /// The song's title. Errors and missing samples have their own strip.
@@ -463,7 +511,13 @@ impl MixJamApp {
         self.sounds.cache = None;
         self.player.editor_size = Some(ctx.viewport_rect().size());
         self.forget_song_views();
-        self.libraries.open = false;
+        if self
+            .options
+            .as_ref()
+            .is_some_and(|window| !window.pending(&options::facts(&self.session)))
+        {
+            self.options = None;
+        }
         self.libraries.close_after_scan = false;
         self.libraries.offer_folder_after_load = false;
         self.libraries.scan_status = None;

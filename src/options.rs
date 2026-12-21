@@ -407,9 +407,16 @@ pub struct AppOptions {
     pub lane_height: LaneHeight,
     pub song_folder_mode: SongFolderMode,
     pub fixed_song_folder: Option<PathBuf>,
+    /// Added after schema 1 was released, so an older file checks on startup.
+    #[serde(default = "default_true")]
+    pub check_updates_on_startup: bool,
     /// Added after schema 1 was released, so an older file loads Visualizer defaults.
     #[serde(default)]
     pub visualizer: VisualizerOptions,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for AppOptions {
@@ -431,6 +438,7 @@ impl Default for AppOptions {
             lane_height: LaneHeight::Px30,
             song_folder_mode: SongFolderMode::LastUsed,
             fixed_song_folder: None,
+            check_updates_on_startup: true,
             visualizer: VisualizerOptions::default(),
         }
     }

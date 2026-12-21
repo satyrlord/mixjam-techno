@@ -397,7 +397,7 @@ impl MixJamApp {
     pub(super) fn workspace_loading(&self) -> Option<mixjam_techno::application::LoadingState> {
         self.session
             .loading_state()
-            .filter(|loading| !(loading.cancellable_scan && self.libraries.open))
+            .filter(|loading| !(loading.cancellable_scan && self.sample_libraries_open()))
     }
 
     fn ruler_escape_blocked(&self, ctx: &egui::Context) -> bool {

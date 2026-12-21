@@ -157,10 +157,10 @@ The capture cases include these views:
 
 - `player` opens a converted song without a library scan.
 - `sections` has named bookmarks and a long section name.
-- `options-audio`, `options-workspace`, `options-files`, and
-  `options-visualizer` show the Options pages. `options-unapplied` adds
-  unapplied edits on two pages. `options-discard` shows its Discard changes?
-  prompt.
+- `options-audio`, `options-workspace`, `options-libraries`,
+  `options-visualizer`, and `options-updates` show the Options pages.
+  `options-unapplied` adds unapplied edits on two pages. `options-discard`
+  shows its Discard changes? prompt.
 - `rail-icons` shows the tool rail without names.
 - `boards-folded` folds the lower panel.
 - `maximised` hides the tool rail, the Sounds panel, the Inspector, and the

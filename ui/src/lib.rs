@@ -15,6 +15,7 @@ use app::*;
 mod commands;
 mod controls;
 mod dialog;
+mod downloads;
 mod drag;
 use drag::*;
 mod effects;

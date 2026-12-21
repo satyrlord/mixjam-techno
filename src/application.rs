@@ -11,6 +11,7 @@ pub use crate::{
     audio::Pcm,
     categories::categories,
     compat::rejected_import_path,
+    downloads,
     effects::EffectsState,
     engine::{
         CLIP_SILENCE_DB, Clip, FILTER_RESONANCE, Fade, FadeCurve, Fades, GroupStatus, LaneGroup,

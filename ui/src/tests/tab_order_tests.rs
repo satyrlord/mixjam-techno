@@ -405,14 +405,14 @@ fn every_tab_stop_of_every_window_modal_and_menu_has_a_name() {
             options(options::Page::Workspace),
         ),
         (
-            "Options, Files",
-            "Song dialog folder",
-            options(options::Page::Files),
+            "Options, Libraries",
+            "Add library folder",
+            options(options::Page::Libraries),
         ),
         (
-            "Sample libraries",
-            "Add library folder",
-            Box::new(|_, app| app.libraries.open = true),
+            "Options, Updates",
+            "Check for updates",
+            options(options::Page::Updates),
         ),
         (
             "Discard changes?",

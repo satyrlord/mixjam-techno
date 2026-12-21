@@ -295,6 +295,23 @@ fn incomplete_targets_can_recover_on_reopen_and_failed_resize_keeps_the_picture(
 }
 
 #[test]
+fn backdrop_refresh_retries_decode_in_the_same_window() {
+    with_gl(|gl| {
+        let mut host = PartyGlHost::default();
+        host.ensure_resources(gl, 1, SIZE);
+        host.gl_res.as_mut().unwrap().scene.presets[14].backdrop_error = Some("old".into());
+        host.invalidate_backdrops();
+        host.ensure_resources(gl, 1, SIZE);
+        assert!(
+            host.gl_res.as_ref().unwrap().scene.presets[14]
+                .wanted_backdrop()
+                .is_some()
+        );
+        host.destroy(gl);
+    });
+}
+
+#[test]
 fn cache_eviction_deletes_only_unprotected_backdrop_textures() {
     with_gl(|gl| {
         let mut host = PartyGlHost::default();

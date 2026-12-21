@@ -87,6 +87,9 @@ impl MixJamApp {
     fn open_windows(&self) -> Vec<String> {
         if self.session.is_player_mode() {
             let mut windows = vec!["Player".into()];
+            if self.options.is_some() {
+                windows.push(options::labels::WINDOW.into());
+            }
             if self.visualizer.open {
                 windows.push("Visualizer".into());
             }
@@ -102,7 +105,6 @@ impl MixJamApp {
             (self.help.master, "Mastering help"),
             (self.help.fx_returns, "FX returns help"),
             (self.options.is_some(), options::labels::WINDOW),
-            (self.sample_libraries_open(), libraries::TITLE),
             (self.sample_import.details_open, "Import details"),
             (self.effects.open, "Effect Studio"),
             (self.fx_deep_edit.is_some(), fx::DEEP_EDIT_TITLE),

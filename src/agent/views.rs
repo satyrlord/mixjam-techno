@@ -139,7 +139,7 @@ fn library_state(session: &Session) -> LibraryState {
     groups.sort();
     groups.dedup();
     LibraryState {
-        folders: library.wav_roots().to_vec(),
+        folders: session.saved_library_folders().to_vec(),
         unloaded: unloaded_views(session),
         samples: library.samples.len(),
         groups,

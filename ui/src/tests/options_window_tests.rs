@@ -30,6 +30,23 @@ fn open_on(ctx: &egui::Context, app: &mut MixJamApp, page: Page) -> egui::FullOu
 }
 
 #[test]
+fn instant_pages_show_stale_draft_recovery_and_preserve_edits_across_player() {
+    let (ctx, mut app, _root) = isolated_fixture();
+    open_on(&ctx, &mut app, Page::Updates);
+    app.options.as_mut().unwrap().values.show_tooltips = false;
+    app.session.enter_player().unwrap();
+    app.show_player(&ctx);
+    assert!(!draft(&app).values.show_tooltips);
+    let mut changed = app.session.options().clone();
+    changed.follow_on_startup = !changed.follow_on_startup;
+    app.session
+        .apply_options(changed, app.session.options_revision(), false)
+        .unwrap();
+    let output = frame(&ctx, &mut app, vec![], NONE);
+    assert!(has_control(&output, RELOAD));
+}
+
+#[test]
 fn visualizer_options_show_a_saved_custom_cadence() {
     let (ctx, mut app, _root) = isolated_fixture();
     open_on(&ctx, &mut app, Page::Visualizer);
@@ -56,8 +73,9 @@ fn options_keyboard_edits_applies_restores_and_cancels() {
     assert_eq!(draft(&app).page, Page::Workspace);
     // Tab passes the page selector, then the page's controls in order.
     for name in [
-        labels::page(Page::Files),
+        labels::page(Page::Libraries),
         labels::page(Page::Visualizer),
+        labels::page(Page::Updates),
         THEME,
         LANE_HEIGHT,
         FOLLOW_ON_STARTUP,
@@ -147,21 +165,23 @@ fn options_selector_and_footer_fit_supported_windows() {
                 output = frame_at_size(&ctx, &mut app, vec![], NONE, size);
             }
             let screen_rect = Rect::from_min_size(Pos2::ZERO, size);
-            for name in Page::ALL
-                .map(labels::page)
-                .iter()
-                .chain(&[APPLY, CANCEL, RESTORE])
-            {
+            let footer: &[&str] = if page.is_instant() {
+                &[CLOSE]
+            } else {
+                &[APPLY, CANCEL, RESTORE]
+            };
+            for name in Page::ALL.map(labels::page).iter().chain(footer) {
                 let bounds = screen(&output).node(name).rect();
                 assert!(
                     screen_rect.contains_rect(bounds),
                     "{name} is outside {size:?}: {bounds:?}"
                 );
             }
+            let footer_anchor = if page.is_instant() { CLOSE } else { APPLY };
             assert!(
-                screen(&output).node(APPLY).rect().top()
+                screen(&output).node(footer_anchor).rect().top()
                     > screen(&output)
-                        .node(labels::page(Page::Visualizer))
+                        .node(labels::page(Page::Updates))
                         .rect()
                         .bottom()
             );
@@ -191,27 +211,33 @@ fn the_footer_stays_in_place_as_the_pages_change() {
     for _ in 0..3 {
         output = frame(&ctx, &mut app, vec![], NONE);
     }
-    let apply = screen(&output).node(APPLY).rect();
-    for page in [Page::Workspace, Page::Files, Page::Audio] {
+    let footer_top = screen(&output).node(APPLY).rect().top();
+    for page in [
+        Page::Workspace,
+        Page::Libraries,
+        Page::Visualizer,
+        Page::Updates,
+        Page::Audio,
+    ] {
         click_named(&ctx, &mut app, labels::page(page));
         let output = frame(&ctx, &mut app, vec![], NONE);
         assert_eq!(draft(&app).page, page);
+        let anchor = if page.is_instant() { CLOSE } else { APPLY };
         assert_eq!(
-            screen(&output).node(APPLY).rect(),
-            apply,
+            screen(&output).node(anchor).rect().top(),
+            footer_top,
             "{page:?} moved the footer"
         );
     }
 }
 
 #[test]
-fn options_gear_focuses_one_window_and_keeps_the_draft_beside_libraries() {
+fn options_gear_focuses_one_window_and_keeps_the_draft_across_libraries() {
     let (ctx, mut app, _root) = isolated_fixture();
     frame(&ctx, &mut app, vec![], NONE);
     click_named(&ctx, &mut app, "Options");
     app.options.as_mut().unwrap().values.follow_on_startup = false;
-    click_named(&ctx, &mut app, labels::page(Page::Files));
-    click_named(&ctx, &mut app, OPEN_LIBRARIES);
+    click_named(&ctx, &mut app, labels::page(Page::Libraries));
     assert!(app.sample_libraries_open());
     assert!(!draft(&app).values.follow_on_startup);
     assert!(app.session.options().follow_on_startup);
@@ -228,7 +254,9 @@ fn options_gear_focuses_one_window_and_keeps_the_draft_beside_libraries() {
             .count()
     };
     assert_eq!(dialogs("OPTIONS"), 1);
-    assert_eq!(dialogs("SAMPLE LIBRARIES"), 1);
+    // Unsaved draft edits keep Apply and Cancel visible even on an instant page.
+    assert!(has_control(&output, APPLY));
+    assert!(has_control(&output, CANCEL));
     click_named(&ctx, &mut app, "Collapse Options");
     assert!(dialog::is_collapsed(&ctx, WINDOW));
     click_named(&ctx, &mut app, "Options");
@@ -238,8 +266,6 @@ fn options_gear_focuses_one_window_and_keeps_the_draft_beside_libraries() {
     assert!(draft(&app).confirm_discard);
     click_named(&ctx, &mut app, DISCARD_CHANGES);
     assert!(app.options.is_none());
-    // Closing Options leaves Sample libraries open.
-    assert!(app.sample_libraries_open());
     let output = frame(&ctx, &mut app, vec![], NONE);
     assert_eq!(
         screen(&output).node("Options").node().toggled(),
@@ -252,12 +278,18 @@ fn options_arrows_walk_the_pages_without_changing_preferences() {
     let (ctx, mut app, _root) = isolated_fixture();
     app.open_options(&ctx);
     frame(&ctx, &mut app, vec![], NONE);
-    for page in [Page::Workspace, Page::Files, Page::Visualizer, Page::Audio] {
+    for page in [
+        Page::Workspace,
+        Page::Libraries,
+        Page::Visualizer,
+        Page::Updates,
+        Page::Audio,
+    ] {
         press(&ctx, &mut app, egui::Key::ArrowDown, NONE);
         assert_eq!(draft(&app).page, page);
     }
     press(&ctx, &mut app, egui::Key::ArrowUp, NONE);
-    assert_eq!(draft(&app).page, Page::Visualizer);
+    assert_eq!(draft(&app).page, Page::Updates);
     assert_eq!(draft(&app).values, *app.session.options());
 }
 
@@ -357,7 +389,7 @@ fn options_apply_and_close_are_honest_about_unapplied_changes() {
     assert_eq!(audio.node().description(), None);
     assert_eq!(
         draft(&app).changes(&options::facts(&app.session)),
-        [0, 1, 0, 0]
+        [0, 1, 0, 0, 0]
     );
     // Setting the value back makes the draft clean again.
     click_named(&ctx, &mut app, SECTION_BOOKMARKS);
@@ -591,7 +623,7 @@ fn choosing_a_fixed_folder_clears_a_cached_error_immediately() {
     use mixjam_techno::application::options::SongFolderMode;
     let (ctx, mut app, root) = isolated_fixture();
     let folder = root.join("chosen-songs");
-    open_on(&ctx, &mut app, Page::Files);
+    open_on(&ctx, &mut app, Page::Workspace);
     app.options.as_mut().unwrap().values.song_folder_mode = SongFolderMode::Fixed;
     app.options.as_mut().unwrap().values.fixed_song_folder = Some(folder.clone());
     let output = frame(&ctx, &mut app, vec![], NONE);

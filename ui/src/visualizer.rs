@@ -124,6 +124,7 @@ pub(super) struct VisualizerShared {
     pub(super) request_reset: bool,
     pub(super) request_toggle_freeze: bool,
     pub(super) request_open_export_video: bool,
+    pub(super) request_open_downloads: bool,
     pub(super) options_dirty: bool,
     pub(super) captured_screenshot: Option<Arc<egui::ColorImage>>,
     /// When the window went to full screen, while it is there.
@@ -164,6 +165,7 @@ impl Default for VisualizerShared {
             request_reset: false,
             request_toggle_freeze: false,
             request_open_export_video: false,
+            request_open_downloads: false,
             options_dirty: false,
             captured_screenshot: None,
             fullscreen_since: None,
@@ -408,9 +410,19 @@ impl MixJamApp {
         if pending.open_export_video && !self.session.is_player_mode() {
             self.open_video_export_dialog(ctx);
         }
+        if pending.open_downloads {
+            self.open_download_manager(ctx);
+        }
         if pending.close {
             self.close_visualizer_window();
         }
+    }
+
+    pub(super) fn refresh_visualizer_backdrops(&mut self) {
+        let unavailable = shaders::unavailable_landscape_mask();
+        lock_ok(&self.visualizer.shared).unavailable_scenes = unavailable;
+        lock_ok(&self.visualizer.party).invalidate_backdrops();
+        self.visualizer.export_dialog.unavailable_scenes = unavailable;
     }
 
     fn take_visualizer_requests(&self) -> Option<PendingVisualizerRequests> {
@@ -421,6 +433,7 @@ impl MixJamApp {
             reset: std::mem::take(&mut shared.request_reset),
             toggle_freeze: std::mem::take(&mut shared.request_toggle_freeze),
             open_export_video: std::mem::take(&mut shared.request_open_export_video),
+            open_downloads: std::mem::take(&mut shared.request_open_downloads),
         })
     }
 
@@ -709,7 +722,16 @@ pub(super) struct VisualizerAction {
     pub(super) toggle_freeze: bool,
     pub(super) toggle_fullscreen: bool,
     pub(super) open_export_video: bool,
+    pub(super) open_downloads: bool,
     pub(super) screenshot: Option<Arc<egui::ColorImage>>,
+}
+
+/// `(available_landscapes, total_landscapes)` on disk right now.
+pub(super) fn landscape_availability() -> (usize, usize) {
+    let total = shaders::LANDSCAPE_CYCLE.len();
+    let missing =
+        (shaders::unavailable_landscape_mask() & shaders::LANDSCAPE_MASK).count_ones() as usize;
+    (total.saturating_sub(missing), total)
 }
 
 fn read_viewport_inputs(
@@ -750,6 +772,7 @@ struct PendingVisualizerRequests {
     reset: bool,
     toggle_freeze: bool,
     open_export_video: bool,
+    open_downloads: bool,
 }
 
 fn commit_viewport_actions(
@@ -851,6 +874,7 @@ fn has_root_actions(action: &VisualizerAction) -> bool {
         || action.reset
         || action.toggle_freeze
         || action.open_export_video
+        || action.open_downloads
 }
 
 fn apply_actions_to_shared(
@@ -872,6 +896,7 @@ fn apply_actions_to_shared(
         guard.request_reset |= action.reset;
         guard.request_toggle_freeze |= action.toggle_freeze;
         guard.request_open_export_video |= action.open_export_video;
+        guard.request_open_downloads |= action.open_downloads;
         if let Some(img) = action.screenshot {
             guard.captured_screenshot = Some(img);
         }

@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod categories;
 pub mod compat;
 pub mod compressor;
+pub mod downloads;
 pub mod drive;
 pub mod ducker;
 pub mod effects;

@@ -4,7 +4,7 @@
 //!
 //! - `draft`: `OptionsDraft`, a plain controller with no egui and no
 //!   Session. `OptionsFacts` in, `Action`s in, `Effect`s out.
-//! - `pages`: the Audio, Workspace, Files, and Visualizer pages as free
+//! - `pages`: the Audio, Workspace, and Visualizer pages as free
 //!   functions over the draft's values and the facts.
 //! - `labels`: every word the window shows or names, shared with the tests.
 //!
@@ -95,15 +95,38 @@ pub(super) fn facts(session: &Session) -> OptionsFacts {
             .collect(),
         buffer_status: session.buffer_status(),
         folder_warning: session.song_folder_warning(),
+        backdrops_summary: None,
+        update_available: false,
     }
 }
 
 impl MixJamApp {
+    fn options_facts(&self) -> OptionsFacts {
+        let mut facts = facts(&self.session);
+        facts.backdrops_summary = Some(self.downloads.backdrop_summary());
+        facts.update_available = self.downloads.available_update_version().is_some();
+        facts
+    }
+
     pub(super) fn open_options(&mut self, ctx: &egui::Context) {
+        self.open_options_with_page(ctx, None);
+    }
+
+    pub(super) fn open_options_page(&mut self, ctx: &egui::Context, page: Page) {
+        self.open_options_with_page(ctx, Some(page));
+    }
+
+    fn open_options_with_page(&mut self, ctx: &egui::Context, page: Option<Page>) {
         if let Some(window) = &mut self.options {
+            if let Some(target) = page {
+                if target != window.page {
+                    self.libraries.close_after_scan = false;
+                }
+                window.page = target;
+            }
             window.focus_page = true;
         } else {
-            let mut window = OptionsWindow::new(&self.session, Page::Audio);
+            let mut window = OptionsWindow::new(&self.session, page.unwrap_or(Page::Audio));
             let pending = take_pending_focus(ctx);
             window.previous_focus = ctx.memory(|memory| memory.focused()).or(pending);
             self.options = Some(window);
@@ -157,7 +180,24 @@ impl MixJamApp {
             self.restore_options_focus(ctx);
             return;
         };
-        let facts = facts(&self.session);
+        let facts = self.options_facts();
+        let actions = self.draw_options_shell(ctx, &mut window, &facts);
+        let effects = settle_options_actions(ctx, &mut window, &facts, actions);
+        if window.page != Page::Libraries || window.pending(&facts) {
+            self.libraries.close_after_scan = false;
+        }
+        self.options = Some(window);
+        for effect in effects {
+            self.options_effect(ctx, effect);
+        }
+    }
+
+    fn draw_options_shell(
+        &mut self,
+        ctx: &egui::Context,
+        window: &mut OptionsWindow,
+        facts: &OptionsFacts,
+    ) -> Vec<Action> {
         let mut actions = Vec::new();
         let mut open = true;
         form::ring::begin(ctx, WINDOW);
@@ -170,38 +210,24 @@ impl MixJamApp {
             .fit(true)
             .focus_controls(form::register)
             .show(ctx, |ui| {
-                draw(ui, &mut window, &facts, fitted, &mut actions)
+                draw(
+                    ui,
+                    window,
+                    facts,
+                    fitted,
+                    &mut actions,
+                    |ui, draft| match draft.page {
+                        Page::Libraries => self.draw_libraries_page(ui),
+                        Page::Updates => self.draw_updates_page(ui, ctx, draft.pending(facts)),
+                        _ => {}
+                    },
+                )
             });
         form::ring::end(ctx);
         if !open {
             actions.push(Action::Close);
         }
-        let close_requested = actions.iter().any(|action| matches!(action, Action::Close));
-        let mut effects: Vec<Effect> = actions
-            .into_iter()
-            .filter_map(|action| window.update(action, &facts))
-            .collect();
-        window.settle(&facts);
-        if close_requested && window.confirm_discard {
-            dialog::expand(ctx, DISCARD);
-        }
-        if let Some(wait) = draft::folder_check_retry_in() {
-            ctx.request_repaint_after(wait);
-        }
-        if window.confirm_discard {
-            let mut answer = None;
-            let response = dialog::modal(ctx, DISCARD, DISCARD, |ui| {
-                answer = discard_prompt(ui, &window, &facts);
-            });
-            if response.should_close() {
-                answer = Some(Action::KeepEditing);
-            }
-            effects.extend(answer.and_then(|action| window.update(action, &facts)));
-        }
-        self.options = Some(window);
-        for effect in effects {
-            self.options_effect(ctx, effect);
-        }
+        actions
     }
 
     fn options_effect(&mut self, ctx: &egui::Context, effect: Effect) {
@@ -211,31 +237,41 @@ impl MixJamApp {
                 revision,
                 restored,
                 close,
-            } => match self.session.apply_options(values, revision, restored) {
-                Ok(_) => {
-                    let facts = facts(&self.session);
-                    if let Some(window) = &mut self.options {
-                        window.applied(&facts);
-                    }
-                    self.message(APPLIED);
-                    if close {
-                        self.close_options(ctx);
-                    }
-                }
-                Err(error) => {
-                    self.error(error.clone());
-                    if let Some(window) = &mut self.options {
-                        window.failed(error);
-                    }
-                }
-            },
+            } => self.apply_options_effect(ctx, values, revision, restored, close),
             Effect::Close => self.close_options(ctx),
             Effect::PickFolder => self.ask_path(FileRequest::OptionsFolder),
             Effect::SaveCapture => {
                 // The session puts the result in the status line, error or not.
                 let _ = self.session.save_playback_capture("Saved from Options");
             }
-            Effect::OpenLibraries => self.open_sample_libraries(ctx),
+        }
+    }
+
+    fn apply_options_effect(
+        &mut self,
+        ctx: &egui::Context,
+        values: mixjam_techno::application::options::AppOptions,
+        revision: u64,
+        restored: bool,
+        close: bool,
+    ) {
+        match self.session.apply_options(values, revision, restored) {
+            Ok(_) => {
+                let facts = facts(&self.session);
+                if let Some(window) = &mut self.options {
+                    window.applied(&facts);
+                }
+                self.message(APPLIED);
+                if close {
+                    self.close_options(ctx);
+                }
+            }
+            Err(error) => {
+                self.error(error.clone());
+                if let Some(window) = &mut self.options {
+                    window.failed(error);
+                }
+            }
         }
     }
 }
@@ -247,6 +283,7 @@ fn draw(
     facts: &OptionsFacts,
     fitted: bool,
     actions: &mut Vec<Action>,
+    mut draw_instant: impl FnMut(&mut egui::Ui, &OptionsDraft),
 ) {
     let mut area = ui.available_rect_before_wrap();
     // Until the user resizes it, the window is as tall as the tallest page
@@ -291,7 +328,11 @@ fn draw(
                     .show(ui, |ui| {
                         ui.set_width(width - ui.spacing().scroll.allocated_width());
                         pages::notices(ui, window, facts, actions);
-                        pages::page(ui, page, &mut window.draft.values, facts, actions);
+                        if page.is_instant() {
+                            draw_instant(ui, window);
+                        } else {
+                            pages::page(ui, page, &mut window.draft.values, facts, actions);
+                        }
                     });
                 view::name_scroll_area(ui, ("options-page", page), "Options page");
                 let content = scrolled.content_size.y;
@@ -317,8 +358,6 @@ fn selector(
     actions: &mut Vec<Action>,
 ) {
     let changes = window.changes(facts);
-    // The page whose button takes the focus this frame. An arrow key moves
-    // it at once, so a second key in the next frame starts from the new page.
     let mut focus = window.focus_page.then_some(window.page);
     let mut ids = [egui::Id::NULL; Page::ALL.len()];
     for (page, changed) in Page::ALL.into_iter().zip(changes) {
@@ -327,46 +366,15 @@ fn selector(
             PAGE_BUTTON,
             egui::Button::selectable(selected, labels::page(page)),
         );
-        if changed > 0 {
-            // Screen readers hear the marker as text.
-            ui.ctx().accesskit_node_builder(response.id, |node| {
-                node.set_description(unapplied(changed))
-            });
-            // The selected face takes the selection colour, so its marker
-            // takes the ink.
-            ui.painter().circle_filled(
-                Pos2::new(response.rect.right() - 12.0, response.rect.center().y),
-                3.5,
-                if selected {
-                    roles().ink
-                } else {
-                    roles().warning
-                },
-            );
-        }
+        decorate_page_button(ui, &response, page, selected, changed, facts);
         form::register(&response);
         ids[page.index()] = response.id;
         if response.clicked() {
             actions.push(Action::Show(page));
         }
-        if response.has_focus() {
-            let step = ui.input_mut(|input| {
-                if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
-                    1
-                } else if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
-                    -1
-                } else {
-                    0
-                }
-            });
-            if step != 0 {
-                ui.ctx()
-                    .memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
-                let count = Page::ALL.len() as isize;
-                let next = Page::ALL[(page.index() as isize + step).rem_euclid(count) as usize];
-                actions.push(Action::Show(next));
-                focus = Some(next);
-            }
+        if let Some(next) = selector_arrow_target(ui, &response, page) {
+            actions.push(Action::Show(next));
+            focus = Some(next);
         }
     }
     if let Some(page) = focus {
@@ -376,20 +384,82 @@ fn selector(
     }
 }
 
-/// Restore at the left; the status, Cancel, and Apply at the right.
+fn decorate_page_button(
+    ui: &mut egui::Ui,
+    response: &Response,
+    page: Page,
+    selected: bool,
+    changed: usize,
+    facts: &OptionsFacts,
+) {
+    if changed > 0 {
+        draw_page_dot(ui, response, selected, roles().warning, unapplied(changed));
+    } else if page == Page::Updates && facts.update_available {
+        draw_page_dot(
+            ui,
+            response,
+            selected,
+            roles().accent,
+            "Update available".into(),
+        );
+    }
+}
+
+fn selector_arrow_target(ui: &mut egui::Ui, response: &Response, page: Page) -> Option<Page> {
+    if !response.has_focus() {
+        return None;
+    }
+    let step = ui.input_mut(|input| {
+        if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+            1
+        } else if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+            -1
+        } else {
+            0
+        }
+    });
+    if step == 0 {
+        return None;
+    }
+    ui.ctx()
+        .memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    let count = Page::ALL.len() as isize;
+    Some(Page::ALL[(page.index() as isize + step).rem_euclid(count) as usize])
+}
+
+/// Restore at the left; the status, Cancel, and Apply at the right. On an
+/// instant page (`Libraries`, `Updates`) with no pending preference edits,
+/// show only the scope note and Close so Apply/Cancel cannot confuse the user.
 fn actions_row(
     ui: &mut egui::Ui,
     window: &OptionsWindow,
     facts: &OptionsFacts,
     actions: &mut Vec<Action>,
 ) {
+    let pending = window.pending(facts);
+    if window.page.is_instant() && !pending {
+        instant_actions_row(ui, actions);
+        return;
+    }
     if form::button(ui, RESTORE, controls::ButtonRole::Tertiary)
-        .hover_hint("Put the defaults of every page in the draft. Nothing changes until Apply.")
+        .hover_hint(
+            "Put the defaults of Audio, Workspace, and Visualizer in the draft. \
+             Libraries and Updates are not changed.",
+        )
         .clicked()
     {
         actions.push(Action::Restore);
     }
-    let pending = window.pending(facts);
+    draft_right_actions(ui, window, facts, pending, actions);
+}
+
+fn draft_right_actions(
+    ui: &mut egui::Ui,
+    window: &OptionsWindow,
+    facts: &OptionsFacts,
+    pending: bool,
+    actions: &mut Vec<Action>,
+) {
     let status = window.status(facts);
     let blocked = window.apply_blocked(facts);
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -416,6 +486,77 @@ fn actions_row(
             actions_status(ui, &status, pending);
         }
     });
+}
+
+fn settle_options_actions(
+    ctx: &egui::Context,
+    window: &mut OptionsWindow,
+    facts: &OptionsFacts,
+    actions: Vec<Action>,
+) -> Vec<Effect> {
+    let close_requested = actions.iter().any(|action| matches!(action, Action::Close));
+    let mut effects: Vec<Effect> = actions
+        .into_iter()
+        .filter_map(|action| window.update(action, facts))
+        .collect();
+    window.settle(facts);
+    if close_requested && window.confirm_discard {
+        dialog::expand(ctx, DISCARD);
+    }
+    if let Some(wait) = draft::folder_check_retry_in() {
+        ctx.request_repaint_after(wait);
+    }
+    if window.confirm_discard {
+        effects.extend(show_discard_modal(ctx, window, facts));
+    }
+    effects
+}
+
+fn show_discard_modal(
+    ctx: &egui::Context,
+    window: &mut OptionsWindow,
+    facts: &OptionsFacts,
+) -> Option<Effect> {
+    let mut answer = None;
+    let response = dialog::modal(ctx, DISCARD, DISCARD, |ui| {
+        answer = discard_prompt(ui, window, facts);
+    });
+    if response.should_close() {
+        answer = Some(Action::KeepEditing);
+    }
+    answer.and_then(|action| window.update(action, facts))
+}
+
+fn instant_actions_row(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    ui.label(
+        egui::RichText::new(INSTANT_PAGE_NOTE)
+            .size(theme::type_size::CLIP)
+            .color(roles().help),
+    );
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if form::button(ui, CLOSE, controls::ButtonRole::Secondary)
+            .hover_hint("Close Options.")
+            .clicked()
+        {
+            actions.push(Action::Close);
+        }
+    });
+}
+
+fn draw_page_dot(
+    ui: &mut egui::Ui,
+    response: &Response,
+    selected: bool,
+    dot_color: Color32,
+    description: String,
+) {
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_description(description));
+    ui.painter().circle_filled(
+        Pos2::new(response.rect.right() - 12.0, response.rect.center().y),
+        3.5,
+        if selected { roles().ink } else { dot_color },
+    );
 }
 
 fn actions_status(ui: &mut egui::Ui, status: &str, pending: bool) {

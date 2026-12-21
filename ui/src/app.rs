@@ -95,6 +95,8 @@ pub struct MixJamApp {
     pub(super) options: Option<options::OptionsWindow>,
     /// The sample libraries and their scan.
     pub(super) libraries: libraries::LibrariesState,
+    /// The Download Manager window and background update/backdrop service.
+    pub(super) downloads: downloads::DownloadsState,
     pub(super) help: modals::HelpWindows,
     /// The sample conflict resolver.
     pub(super) conflicts: modals::SampleConflicts,
@@ -179,8 +181,10 @@ fn options_for_capture(session: &Session, view: &str) -> Option<options::Options
     let page = match view {
         "options-audio" => options::Page::Audio,
         "options-workspace" | "options-unapplied" | "options-discard" => options::Page::Workspace,
-        "options-files" => options::Page::Files,
+        "options-libraries" | "libraries" | "library-tempos" | "library-expanded"
+        | "library-providers" => options::Page::Libraries,
         "options-visualizer" => options::Page::Visualizer,
+        "options-updates" => options::Page::Updates,
         _ => return None,
     };
     let mut window = options::OptionsWindow::new(session, page);
@@ -203,6 +207,10 @@ impl MixJamApp {
                 style.animation_time = 0.0;
                 style.scroll_animation = egui::style::ScrollAnimation::none();
             });
+        } else if app.session.options().check_updates_on_startup
+            && !mixjam_techno::application::TEST_SUPPORT
+        {
+            app.downloads.service.check_updates(true);
         }
         Ok(app)
     }
@@ -253,10 +261,17 @@ impl MixJamApp {
         let selected_sample = capture_selected_sample(&session, &capture_view);
         let follow_on_startup = session.options().follow_on_startup;
         let starting_module = starting_board_for(session.options().starting_module);
-        let options_window = options_for_capture(&session, &capture_view);
-        let libraries_open = !session.is_player_mode()
-            && (capture_view.starts_with("librar")
-                || (needs_sample_folder && !capture_view.starts_with("options")));
+        let mut options_window = options_for_capture(&session, &capture_view);
+        if options_window.is_none()
+            && !session.is_player_mode()
+            && needs_sample_folder
+            && !capture_view.starts_with("options")
+        {
+            options_window = Some(options::OptionsWindow::new(
+                &session,
+                options::Page::Libraries,
+            ));
+        }
         let (selection, panels) =
             capture_selection_and_panels(&session, &capture_view, selected_sample);
         let (boards, step_synth) = capture_boards_and_windows(&capture_view, starting_module);
@@ -291,10 +306,10 @@ impl MixJamApp {
             rail_icons: None,
             options: options_window,
             libraries: libraries::LibrariesState {
-                open: libraries_open,
                 close_after_scan: needs_sample_folder && startup_scan && capture_view.is_empty(),
                 ..Default::default()
             },
+            downloads: downloads::DownloadsState::default(),
             help: modals::HelpWindows {
                 main: capture_view == "help",
                 ..Default::default()
@@ -371,6 +386,7 @@ impl MixJamApp {
             self.show_player(ctx);
         }
         self.poll_stretch();
+        self.poll_downloads(ctx);
         self.update_catalog_selection(editor_catalog);
         let noticed = self.sync_notice();
         self.update_playback_status(noticed);
@@ -470,8 +486,12 @@ impl MixJamApp {
         if std::mem::take(&mut self.libraries.close_after_scan)
             && !self.status_error
             && !self.session.library().samples.is_empty()
+            && self.options.as_ref().is_some_and(|window| {
+                window.page == options::Page::Libraries
+                    && !window.pending(&options::facts(&self.session))
+            })
         {
-            self.libraries.open = false;
+            self.close_options(ctx);
         }
     }
 

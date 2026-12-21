@@ -77,3 +77,10 @@ Root: HKCU; Subkey: "Software\Classes\MixJamTechno.Song\shell\open\command"; Val
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent; Check: RestartAfterUpdate
+
+[Code]
+function RestartAfterUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:MIXJAMRESTART|0}') = '1';
+end;

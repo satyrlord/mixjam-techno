@@ -8,10 +8,10 @@ in a separate `options.json`.
 
 The checks below must confirm these points of the contract:
 
-- Options opens from the gear at the left end of the status bar, or with
-  Ctrl+,. Audio, Workspace, Files, and Visualizer share one window. Files
-  opens the
-  separate Sample libraries window.
+- Options opens from Player, the Editor status bar, or Ctrl+,.
+  Audio, Workspace, Libraries, Visualizer, and Updates share one window.
+- The startup update switch persists without applying or cancelling edits on
+  other pages. It keeps its previous value if the save fails.
 - The preferences share one draft, with Apply, Cancel, Restore all defaults,
   and `Reload active options` for a stale draft. Options do not enter the
   song history.
@@ -22,7 +22,7 @@ The checks below must confirm these points of the contract:
 - A fixed folder must exist when the user selects it. If the folder is not
   available later, the application keeps its path and uses the fallback. This
   does not block changes to other preferences.
-- The folder and provider actions of the Sample libraries window use their own
+- The folder and provider actions of the Libraries page use their own
   operations. Apply and Cancel change only the options draft.
 - Buffer Apply prepares a silent stream on the same device and format, writes
   the settings, and then adopts the stream. A preparation or write failure
@@ -35,7 +35,7 @@ The checks below must confirm these points of the contract:
 
 Run the commands in [DEVELOPMENT.md](DEVELOPMENT.md#checks). Then run the
 Options captures of `tools/verify-ui.ps1` (the `options-audio`,
-`options-workspace`, `options-files`, `options-visualizer`,
+`options-workspace`, `options-libraries`, `options-visualizer`, `options-updates`,
 `options-unapplied`, and
 `options-discard` views) at the three window sizes. Inspect each capture.
 Confirm these items:
@@ -53,9 +53,9 @@ The native requests through the agent channel must cover these operations:
 
 - Draft cancellation, repeated activation, Apply, no-op Apply, and Restore.
 - Both quality choices and all buffer targets.
-- The Workspace and Files controls, and the preview settings.
+- The Workspace controls, and the preview settings.
 - The lower Audio controls, reached through scrolling.
-- A second library, added through the Sample libraries window. Cancel and
+- A second library, added through the Libraries page. Cancel and
   Restore all defaults keep the adopted folders. The Options window
   does not own the library change.
 - A forced failure of the settings-file write after stream preparation. The

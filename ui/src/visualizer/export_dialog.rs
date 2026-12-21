@@ -324,6 +324,7 @@ pub(super) enum ExportDialogCommand {
     StartExport,
     ReplaceOutput,
     CancelExport,
+    OpenDownloads,
 }
 
 pub(super) fn draw(
@@ -373,7 +374,7 @@ fn draw_body(
     ui.add_space(10.0);
     draw_audio_section(ui, state, &mut cmd);
     ui.add_space(10.0);
-    draw_scenes_section(ui, state, opts);
+    draw_scenes_section(ui, state, opts, &mut cmd);
     ui.add_space(10.0);
     draw_output_section(ui, state, &mut cmd);
     ui.add_space(12.0);
@@ -448,7 +449,12 @@ fn draw_audio_section(
     }
 }
 
-fn draw_scenes_section(ui: &mut egui::Ui, state: &mut VideoExportDialog, opts: &VisualizerOptions) {
+fn draw_scenes_section(
+    ui: &mut egui::Ui,
+    state: &mut VideoExportDialog,
+    opts: &VisualizerOptions,
+    cmd: &mut ExportDialogCommand,
+) {
     ui.horizontal_wrapped(|ui| {
         ui.colored_label(roles().legend, "Starting scene:");
         let current = state.start_preset % PRESET_COUNT;
@@ -474,7 +480,7 @@ fn draw_scenes_section(ui: &mut egui::Ui, state: &mut VideoExportDialog, opts: &
     let header = scene_filter_label(state, opts.party_auto_advance);
     let header = controls::disclosure(header).id_salt("export-mp4-scene-filter");
     form::disclosure(ui, header, |ui| {
-        draw_scene_filter(ui, state, opts.party_auto_advance)
+        draw_scene_filter(ui, state, opts.party_auto_advance, cmd)
     });
 }
 
@@ -563,7 +569,12 @@ fn draw_start_preset_group(
     }
 }
 
-fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog, auto_advance: bool) {
+fn draw_scene_filter(
+    ui: &mut egui::Ui,
+    state: &mut VideoExportDialog,
+    auto_advance: bool,
+    cmd: &mut ExportDialogCommand,
+) {
     ui.horizontal_wrapped(|ui| {
         ui.colored_label(
             roles().help,
@@ -593,6 +604,15 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog, auto_adva
     }
     ui.add_space(4.0);
     draw_voyage_filter_buttons(ui, state);
+    draw_filter_groups(ui, state, auto_advance, cmd);
+}
+
+fn draw_filter_groups(
+    ui: &mut egui::Ui,
+    state: &mut VideoExportDialog,
+    auto_advance: bool,
+    cmd: &mut ExportDialogCommand,
+) {
     let effective = state.effective_excluded_mask();
     let gate_group = if all_landscapes_excluded(effective) {
         ("Abstract & 3D", ABSTRACT_3D_CYCLE.as_slice())
@@ -604,10 +624,17 @@ fn draw_scene_filter(ui: &mut egui::Ui, state: &mut VideoExportDialog, auto_adva
     };
     if state.unavailable_scenes & LANDSCAPE_MASK == LANDSCAPE_MASK {
         ui.add_space(4.0);
-        ui.colored_label(
-            roles().help,
-            "Download the Visualizer backdrop pack to unlock landscape scenes.",
-        );
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(
+                roles().help,
+                "Download the Visualizer backdrop pack to unlock landscape scenes.",
+            );
+            let open_dl = ui.small_button("Download in Options");
+            form::register(&open_dl);
+            if open_dl.clicked() {
+                *cmd = ExportDialogCommand::OpenDownloads;
+            }
+        });
         ui.add_space(4.0);
         draw_exclusion_group(ui, state, gate_group.0, gate_group.1);
     } else {

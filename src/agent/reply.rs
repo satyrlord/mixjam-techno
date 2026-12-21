@@ -142,7 +142,7 @@ pub struct UnloadedView {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct LibraryState {
-    /// The library folders of the last scan, in order, loaded or not.
+    /// Ordered library folders, including the deferred scan locations in Player.
     pub folders: Vec<PathBuf>,
     pub unloaded: Vec<UnloadedView>,
     pub samples: usize,

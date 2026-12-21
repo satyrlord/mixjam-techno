@@ -6,15 +6,15 @@
 
 ## Library folders
 
-Select **Edit** in Player. If no song or library is loaded, the **Sample
-libraries** window opens. To add a library:
+Select **Edit** in Player. If no song or library is loaded, Options opens
+on **Libraries**. To add a library, follow these steps.
 
 1. Select **Add library folder**.
 2. Select a folder of WAV files. The WAV files can be in subfolders.
 
-To open the window later, select the **Options** gear, then **Files**, then
-**Open sample libraries**. If the Sounds panel has no sounds, **Open sample
-libraries** in the panel also opens the window.
+To open the page later, select the **Options** gear, then **Libraries**.
+If the Sounds panel has no sounds, **Open sample libraries** in the panel
+also opens this page. Select **Change** next to Library 1 to replace it.
 
 You can add a maximum of 9 library folders. The application scans all of them
 and shows their sounds together in the Sounds panel. A library folder cannot be
@@ -37,7 +37,7 @@ provider folder. To use another folder, remove the first one.
 
 ### Scans
 
-The scan runs in the background. The Sample libraries window shows the progress.
+The scan runs in the background. The Libraries page shows the progress.
 To stop a scan, select **Cancel library scan**. You can use Options during the
 scan. The application changes the sounds only when the scan is complete. A
 cancelled scan changes nothing.
@@ -63,7 +63,7 @@ WAV file can be, which is almost 4 GiB. If the audio ends in the middle of its
 last frame, the scan drops only that partial frame. The scan ignores macOS `._`
 metadata files beside the WAV files.
 
-**Skipped WAVs** on the Sample libraries window lists the files that the
+**Skipped WAVs** on the Libraries page lists the files that the
 application cannot use, with the reason:
 
 - An empty or damaged file.
@@ -74,7 +74,7 @@ application cannot use, with the reason:
 
 If the application cannot read a library folder, the other folders still load.
 This also applies when the folder has no WAV file that it can read. The status
-line names the folder and the reason. The Sample libraries window shows the
+line names the folder and the reason. The Libraries page shows the
 reason under the folder. The folder stays in the list. Its sounds are not in the
 Sounds panel until a later scan can read it. Songs that use these sounds show
 them as missing. If the application cannot read any folder, the scan fails and
@@ -112,7 +112,7 @@ sources can also set the tempo:
 A folder tempo from authenticated audio overrides these estimates and names.
 
 If the application cannot find a tempo, it uses **Tempo for files without one**
-from the Sample libraries window. The default is 140 BPM. A loop length can fit
+under **Advanced scan settings**. The default is 140 BPM. A loop length can fit
 half or double its actual tempo. In this case, the application uses the tempo
 from 88 to 176 BPM, unless **Tempo for files without one** is the other tempo.
 

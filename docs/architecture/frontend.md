@@ -174,10 +174,10 @@ is space again. It keeps the saved visibility choice.
 
 ## Sample libraries
 
-`ui/src/libraries.rs` renders the library management as the Sample libraries
-tool window. The Files page of Options opens it. Folder scans and provider
-changes use their own Session operations and storage. Thus the window has no
-draft and no footer. A successful scan adopts its folder changes. Add library
+`ui/src/libraries.rs` renders the Libraries page of Options. In Player,
+choosing Library 1 updates both the saved folders and the startup locations
+used by Edit. In Editor, folder scans and provider changes use their own
+Session operations. A successful scan adopts its folder changes. Add library
 folder and Scan again use the fallback BPM. The options draft and its Cancel
 action cannot commit, stop, or undo these operations.
 

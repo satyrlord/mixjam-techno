@@ -18,6 +18,17 @@ def entries(section):
 
 
 class InstallerOwnershipTests(unittest.TestCase):
+    def test_only_the_update_handoff_requests_a_silent_relaunch(self):
+        run = list(entries("Run"))
+        self.assertIn("skipifsilent", run[0]["Flags"])
+        self.assertEqual(len(run), 2)
+        self.assertEqual(run[1]["Filename"], run[0]["Filename"])
+        self.assertEqual(run[1]["Check"], "RestartAfterUpdate")
+        for flag in ("nowait", "skipifnotsilent"):
+            self.assertIn(flag, run[1]["Flags"])
+        self.assertIn("ExpandConstant('{param:MIXJAMRESTART|0}') = '1'",
+                      SCRIPT.read_text(encoding="utf-8"))
+
     def test_only_our_named_handler_is_removed_from_the_shared_extension(self):
         extension = r"Software\Classes\.mixjam"
         handlers = [item for item in entries("Registry")

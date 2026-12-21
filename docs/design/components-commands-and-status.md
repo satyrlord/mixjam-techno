@@ -134,7 +134,7 @@ their button sizes. The idle text does not make the notices shorten.
 A spinner beside the status shows when a song opens, a library scan runs,
 audio is being prepared, or an export is in progress. The loading dialog
 blocks workspace input and shows progress. During a scan, **Cancel scan**
-stops the scan. If Sample libraries is open, it shows scan progress and the
+stops the scan. If Libraries is open, that page shows progress and the
 cancel button in the window.
 
 The right end of the status bar holds a PANELS heading, five panel switches, and

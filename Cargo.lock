@@ -1864,7 +1864,9 @@ name = "mixjam-techno"
 version = "1.222.0"
 dependencies = [
  "cpal",
+ "crc32fast",
  "deunicode",
+ "flate2",
  "hound",
  "image",
  "legacy-format",

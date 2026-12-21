@@ -15,13 +15,13 @@
      changes, and Keep editing. Apply changes uses the same validation as Apply
      and closes the window only on success. Escape or close on the
      confirmation keeps editing.
-   - Restore defaults puts the defaults of every page in the draft, not only
-     the page on show. Label it `Restore all defaults`. It changes only the
-     draft, and does not reset songs, libraries, or caches.
+   - `Restore all defaults` resets Audio, Workspace, and Visualizer in the
+     draft. It preserves songs, libraries, caches, and the startup update
+     preference.
 3. The user can edit audio changes in the draft during playback, preview, or
    recording. Apply cannot save them until all three stop. Show `Stop
    playback, previews, and recording to apply audio options.` Do not stop them
-   automatically. Changes only to Workspace or Files can apply during
+   automatically. Changes only to Workspace can apply during
    playback.
 4. A successful Apply does not mark the song dirty or add a project undo step.
    It does not change song metadata or discard an unsaved project. A no-op

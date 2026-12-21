@@ -126,6 +126,54 @@ impl Session {
             library: &self.library,
         }
     }
+
+    /// Player keeps the startup locations, including explicit --samples
+    /// folders, independently of the current song's subset of the library.
+    pub fn saved_library_folders(&self) -> &[PathBuf] {
+        if self.is_player_mode() {
+            self.window.folders()
+        } else {
+            self.library.wav_roots()
+        }
+    }
+
+    fn folders_for_replacement(&self) -> Result<Vec<PathBuf>, String> {
+        let folders = self.saved_library_folders();
+        if self.is_player_mode() && folders.is_empty() {
+            return Ok(crate::project_io::load_wave_config_in(&self.settings_root)?
+                .map_or_else(Vec::new, |saved| saved.roots));
+        }
+        Ok(folders.to_vec())
+    }
+
+    /// Build the library folder list with `folder` as Library 1, preserving
+    /// any non-overlapping later folders. In Player mode this writes
+    /// `sample-folder.json` right away so Editor loads it next time.
+    pub fn prepare_library_one_folder(
+        &mut self,
+        folder: PathBuf,
+        fallback_bpm: f64,
+    ) -> Result<Vec<PathBuf>, String> {
+        if !folder.is_dir() {
+            return Err("Select an existing folder for Library 1.".into());
+        }
+        let existing = self.folders_for_replacement()?;
+        let mut roots = Vec::with_capacity(existing.len().max(1));
+        roots.push(folder);
+        for other in existing.into_iter().skip(1) {
+            if !same_folder_path(&roots[0], &other) {
+                roots.push(other);
+            }
+        }
+        if self.is_player_mode() {
+            crate::project_io::save_wave_config_in(&self.settings_root, &roots, fallback_bpm)?;
+            self.window.set_folders(&roots, fallback_bpm);
+        } else {
+            crate::library::check_library_folders(&roots)?;
+        }
+        Ok(roots)
+    }
+
     fn commit_library(&mut self, library: Library) -> Result<(), String> {
         let bindings = library.bindings().to_vec();
         let mut checked = self.project().clone();
@@ -306,4 +354,14 @@ fn scan_warnings(library: &Library) -> Vec<String> {
         ));
     }
     warnings
+}
+
+fn same_folder_path(a: &Path, b: &Path) -> bool {
+    let norm = |path: &Path| {
+        std::fs::canonicalize(path)
+            .unwrap_or_else(|_| path.to_path_buf())
+            .to_string_lossy()
+            .to_ascii_lowercase()
+    };
+    norm(a) == norm(b)
 }
