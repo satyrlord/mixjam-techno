@@ -51,12 +51,24 @@ browser controls the tab or window placement.
 The workspace `Cargo.toml` holds the baseline semantic version
 (`major.minor.patch`). The backend exposes it as `APP_VERSION` from
 `CARGO_PKG_VERSION`, and saved `.mixjam` songs record the same value. The build
-and the installed application do not need Git. On every push to `main`,
-`.github/workflows/release.yml` runs `tools/runtime/release_version.py` on a
-shallow checkout to auto-increment the release version above the highest
-published GitHub Release (or use a higher manual jump in `Cargo.toml`, such as
-`2.0.0`), builds the per-user installer and portable archive, and publishes a
-GitHub Release with `update-manifest.json`.
+and the installed application do not need Git.
+
+Each push to `main` queues a release. The workflow in
+`.github/workflows/release.yml` runs `tools/runtime/release_version.py` to
+increment the minor version above the highest published GitHub Release.
+It uses a higher version from `Cargo.toml` if one is set. Automatic version
+selection skips tags that are already in use.
+
+After the checks and packaging succeed, the workflow commits the updated
+`Cargo.toml` and `Cargo.lock` to `main` and tags the same commit. It uses
+the repository's `GITHUB_TOKEN` so this push does not start another release.
+If a later push is waiting, the earlier build gets its own tag and the
+later build updates `main`. The GitHub Release includes the installer,
+portable archive, and `update-manifest.json`.
+
+To match a published release locally, pull the version commit or check out
+the release tag. Run `.\tools\runtime\cargo.ps1 build --release --locked`.
+The launcher reuses an existing executable until you rebuild it.
 
 `tools/runtime/cargo.ps1` runs `tools/runtime/prune-target.ps1` after a version
 change or after 24 hours if no other Cargo or Rust build is active.

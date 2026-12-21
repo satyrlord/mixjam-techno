@@ -26,6 +26,7 @@ permissions:
 concurrency:
   group: release-main
   cancel-in-progress: false
+  queue: max
 
 env:
   CARGO_TERM_COLOR: always
@@ -33,6 +34,7 @@ env:
 jobs:
   package:
     name: Auto-version, build, and publish Windows release
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     steps:
       - name: Check out repository (shallow, no Git history required)
@@ -76,17 +78,24 @@ jobs:
             }
             $page++
           } while ($releases.Count -eq 100)
+          # A previous run may have pushed its tag before publication failed.
+          $refs = git ls-remote --refs --tags origin 'refs/tags/v*'
+          if ($LASTEXITCODE) { throw 'Cannot check existing release tags.' }
+          foreach ($ref in $refs) {
+            $reservedTags += $ref.Split('/')[-1]
+          }
           $tagsFile = Join-Path $env:RUNNER_TEMP 'release-tags.json'
-          ConvertTo-Json -InputObject @($tags) | Set-Content -LiteralPath $tagsFile -Encoding utf8NoBOM
-
           $argsList = @('tools/runtime/release_version.py', 'next', '--tags-json', $tagsFile, '--bump', $env:BUMP_KIND, '--apply')
           if ($env:EXPLICIT_VER) { $argsList += @('--explicit', $env:EXPLICIT_VER) }
-          $ver = (& python @argsList).Trim()
-          if ($LASTEXITCODE -ne 0 -or -not $ver) { throw 'Failed to compute next release version.' }
-          $tag = "v$ver"
-          $existing = git ls-remote --refs --tags origin "refs/tags/$tag"
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot check for an existing release tag.' }
-          if ($existing -or $reservedTags -ccontains $tag) { throw "Release tag $tag is already in use." }
+          while ($true) {
+            ConvertTo-Json -InputObject @($tags) | Set-Content -LiteralPath $tagsFile -Encoding utf8NoBOM
+            $ver = (& python @argsList).Trim()
+            if ($LASTEXITCODE -ne 0 -or -not $ver) { throw 'Failed to compute next release version.' }
+            $tag = "v$ver"
+            if ($reservedTags -cnotcontains $tag) { break }
+            if ($env:EXPLICIT_VER) { throw "Release tag $tag is already in use." }
+            $tags += $tag
+          }
           Write-Host "Publishing version $ver (tag $tag)"
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -275,11 +284,51 @@ jobs:
           $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $dist 'update-manifest.json') -Encoding utf8NoBOM
           "backdrops_url=$($visPackEntry.url)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
+      - name: Commit and tag the packaged version
+        id: revision
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $source = git rev-parse HEAD
+          if ($source -cne $env:GITHUB_SHA) { throw 'Unexpected release checkout.' }
+          $tag = $env:RELEASE_TAG
+          if (git status --porcelain -- Cargo.toml Cargo.lock) {
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Release $tag" --only -- Cargo.toml Cargo.lock
+          }
+          $revision = git rev-parse HEAD
+          $main = (git ls-remote --exit-code origin refs/heads/main).Split()[0]
+          $refs = @("HEAD:refs/tags/$tag")
+          if ($main -ceq $source) {
+            $refs += 'HEAD:refs/heads/main'
+          } else {
+            # A later push has its own queued release. Never overwrite its work.
+            if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1') {
+              throw 'Start the release from the current main branch.'
+            }
+            git fetch --no-tags --filter=tree:0 origin refs/heads/main
+            git merge-base --is-ancestor $source FETCH_HEAD
+            $later = git rev-list "$source..FETCH_HEAD"
+            $tags = git ls-remote --refs --tags origin 'refs/tags/v*'
+            foreach ($ref in $tags) {
+              if ($later -contains $ref.Split()[0]) {
+                throw 'A newer commit on main already has a release tag.'
+              }
+            }
+            Write-Host "A newer push will update main. Publishing only $tag."
+          }
+          git push --atomic origin @refs
+          "sha=$revision" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ steps.revision.outputs.sha }}
           name: MixJam Techno ${{ steps.version.outputs.tag }}
           body: "Download the [Visualizer 4K backdrop pack](${{ steps.package.outputs.backdrops_url }})."
           generate_release_notes: true

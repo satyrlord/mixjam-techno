@@ -1,7 +1,6 @@
-# The workspace version is the static application version. Update Cargo.toml
-# and Cargo.lock manually for each release.
+# The release workflow commits the application version here and in Cargo.lock.
 [workspace.package]
-version = "1.222.0"
+version = "1.223.0"
 edition = "2024"
 license = "MIT"
 
