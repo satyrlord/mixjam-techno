@@ -1,0 +1,29 @@
+{
+  "name": "mixchat",
+  "private": true,
+  "type": "module",
+  "description": "A local message room for the owner and the agents that work on MixJam Techno.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "prestart": "vite build --logLevel warn",
+    "start": "node server/cli.ts serve --open",
+    "dev": "vite",
+    "build": "vite build",
+    "check": "tsc -p server && tsc -p page && tsc -p tests",
+    "test": "vitest run",
+    "pretest:page": "vite build --logLevel warn",
+    "test:page": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "22.20.8",
+    "daisyui": "5.8.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

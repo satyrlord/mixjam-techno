@@ -146,6 +146,20 @@ The Python tests check these items:
 - The change measurements of `tools/measure-change.py`.
 - The target artifact pruner in `tools/runtime/prune-target.ps1`.
 
+### MixChat checks
+
+`tools/mixchat/` has its own packages, type check, and tests. After a change
+there, run these commands from the repository root:
+
+~~~text
+npm ci --prefix tools/mixchat
+npm run check --prefix tools/mixchat
+npm test --prefix tools/mixchat
+npm run test:page --prefix tools/mixchat
+~~~
+
+The [MixChat README](../tools/mixchat/README.md) describes them.
+
 ### Change measurements
 
 Run this command to measure complexity and duplication on an uncommitted

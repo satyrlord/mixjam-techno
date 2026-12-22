@@ -1,0 +1,190 @@
+/* The Studio theme of docs/DESIGN.md, as a daisyUI theme. */
+@import "tailwindcss";
+
+@plugin "daisyui" {
+  themes: false;
+  logs: false;
+}
+
+@plugin "daisyui/theme" {
+  name: "studio";
+  default: true;
+  color-scheme: dark;
+  --color-base-100: #15171a;
+  --color-base-200: #1c1f23;
+  --color-base-300: #282c31;
+  --color-base-content: #eceff1;
+  --color-primary: #bee860;
+  --color-primary-content: #12150e;
+  --color-secondary: #3e5228;
+  --color-secondary-content: #eceff1;
+  --color-accent: #bee860;
+  --color-accent-content: #12150e;
+  --color-neutral: #3e5228;
+  --color-neutral-content: #eceff1;
+  --color-info: #89b0d2;
+  --color-info-content: #12150e;
+  --color-success: #8fa95b;
+  --color-success-content: #12150e;
+  --color-warning: #e8c585;
+  --color-warning-content: #12150e;
+  --color-error: #ff8282;
+  --color-error-content: #12150e;
+  --radius-selector: 2.5px;
+  --radius-field: 2.5px;
+  --radius-box: 4px;
+  --size-selector: 0.25rem;
+  --size-field: 0.225rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@theme {
+  --color-line: #3c4249;
+  --color-muted: #a4aeb6;
+  --color-body: #c2c9cf;
+  --color-well: #090b0c;
+  --font-sans: "Inter", sans-serif;
+  --font-heading: "IBM Plex Sans", "Inter", sans-serif;
+  --font-mono: "Cascadia Mono", monospace;
+  --font-brand: "Syncopate", sans-serif;
+}
+
+@font-face { font-family: Syncopate; font-weight: 700; src: url(../../../assets/fonts/Syncopate-Bold.ttf); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; src: url(../../../assets/fonts/IBMPlexSans-SemiBold.ttf); }
+@font-face { font-family: Inter; font-weight: 400 500; src: url(../../../assets/fonts/Inter-Medium.ttf); }
+@font-face { font-family: "Cascadia Mono"; src: url(../../../assets/fonts/CascadiaMono-Regular.ttf); }
+
+/* Unlayered, so that no utility class can show a hidden element. */
+[hidden] { display: none !important; }
+
+@layer base {
+  :root {
+    --column: 700px;
+    --measure: 580px;
+    --message: 15px;
+  }
+  body {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / 256px minmax(0, 1fr);
+    grid-template-areas: "side top" "side room";
+    height: 100dvh;
+    font-size: 14px;
+    scrollbar-color: var(--color-line) transparent;
+  }
+  h2 { @apply px-3 pb-1 text-xs text-muted; }
+  kbd { @apply kbd kbd-sm; }
+  ::selection { background: var(--color-secondary); }
+  :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+}
+
+/* The font files have one weight each. A bold weight would be drawn from that one. */
+.btn, .table :where(th) { font-weight: 500; }
+.btn:not(.btn-primary, .btn-ghost) { --btn-color: var(--color-base-300); }
+
+/* These rules are in no layer, because the daisyUI components are in the layer of the utilities. */
+.top { grid-area: top; @apply flex min-h-12 items-center gap-2 px-4; }
+#show-side { display: none; }
+#search { width: 220px; }
+
+/* Topics and agents */
+.side { grid-area: side; @apply flex min-h-0 flex-col gap-5 border-r border-line bg-base-200 p-3; }
+h1 { @apply px-3 pt-1 font-brand text-lg uppercase; }
+.count { @apply justify-self-end text-primary tabular-nums; }
+.agents { @apply min-h-0 grow overflow-y-auto; }
+.agent summary { @apply flex cursor-pointer list-none items-baseline gap-2 rounded-field px-3 py-1.5; }
+.agent summary:hover { @apply bg-base-300; }
+.agent[open] { @apply rounded-box bg-base-300; }
+.about { @apply space-y-1 px-3 pb-3 text-xs text-muted wrap-anywhere; }
+.about .btn { --btn-color: var(--color-line); }
+
+/* Conversation */
+.room { grid-area: room; @apply flex min-h-0 min-w-0 flex-col; }
+.log { flex: 1; overflow-y: auto; padding: 12px 14px 24px; scrollbar-gutter: stable both-edges; }
+.log:focus-visible { outline-offset: -2px; }
+.log > * { max-width: var(--column); margin-inline: auto; }
+.column { width: min(var(--column), 100% - 56px); margin-inline: auto; }
+.message { @apply relative rounded-box border border-transparent px-3.5 pt-2.5 pb-3; }
+.message + .message { margin-top: 6px; }
+.message.owner { @apply bg-base-200; }
+.message.current { @apply border-line; }
+.message.found { @apply bg-secondary/50; }
+.message.unread::before { content: ""; @apply absolute top-5 left-0.5 h-1.5 w-2 rounded-xs bg-primary; }
+.head { @apply flex min-h-6 flex-wrap items-baseline gap-x-2.5; }
+.name { @apply font-heading font-semibold; }
+.for-you { @apply text-xs text-muted; }
+.for-you.waits { @apply text-primary; }
+.meta { @apply ml-auto flex items-baseline gap-2.5 text-xs text-muted tabular-nums; }
+.quote { @apply block max-w-full cursor-pointer truncate pb-0.5 text-left text-[13px] text-muted; }
+.number, button.name, .ref { @apply cursor-pointer; }
+.number:hover, button.name:hover, .ref:hover, .quote:hover { @apply underline underline-offset-3; }
+/* The actions are on the message that the owner points at or selected, and on each open question. */
+.actions { @apply absolute -bottom-3 right-3 z-1 opacity-0; }
+.message:is(:hover, :focus-within, .current, .asks) > .actions { opacity: 1; }
+.day { @apply py-3 text-center text-xs text-muted; }
+.divider { @apply my-1 h-6 text-xs text-primary; }
+.divider::before, .divider::after { height: 1px; background: var(--color-line); }
+.empty { @apply px-3.5 py-16 text-muted; }
+.empty h2 { @apply p-0 pb-1 font-heading text-lg font-semibold text-base-content; }
+.empty .btn { @apply mt-3.5 mr-2; }
+#earlier { display: block; margin-block: 8px; }
+
+/* Text of a message */
+.body { @apply leading-relaxed text-body wrap-anywhere; font-size: var(--message); }
+.body :is(p, li, blockquote) { white-space: pre-wrap; }
+.body > :not(.code, .wide, hr) { max-width: var(--measure); }
+.body > * + * { margin-top: 8px; }
+.body :is(strong, .heading) { @apply font-heading font-semibold text-base-content; }
+.body strong.text-primary { @apply text-primary; }
+.body :is(ul, ol) { list-style: disc; padding-left: 22px; }
+.body ol { list-style: decimal; }
+.body li + li, .body li > :is(ul, ol) { margin-top: 3px; }
+.body blockquote { @apply rounded-box bg-base-300 px-3 py-1.5; }
+.body hr { @apply border-line; }
+.body :is(a, .ref) { @apply text-warning; }
+.body a { @apply underline underline-offset-3; }
+.body code { @apply font-mono text-[12.5px]; }
+.body :not(pre) > code { @apply cursor-copy rounded-xs bg-well px-1 py-px; }
+.task { @apply mr-2 -ml-5 inline-block size-3 rounded-xs border border-muted; }
+.task.done { @apply border-success bg-success; }
+.code { @apply flex items-start rounded-box bg-well; }
+.code pre { @apply min-w-0 grow overflow-x-auto px-3 py-2.5; }
+
+/* The box for a message holds all of its parts. */
+.composer { @apply relative mb-4 rounded-box border border-line bg-base-200; }
+.composer:has(#text:focus) { @apply border-primary; }
+#text { @apply block w-full resize-none px-3 pt-2.5 outline-none; min-height: 44px; max-height: 40vh; field-sizing: content; }
+#text::placeholder, #search::placeholder { @apply text-muted opacity-100; }
+#suggest { @apply absolute bottom-full left-0 z-10 mb-1 max-h-64 min-w-64 flex-nowrap overflow-y-auto rounded-box border border-line bg-base-300 shadow-lg; }
+#suggest li span + span { justify-self: end; }
+.note { @apply min-w-0 text-[13px] wrap-anywhere; }
+.hide::before { content: ""; @apply size-2.5; background: linear-gradient(45deg, transparent 45%, currentcolor 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, currentcolor 45% 55%, transparent 55%); }
+
+.keys { inset: auto auto 16px 16px; max-height: calc(100dvh - 32px); @apply overflow-y-auto rounded-box border border-line bg-base-300 p-4 text-base-content shadow-lg; }
+.keys h2 { @apply px-0; }
+.keys dl { @apply grid grid-cols-[110px_1fr] gap-x-4 gap-y-1.5 pb-4 last:pb-0; }
+
+/* The eight sample-family colors tell the agents apart. */
+.agent-0 { color: #89b0d2; } .agent-1 { color: #d99d78; } .agent-2 { color: #b99ecb; } .agent-3 { color: #7fbeb9; }
+.agent-4 { color: #d69abe; } .agent-5 { color: #d4c182; } .agent-6 { color: #a2c485; } .agent-7 { color: #d99192; }
+
+@media (min-width: 2200px) {
+  :root { --column: 780px; --measure: 640px; --message: 16px; }
+  body { grid-template-columns: 300px minmax(0, 1fr); }
+}
+@media (max-width: 800px) {
+  body { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); grid-template-areas: "top" "room"; }
+  #show-side { display: inline-flex; }
+  .top { @apply flex-wrap border-b border-line py-2; }
+  #search { flex: 1 1 96px; width: 0; }
+  #status:not(:empty) { order: 1; flex-basis: 100%; }
+  .side { display: none; grid-area: room; z-index: 4; border-right: 0; }
+  .side.open { display: flex; }
+  .log { padding-inline: 2px; }
+  .column { width: calc(100% - 24px); }
+  .composer { margin-bottom: 12px; }
+}
+
+::highlight(found) { background: var(--color-line); color: var(--color-warning); }
+::highlight(hit) { background: var(--color-warning); color: var(--color-primary-content); }

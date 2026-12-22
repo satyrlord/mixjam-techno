@@ -17,6 +17,42 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  mixchat:
+    name: MixChat (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: tools/mixchat
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/mixchat/package-lock.json
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Check types
+        run: npm run check
+
+      - name: Test the room, the commands, and the server
+        run: npm test
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Test the page
+        run: npm run test:page
+
   check:
     name: Windows checks and build
     runs-on: windows-latest

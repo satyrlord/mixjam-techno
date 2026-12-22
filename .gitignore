@@ -42,3 +42,4 @@ __pycache__/
 
 # Node development tooling
 /node_modules/
+/tools/mixchat/node_modules/

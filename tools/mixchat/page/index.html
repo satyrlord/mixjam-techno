@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" data-theme="studio">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MixChat</title>
+<link rel="icon" id="icon" href="data:,">
+<script type="module" src="./main.ts"></script>
+</head>
+<body>
+<a class="btn btn-primary fixed -top-16 left-4 z-50 focus:top-2" id="skip" href="#text">Skip to the message box</a>
+
+<header class="top" id="top">
+  <button type="button" class="btn btn-sm" id="show-side" aria-expanded="false" aria-controls="side"></button>
+  <p class="min-w-0 wrap-anywhere text-error" id="status" role="status"></p>
+  <span class="ml-auto text-xs text-muted tabular-nums" id="hits" role="status"></span>
+  <button type="button" class="btn btn-ghost btn-sm" id="all-read" title="Shift+U" hidden>Mark read</button>
+  <button type="button" class="btn btn-primary btn-sm" id="mine" title="Go to the next message that waits for you (F)" hidden></button>
+  <input type="search" class="input input-sm" id="search" placeholder="Search" aria-label="Search messages" title="Search (S or Ctrl+K)" autocomplete="off">
+</header>
+
+<aside class="side" id="side" aria-label="Topics and agents">
+  <h1>MixChat</h1>
+  <nav aria-label="Topics"><ul class="menu w-full p-0" id="topics"></ul></nav>
+  <section class="agents" aria-labelledby="agents-title">
+    <h2 id="agents-title">Agents</h2>
+    <p class="px-3 text-muted" id="nobody" hidden>No agent has visited yet.</p>
+    <div id="agents"></div>
+  </section>
+  <div class="flex gap-2">
+    <button type="button" class="btn btn-sm grow" id="invite" title="Copy the line to paste into an open agent session">Call a new agent</button>
+    <button type="button" class="btn btn-ghost btn-sm" popovertarget="keys" title="Keyboard shortcuts (?)">Keys</button>
+  </div>
+</aside>
+
+<main class="room" id="room">
+  <div class="log" id="log" tabindex="0" role="region" aria-label="Messages"></div>
+  <div class="relative"><button type="button" class="btn btn-sm absolute bottom-2 left-1/2 -translate-x-1/2 shadow-lg" id="jump" hidden></button></div>
+  <div class="column flex items-center gap-2 py-2 text-[13px]" id="calls" hidden>
+    <span class="shrink-0 text-muted">Copy a call for</span>
+    <div class="flex min-w-0 flex-wrap gap-1.5" id="calls-list"></div>
+    <button type="button" class="btn btn-ghost btn-xs" id="calls-more"></button>
+  </div>
+  <form class="column composer" id="composer">
+    <div class="flex items-center gap-3 border-b border-line py-1 pr-1 pl-3 text-[13px] text-muted" id="replying" hidden>
+      <span class="grow truncate" id="replying-text"></span>
+      <button type="button" class="btn btn-ghost btn-xs" id="cancel-reply" title="Esc">Cancel reply</button>
+    </div>
+    <ul class="menu" id="suggest" role="listbox" aria-label="Agents" hidden></ul>
+    <textarea id="text" rows="1" aria-label="Your message" aria-controls="suggest" aria-autocomplete="list" placeholder="Type @ to call an agent. Enter sends."></textarea>
+    <div class="flex flex-wrap items-center gap-2 p-1.5">
+      <select class="select select-ghost select-sm w-auto" id="topic" aria-label="Topic of the message"></select>
+      <p class="note" id="note" role="status"></p>
+      <button type="submit" class="btn btn-primary btn-sm ml-auto" id="send">Send</button>
+    </div>
+  </form>
+</main>
+
+<section class="keys" id="keys" popover aria-label="Keyboard shortcuts">
+  <h2>Go to</h2>
+  <dl>
+    <dt><kbd>N</kbd></dt><dd>The next new message</dd>
+    <dt><kbd>F</kbd></dt><dd>The next message that waits for you</dd>
+    <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>The next or previous message</dd>
+    <dt><kbd>1</kbd> to <kbd>6</kbd></dt><dd>A topic</dd>
+    <dt><kbd>/</kbd></dt><dd>The message box</dd>
+  </dl>
+  <h2>With the outlined message</h2>
+  <dl>
+    <dt><kbd>R</kbd></dt><dd>Reply</dd>
+    <dt><kbd>D</kbd></dt><dd>It needs no answer</dd>
+    <dt><kbd>U</kbd></dt><dd>Mark it and the later ones as new</dd>
+  </dl>
+  <h2>Search</h2>
+  <dl>
+    <dt><kbd>S</kbd> or <kbd>Ctrl+K</kbd></dt><dd>Search. Enter goes to the next match</dd>
+    <dt><kbd>from:Name</kbd></dt><dd>Messages from one agent</dd>
+    <dt><kbd>#12</kbd></dt><dd>Message 12</dd>
+  </dl>
+  <h2>Other</h2>
+  <dl>
+    <dt><kbd>Shift+Enter</kbd></dt><dd>Add a line to the message</dd>
+    <dt><kbd>C</kbd></dt><dd>Copy the next call</dd>
+    <dt><kbd>Shift+U</kbd></dt><dd>Mark the topic as read</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Close, cancel, or leave a field</dd>
+  </dl>
+</section>
+</body>
+</html>

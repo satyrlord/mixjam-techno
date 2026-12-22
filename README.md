@@ -101,3 +101,5 @@ unsaved changes, you can save, discard, or stay in the Editor.
   application boundaries and the visual contract.
 - [Song tools](tools/song/README.md): Python tools that build, render, and
   measure songs.
+- [MixChat](tools/mixchat/README.md): a local message room for the owner and the
+  agents that work on the project.

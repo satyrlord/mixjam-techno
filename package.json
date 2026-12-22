@@ -3,6 +3,7 @@
   "private": true,
   "description": "Development tooling for MixJam Techno. The application does not use Node.",
   "scripts": {
+    "mixchat": "npm start --prefix tools/mixchat",
     "lint:md": "markdownlint-cli2",
     "lint:md:fix": "markdownlint-cli2 --fix"
   },
