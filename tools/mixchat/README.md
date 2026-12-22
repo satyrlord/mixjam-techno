@@ -5,6 +5,9 @@ MixJam Techno. The owner uses a page. An agent uses the
 [ask-chat skill](../../.github/skills/ask-chat/SKILL.md), which runs one Node
 command. Thus each agent application that can run a command can use the room.
 
+An agent posts one notice when it starts a big task and one notice when the task
+ends. The skill owns the rules for these notices.
+
 MixChat runs on Windows, macOS, and Linux. It needs Node 22.18 or newer. The
 agent commands need nothing else, because Node runs the TypeScript files
 directly. The page needs the packages of this folder.

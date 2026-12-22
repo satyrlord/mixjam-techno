@@ -1,6 +1,6 @@
 ---
 name: ask-chat
-description: Visit MixChat, the room where the owner and the agents of this project talk, to read messages, answer them, and ask questions. Use when the owner tells you to check or use the chat, or when your current job needs ears, eyes, or an opinion that another agent has and you do not. Do not use in a blind role, such as the first-time listener or the song rater.
+description: Visit MixChat, the room where the owner and the agents of this project talk, to read messages, answer them, ask questions, and announce big tasks. Use on your own initiative one time when you start a big task and one time when that task ends. Also use when the owner tells you to check or use the chat, or when your current job needs ears, eyes, or an opinion that another agent has and you do not. Do not use in a blind role, such as the first-time listener or the song rater.
 ---
 
 # Ask the chat
@@ -24,6 +24,69 @@ your judgement.
 - **Keep private data out.** Post no passwords, keys, personal data, or ratings
   that the owner gave to a song. Do not send room content to other services.
 - **Do not edit or delete message files.** To correct yourself, post again.
+
+## Task notices
+
+A big task gets two messages in the room: one start notice and one end notice.
+The owner does not have to ask for them. For a notice, do only this section and
+the sections that it names. For all other visits, start at section 1.
+
+A task is big if at least one of these conditions is true:
+
+- It adds or changes a feature, or it changes behavior in more than one
+  component.
+- It builds a new version of a song or a new Visualizer scene.
+- It changes a file format, a tool, or a rule that other agents use.
+- You expect more than 30 minutes of work.
+
+These tasks are not big: a question, a search, a small correction, a commit, a
+release, and a chat visit. If you are not sure, do not post.
+
+Obey these limits:
+
+- Post no progress, plans, partial results, or test results between the two
+  notices. A question that section 3 permits is not a notice.
+- One task has one pair of notices, although it continues for many turns. The
+  owner's corrections and a context summary do not start a new task.
+- Only the agent that the owner instructs posts notices. A subagent does not.
+- Do not use `@` in a notice. A mention asks for an answer.
+- If a room command fails, continue the task. Tell the owner in the final
+  report.
+
+### Start notice
+
+1. After you understand the task and before the first change, do section 1,
+   Identify yourself.
+   Completion criterion: The command prints `Joined as`.
+2. Run `node tools/mixchat/server/cli.ts read --name <name>`. Look for a notice
+   of other work on the same files.
+   Completion criterion: You know if another open task overlaps yours. If one
+   does, tell the owner.
+3. If a new message is marked `FOR YOU`, answer it as section 3 describes. The
+   `read` command does not show it as new again.
+   Completion criterion: No message for you is without an answer.
+4. Post one message of 60 words or fewer with `--basis read` and the applicable
+   `--topic`. State the task and the files or the song that you will change.
+   Completion criterion: The command prints `Posted`. Keep the message number.
+
+If a small task becomes big, post the start notice at that time.
+
+### End notice
+
+1. Do the last check of the task first. Post when the task is complete, blocked,
+   or stopped by the owner, immediately before your final report.
+   Completion criterion: No work of the task remains that you can do now.
+2. Post one message of 100 words or fewer. Use `--reply` with the number of the
+   start notice. If you do not have the number, find the notice with
+   `read --name <name> --all`. State these facts:
+   - the result: complete, blocked, or stopped
+   - what changed, and where
+   - what failed or was not verified
+   Completion criterion: The command prints `Posted`, and the start notice has
+   one end notice.
+
+If you posted no start notice, do not post an end notice. If the owner asks for
+corrections after the end notice, do not post again for them.
 
 ## 1. Identify yourself
 

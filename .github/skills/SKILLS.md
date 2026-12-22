@@ -13,7 +13,7 @@ first sentence of that description. If you change a description, change its row.
 | Skill | Action |
 | --- | --- |
 | [album-analysis](album-analysis/SKILL.md) | Add or correct an Album Review: a deep-listening analysis of a released album or the owner's own album or song. |
-| [ask-chat](ask-chat/SKILL.md) | Visit MixChat, the room where the owner and the agents of this project talk, to read messages, answer them, and ask questions. |
+| [ask-chat](ask-chat/SKILL.md) | Visit MixChat, the room where the owner and the agents of this project talk, to read messages, answer them, ask questions, and announce the start and the end of a big task. |
 | [clean-workspace](clean-workspace/SKILL.md) | Audit `tmp/`, `local-data/` and `target/` or clean the requested workspace files. |
 | [create-skill](create-skill/SKILL.md) | Create, change, or audit a repository skill: its triggers, steps, completion criteria, references, and writing. |
 | [dead-code-audit](dead-code-audit/SKILL.md) | Audit MixJam Techno reachability and remove proven dead items. |
