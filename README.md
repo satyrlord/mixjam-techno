@@ -56,8 +56,9 @@ Open `Start MixJam Techno.cmd`, or run this command from this folder:
 .\run.ps1
 ~~~
 
-The launcher builds `target\release\mixjam-techno.exe` when it is absent. To
-build again after source changes, use `-Build`, or build it yourself:
+The launcher builds `target\release\mixjam-techno.exe` when it is absent, or
+when its version is different from the version in `Cargo.toml`. To build again
+after other source changes, use `-Build`, or build it yourself:
 
 ~~~powershell
 .\tools\runtime\cargo.ps1 build --release --locked

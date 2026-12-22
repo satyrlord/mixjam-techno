@@ -86,7 +86,10 @@ These launcher parameters also exist:
 
 - `-SourceBpm BPM` sets the fallback tempo. It applies with `-Samples`.
 - `-App PATH` passes `--app`.
-- `-Build` builds the release executable before it starts the window.
+- `-Build` always builds the release executable before it starts the window.
+  Without it, the launcher builds only an absent executable, or one whose
+  version is different from `Cargo.toml`. If that automatic build fails, the
+  launcher shows a warning and starts the old executable.
 - `-Agent` passes `--agent`. `-AgentPort PORT` passes `--agent-port`.
 
 ## Agent control
