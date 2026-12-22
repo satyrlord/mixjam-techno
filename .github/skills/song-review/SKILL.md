@@ -10,9 +10,8 @@ description: >
 
 The loop improves a song in rounds. Each round has a mechanical gate,
 independent critiques, an integration by the main agent, and a blind rating.
-A mastering engineer recommends a master board after mix edits end. A role that
-can take in audio hears the renders. Each other role analyzes them. The owner's
-ear outranks every score and every role.
+A mastering engineer recommends a master board after mix edits end. The
+owner's ear outranks every score and every role.
 
 ## Core rules
 
@@ -24,9 +23,26 @@ These rules apply to every branch, and to every role.
   details into a public file.
 - Obey the window and playback notice rules in the [operate-app skill](../operate-app/SKILL.md).
   Use headless renders to listen and to measure.
+- Before you judge a song, listen to it yourself. This applies to the main
+  agent and each role. Follow the steps below for each song and pass you judge.
 - In the Improvement loop and the Recommendation branch, give no pass that
   fails the mechanical gate to a role. In the Evaluation branch, tell each
   role and the report about each failed or unavailable check.
+
+### Direct listening
+
+1. Send the render to your model as audio input. In Codex, use `audio()` in
+   `functions.exec` with a WAV data URL when available. If the file is too
+   large, send consecutive clips in order.
+   Completion criterion: You received audio from start to finish, or you
+   recorded the missing time ranges and the reason.
+2. Record your first impressions before you use measurements to explain them.
+   If audio input fails, use analysis alone for the parts you could not hear.
+   Completion criterion: Each impression names a musical moment you heard
+   and its time or bars. No impression covers audio you did not receive.
+3. Separate what you heard from what you measured or inferred from the project.
+   Completion criterion: Each finding identifies its evidence. A script, a
+   waveform, or another agent's report alone never counts as direct listening.
 
 ## Reference files
 
@@ -175,7 +191,11 @@ The report names each pending choice and each required temporary file.
 
 ## 10. Report
 
-1. Report each pass, its gate result, each score, the stop rule, and the open
+1. State how you reviewed each song and pass. Identify any role that used
+   a different method.
+   Completion criterion: The report separates listening impressions from
+   measurements and inferences. It names any gaps in listening and their cause.
+2. Report each pass, its gate result, each score, the stop rule, and the open
    questions that need ears. Name the pass for each score.
    If the song changed after that rating, state that no rating covers the
    final pass.

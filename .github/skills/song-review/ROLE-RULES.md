@@ -40,17 +40,10 @@ are a role, obey the [core rules](SKILL.md#core-rules) and all of these rules:
 
 ## Listening
 
-Listen to the renders that your inputs name, with the best means that you have:
-
-- If you can take in audio, hear the WAV files themselves, whole or in parts.
-  Judge what you hear. Then measure the place and the size of each fault.
-- If you cannot take in audio, analyze the WAV files with the tools and with
-  your own scripts.
-
-These rules apply to both:
-
-- Start your output with one line that says how you listened: by ear, by
-  analysis, or both.
+- Follow [Direct listening](SKILL.md#direct-listening) for the render you judge.
+- Start your output with the method you used (by ear, by analysis, or both).
+  State which parts you heard and why you missed any others.
+- Measure the location and size of each fault when possible.
 - Use the kind correctness only for a fault that a tool measures. If you hear a
   fault that no tool measures, use the kind taste.
 - If you listened by ear, say what you hear under "Judgements that need ears".
