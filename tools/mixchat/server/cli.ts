@@ -229,10 +229,20 @@ async function isMixChat(address: string): Promise<boolean> {
 
 async function serve(room: Room, values: Values) {
   const port = values.number("port", DEFAULT_PORT);
-  const server = createPageServer(room, await loadPage(PAGE));
+  // A second start only checks the open port, so it must work even if the page is not built yet.
+  const files = await loadPage(PAGE).catch((error: unknown) => {
+    if (error instanceof ChatError) return error;
+    throw error;
+  });
+  const server = createPageServer(room, files instanceof Error ? new Map() : files);
   let address = `http://127.0.0.1:${port}/`;
   try {
     address = await listen(server, port);
+    if (files instanceof Error) {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      throw files;
+    }
     console.log(`MixChat is open at ${address}\nPress Ctrl+C to stop the page. Agents can still read and post.`);
   } catch (error) {
     if (errorCode(error) !== "EADDRINUSE") throw error;
