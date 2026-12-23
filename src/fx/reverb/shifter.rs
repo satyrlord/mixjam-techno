@@ -90,10 +90,12 @@ fn active_bins(ratio: f64) -> usize {
     (((SIZE / 2) as f64 / ratio).floor() as usize).clamp(2, BINS)
 }
 
+#[inline(always)]
 fn wrap(x: f64) -> f64 {
     x - TAU * (x / TAU).round()
 }
 
+#[inline(always)]
 fn bit_reverse(re: &mut [f64; SIZE], im: &mut [f64; SIZE], reverse: &[u16; SIZE]) {
     for (i, &j) in reverse.iter().enumerate() {
         let j = usize::from(j);
@@ -112,6 +114,7 @@ fn c_mul_add(a_re: f64, a_im: f64, b_re: f64, b_im: f64, c: f64, s: f64) -> (f64
 }
 
 /// Fused stages `half = 1` and `half = 2` (4-point DFT with trivial `±1, ±i` twiddles).
+#[inline(always)]
 fn fft_stage4_first(re: &mut [f64; SIZE], im: &mut [f64; SIZE], inverse: bool) {
     for (r, i) in re
         .as_chunks_mut::<4>()
@@ -127,45 +130,81 @@ fn fft_stage4_first(re: &mut [f64; SIZE], im: &mut [f64; SIZE], inverse: bool) {
     }
 }
 
+/// The butterflies of one stage on four points at a time: `a` and `b` turned
+/// by the twiddle, as real and imaginary parts.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
-unsafe fn fft_radix2_stage_avx2(
+#[inline]
+fn butterfly_avx2(
+    [ar, ai]: [std::arch::x86_64::__m256d; 2],
+    [br, bi]: [std::arch::x86_64::__m256d; 2],
+    [c, s]: [std::arch::x86_64::__m256d; 2],
+) -> [[std::arch::x86_64::__m256d; 2]; 2] {
+    use std::arch::x86_64::*;
+    let tr = _mm256_fmsub_pd(br, c, _mm256_mul_pd(bi, s));
+    let ti = _mm256_fmadd_pd(br, s, _mm256_mul_pd(bi, c));
+    [
+        [_mm256_add_pd(ar, tr), _mm256_add_pd(ai, ti)],
+        [_mm256_sub_pd(ar, tr), _mm256_sub_pd(ai, ti)],
+    ]
+}
+
+/// The stages from `half = 4` to the last in pairs. A pair keeps its points
+/// in registers between its two stages, and gives the bits of two passes.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+fn fft_stages_avx2(
     re: &mut [f64; SIZE],
     im: &mut [f64; SIZE],
-    half: usize,
     cos: &[f64; SIZE],
     sin: &[f64; SIZE],
 ) {
     use std::arch::x86_64::*;
-    let (c_base, s_base) = (cos[half..2 * half].as_ptr(), sin[half..2 * half].as_ptr());
-    let (re_ptr, im_ptr) = (re.as_mut_ptr(), im.as_mut_ptr());
-    let step = 2 * half;
-    let mut block = 0;
-    while block < SIZE {
-        let mut k = 0;
-        while k + 4 <= half {
-            let i0 = block + k;
-            let i1 = i0 + half;
-            // SAFETY: `re` and `im` are distinct `[f64; SIZE]` slices, `step = 2 * half`
-            // divides `SIZE`, `block < SIZE`, and `k + 4 <= half`, so all 4-lane accesses
-            // to `re_ptr`, `im_ptr`, `c_base`, and `s_base` stay in bounds under AVX2+FMA.
-            unsafe {
-                let ar = _mm256_loadu_pd(re_ptr.add(i0));
-                let ai = _mm256_loadu_pd(im_ptr.add(i0));
-                let br = _mm256_loadu_pd(re_ptr.add(i1));
-                let bi = _mm256_loadu_pd(im_ptr.add(i1));
-                let c = _mm256_loadu_pd(c_base.add(k));
-                let s = _mm256_loadu_pd(s_base.add(k));
-                let tr = _mm256_fmsub_pd(br, c, _mm256_mul_pd(bi, s));
-                let ti = _mm256_fmadd_pd(br, s, _mm256_mul_pd(bi, c));
-                _mm256_storeu_pd(re_ptr.add(i0), _mm256_add_pd(ar, tr));
-                _mm256_storeu_pd(im_ptr.add(i0), _mm256_add_pd(ai, ti));
-                _mm256_storeu_pd(re_ptr.add(i1), _mm256_sub_pd(ar, tr));
-                _mm256_storeu_pd(im_ptr.add(i1), _mm256_sub_pd(ai, ti));
-            }
-            k += 4;
+    // An odd number of stages is left, so the pairs start after `half = 4`.
+    const { assert!(SIZE.trailing_zeros() % 2 == 1 && SIZE >= 32) };
+    let (re, im) = (re.as_mut_ptr(), im.as_mut_ptr());
+    let load = |at: usize| {
+        debug_assert!(at + 4 <= SIZE);
+        // SAFETY: `at + 4 <= SIZE`, the length of `re` and `im`.
+        unsafe { [_mm256_loadu_pd(re.add(at)), _mm256_loadu_pd(im.add(at))] }
+    };
+    let store = |at: usize, value: [__m256d; 2]| {
+        debug_assert!(at + 4 <= SIZE);
+        // SAFETY: `at + 4 <= SIZE`, the length of `re` and `im`.
+        unsafe {
+            _mm256_storeu_pd(re.add(at), value[0]);
+            _mm256_storeu_pd(im.add(at), value[1]);
         }
-        block += step;
+    };
+    let twiddle = |at: usize| {
+        let (cos, sin) = (&cos[at..at + 4], &sin[at..at + 4]);
+        // SAFETY: both slices hold four items.
+        unsafe { [_mm256_loadu_pd(cos.as_ptr()), _mm256_loadu_pd(sin.as_ptr())] }
+    };
+    let first = twiddle(4);
+    for block in (0..SIZE).step_by(8) {
+        let [low, high] = butterfly_avx2(load(block), load(block + 4), first);
+        store(block, low);
+        store(block + 4, high);
+    }
+    let mut half = 8;
+    while half < SIZE {
+        for k in (0..half).step_by(4) {
+            let inner = twiddle(half + k);
+            let (even, odd) = (twiddle(2 * half + k), twiddle(3 * half + k));
+            for block in (k..SIZE).step_by(4 * half) {
+                let at = [block, block + half, block + 2 * half, block + 3 * half];
+                let [a, b] = butterfly_avx2(load(at[0]), load(at[1]), inner);
+                let [c, d] = butterfly_avx2(load(at[2]), load(at[3]), inner);
+                let [a, c] = butterfly_avx2(a, c, even);
+                let [b, d] = butterfly_avx2(b, d, odd);
+                store(at[0], a);
+                store(at[1], b);
+                store(at[2], c);
+                store(at[3], d);
+            }
+        }
+        half *= 4;
     }
 }
 
@@ -189,8 +228,24 @@ fn fft_radix2_stage(
     }
 }
 
+/// The stages from `half = 4` to the last.
+fn fft_stages(re: &mut [f64; SIZE], im: &mut [f64; SIZE], cos: &[f64; SIZE], sin: &[f64; SIZE]) {
+    #[cfg(target_arch = "x86_64")]
+    if crate::master::dsp::has_avx2_fma() {
+        // SAFETY: AVX2 and FMA support was verified.
+        unsafe { fft_stages_avx2(re, im, cos, sin) };
+        return;
+    }
+    let mut half = 4;
+    while half < SIZE {
+        fft_radix2_stage(re, im, half, cos, sin);
+        half *= 2;
+    }
+}
+
 /// An in-place radix-4/2 transform of `SIZE` points. When `scale_inverse` is
 /// set, the inverse transform scales by `1 / SIZE`.
+#[inline(always)]
 fn fft_core(
     re: &mut [f64; SIZE],
     im: &mut [f64; SIZE],
@@ -208,20 +263,7 @@ fn fft_core(
         &t.sin_forward
     };
     fft_stage4_first(re, im, inverse);
-    let mut half = 4;
-    let use_avx2 = cfg!(target_arch = "x86_64") && crate::master::dsp::has_avx2_fma();
-    while half < SIZE {
-        #[cfg(target_arch = "x86_64")]
-        if use_avx2 {
-            // SAFETY: `half >= 4` is a power of two divisor of `SIZE` and AVX2+FMA is verified.
-            unsafe { fft_radix2_stage_avx2(re, im, half, &t.cos, sin) };
-            half *= 2;
-            continue;
-        }
-        let _ = use_avx2;
-        fft_radix2_stage(re, im, half, &t.cos, sin);
-        half *= 2;
-    }
+    fft_stages(re, im, &t.cos, sin);
     if inverse && scale_inverse {
         let scale = 1.0 / SIZE as f64;
         re.iter_mut().chain(im.iter_mut()).for_each(|v| *v *= scale);
@@ -229,13 +271,10 @@ fn fft_core(
 }
 
 /// Fast `atan2` approximation accurate to `< 1e-6` rad across all octants.
-#[inline]
+#[inline(always)]
 fn fast_atan2(y: f64, x: f64) -> f64 {
     let (ax, ay) = (x.abs(), y.abs());
     let max = ax.max(ay);
-    if max == 0.0 {
-        return 0.0;
-    }
     let z = ax.min(ay) / max;
     let z2 = z * z;
     let poly = z
@@ -246,19 +285,22 @@ fn fast_atan2(y: f64, x: f64) -> f64 {
                         + z2 * (0.096_420_044_1
                             + z2 * (-0.055_909_886_1
                                 + z2 * (0.021_861_228_8 - z2 * 0.004_054_058_0)))))));
-    let mut angle = if ax < ay {
+    let angle = if ax < ay {
         std::f64::consts::FRAC_PI_2 - poly
     } else {
         poly
     };
-    if x < 0.0 {
-        angle = std::f64::consts::PI - angle;
-    }
-    angle.copysign(y)
+    let angle = if x < 0.0 {
+        std::f64::consts::PI - angle
+    } else {
+        angle
+    };
+    // The origin has no angle: its division above gives no number.
+    if max == 0.0 { 0.0 } else { angle.copysign(y) }
 }
 
 /// Four-point cubic Lagrange read of a ring at a fractional position.
-#[inline]
+#[inline(always)]
 fn read_cubic(ring: &[f64; CAP], position: f64) -> f64 {
     let whole = position.floor();
     let f = position - whole;
@@ -267,25 +309,58 @@ fn read_cubic(ring: &[f64; CAP], position: f64) -> f64 {
     cubic_lagrange([y(0), y(1), y(2), y(3)], f)
 }
 
-/// How far a peak's phase moved in one hop, and the turn that its bins take
-/// so that they keep their place against the peak. `previous` is the bin of
-/// the last hop, `turn` the peak's last turn.
-fn peak_turn(bin: (f64, f64), previous: (f64, f64), turn: f64, k: usize, hops: (f64, f64)) -> f64 {
-    let (re, im) = bin;
-    let (pr, pi) = previous;
-    let (ha, hs) = hops;
-    let advance = if pr == 0.0 && pi == 0.0 {
-        fast_atan2(im, re)
-    } else {
-        fast_atan2(im * pr - re * pi, re * pr + im * pi)
+/// The peaks of one channel: their bins, the same bins of the last hop, and
+/// their turns, which the hop moves on. One array for each value lets the
+/// compiler turn several peaks at a time.
+struct Peaks {
+    centre: [f64; BINS],
+    re: [f64; BINS],
+    im: [f64; BINS],
+    previous_re: [f64; BINS],
+    previous_im: [f64; BINS],
+    turn: [f64; BINS],
+    sin: [f64; BINS],
+    cos: [f64; BINS],
+}
+impl Peaks {
+    const ZERO: Self = Self {
+        centre: [0.0; BINS],
+        re: [0.0; BINS],
+        im: [0.0; BINS],
+        previous_re: [0.0; BINS],
+        previous_im: [0.0; BINS],
+        turn: [0.0; BINS],
+        sin: [0.0; BINS],
+        cos: [0.0; BINS],
     };
-    let centre = TAU * k as f64 / SIZE as f64;
-    let omega = centre + wrap(advance - centre * ha) / ha;
-    wrap(turn + omega * hs - advance)
+
+    /// How far the phase of each of the first `count` peaks moved in one
+    /// hop, and the turn that its bins take so that they keep their place
+    /// against the peak.
+    #[inline(always)]
+    fn turn(&mut self, count: usize, (ha, hs): (f64, f64)) {
+        let (centre, turn) = (&self.centre[..count], &mut self.turn[..count]);
+        let (re, im) = (&self.re[..count], &self.im[..count]);
+        let (pr, pi) = (&self.previous_re[..count], &self.previous_im[..count]);
+        let (sin, cos) = (&mut self.sin[..count], &mut self.cos[..count]);
+        for j in 0..count {
+            let (re, im, pr, pi) = (re[j], im[j], pr[j], pi[j]);
+            let fresh = (pr == 0.0) & (pi == 0.0);
+            let y = if fresh { im } else { im * pr - re * pi };
+            let x = if fresh { re } else { re * pr + im * pi };
+            let advance = fast_atan2(y, x);
+            let omega = centre[j] + wrap(advance - centre[j] * ha) / ha;
+            turn[j] = wrap(turn[j] + omega * hs - advance);
+        }
+        for j in 0..count {
+            (sin[j], cos[j]) = sin_cos_rad(turn[j]);
+        }
+    }
 }
 
 /// The bins that peak `j` of `count` leads: those nearer to it than to
 /// another peak.
+#[inline(always)]
 fn region(peaks: &[usize], j: usize, count: usize, active: usize) -> (usize, usize) {
     let low = if j == 0 {
         0
@@ -346,10 +421,17 @@ struct Scratch {
     bins_im: [Box<[f64; BINS]>; 2],
     power: Box<[f64; BINS]>,
     peaks: Box<[usize; BINS]>,
+    turned: Box<Peaks>,
+    /// The turn of each bin with its sine and cosine, and room for the whole
+    /// fours that `turn_channel` writes.
+    turn: Box<[f64; BINS + 3]>,
+    sin: Box<[f64; BINS + 3]>,
+    cos: Box<[f64; BINS + 3]>,
 }
 impl Scratch {
     fn new() -> Self {
         let bins = || -> Box<[f64; BINS]> { boxed(vec![0.0; BINS]) };
+        let fours = || -> Box<[f64; BINS + 3]> { boxed(vec![0.0; BINS + 3]) };
         Self {
             re: boxed(vec![0.0; SIZE]),
             im: boxed(vec![0.0; SIZE]),
@@ -357,10 +439,15 @@ impl Scratch {
             bins_im: [bins(), bins()],
             power: bins(),
             peaks: boxed(vec![0; BINS]),
+            turned: Box::new(Peaks::ZERO),
+            turn: fours(),
+            sin: fours(),
+            cos: fours(),
         }
     }
 
     /// Split the transform of the two channels into one spectrum for each.
+    #[inline(always)]
     fn unpack(&mut self, active: usize) {
         for k in 0..active {
             let c = (SIZE - k) & (SIZE - 1);
@@ -373,6 +460,7 @@ impl Scratch {
     }
 
     /// Join the two spectra into the transform of one complex signal.
+    #[inline(always)]
     fn pack(&mut self, active: usize) {
         if active <= SIZE / 2 {
             self.re[active..=SIZE - active].fill(0.0);
@@ -394,6 +482,7 @@ impl Scratch {
 
     /// The peaks of channel `ch` that rise above 1e-6 of the strongest power,
     /// and that power.
+    #[inline(always)]
     fn find_peaks(&mut self, ch: usize, active: usize) -> (usize, f64) {
         let mut strongest = 0.0_f64;
         for k in 0..active {
@@ -406,12 +495,12 @@ impl Scratch {
         }
         let floor = strongest * 1e-6;
         let mut count = 0;
-        for k in 1..active - 1 {
-            let p = self.power[k];
-            if p > floor && p >= self.power[k - 1] && p >= self.power[k + 1] {
-                self.peaks[count] = k;
-                count += 1;
-            }
+        // Which bins are peaks is close to random, so each bin writes its
+        // number without a branch, and only a peak keeps the place.
+        for (k, near) in self.power[..active].windows(3).enumerate() {
+            self.peaks[count] = k + 1;
+            let peak = (near[1] > floor) & (near[1] >= near[0]) & (near[1] >= near[2]);
+            count += usize::from(peak);
         }
         (count, strongest)
     }
@@ -419,6 +508,7 @@ impl Scratch {
     /// Turn the bins of channel `ch` to their new phases. Each peak moves by
     /// its own frequency and its bins follow it. A silent channel gives
     /// `false`.
+    #[inline(always)]
     fn turn_channel(
         &mut self,
         ch: usize,
@@ -442,21 +532,38 @@ impl Scratch {
             self.peaks[0] = edge;
             count = 1;
         }
+        let (bins_re, bins_im) = (&mut self.bins_re[ch], &mut self.bins_im[ch]);
+        let turned = &mut *self.turned;
+        for (j, &p) in self.peaks[..count].iter().enumerate() {
+            turned.centre[j] = TAU * p as f64 / SIZE as f64;
+            (turned.re[j], turned.im[j]) = (bins_re[p], bins_im[p]);
+            turned.previous_re[j] = chan.previous_re[p];
+            turned.previous_im[j] = chan.previous_im[p];
+            turned.turn[j] = chan.turns[p];
+        }
+        turned.turn(count, hops);
+        // The regions of the peaks cover every active bin, in order. Most are
+        // shorter than four bins, so each writes whole fours, and the next
+        // region writes over what is too much.
         for j in 0..count {
-            let p = self.peaks[j];
             let (low, high) = region(&self.peaks[..], j, count, active);
-            let bin = (self.bins_re[ch][p], self.bins_im[ch][p]);
-            let previous = (chan.previous_re[p], chan.previous_im[p]);
-            let turn = peak_turn(bin, previous, chan.turns[p], p, hops);
-            let (sin, cos) = sin_cos_rad(turn);
-            for k in low..high {
-                let (re, im) = (self.bins_re[ch][k], self.bins_im[ch][k]);
-                chan.previous_re[k] = re;
-                chan.previous_im[k] = im;
-                chan.turns[k] = turn;
-                self.bins_re[ch][k] = re * cos - im * sin;
-                self.bins_im[ch][k] = re * sin + im * cos;
+            for k in (low..high).step_by(4) {
+                self.turn[k..k + 4].copy_from_slice(&[turned.turn[j]; 4]);
+                self.sin[k..k + 4].copy_from_slice(&[turned.sin[j]; 4]);
+                self.cos[k..k + 4].copy_from_slice(&[turned.cos[j]; 4]);
             }
+        }
+        chan.turns[..active].copy_from_slice(&self.turn[..active]);
+        chan.previous_re[..active].copy_from_slice(&bins_re[..active]);
+        chan.previous_im[..active].copy_from_slice(&bins_im[..active]);
+        let (sin, cos) = (&self.sin[..active], &self.cos[..active]);
+        for (((re, im), sin), cos) in bins_re[..active]
+            .iter_mut()
+            .zip(&mut bins_im[..active])
+            .zip(sin)
+            .zip(cos)
+        {
+            (*re, *im) = (*re * cos - *im * sin, *re * sin + *im * cos);
         }
         true
     }
@@ -505,6 +612,7 @@ impl Shifter {
 
     /// The analysis frame that ends `acc` frames before the newest sample,
     /// windowed and bit-reversed, with the left channel real and the right one imaginary.
+    #[inline(always)]
     fn load(&mut self, t: &Tables) {
         let whole = self.acc.floor();
         let raw_frac = self.acc - whole;
@@ -534,6 +642,7 @@ impl Shifter {
     }
 
     /// Clear the room for the next hop and move the output on.
+    #[inline(always)]
     fn advance_overlap(&mut self, hs: usize) {
         for n in 0..hs {
             let at = (self.out + SIZE + n) & MASK;
@@ -544,6 +653,7 @@ impl Shifter {
         self.out = (self.out + hs) & MASK;
     }
 
+    #[inline(always)]
     fn overlap_add(&mut self, hs: usize, scale: f64, window: &[f64; SIZE]) {
         for (n, &win) in window.iter().enumerate() {
             let at = (self.out + n) & MASK;
@@ -554,7 +664,26 @@ impl Shifter {
         self.advance_overlap(hs);
     }
 
+    /// One analysis and synthesis hop.
     fn hop(&mut self, ratio: f64, ha: f64, hs: usize, norm: f64) {
+        #[cfg(target_arch = "x86_64")]
+        if crate::master::dsp::has_avx2_fma() {
+            // SAFETY: AVX2 support was verified.
+            unsafe { self.hop_avx2(ratio, ha, hs, norm) };
+            return;
+        }
+        self.hop_steps(ratio, ha, hs, norm);
+    }
+
+    /// `hop_steps`, compiled for AVX2 without FMA, which keeps every bit.
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn hop_avx2(&mut self, ratio: f64, ha: f64, hs: usize, norm: f64) {
+        self.hop_steps(ratio, ha, hs, norm);
+    }
+
+    #[inline(always)]
+    fn hop_steps(&mut self, ratio: f64, ha: f64, hs: usize, norm: f64) {
         let t = tables();
         let active = active_bins(ratio);
         self.load(t);
@@ -656,5 +785,41 @@ mod tests {
             let diff = wrap(fast_atan2(y, x) - y.atan2(x)).abs();
             assert!(diff < 1e-6, "angle {angle}: diff {diff}");
         }
+    }
+
+    /// Two stages at a time give the bits of one after the other, with the
+    /// same fused products.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn paired_fft_stages_match_single_ones_bit_for_bit() {
+        if !crate::master::dsp::has_avx2_fma() {
+            return;
+        }
+        let t = tables();
+        let (mut re, mut im) = ([0.0; SIZE], [0.0; SIZE]);
+        for at in 0..SIZE {
+            re[at] = (at as f64 * 0.71).sin();
+            im[at] = (at as f64 * 1.37).cos() * 0.3;
+        }
+        let (mut single_re, mut single_im) = (re, im);
+        fft_stages(&mut re, &mut im, &t.cos, &t.sin_forward);
+        let mut half = 4;
+        while half < SIZE {
+            for block in (0..SIZE).step_by(2 * half) {
+                for k in 0..half {
+                    let (low, high) = (block + k, block + k + half);
+                    let (c, s) = (t.cos[half + k], t.sin_forward[half + k]);
+                    let (br, bi) = (single_re[high], single_im[high]);
+                    let tr = br.mul_add(c, -(bi * s));
+                    let ti = br.mul_add(s, bi * c);
+                    let (ar, ai) = (single_re[low], single_im[low]);
+                    (single_re[low], single_im[low]) = (ar + tr, ai + ti);
+                    (single_re[high], single_im[high]) = (ar - tr, ai - ti);
+                }
+            }
+            half *= 2;
+        }
+        assert_eq!(re.map(f64::to_bits), single_re.map(f64::to_bits));
+        assert_eq!(im.map(f64::to_bits), single_im.map(f64::to_bits));
     }
 }

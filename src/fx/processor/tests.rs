@@ -575,11 +575,11 @@ fn a_bus_that_sleeps_during_a_cut_wakes_without_it() {
         for _ in 0..64 {
             bus.process(0.5, 0.5, None, None, 120.0);
         }
-        let max_quiet = SLEEP_AFTER + bus.total_wet_latency();
-        while bus.awake && bus.quiet < max_quiet {
+        let max_quiet = SLEEP_AFTER + bus.source.total_wet_latency();
+        while bus.source.awake && bus.source.quiet < max_quiet {
             bus.process(0.0, 0.0, None, None, 120.0);
         }
-        assert!(bus.awake);
+        assert!(bus.source.awake);
         if change {
             bus.apply(&reverb, 120.0, false);
         } else {
@@ -587,11 +587,11 @@ fn a_bus_that_sleeps_during_a_cut_wakes_without_it() {
         }
         assert_eq!(bus.cut, CUT);
         bus.process(0.0, 0.0, None, None, 120.0);
-        assert!(!bus.awake);
+        assert!(!bus.source.awake);
         assert_eq!(bus.cut, 0);
         assert!(bus.pending.is_none());
         let expected = if change { Kind::Reverb } else { Kind::Drive };
-        assert!(bus.kind == expected);
+        assert!(bus.source.kind == expected);
     }
 }
 

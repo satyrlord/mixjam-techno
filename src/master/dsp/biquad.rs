@@ -230,6 +230,10 @@ impl Biquad {
     pub(crate) fn clear(&mut self) {
         self.state = [[0.0; 2]; 2];
     }
+    /// Whether the filter holds only silence.
+    pub(crate) fn is_at_rest(&self) -> bool {
+        self.state == [[0.0; 2]; 2]
+    }
     pub(crate) fn history(&self) -> [[f64; 2]; 2] {
         self.state
     }
@@ -305,6 +309,11 @@ impl StereoBiquad {
             c.b2 * input[1] - c.a2 * output[1],
         ];
         output
+    }
+
+    /// Whether the filter holds only silence.
+    pub(crate) fn is_at_rest(&self) -> bool {
+        self.s1 == [0.0; 2] && self.s2 == [0.0; 2]
     }
 
     /// The block-end guard of `Biquad::flush_state`.

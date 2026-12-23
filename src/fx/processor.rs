@@ -77,61 +77,86 @@ fn delay_sample(line: &mut Line, sample: f64, delay: usize) -> f64 {
     f64::from(line.at(delay + 1))
 }
 
-struct Bus {
+/// How a bus sounds in one frame.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sound {
+    Asleep,
+    Sounds,
+    /// It sounds, and sleeps from the next frame.
+    Last,
+}
+
+/// What the source half of a bus hands to its output half for one frame.
+#[derive(Clone, Copy)]
+struct SourceFrame {
+    /// The input after its switch: the ducker's key when no track keys it.
+    input: (f64, f64),
+    wet: (f64, f64),
+    sound: Sound,
+}
+
+/// What the output half needs to know about its source. It changes only
+/// with the settings of a bus.
+#[derive(Clone, Copy)]
+struct Path {
+    quality: RenderQuality,
+    /// The live drive has a ceiling of its own and no lookahead.
+    live_drive: bool,
+    key_latency: usize,
+    pad_frames: usize,
+}
+
+/// The first half of a bus: its input switch and its effect, with the sleep
+/// that depends only on them.
+struct Source {
     delay: delay::Core,
     reverb: reverb::Core,
     drive: distortion::Core,
-    ducker: Ducker,
     kind: Kind,
-    settings: FxBus,
-    duck_amount: Smoothed,
-    duck_threshold_db: Smoothed,
-    bypass: bool,
     /// The input switch, gliding so a switch does not click.
     input: Smoothed,
-    level: Smoothed,
-    limiter: SafetyLimiter,
-    pad: [Line; 2],
-    key_delay: [Line; 2],
     quality: RenderQuality,
     pad_frames: usize,
     awake: bool,
     quiet: usize,
     slept: u64,
+}
+
+/// The second half of a bus: all that its effect's wet sound passes after it.
+struct Output {
+    ducker: Ducker,
+    duck_amount: Smoothed,
+    duck_threshold_db: Smoothed,
+    bypass: bool,
+    level: Smoothed,
+    /// Whether the safety stage holds the return.
+    limited: bool,
+    limiter: SafetyLimiter,
+    pad: [Line; 2],
+    key_delay: [Line; 2],
+}
+
+struct Bus {
+    source: Source,
+    output: Output,
+    settings: FxBus,
     cut: usize,
     pending: Option<FxBus>,
 }
 
-impl Bus {
+impl Source {
     fn new(quality: RenderQuality) -> Self {
         Self {
             delay: delay::Core::new(),
             reverb: reverb::Core::new(),
             drive: distortion::Core::new(),
-            ducker: Ducker::new(),
             kind: Kind::Empty,
-            settings: FxBus::default(),
-            duck_amount: Smoothed::new(0.0),
-            duck_threshold_db: Smoothed::new(-27.0),
-            bypass: false,
             input: Smoothed::with_time(1.0, 0.003),
-            level: Smoothed::with_time(0.0, 0.005),
-            limiter: SafetyLimiter::new(),
-            pad: [
-                Line::new(MAX_OFFLINE_LATENCY),
-                Line::new(MAX_OFFLINE_LATENCY),
-            ],
-            key_delay: [
-                Line::new(MAX_OFFLINE_LATENCY),
-                Line::new(MAX_OFFLINE_LATENCY),
-            ],
             quality,
             pad_frames: 0,
             awake: false,
             quiet: 0,
             slept: 0,
-            cut: 0,
-            pending: None,
         }
     }
 
@@ -143,111 +168,23 @@ impl Bus {
         }
     }
 
-    /// Take new settings. A different effect waits for a cut of the old
-    /// one's tail while it still sounds.
-    fn apply(&mut self, settings: &FxBus, bpm: f64, settle: bool) {
-        if kind(&settings.module) != self.kind && !settle && self.awake {
-            self.pending = Some(*settings);
-            if self.cut == 0 {
-                self.cut = CUT;
-            }
-            return;
-        }
-        self.pending = None;
-        if kind(&settings.module) != self.kind {
-            self.kind = kind(&settings.module);
-            self.silence();
-        }
-        let compensation = match self.quality {
-            RenderQuality::Live => LOOKAHEAD as f64,
-            RenderQuality::Offline => 0.0,
-        };
-        let fresh = settle || !self.awake;
-        match &settings.module {
-            Module::Empty => {
-                self.duck_amount.set(0.0);
-                self.duck_threshold_db.set(-27.0);
-                self.bypass = true;
-            }
-            Module::EchoformDelay(delay) => {
-                self.delay.set(delay, bpm, compensation);
-                if fresh {
-                    self.delay.settle();
-                }
-                self.duck_amount.set(f64::from(delay.duck_amount) / 100.0);
-                self.duck_threshold_db
-                    .set(f64::from(delay.duck_threshold_db));
-                self.ducker.set_release(f64::from(delay.duck_release));
-                self.bypass = delay.bypass;
-            }
-            Module::AetherformReverb(reverb) => {
-                self.reverb.set(reverb, compensation);
-                if fresh {
-                    self.reverb.settle();
-                }
-                self.duck_amount
-                    .set(f64::from(reverb.duck_amount_percent) / 100.0);
-                self.duck_threshold_db
-                    .set(f64::from(reverb.duck_threshold_db));
-                self.ducker.set_release(f64::from(reverb.duck_release_ms));
-                self.bypass = reverb.bypass;
-            }
-            Module::EmberformDrive(drive) => {
-                self.drive.set(drive);
-                if fresh {
-                    self.drive.settle();
-                }
-                self.duck_amount
-                    .set(f64::from(drive.duck_amount_percent) / 100.0);
-                self.duck_threshold_db
-                    .set(f64::from(drive.duck_threshold_db));
-                self.ducker.set_release(f64::from(drive.duck_release_ms));
-                self.bypass = drive.bypass;
-            }
-        }
-        self.input.set(if settings.powered { 1.0 } else { 0.0 });
-        self.level.set(f64::from(settings.return_level));
-        if fresh {
-            self.duck_amount.settle();
-            self.duck_threshold_db.settle();
-        }
-        if settle {
-            self.input.settle();
-            self.level.settle();
-        }
-        self.settings = *settings;
-    }
-
     fn silence(&mut self) {
         self.delay.clear();
         self.reverb.clear();
         self.drive.clear();
-        self.ducker.clear();
-        self.limiter.clear();
-        self.pad.iter_mut().for_each(Line::clear);
-        self.key_delay.iter_mut().for_each(Line::clear);
         self.awake = false;
         self.quiet = 0;
         self.slept = 0;
     }
 
-    /// Sleep, end any cut, and take the effect that waited for the cut.
-    fn sleep(&mut self, bpm: f64) {
-        self.cut = 0;
-        self.silence();
-        if let Some(settings) = self.pending.take() {
-            self.apply(&settings, bpm, false);
+    /// Start the effect at its settings, without a glide.
+    fn settle_effect(&mut self) {
+        match self.kind {
+            Kind::Empty => {}
+            Kind::Delay => self.delay.settle(),
+            Kind::Reverb => self.reverb.settle(),
+            Kind::Drive => self.drive.settle(),
         }
-    }
-
-    fn clear_tail(&mut self) {
-        if self.awake && self.cut == 0 {
-            self.cut = CUT;
-        }
-    }
-
-    fn duck_key(&self) -> u8 {
-        self.settings.module.duck_key()
     }
 
     #[inline]
@@ -280,49 +217,10 @@ impl Bus {
         }
     }
 
+    /// Count the quiet frames after one frame of the effect, and say whether
+    /// the bus sleeps after it.
     #[inline]
-    fn limit_and_align(&mut self, wet_l: f64, wet_r: f64, lane: Option<f64>) -> (f64, f64, f64) {
-        let level = match lane {
-            Some(value) => {
-                self.level.hold(value);
-                value
-            }
-            None => self.level.next(),
-        };
-        let (lim_l, lim_r, lim_gain) = match (self.kind, self.quality) {
-            (Kind::Drive, RenderQuality::Live) => {
-                ceiling_with_gain(wet_l * level, wet_r * level, self.settings.limiter)
-            }
-            _ => self.limiter.process_quality(
-                wet_l * level,
-                wet_r * level,
-                self.settings.limiter,
-                self.quality,
-            ),
-        };
-        let aligned_l = delay_sample(&mut self.pad[0], lim_l, self.pad_frames);
-        let aligned_r = delay_sample(&mut self.pad[1], lim_r, self.pad_frames);
-        (aligned_l, aligned_r, lim_gain)
-    }
-
-    #[inline]
-    fn apply_cut(&mut self, out: &mut (f64, f64), bpm: f64) -> bool {
-        if self.cut == 0 {
-            return true;
-        }
-        self.cut -= 1;
-        if self.cut == 0 {
-            self.sleep(bpm);
-            return false;
-        }
-        let scale = self.cut as f64 / CUT as f64;
-        out.0 *= scale;
-        out.1 *= scale;
-        true
-    }
-
-    #[inline]
-    fn update_sleep(&mut self, fed: bool, bpm: f64) {
+    fn sleeps_after(&mut self, fed: bool) -> bool {
         let (activity, wait) = match self.kind {
             Kind::Delay => (
                 self.delay.activity(),
@@ -342,17 +240,11 @@ impl Bus {
         };
         if fed || activity > SILENCE {
             self.quiet = 0;
+            false
         } else {
             self.quiet += 1;
-            if self.quiet > wait {
-                self.sleep(bpm);
-            }
+            self.quiet > wait
         }
-    }
-
-    #[inline]
-    fn is_live_steady(&self) -> bool {
-        self.awake && self.cut == 0 && self.pad_frames == 0
     }
 
     #[inline]
@@ -362,8 +254,119 @@ impl Bus {
         (left, right, left != 0.0 || right != 0.0)
     }
 
+    /// The frames from a wet frame to the return lane's level for it.
+    fn lane_offset(&self) -> isize {
+        if self.quality == RenderQuality::Offline {
+            -(self.kind.effect_latency(self.quality) as isize)
+        } else {
+            self.kind.latency(self.quality) as isize
+        }
+    }
+
+    fn path(&self) -> Path {
+        Path {
+            quality: self.quality,
+            live_drive: self.kind == Kind::Drive && self.quality == RenderQuality::Live,
+            // The live effect taps already compensate for limiter lookahead.
+            // Offline, the wet padding and dry delay put both on the same clock.
+            key_latency: match self.quality {
+                RenderQuality::Live => 0,
+                RenderQuality::Offline => self.total_wet_latency(),
+            },
+            pad_frames: self.pad_frames,
+        }
+    }
+
+    /// One frame of the bus's send through its effect. The caller silences
+    /// the source after its last frame.
     #[inline]
-    fn duck_wet(&mut self, key_l: f64, key_r: f64) -> (f64, f64) {
+    fn frame(&mut self, left: f64, right: f64) -> SourceFrame {
+        let (left, right, fed) = self.gate_input(left, right);
+        let input = (left, right);
+        if !self.ensure_awake(fed) {
+            return SourceFrame {
+                input,
+                wet: (0.0, 0.0),
+                sound: Sound::Asleep,
+            };
+        }
+        let wet = self.process_effect(left, right);
+        let sound = if self.sleeps_after(fed) {
+            Sound::Last
+        } else {
+            Sound::Sounds
+        };
+        SourceFrame { input, wet, sound }
+    }
+}
+
+impl Output {
+    fn new() -> Self {
+        Self {
+            ducker: Ducker::new(),
+            duck_amount: Smoothed::new(0.0),
+            duck_threshold_db: Smoothed::new(-27.0),
+            bypass: false,
+            level: Smoothed::with_time(0.0, 0.005),
+            limited: true,
+            limiter: SafetyLimiter::new(),
+            pad: [
+                Line::new(MAX_OFFLINE_LATENCY),
+                Line::new(MAX_OFFLINE_LATENCY),
+            ],
+            key_delay: [
+                Line::new(MAX_OFFLINE_LATENCY),
+                Line::new(MAX_OFFLINE_LATENCY),
+            ],
+        }
+    }
+
+    fn silence(&mut self) {
+        self.ducker.clear();
+        self.limiter.clear();
+        self.pad.iter_mut().for_each(Line::clear);
+        self.key_delay.iter_mut().for_each(Line::clear);
+    }
+
+    /// The ducker's key as it arrives with the wet sound, `latency` frames
+    /// later.
+    #[inline]
+    fn delay_key(&mut self, (left, right): (f64, f64), latency: usize) -> (f64, f64) {
+        (
+            delay_sample(&mut self.key_delay[0], left, latency),
+            delay_sample(&mut self.key_delay[1], right, latency),
+        )
+    }
+
+    /// One frame at its return level through the lookahead limiter and the
+    /// padding: the left and right sound and the limiter's gain.
+    #[inline]
+    fn limit_and_align(
+        &mut self,
+        (wet_l, wet_r): (f64, f64),
+        lane: Option<f64>,
+        path: Path,
+    ) -> (f64, f64, f64) {
+        let level = match lane {
+            Some(value) => {
+                self.level.hold(value);
+                value
+            }
+            None => self.level.next(),
+        };
+        let (lim_l, lim_r, lim_gain) = if path.live_drive {
+            ceiling_with_gain(wet_l * level, wet_r * level, self.limited)
+        } else {
+            self.limiter
+                .process_quality(wet_l * level, wet_r * level, self.limited, path.quality)
+        };
+        let aligned_l = delay_sample(&mut self.pad[0], lim_l, path.pad_frames);
+        let aligned_r = delay_sample(&mut self.pad[1], lim_r, path.pad_frames);
+        (aligned_l, aligned_r, lim_gain)
+    }
+
+    #[inline]
+    fn duck_wet(&mut self, (key_l, key_r): (f64, f64)) -> (f64, f64) {
         let (duck_gain, raw_duck_gr) = self.ducker.gain_at(
             key_l,
             key_r,
@@ -372,6 +375,154 @@ impl Bus {
         );
         let duck_gr = if self.bypass { 0.0 } else { raw_duck_gr };
         (duck_gain, duck_gr)
+    }
+
+    /// One frame of the return: `(left, right, ducker_gr_db, limiter_gain)`.
+    /// `key` is the key track's frame, and `lane` the return lane's level.
+    /// The caller silences the output after the source's last frame.
+    #[inline]
+    fn frame(
+        &mut self,
+        source: SourceFrame,
+        key: Option<(f64, f64)>,
+        lane: Option<f64>,
+        path: Path,
+    ) -> (f64, f64, f64, f64) {
+        let key = self.delay_key(key.unwrap_or(source.input), path.key_latency);
+        if source.sound == Sound::Asleep {
+            return (0.0, 0.0, 0.0, 1.0);
+        }
+        let (left, right, lim_gain) = self.limit_and_align(source.wet, lane, path);
+        let (duck_gain, duck_gr) = self.duck_wet(key);
+        (left * duck_gain, right * duck_gain, duck_gr, lim_gain)
+    }
+}
+
+impl Bus {
+    fn new(quality: RenderQuality) -> Self {
+        Self {
+            source: Source::new(quality),
+            output: Output::new(),
+            settings: FxBus::default(),
+            cut: 0,
+            pending: None,
+        }
+    }
+
+    /// Take new settings. A different effect waits for a cut of the old
+    /// one's tail while it still sounds.
+    fn apply(&mut self, settings: &FxBus, bpm: f64, settle: bool) {
+        let fresh = settle || !self.source.awake;
+        let other = kind(&settings.module) != self.source.kind;
+        if other && !fresh {
+            self.pending = Some(*settings);
+            if self.cut == 0 {
+                self.cut = CUT;
+            }
+            return;
+        }
+        self.pending = None;
+        if other {
+            self.source.kind = kind(&settings.module);
+            self.silence();
+        }
+        self.load(&settings.module, bpm);
+        let (source, output) = (&mut self.source, &mut self.output);
+        source.input.set(if settings.powered { 1.0 } else { 0.0 });
+        output.level.set(f64::from(settings.return_level));
+        output.limited = settings.limiter;
+        if fresh {
+            source.settle_effect();
+            output.duck_amount.settle();
+            output.duck_threshold_db.settle();
+        }
+        if settle {
+            source.input.settle();
+            output.level.settle();
+        }
+        self.settings = *settings;
+    }
+
+    /// Give the effect and its ducker the settings of `module`, to which they
+    /// glide.
+    fn load(&mut self, module: &Module, bpm: f64) {
+        let (source, output) = (&mut self.source, &mut self.output);
+        let compensation = match source.quality {
+            RenderQuality::Live => LOOKAHEAD as f64,
+            RenderQuality::Offline => 0.0,
+        };
+        let (amount, threshold, release);
+        match module {
+            Module::Empty => {
+                output.duck_amount.set(0.0);
+                output.duck_threshold_db.set(-27.0);
+                output.bypass = true;
+                return;
+            }
+            Module::EchoformDelay(delay) => {
+                source.delay.set(delay, bpm, compensation);
+                (amount, threshold) = (delay.duck_amount, delay.duck_threshold_db);
+                (release, output.bypass) = (delay.duck_release, delay.bypass);
+            }
+            Module::AetherformReverb(reverb) => {
+                source.reverb.set(reverb, compensation);
+                (amount, threshold) = (reverb.duck_amount_percent, reverb.duck_threshold_db);
+                (release, output.bypass) = (reverb.duck_release_ms, reverb.bypass);
+            }
+            Module::EmberformDrive(drive) => {
+                source.drive.set(drive);
+                (amount, threshold) = (drive.duck_amount_percent, drive.duck_threshold_db);
+                (release, output.bypass) = (drive.duck_release_ms, drive.bypass);
+            }
+        }
+        output.duck_amount.set(f64::from(amount) / 100.0);
+        output.duck_threshold_db.set(f64::from(threshold));
+        output.ducker.set_release(f64::from(release));
+    }
+
+    fn silence(&mut self) {
+        self.source.silence();
+        self.output.silence();
+    }
+
+    /// Sleep, end any cut, and take the effect that waited for the cut.
+    fn sleep(&mut self, bpm: f64) {
+        self.cut = 0;
+        self.silence();
+        if let Some(settings) = self.pending.take() {
+            self.apply(&settings, bpm, false);
+        }
+    }
+
+    fn clear_tail(&mut self) {
+        if self.source.awake && self.cut == 0 {
+            self.cut = CUT;
+        }
+    }
+
+    fn duck_key(&self) -> u8 {
+        self.settings.module.duck_key()
+    }
+
+    #[inline]
+    fn apply_cut(&mut self, out: &mut (f64, f64, f64, f64), bpm: f64) -> bool {
+        if self.cut == 0 {
+            return true;
+        }
+        self.cut -= 1;
+        if self.cut == 0 {
+            self.sleep(bpm);
+            return false;
+        }
+        let scale = self.cut as f64 / CUT as f64;
+        out.0 *= scale;
+        out.1 *= scale;
+        true
+    }
+
+    #[inline]
+    fn is_live_steady(&self) -> bool {
+        self.source.awake && self.cut == 0 && self.source.pad_frames == 0
     }
 
     /// Returns `(left, right, ducker_gr_db, limiter_gain)`.
@@ -383,32 +534,31 @@ impl Bus {
         key: Option<(f64, f64)>,
         bpm: f64,
     ) -> (f64, f64, f64, f64) {
-        let (left, right, fed) = self.gate_input(left, right);
-        let (wet_l, wet_r) = match KIND {
-            1 => self
+        let (source, output) = (&mut self.source, &mut self.output);
+        let (left, right, fed) = source.gate_input(left, right);
+        let wet = match KIND {
+            1 => source
                 .delay
                 .process_with_quality(left, right, RenderQuality::Live),
-            2 => self
+            2 => source
                 .reverb
                 .process_with_quality(left, right, RenderQuality::Live),
-            _ => self
+            _ => source
                 .drive
                 .process_with_quality(left, right, RenderQuality::Live),
         };
-        let level = self.level.next();
-        let (lim_l, lim_r, lim_gain) = if KIND == 3 {
-            ceiling_with_gain(wet_l * level, wet_r * level, self.settings.limiter)
-        } else {
-            self.limiter.process_quality(
-                wet_l * level,
-                wet_r * level,
-                self.settings.limiter,
-                RenderQuality::Live,
-            )
+        // A steady live bus has no padding.
+        let path = Path {
+            quality: RenderQuality::Live,
+            live_drive: KIND == 3,
+            key_latency: 0,
+            pad_frames: 0,
         };
-        let (key_l, key_r) = key.unwrap_or((left, right));
-        let (duck_gain, duck_gr) = self.duck_wet(key_l, key_r);
-        self.update_sleep(fed, bpm);
+        let (lim_l, lim_r, lim_gain) = output.limit_and_align(wet, None, path);
+        let (duck_gain, duck_gr) = output.duck_wet(key.unwrap_or((left, right)));
+        if source.sleeps_after(fed) {
+            self.sleep(bpm);
+        }
         (lim_l * duck_gain, lim_r * duck_gain, duck_gr, lim_gain)
     }
 
@@ -422,29 +572,18 @@ impl Bus {
         lane: Option<f64>,
         bpm: f64,
     ) -> (f64, f64, f64, f64) {
-        let (left, right, fed) = self.gate_input(left, right);
-        // The live effect taps already compensate for limiter lookahead.
-        // Offline, the wet padding and dry delay put both on the same clock.
-        let key_latency = match self.quality {
-            RenderQuality::Live => 0,
-            RenderQuality::Offline => self.total_wet_latency(),
-        };
-        let (raw_key_l, raw_key_r) = key.unwrap_or((left, right));
-        let key_l = delay_sample(&mut self.key_delay[0], raw_key_l, key_latency);
-        let key_r = delay_sample(&mut self.key_delay[1], raw_key_r, key_latency);
-
-        if !self.ensure_awake(fed) {
-            return (0.0, 0.0, 0.0, 1.0);
+        let source = self.source.frame(left, right);
+        let mut out = self.output.frame(source, key, lane, self.source.path());
+        if source.sound == Sound::Asleep {
+            return out;
         }
-        let (wet_l, wet_r) = self.process_effect(left, right);
-        let (aligned_l, aligned_r, lim_gain) = self.limit_and_align(wet_l, wet_r, lane);
-        let (duck_gain, duck_gr) = self.duck_wet(key_l, key_r);
-        let mut out = (aligned_l * duck_gain, aligned_r * duck_gain);
         if !self.apply_cut(&mut out, bpm) {
             return (0.0, 0.0, 0.0, 1.0);
         }
-        self.update_sleep(fed, bpm);
-        (out.0, out.1, duck_gr, lim_gain)
+        if source.sound == Sound::Last {
+            self.sleep(bpm);
+        }
+        out
     }
 }
 
@@ -573,15 +712,15 @@ impl ReturnsProcessor {
             RenderQuality::Live => 0,
             RenderQuality::Offline => buses
                 .iter()
-                .map(|b| b.kind.latency(quality))
+                .map(|b| b.source.kind.latency(quality))
                 .max()
                 .unwrap_or(0),
         };
         for bus in buses.iter_mut() {
-            bus.pad_frames = if bus.kind == Kind::Empty {
+            bus.source.pad_frames = if bus.source.kind == Kind::Empty {
                 0
             } else {
-                dry_latency.saturating_sub(bus.kind.latency(quality))
+                dry_latency.saturating_sub(bus.source.kind.latency(quality))
             };
         }
         Self {
@@ -620,7 +759,7 @@ impl ReturnsProcessor {
 
     /// Whether any bus still sounds.
     pub fn ringing(&self) -> bool {
-        self.buses.iter().any(|bus| bus.awake)
+        self.buses.iter().any(|bus| bus.source.awake)
     }
 
     fn poll(&mut self) {
@@ -646,7 +785,7 @@ impl ReturnsProcessor {
             return;
         };
         for (index, acc) in stats.iter().enumerate() {
-            control.publish_fx_meter(index, acc.finish(frames, self.buses[index].awake));
+            control.publish_fx_meter(index, acc.finish(frames, self.buses[index].source.awake));
         }
     }
 
@@ -729,8 +868,8 @@ impl ReturnsProcessor {
         sum: &mut [[f64; 2]],
     ) {
         for index in 0..BUSES {
-            if self.buses[index].kind == Kind::Empty && !self.buses[index].awake {
-                self.buses[index].slept += sum.len() as u64;
+            if self.buses[index].source.kind == Kind::Empty && !self.buses[index].source.awake {
+                self.buses[index].source.slept += sum.len() as u64;
                 continue;
             }
             let audible = inputs.solo_mask == 0 || (inputs.solo_mask & (1 << index)) != 0;
@@ -774,7 +913,7 @@ impl ReturnsProcessor {
         {
             return 0;
         }
-        match bus.kind {
+        match bus.source.kind {
             Kind::Delay => process_live_chunk::<1>(bus, slot, meter, sum, ctx),
             Kind::Reverb => process_live_chunk::<2>(bus, slot, meter, sum, ctx),
             Kind::Drive => process_live_chunk::<3>(bus, slot, meter, sum, ctx),
@@ -807,19 +946,11 @@ impl ReturnsProcessor {
         slot: &mut KeySlot,
         lanes: Lanes,
     ) -> (f64, f64, f64, f64) {
-        let (bpm, quality) = (self.bpm, self.quality);
+        let bpm = self.bpm;
         let bus = &mut self.buses[index];
-        let (left, right) = sends.map_or((0.0, 0.0), |sends| {
-            let at = frame * 2 * BUSES + index * 2;
-            (f64::from(sends[at]), f64::from(sends[at + 1]))
-        });
+        let (left, right) = send_pair(sends, frame, index);
         let key = slot.frame(keys, bus.duck_key(), frame);
-        let lane_offset = if quality == RenderQuality::Offline {
-            -(bus.kind.effect_latency(quality) as isize)
-        } else {
-            bus.kind.latency(quality) as isize
-        };
-        let lane = lane_at(lanes, index, frame, lane_offset);
+        let lane = lane_at(lanes, index, frame, bus.source.lane_offset());
         bus.process(left, right, key, lane, bpm)
     }
 
@@ -841,7 +972,7 @@ impl ReturnsProcessor {
 
     fn sleep_through(&mut self, frames: usize) {
         for bus in self.buses.iter_mut() {
-            bus.slept += frames as u64;
+            bus.source.slept += frames as u64;
         }
     }
 
@@ -922,7 +1053,7 @@ fn process_live_chunk<const KIND: u8>(
             out[0] += l;
             out[1] += r;
         }
-        if !bus.awake || bus.cut != 0 {
+        if !bus.source.awake || bus.cut != 0 {
             return at + 1;
         }
     }
@@ -952,6 +1083,9 @@ impl KeySlot {
         })
     }
 }
+
+mod stages;
+pub(crate) use stages::{DryStage, OutputStage, ReturnBlock, SourceStage, Stages};
 
 #[cfg(test)]
 mod tests;

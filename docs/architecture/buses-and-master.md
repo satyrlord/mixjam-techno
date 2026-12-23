@@ -14,7 +14,10 @@ own page.
 - `DelayParam`, `ReverbParam`, and `DistortionParam` name each continuous
   control with its range.
 - `ReturnsProcessor` (`src/fx/processor.rs`) runs the buses on the feeds and
-  adds their returns to the dry sum, before the master pedalboard.
+  adds their returns to the dry sum, before the master pedalboard. Each bus
+  has two halves. `Source` holds the effect, and `Output` holds the return
+  level, the safety stage, and the ducker. An export runs each half on its own
+  thread (`src/fx/processor/stages.rs`).
 - `src/fx/settings/` holds the settings of each effect, with their controls,
   ranges, and factory presets: `delay.rs`, `reverb.rs`, `drive.rs`, and the
   shared `range.rs`.
@@ -106,6 +109,32 @@ See [meter readings and timing](master-pedalboard.md#meters).
 
 ## Stems, render worker, and export
 
+### The export on threads
+
+`Mix::render_song` (`src/audio/export/pipeline.rs`) renders the song as a
+pipeline. Each of these stages has its own thread:
+
+1. The mix, which divides its tracks among more threads
+   ([The mix of an export](track-chains.md#the-mix-of-an-export)).
+2. For each bus with an effect, the effect.
+3. For the same bus, the return level, the safety stage, and the ducker.
+4. The sum of the dry mix and the returns, and the master pedalboard.
+
+The calling thread writes the file. Each stage processes the blocks in order
+and is the only one that changes its histories. The returns add in the order of
+the buses. Thus the threads do not change a bit of the output. A maximum of two
+blocks wait between two stages, so the memory does not increase with the length
+of the song. If a write fails, each stage stops when its next stage is gone.
+
+After the song, one thread renders the tail and the flush with the same
+histories. Live playback and stems do not use the pipeline.
+`an_export_on_threads_matches_one_pass_after_the_other` compares the two paths.
+
+The slowest stage sets the render time. This is often a reverb. A reverb feeds
+its output back into its input, so more threads cannot divide its work.
+
+### Stems
+
 `Mix::write_stems` exports the premaster in parts, in one pass over the song.
 Each sounding track mixes alone through its own `RenderState`, and its sends add
 into the feeds of the buses. `ReturnsProcessor::split` gives the return of each
@@ -118,6 +147,8 @@ stem export rejects a non-finite or out-of-range part before it publishes files,
 instead of clipping each part separately. The parts sum before the master
 limiter, which still processes a bypassed mix. `atomic_file::write_many` stages
 each file before it replaces a file.
+
+### Render worker
 
 The render worker prepares the mix. It keeps the decoded sources of the last
 mix, and discards them when the application replaces the library. With audio

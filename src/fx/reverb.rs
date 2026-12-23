@@ -415,7 +415,7 @@ impl Core {
         self.activity
     }
     /// The crossfade weight of the new positions during a retime.
-    #[inline]
+    #[inline(always)]
     fn blend(&self) -> f64 {
         if self.fade == 0 {
             return 1.0;
@@ -423,15 +423,30 @@ impl Core {
         let progress = 1.0 - self.fade as f64 / FADE as f64;
         0.5 - 0.5 * (PI * progress).cos()
     }
+    /// The sine and cosine of the three modulation oscillators in this frame,
+    /// at zero phase when nothing moves with them.
+    #[inline(always)]
+    fn waves(&self) -> [(f64, f64); 3] {
+        let runs = |glide: &Smoothed| glide.value() > 0.0 || glide.target() > 0.0;
+        if runs(&self.bloomy) || runs(&self.depth) {
+            [
+                self.lfo.sin_cos(),
+                self.lfo_b.sin_cos(),
+                self.lfo_c.sin_cos(),
+            ]
+        } else {
+            [(0.0, 1.0); 3]
+        }
+    }
     /// The oscillator that moves line `i`: three that run at unrelated rates.
-    #[inline]
+    #[inline(always)]
     fn line_phase(waves: &[(f64, f64); 3], i: usize) -> f64 {
         0.5 * shifted_sin(waves[0], i)
-            + 0.3 * shifted_sin(waves[1], i * 5)
-            + 0.2 * shifted_sin(waves[2], i * 11)
+            + 0.3 * shifted_sin(waves[1], i * PHASE_STEPS[1])
+            + 0.2 * shifted_sin(waves[2], i * PHASE_STEPS[2])
     }
     /// The pre-delayed sound of both sides. It also fills the early lines.
-    #[inline]
+    #[inline(always)]
     fn read_pre_delay(&mut self, input: [f64; 2], weight: f64, quality: RenderQuality) -> [f64; 2] {
         let fading = self.fade > 0;
         let mut pre = [0.0; 2];
@@ -450,7 +465,7 @@ impl Core {
         pre
     }
     /// The early reflections, decorrelated and filtered once by the tone.
-    #[inline]
+    #[inline(always)]
     fn read_early(&mut self, weight: f64) -> [f64; 2] {
         let mut early = self.taps.read(&self.early);
         if self.fade > 0 {
@@ -470,38 +485,61 @@ impl Core {
         early
     }
     /// Input diffusion, the bloom's smear, the shimmer's return, and the cuts.
-    #[inline]
-    fn diffuse(&mut self, pre: [f64; 2]) -> [f64; 2] {
+    #[inline(always)]
+    fn diffuse(&mut self, pre: [f64; 2], waves: &[(f64, f64); 3]) -> [f64; 2] {
         let diffusion = self.diffusion.next();
         let bloom = self.bloomy.next();
         let shimmer = self.shimmer_level.next();
-        let mut feed = [0.0; 2];
-        for side in 0..2 {
-            // The shimmer's return passes the diffusers and the cuts too:
-            // each pass climbs an octave, and only the high cut keeps that
-            // climb from running away.
-            let mut x = pre[side] + shimmer * self.shimmer[side];
-            for diffuser in &mut self.diffusers[side] {
-                x = diffuser.process(x, diffusion);
+        // A bloom all-pass reads what it held before this frame, so all of
+        // them can read together before the sound passes them in turn.
+        let smeared = if bloom > 0.0 {
+            self.read_bloom(waves)
+        } else {
+            [[0.0; 4]; 2]
+        };
+        // The shimmer's return passes the diffusers and the cuts too: each
+        // pass climbs an octave, and only the high cut keeps that climb from
+        // running away. Both sides take each stage together: neither waits
+        // for the other, so the processor overlaps them.
+        let mut feed: [f64; 2] =
+            std::array::from_fn(|side| pre[side] + shimmer * self.shimmer[side]);
+        for stage in 0..4 {
+            for (x, chain) in feed.iter_mut().zip(&mut self.diffusers) {
+                *x = chain[stage].process(*x, diffusion);
             }
-            if bloom > 0.0 {
-                x += (self.smear(side, x) - x) * bloom;
+        }
+        if bloom > 0.0 {
+            let smear = self.smear(feed, smeared);
+            for (x, smear) in feed.iter_mut().zip(smear) {
+                *x += (smear - *x) * bloom;
             }
-            feed[side] = self.input_tone[side].process(x);
+        }
+        for (x, tone) in feed.iter_mut().zip(&mut self.input_tone) {
+            *x = tone.process(*x);
         }
         feed
     }
-    /// The bloom's four short, slowly moving all-passes.
-    #[inline]
-    fn smear(&mut self, side: usize, input: f64) -> f64 {
-        let mut x = input;
-        let (w0, w1) = (self.lfo.sin_cos(), self.lfo_b.sin_cos());
-        for (stage, pass) in self.bloom[side].iter_mut().enumerate() {
-            let slot = stage * 4 + side * 2;
-            let wave = shifted_sin(if stage % 2 == 0 { w0 } else { w1 }, slot);
-            x = pass.process_modulated(x, 0.62, 4.0 * wave);
+    /// The bloom's all-passes, which take `delayed` from `read_bloom`.
+    #[inline(always)]
+    fn smear(&mut self, mut feed: [f64; 2], delayed: [[f64; 4]; 2]) -> [f64; 2] {
+        for stage in 0..4 {
+            for side in 0..2 {
+                let held = delayed[side][stage];
+                feed[side] = self.bloom[side][stage].process_read(feed[side], 0.62, held);
+            }
         }
-        x
+        feed
+    }
+    /// The delayed sound of the bloom's four short, slowly moving all-passes
+    /// on each side.
+    #[inline(always)]
+    fn read_bloom(&self, waves: &[(f64, f64); 3]) -> [[f64; 4]; 2] {
+        std::array::from_fn(|side| {
+            std::array::from_fn(|stage| {
+                let wave = shifted_sin(waves[stage % 2], stage * 4 + side * 2);
+                self.bloom[side][stage].read(4.0 * wave)
+            })
+        })
     }
     #[inline]
     fn read_live_heads(&self, swing: &Swing) -> [f64; LINES] {
@@ -523,39 +561,63 @@ impl Core {
         });
         self.lines.read_cubic_all(delays)
     }
+    /// The offline reads of every line at `lengths`, each moved by the swing.
+    #[inline(always)]
+    fn read_offline_heads(
+        &self,
+        swing: &Swing,
+        phases: &[f64; LINES],
+        lengths: impl Fn(&Retime) -> f64,
+    ) -> [f64; LINES] {
+        self.lines.read_sinc_all(&std::array::from_fn(|i| {
+            modulated_length(
+                lengths(&self.lengths[i]),
+                swing.depth,
+                phases[i],
+                swing.vintage,
+                swing.wander,
+            )
+        }))
+    }
     /// The raw outputs of the lines, each moved by the swing, with the old
     /// and new positions blended during a retime.
-    #[inline]
+    #[inline(always)]
     fn read_heads(&self, swing: &Swing, weight: f64, quality: RenderQuality) -> [f64; LINES] {
-        if self.fade == 0 && quality == RenderQuality::Live {
+        let fading = self.fade > 0;
+        if quality == RenderQuality::Offline {
+            let phases = line_phases(&swing.waves);
+            let mut taps = self.read_offline_heads(swing, &phases, |line| line.length);
+            if fading {
+                let before = self.read_offline_heads(swing, &phases, |line| line.previous);
+                for (now, before) in taps.iter_mut().zip(before) {
+                    *now = before + (*now - before) * weight;
+                }
+            }
+            return taps;
+        }
+        if !fading {
             return self.read_live_heads(swing);
         }
-        let fading = self.fade > 0;
-        let mut taps = [0.0; LINES];
-        for (i, tap) in taps.iter_mut().enumerate() {
+        std::array::from_fn(|i| {
             let phase = Self::line_phase(&swing.waves, i);
             let length = self.lengths[i];
             let head = |frames: f64| {
                 let at = modulated_length(frames, swing.depth, phase, swing.vintage, swing.wander);
-                match quality {
-                    RenderQuality::Live => self.lines.read_cubic(i, at),
-                    RenderQuality::Offline => self.lines.read_sinc(i, at),
-                }
+                self.lines.read_cubic(i, at)
             };
-            let now = head(length.length);
-            *tap = if fading {
-                let before = head(length.previous);
-                before + (now - before) * weight
-            } else {
-                now
-            };
-        }
-        taps
+            let (now, before) = (head(length.length), head(length.previous));
+            before + (now - before) * weight
+        })
     }
     /// The outputs of the lines, damped and coloured, through both inner
     /// all-passes.
-    #[inline]
-    fn read_taps(&mut self, weight: f64, quality: RenderQuality) -> [f64; LINES] {
+    #[inline(always)]
+    fn read_taps(
+        &mut self,
+        weight: f64,
+        waves: &[(f64, f64); 3],
+        quality: RenderQuality,
+    ) -> [f64; LINES] {
         let depth = self.depth.next();
         let vintage = self.vintage.next();
         let swing = Swing {
@@ -566,15 +628,7 @@ impl Core {
             } else {
                 0.0
             },
-            waves: if depth > 0.0 {
-                [
-                    self.lfo.sin_cos(),
-                    self.lfo_b.sin_cos(),
-                    self.lfo_c.sin_cos(),
-                ]
-            } else {
-                [(0.0, 1.0); 3]
-            },
+            waves: if depth > 0.0 { *waves } else { [(0.0, 1.0); 3] },
         };
         let density = self.density.next();
         let mut taps = self.read_heads(&swing, weight, quality);
@@ -595,7 +649,7 @@ impl Core {
         taps
     }
     /// Mix the lines, feed them, and give the tail on each side.
-    #[inline]
+    #[inline(always)]
     fn step_network(&mut self, taps: [f64; LINES], feed: [f64; 2]) -> [f64; 2] {
         let steps = self.lfo_steps;
         self.lfo.advance_step(steps[0]);
@@ -625,7 +679,7 @@ impl Core {
         late
     }
     /// The shimmer: an interval change waits until the old one has faded.
-    #[inline]
+    #[inline(always)]
     fn update_shimmer(&mut self, late: [f64; 2], quality: RenderQuality) {
         let on = self.shimmer_level.value() > 0.0 || self.shimmer_send > 0.0;
         if self.ratio != self.target_ratio {
@@ -664,19 +718,32 @@ impl Core {
         right: f64,
         quality: RenderQuality,
     ) -> (f64, f64) {
+        #[cfg(target_arch = "x86_64")]
+        if quality == RenderQuality::Offline && crate::master::dsp::has_avx2_fma() {
+            // SAFETY: AVX2 support was verified.
+            return unsafe { self.step_offline_avx2(left, right) };
+        }
+        self.step(left, right, quality)
+    }
+    /// An offline `step`, compiled for AVX2 without FMA: the compiler never
+    /// reorders or fuses floating-point work, so the sound stays the same to
+    /// the bit.
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn step_offline_avx2(&mut self, left: f64, right: f64) -> (f64, f64) {
+        self.step(left, right, RenderQuality::Offline)
+    }
+    #[inline(always)]
+    fn step(&mut self, left: f64, right: f64, quality: RenderQuality) -> (f64, f64) {
         let weight = self.blend();
         let amount = self.drive.next();
         let input = [drive(left, amount), drive(right, amount)];
         let pre = self.read_pre_delay(input, weight, quality);
         let early = self.read_early(weight);
-        let feed = self.diffuse(pre);
-        let taps = self.read_taps(weight, quality);
-        self.activity = taps
-            .iter()
-            .chain(&pre)
-            .chain(&early)
-            .chain(&self.shimmer)
-            .fold(0.0_f64, |peak, sample| peak.max(sample.abs()));
+        let waves = self.waves();
+        let feed = self.diffuse(pre, &waves);
+        let taps = self.read_taps(weight, &waves, quality);
+        self.activity = peak([taps.as_slice(), &pre, &early, &self.shimmer]);
         let late = self.step_network(taps, feed);
         self.update_shimmer(late, quality);
         self.finish_fade();

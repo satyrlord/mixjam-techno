@@ -62,6 +62,43 @@ pub(super) fn shifted_sin((sin_a, cos_a): (f64, f64), slot: usize) -> f64 {
     sin_a * RING_COS[i] + cos_a * RING_SIN[i]
 }
 
+/// How many sixteenths of a turn each modulation oscillator moves on from
+/// one line to the next.
+pub(super) const PHASE_STEPS: [usize; 3] = [1, 5, 11];
+
+/// `RING_COS` or `RING_SIN` in steps of `step` slots.
+const fn ring_steps(ring: &[f64; LINES], step: usize) -> [f64; LINES] {
+    let mut steps = [0.0; LINES];
+    let mut i = 0;
+    while i < LINES {
+        steps[i] = ring[(i * step) & (LINES - 1)];
+        i += 1;
+    }
+    steps
+}
+
+/// `Core::line_phase` of every line, from tables in line order that the
+/// compiler can read in vectors.
+#[inline(always)]
+pub(super) fn line_phases(waves: &[(f64, f64); 3]) -> [f64; LINES] {
+    static COS: [[f64; LINES]; 3] = [
+        ring_steps(&RING_COS, PHASE_STEPS[0]),
+        ring_steps(&RING_COS, PHASE_STEPS[1]),
+        ring_steps(&RING_COS, PHASE_STEPS[2]),
+    ];
+    static SIN: [[f64; LINES]; 3] = [
+        ring_steps(&RING_SIN, PHASE_STEPS[0]),
+        ring_steps(&RING_SIN, PHASE_STEPS[1]),
+        ring_steps(&RING_SIN, PHASE_STEPS[2]),
+    ];
+    let [(s0, c0), (s1, c1), (s2, c2)] = *waves;
+    std::array::from_fn(|i| {
+        0.5 * (s0 * COS[0][i] + c0 * SIN[0][i])
+            + 0.3 * (s1 * COS[1][i] + c1 * SIN[1][i])
+            + 0.2 * (s2 * COS[2][i] + c2 * SIN[2][i])
+    })
+}
+
 /// A rational `tanh`, within 3e-5 up to 2.1 and held at 1 beyond 3.5.
 #[inline]
 pub(super) fn fast_tanh(u: f64) -> f64 {
@@ -286,6 +323,21 @@ pub(super) fn read_pre(line: &Line, current: f64, delay: f64, quality: RenderQua
     let whole = delay.floor() as usize;
     let f = delay - whole as f64;
     at(whole) * (1.0 - f) + at(whole + 1) * f
+}
+
+/// The highest level in `groups`. Four running peaks let the compiler
+/// compare four samples at a time.
+#[inline(always)]
+pub(super) fn peak(groups: [&[f64]; 4]) -> f64 {
+    let mut peaks = [0.0_f64; 4];
+    for group in groups {
+        for four in group.chunks(4) {
+            for (peak, sample) in peaks.iter_mut().zip(four) {
+                *peak = peak.max(sample.abs());
+            }
+        }
+    }
+    peaks.into_iter().fold(0.0, f64::max)
 }
 
 /// The delay positions that a set of settings asks for.

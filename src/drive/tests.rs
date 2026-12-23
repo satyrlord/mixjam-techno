@@ -739,3 +739,56 @@ fn offline_impulse_has_zero_sample_lag_after_lead_compensation() {
         .unwrap();
     assert_eq!(peak_idx, 200, "impulse peak shifted to {peak_idx}");
 }
+
+#[test]
+fn a_run_of_samples_gives_the_bits_of_single_steps() {
+    fn check<const FAST: bool>(xs: &[[f64; 2]]) {
+        let lut = &*F2_TANH_LUT;
+        for character in [0.0, 0.7] {
+            let mut stereo = StereoAdaa2::default();
+            let mut single = [Adaa2::default(); 2];
+            for run in xs.chunks(61) {
+                let mut ys = run.to_vec();
+                stereo.run::<FAST>(&mut ys, character, lut);
+                for (x, y) in run.iter().zip(ys) {
+                    for ch in 0..2 {
+                        let expected = single[ch].step::<FAST>(x[ch], character, lut);
+                        assert_eq!(y[ch].to_bits(), expected.to_bits());
+                    }
+                }
+            }
+        }
+    }
+    // Large steps, steps below `ADAA2_EPS`, and silence.
+    let xs: Vec<[f64; 2]> = (0..600)
+        .map(|at| {
+            let size = [20.0, 1.0, 1e-5, 0.0][at / 50 % 4];
+            let phase = at as f64 * 0.7;
+            [size * phase.sin(), size * (phase * 0.3).cos()]
+        })
+        .collect();
+    check::<true>(&xs);
+    check::<false>(&xs);
+}
+
+#[test]
+fn a_drive_that_rests_in_silence_goes_on_as_if_it_had_not() {
+    let sound = tone(110.0, 0.5, 3000);
+    // Negative zeros are silent too, but the drive does not rest on them.
+    let play = |silence: f32| {
+        let mut frames = sound.clone();
+        frames.extend(std::iter::repeat_n(silence, 2 * 5000));
+        frames.extend(&sound);
+        let run = Run::new(&Drive {
+            amount: 18.0,
+            character: 60.0,
+            ..Drive::default()
+        });
+        let mut state = State::new(&run);
+        for block in frames.chunks_mut(2 * 100) {
+            run.process(block, &mut state);
+        }
+        frames
+    };
+    assert_eq!(play(0.0), play(-0.0));
+}

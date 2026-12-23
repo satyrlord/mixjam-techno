@@ -47,6 +47,125 @@ unsafe fn cubic_lagrange_16_avx2(
     }
 }
 
+/// `read_sinc_ring` for the rings whose bit in `outside` says that the sinc
+/// does not reach their delay. The first four rings have the highest bits.
+#[cfg(target_arch = "x86_64")]
+#[cold]
+fn read_outside<const CAP: usize>(
+    lines: &[RingLine<CAP>; 16],
+    write: usize,
+    delays: &[f64; 16],
+    outside: i32,
+    out: &mut [f64; 16],
+) {
+    for (i, (out, &delay)) in out.iter_mut().zip(delays).enumerate() {
+        if outside & (1 << (12 - (i & !3) + (i & 3))) != 0 {
+            *out = read_sinc_ring(&lines[i].data, write, delay);
+        }
+    }
+}
+
+/// Pure-AVX2 (no FMA) `read_sinc_ring` over 16 rings of `CAP` frames that
+/// share one write position, bit-identical to it. Each vector lane is one
+/// ring, so every sum adds its taps in the scalar order.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn read_sinc_16_avx2<const CAP: usize>(
+    lines: &[RingLine<CAP>; 16],
+    write: usize,
+    delays: &[f64; 16],
+) -> [f64; 16] {
+    use std::arch::x86_64::*;
+    const { assert!(CAP.is_power_of_two() && CAP >= 32 && CAP <= 1 << 30) };
+    let table = sinc_table();
+    let mut out = [0.0_f64; 16];
+    // The rings whose delay is out of the reach of the sinc.
+    let mut outside = 0;
+    for ((group, delays), out) in lines
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(delays.as_chunks::<4>().0)
+        .zip(out.as_chunks_mut::<4>().0)
+    {
+        outside <<= 4;
+        let (mut phases, mut wholes) = ([0_i32; 4], [0_i32; 4]);
+        // SAFETY: each load and store covers one array of four items.
+        let (alphas, on_frame) = unsafe {
+            let delay = _mm256_loadu_pd(delays.as_ptr());
+            let low = _mm256_set1_pd(8.0);
+            let high = _mm256_set1_pd((CAP - 9) as f64);
+            let held = _mm256_min_pd(_mm256_max_pd(delay, low), high);
+            let whole = _mm256_floor_pd(held);
+            let f = _mm256_sub_pd(held, whole);
+            outside |= _mm256_movemask_pd(_mm256_cmp_pd(held, delay, _CMP_NEQ_UQ));
+            let on_frame = _mm256_cmp_pd(f, _mm256_set1_pd(1e-9), _CMP_LT_OQ);
+            let position = _mm256_mul_pd(f, _mm256_set1_pd(SINC_PHASES as f64));
+            let phase = _mm_min_epi32(
+                _mm256_cvttpd_epi32(position),
+                _mm_set1_epi32(SINC_PHASES as i32 - 1),
+            );
+            _mm_storeu_si128(phases.as_mut_ptr().cast(), phase);
+            _mm_storeu_si128(wholes.as_mut_ptr().cast(), _mm256_cvttpd_epi32(whole));
+            let alphas = _mm256_sub_pd(position, _mm256_cvtepi32_pd(phase));
+            (alphas, on_frame)
+        };
+        let alphas = [
+            _mm256_permute4x64_pd(alphas, 0b00_00_00_00),
+            _mm256_permute4x64_pd(alphas, 0b01_01_01_01),
+            _mm256_permute4x64_pd(alphas, 0b10_10_10_10),
+            _mm256_permute4x64_pd(alphas, 0b11_11_11_11),
+        ];
+        let rows: [&[SincRow; 2]; 4] =
+            std::array::from_fn(|lane| row_pair(table, phases[lane] as usize));
+        // The sixteen samples of each ring from the oldest.
+        let samples: [[f32; 16]; 4] = std::array::from_fn(|lane| {
+            sinc_window(&group[lane].data, write, wholes[lane] as usize)
+        });
+        // A delay of whole frames gives its sample, with no sum.
+        let exact = _mm256_set_pd(
+            f64::from(samples[3][8]),
+            f64::from(samples[2][8]),
+            f64::from(samples[1][8]),
+            f64::from(samples[0][8]),
+        );
+        if _mm256_movemask_pd(on_frame) == 0b1111 {
+            // SAFETY: `out` holds four items.
+            unsafe { _mm256_storeu_pd(out.as_mut_ptr(), exact) };
+            continue;
+        }
+        // The sums start at the newest sample, which the first tap takes.
+        let mut sum = _mm256_setzero_pd();
+        for at in [12, 8, 4, 0] {
+            let taps = |lane: usize| {
+                let [low, high] = rows[lane];
+                // SAFETY: `at + 4 <= 16`, the length of the rows and of the
+                // samples.
+                unsafe {
+                    let low = _mm256_loadu_pd(low.0.as_ptr().add(at));
+                    let high = _mm256_loadu_pd(high.0.as_ptr().add(at));
+                    let gap = _mm256_mul_pd(_mm256_sub_pd(high, low), alphas[lane]);
+                    let sounds = _mm256_cvtps_pd(_mm_loadu_ps(samples[lane].as_ptr().add(at)));
+                    _mm256_mul_pd(_mm256_add_pd(low, gap), sounds)
+                }
+            };
+            let (a, b, c, d) = (taps(0), taps(1), taps(2), taps(3));
+            let (ab_low, ab_high) = (_mm256_unpacklo_pd(a, b), _mm256_unpackhi_pd(a, b));
+            let (cd_low, cd_high) = (_mm256_unpacklo_pd(c, d), _mm256_unpackhi_pd(c, d));
+            sum = _mm256_add_pd(sum, _mm256_permute2f128_pd(ab_high, cd_high, 0x31));
+            sum = _mm256_add_pd(sum, _mm256_permute2f128_pd(ab_low, cd_low, 0x31));
+            sum = _mm256_add_pd(sum, _mm256_permute2f128_pd(ab_high, cd_high, 0x20));
+            sum = _mm256_add_pd(sum, _mm256_permute2f128_pd(ab_low, cd_low, 0x20));
+        }
+        // SAFETY: `out` holds four items.
+        unsafe { _mm256_storeu_pd(out.as_mut_ptr(), _mm256_blendv_pd(sum, exact, on_frame)) };
+    }
+    if outside != 0 {
+        read_outside(lines, write, delays, outside, &mut out);
+    }
+    out
+}
+
 /// A delay line of one channel, read at fractional positions with cubic
 /// Lagrange interpolation.
 pub(crate) struct Line {
@@ -120,6 +239,18 @@ fn read_cubic_ring(buffer: &[f32], write: usize, delay: f64) -> f64 {
     cubic_lagrange([y(1), y(0), y(usize::MAX), y(usize::MAX - 1)], f)
 }
 
+/// The sixteen samples around a delay of `whole` frames in a power-of-two
+/// ring, from the oldest. The sample at that delay is number 8.
+#[inline(always)]
+fn sinc_window(ring: &[f32], write: usize, whole: usize) -> [f32; 16] {
+    let mask = ring.len().wrapping_sub(1);
+    let oldest = write.wrapping_sub(whole + 8) & mask;
+    match ring[oldest..].first_chunk() {
+        Some(samples) => *samples,
+        None => std::array::from_fn(|k| ring[(oldest + k) & mask]),
+    }
+}
+
 /// The windowed sinc read of a power-of-two ring.
 #[inline]
 fn read_sinc_ring(buffer: &[f32], write: usize, delay: f64) -> f64 {
@@ -138,13 +269,12 @@ fn read_sinc_ring(buffer: &[f32], write: usize, delay: f64) -> f64 {
     let position = f * SINC_PHASES as f64;
     let phase = (position as usize).min(SINC_PHASES - 1);
     let alpha = position - phase as f64;
-    let (a, b) = (&table[phase], &table[phase + 1]);
-    let mut sum = 0.0;
-    for (i, (low, high)) in a.iter().zip(b).enumerate() {
-        let tap = low + (high - low) * alpha;
-        sum += tap * at(n + i - 7);
-    }
-    sum
+    let [SincRow(low), SincRow(high)] = row_pair(table, phase);
+    // The products have no order, but the sum starts at the newest sample.
+    let samples = sinc_window(buffer, write, n);
+    let taps: [f64; 16] =
+        std::array::from_fn(|k| (low[k] + (high[k] - low[k]) * alpha) * f64::from(samples[k]));
+    taps.iter().rev().fold(0.0, |sum, tap| sum + tap)
 }
 
 #[derive(Clone, Copy)]
@@ -230,10 +360,26 @@ impl<const LINES: usize, const CAP: usize> RingBank<LINES, CAP> {
         }
         std::array::from_fn(|i| cubic_lagrange([p0[i], p1[i], p2[i], p3[i]], frac[i]))
     }
-    /// The windowed sinc read of line `i`.
-    #[inline]
+    /// The windowed sinc read of line `i`, the reference for all of them.
+    #[cfg(test)]
     pub(in crate::fx) fn read_sinc(&self, i: usize, delay: f64) -> f64 {
         read_sinc_ring(&self.buffer[i].data, self.write, delay)
+    }
+
+    /// The windowed sinc read of each line at its delay.
+    #[inline]
+    pub(in crate::fx) fn read_sinc_all(&self, delays: &[f64; LINES]) -> [f64; LINES] {
+        #[cfg(target_arch = "x86_64")]
+        if crate::master::dsp::has_avx2_fma()
+            && let (Some(lines), Some(delays)) =
+                (self.buffer.first_chunk::<16>(), delays.first_chunk::<16>())
+            && LINES == 16
+        {
+            // SAFETY: AVX2 support was verified.
+            let read = unsafe { read_sinc_16_avx2(lines, self.write, delays) };
+            return std::array::from_fn(|i| read[i]);
+        }
+        std::array::from_fn(|i| read_sinc_ring(&self.buffer[i].data, self.write, delays[i]))
     }
     #[inline]
     pub(in crate::fx) fn push(&mut self, samples: [f32; LINES]) {
@@ -247,11 +393,27 @@ impl<const LINES: usize, const CAP: usize> RingBank<LINES, CAP> {
 
 const SINC_PHASES: usize = 128;
 
-fn sinc_table() -> &'static [[f64; 16]] {
-    static TABLE: std::sync::OnceLock<Box<[[f64; 16]]>> = std::sync::OnceLock::new();
+/// The sixteen taps of one phase, on a cache line boundary.
+#[derive(Clone, Copy)]
+#[repr(align(64))]
+struct SincRow([f64; 16]);
+
+/// The rows on both sides of a position after `phase`.
+#[inline(always)]
+fn row_pair(table: &[SincRow; SINC_PHASES + 1], phase: usize) -> &[SincRow; 2] {
+    let pair = table[phase..].first_chunk();
+    pair.expect("a phase below the last row")
+}
+
+/// The taps of each phase, in the order of a ring's samples: the last tap of
+/// a row takes the newest sample.
+fn sinc_table() -> &'static [SincRow; SINC_PHASES + 1] {
+    static TABLE: std::sync::OnceLock<Box<[SincRow; SINC_PHASES + 1]>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
-        let mut table = vec![[0.0; 16]; SINC_PHASES + 1].into_boxed_slice();
-        for (phase, row) in table.iter_mut().enumerate() {
+        let rows = vec![SincRow([0.0; 16]); SINC_PHASES + 1].into_boxed_slice();
+        let mut table: Box<[SincRow; SINC_PHASES + 1]> =
+            rows.try_into().ok().expect("the rows of every phase");
+        for (phase, SincRow(row)) in table.iter_mut().enumerate() {
             let f = phase as f64 / SINC_PHASES as f64;
             for (i, tap) in row.iter_mut().enumerate() {
                 let x = f - (i as f64 - 7.0);
@@ -265,6 +427,7 @@ fn sinc_table() -> &'static [[f64; 16]] {
             }
             let norm: f64 = row.iter().sum();
             row.iter_mut().for_each(|tap| *tap /= norm);
+            row.reverse();
         }
         table
     })

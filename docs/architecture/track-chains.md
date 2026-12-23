@@ -50,6 +50,13 @@ If the pan lane of a track has points, the level of the track does not include
 the pan knob. The lane applies the same balance law at each frame. Thus key
 levels, sends, and stems follow the pan lane.
 
+A chain that no clip reaches in a chunk is silent. While its EQ and width
+histories are also at rest, the chunk skips the EQ, the width, and the stages
+from the volume lane to the send lanes, because silence stays silence. The
+compressor still follows each frame, because its level changes in silence. A
+chain with a filter lane or a ducker skips only the EQ and the width. A chain
+with a drive skips only the EQ, and a chain with a Repeat lane skips nothing.
+
 ### The Repeat lane
 
 The Repeat lane (`automation::Repeat`) comes first, on the sound of the clips.
@@ -70,6 +77,19 @@ identical samples. Thus playback that starts inside a run, export, and stems
 read the same repeats. The stages after the lane keep their own histories, as
 for any sound. The chain of a key track also repeats, so a ducker hears the
 repeats of its key.
+
+### The mix of an export
+
+`Mix::read_block_on_threads` (`src/audio/mix/threads.rs`) gives the samples of
+`Mix::read_block` for an export block. It has three steps, and each step
+divides its work among threads:
+
+1. Each key track renders alone.
+2. Each chain shapes its sound for the full block into its own buffer.
+3. Each thread adds the voices and the chains for one part of the block.
+
+Each sample adds its tracks in the same order as in playback. Thus the sum is
+the same to the bit. Playback stays on the audio thread.
 
 ### Keys and duckers
 

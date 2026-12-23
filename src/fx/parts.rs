@@ -243,9 +243,19 @@ pub(super) fn lfo_step(hz: f64) -> u64 {
 /// eighth turn: within 1e-10.
 #[inline]
 fn sin_cos_u64(phase: u64) -> (f64, f64) {
-    let quarter = phase >> 62;
-    let rest = phase & ((1u64 << 62) - 1);
-    let x = (rest as f64 * INV_TWO_POW_62 - 0.5) * std::f64::consts::FRAC_PI_2;
+    let (s0, c0) = quarter_sin_cos((phase & ((1u64 << 62) - 1)) as f64);
+    match phase >> 62 {
+        0 => (s0, c0),
+        1 => (c0, -s0),
+        2 => (-s0, -c0),
+        _ => (-c0, s0),
+    }
+}
+
+/// The sine and cosine of `rest` 2^-62 quarter turns, up to one quarter.
+#[inline(always)]
+fn quarter_sin_cos(rest: f64) -> (f64, f64) {
+    let x = (rest * INV_TWO_POW_62 - 0.5) * std::f64::consts::FRAC_PI_2;
     let x2 = x * x;
     let s = x
         * (1.0
@@ -259,27 +269,36 @@ fn sin_cos_u64(phase: u64) -> (f64, f64) {
             + x2 * (1.0 / 24.0
                 + x2 * (-1.0 / 720.0
                     + x2 * (1.0 / 40_320.0 + x2 * (-1.0 / 3_628_800.0 + x2 / 479_001_600.0)))));
-    let (s0, c0) = (
+    (
         (c + s) * std::f64::consts::FRAC_1_SQRT_2,
         (c - s) * std::f64::consts::FRAC_1_SQRT_2,
-    );
-    match quarter {
-        0 => (s0, c0),
-        1 => (c0, -s0),
-        2 => (-s0, -c0),
-        _ => (-c0, s0),
-    }
+    )
 }
 
-/// The sine and cosine of an angle in radians, by the same polynomials.
-#[inline]
+/// The sine and cosine of an angle in radians: exactly those of its phase
+/// in 2^-64 turns by `sin_cos_u64`, but without whole numbers or branches,
+/// so that a loop over many angles can run in vectors.
+#[inline(always)]
 pub(super) fn sin_cos_rad(radians: f64) -> (f64, f64) {
-    if radians == 0.0 {
-        return (0.0, 1.0);
-    }
+    const TWO_POW_62: f64 = (1_u64 << 62) as f64;
     let turns = radians * (1.0 / TAU);
-    let fraction = turns - turns.floor();
-    sin_cos_u64((fraction * TWO_POW_64) as u64)
+    let phase = ((turns - turns.floor()) * TWO_POW_64).floor();
+    // A phase that rounds up to a whole turn ends the last quarter.
+    let quarter = (phase * INV_TWO_POW_62).floor().min(3.0);
+    let (s0, c0) = quarter_sin_cos(phase - quarter * TWO_POW_62);
+    let odd = (quarter == 1.0) | (quarter == 3.0);
+    let (sin, cos) = if odd { (c0, s0) } else { (s0, c0) };
+    let sin = if quarter >= 2.0 { -sin } else { sin };
+    let cos = if (quarter == 1.0) | (quarter == 2.0) {
+        -cos
+    } else {
+        cos
+    };
+    if radians == 0.0 {
+        (0.0, 1.0)
+    } else {
+        (sin, cos)
+    }
 }
 
 impl Lfo {
@@ -573,15 +592,12 @@ impl<const N: usize> FixedAllPassBank<N> {
             *dst = flush(v) as f32;
             *sample = d - gain * v;
         }
-        for (i, &val) in write_vals.iter().enumerate() {
-            let position = self.at[i];
+        for (&position, &val) in self.at.iter().zip(&write_vals) {
             self.buffer[position] = val;
-            let next = position + 1;
-            self.at[i] = if next < self.ends[i] {
-                next
-            } else {
-                self.starts[i]
-            };
+        }
+        for ((at, &start), &end) in self.at.iter_mut().zip(&self.starts).zip(&self.ends) {
+            let next = *at + 1;
+            *at = if next < end { next } else { start };
         }
     }
 }
@@ -636,15 +652,24 @@ impl AllPass {
     pub(super) fn clear(&mut self) {
         self.line.clear();
     }
+    /// The delayed sound for the next frame, with the delay moved by `offset`.
+    #[inline(always)]
+    pub(super) fn read(&self, offset: f64) -> f64 {
+        self.line.read(self.length as f64 + offset)
+    }
     #[inline]
     pub(super) fn process_modulated(&mut self, input: f64, gain: f64, offset: f64) -> f64 {
-        let delayed = self.line.read(self.length as f64 + offset);
+        let delayed = self.read(offset);
+        self.process_read(input, gain, delayed)
+    }
+    /// Pass a frame through, with its delayed sound from `read`.
+    #[inline(always)]
+    pub(super) fn process_read(&mut self, input: f64, gain: f64, delayed: f64) -> f64 {
         let v = input + gain * delayed;
         self.line.push(flush(v) as f32);
         delayed - gain * v
     }
 }
 
-#[cfg(test)]
 #[cfg(test)]
 mod tests;

@@ -1,6 +1,8 @@
 use super::adaa::*;
 use super::*;
-use crate::fx::oversample::{StereoDownsampler2x, StereoUpsampler2x};
+use crate::fx::oversample::{
+    BATCH, BATCH_8X, BatchDown8x, BatchUp8x, MEMORY, StereoDownsampler2x, StereoUpsampler2x,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DriveMode {
@@ -210,32 +212,88 @@ impl Run {
         for (c, u) in curve.iter_mut().zip(&*line) {
             *c = [u[0] * self.gain, u[1] * self.gain];
         }
-        adaa.run_fast(curve, self.character, lut);
+        adaa.run::<true>(curve, self.character, lut);
         for c in curve.iter_mut() {
             *c = [c[0] * self.inverse, c[1] * self.inverse];
         }
         reference.run(line);
     }
 
-    fn eval_offline_8x(
+    /// The curve and its reference for up to `STAGE_HIGH` samples at eight
+    /// times the rate.
+    fn shape_high(
         &self,
-        frame: [f32; 2],
+        high: &[[f32; 2]],
+        lanes: &mut [[f32; 4]],
+        adaa: &mut StereoAdaa2,
+        line: &mut StereoLinearAdaa2,
+        lut: &[[f64; 4]; LUT_SEGMENTS],
+    ) {
+        let (gain, inverse, character) = (self.gain, self.inverse, self.character);
+        let mut curve = [[0.0_f64; 2]; STAGE_HIGH];
+        let curve = &mut curve[..high.len()];
+        for (c, u) in curve.iter_mut().zip(high) {
+            *c = [f64::from(u[0]) * gain, f64::from(u[1]) * gain];
+        }
+        adaa.run::<false>(curve, character, lut);
+        for ((lanes, c), u) in lanes.iter_mut().zip(&*curve).zip(high) {
+            let clean = line.step([f64::from(u[0]), f64::from(u[1])]);
+            *lanes = [
+                (c[0] * inverse) as f32,
+                (c[1] * inverse) as f32,
+                clean[0] as f32,
+                clean[1] as f32,
+            ];
+        }
+    }
+
+    /// Shape `chunk` at eight times the rate into `shaped`, its straight-line
+    /// reference into `clean_raw`, and delay the clean track into `dry`.
+    fn shape_offline(
+        &self,
+        chunk: &[[f32; 2]],
         offline: &mut Offline8xState,
         adaa: &mut StereoAdaa2,
         line: &mut StereoLinearAdaa2,
         lut: &[[f64; 4]; LUT_SEGMENTS],
-    ) -> ([f64; 2], [f64; 2], [f64; 2]) {
-        let (gain, inverse, character) = (self.gain, self.inverse, self.character);
-        let (mut dry, mut shaped, mut clean_raw) = ([0.0; 2], [0.0; 2], [0.0; 2]);
-        for ch in 0..2 {
-            let x = f64::from(frame[ch]);
-            shaped[ch] = offline.curve[ch].process(x, |u| {
-                adaa.step_lane::<false>(ch, u * gain, character, lut) * inverse
-            });
-            clean_raw[ch] = offline.reference[ch].process(x, |u| line.step_lane(ch, u));
-            dry[ch] = f64::from(offline.dry[ch].push(frame[ch]));
+        [dry, shaped, clean_raw]: [&mut [[f64; 2]]; 3],
+    ) {
+        let silent = chunk.iter().flatten().all(|sample| sample.to_bits() == 0);
+        if silent && offline.silence >= MEMORY {
+            // Every filter holds only silence, so each frame repeats the last.
+            dry.fill([0.0; 2]);
+            shaped.fill(offline.rest[0]);
+            clean_raw.fill(offline.rest[1]);
+            return;
         }
-        (dry, shaped, clean_raw)
+        offline.silence = if silent {
+            offline.silence + chunk.len()
+        } else {
+            0
+        };
+        let mut high = [[0.0_f32; 2]; BATCH_8X];
+        let high = &mut high[..8 * chunk.len()];
+        offline.up.run(chunk, high);
+        // The curve's left and right, then the reference's.
+        let mut lanes = [[0.0_f32; 4]; BATCH_8X];
+        let lanes = &mut lanes[..high.len()];
+        for (lanes, high) in lanes.chunks_mut(STAGE_HIGH).zip(high.chunks(STAGE_HIGH)) {
+            self.shape_high(high, lanes, adaa, line, lut);
+        }
+        let mut low = [[0.0_f32; 4]; BATCH];
+        let low = &mut low[..chunk.len()];
+        offline.down.run(lanes, low);
+        for (i, (low, frame)) in low.iter().zip(chunk).enumerate() {
+            let [left, right, clean_left, clean_right] = low.map(f64::from);
+            shaped[i] = [left, right];
+            clean_raw[i] = [clean_left, clean_right];
+            for ch in 0..2 {
+                dry[i][ch] = f64::from(offline.dry[ch].push(frame[ch]));
+            }
+        }
+        if let (Some(shaped), Some(clean)) = (shaped.last(), clean_raw.last()) {
+            offline.rest = [*shaped, *clean];
+        }
     }
 
     /// Drive up to `STAGE_FRAMES` frames, one stage at a time: the path to
@@ -260,15 +318,14 @@ impl Run {
         }
         match &mut state.path {
             PathState::Offline8x(offline) => {
-                for (i, frame) in chunk.iter().enumerate() {
-                    (dry[i], shaped[i], clean_raw[i]) = self.eval_offline_8x(
-                        *frame,
-                        offline,
-                        &mut state.adaa,
-                        &mut state.line,
-                        lut,
-                    );
-                }
+                self.shape_offline(
+                    chunk,
+                    offline,
+                    &mut state.adaa,
+                    &mut state.line,
+                    lut,
+                    [&mut *dry, &mut *shaped, &mut *clean_raw],
+                );
             }
             PathState::Live2x {
                 up,
@@ -327,33 +384,31 @@ impl Run {
 }
 
 /// The most frames that `Run::process_stage_chunk` takes at once.
-const STAGE_FRAMES: usize = 32;
+const STAGE_FRAMES: usize = BATCH;
 /// The most samples per channel of one stage at the 2x rate.
 pub(super) const STAGE_HIGH: usize = 2 * STAGE_FRAMES;
 
 #[derive(Clone, Copy)]
 struct Offline8xState {
-    curve: [FirOversampler; 2],
-    reference: [FirOversampler; 2],
+    /// The curve and its reference hear the same samples.
+    up: BatchUp8x<2>,
+    /// The curve's left and right, then the reference's.
+    down: BatchDown8x<4>,
     dry: [Delay<LATENCY>; 2],
+    /// The frames of silence since the last sound, counted up to `MEMORY`.
+    silence: usize,
+    /// The last frame of the curve and of the reference.
+    rest: [[f64; 2]; 2],
 }
 
 impl Offline8xState {
-    fn new() -> Self {
-        Self {
-            curve: [FirOversampler::new(false); 2],
-            reference: [FirOversampler::new(false); 2],
-            dry: [Delay::ZERO; 2],
-        }
-    }
-
-    fn clear(&mut self) {
-        self.curve[0].clear();
-        self.curve[1].clear();
-        self.reference[0].clear();
-        self.reference[1].clear();
-        self.dry = [Delay::ZERO; 2];
-    }
+    const ZERO: Self = Self {
+        up: BatchUp8x::ZERO,
+        down: BatchDown8x::ZERO,
+        dry: [Delay::ZERO; 2],
+        silence: 0,
+        rest: [[0.0; 2]; 2],
+    };
 }
 
 #[derive(Clone)]
@@ -382,7 +437,7 @@ impl PathState {
 
     fn for_mode(mode: DriveMode) -> Self {
         match mode {
-            DriveMode::Offline8x => Self::Offline8x(Box::new(Offline8xState::new())),
+            DriveMode::Offline8x => Self::Offline8x(Box::new(Offline8xState::ZERO)),
             DriveMode::Live2x => Self::LIVE_2X,
             DriveMode::LiveOff => Self::LiveOff,
         }
@@ -390,7 +445,7 @@ impl PathState {
 
     fn reset(&mut self, mode: DriveMode) {
         match (self, mode) {
-            (Self::Offline8x(offline), DriveMode::Offline8x) => offline.clear(),
+            (Self::Offline8x(offline), DriveMode::Offline8x) => **offline = Offline8xState::ZERO,
             (slot @ Self::Live2x { .. }, DriveMode::Live2x) => *slot = Self::LIVE_2X,
             (Self::LiveOff, DriveMode::LiveOff) => {}
             (slot, target) => *slot = Self::for_mode(target),

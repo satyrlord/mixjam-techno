@@ -37,7 +37,9 @@ fn prepare_tables(quality: RenderQuality) {
 }
 pub use oversample::RenderQuality;
 pub use parts::return_limiter_ceiling_dbfs;
-pub(crate) use processor::{LOOKAHEAD, TAIL_LIMIT};
+pub(crate) use processor::{
+    DryStage, LOOKAHEAD, OutputStage, ReturnBlock, SourceStage, Stages, TAIL_LIMIT,
+};
 pub use processor::{Lanes, ReturnLanes, ReturnsProcessor};
 pub use settings::{
     Aetherform, DelayCharacter, DelayParam, DistortionParam, DistortionShape, Division, Echoform,

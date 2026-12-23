@@ -18,7 +18,8 @@ saves the song before the master render. Without track keys, the lane files,
 premaster and stems scale to the new gain. With track keys, the tool renders the lanes again
 after each gain change, up to five times. It reports any remaining difference
 from the target.
-A gain that is within 0.01 dB of the target stays as it is.
+A gain that is within 0.01 dB of the target stays as it is. If a lane reaches its limiter,
+the tool probes at a lower gain and renders the lanes again, up to five times.
 An unkeyed fit rejects a lane or role stem that exceeds full scale before
 changing the song or rescaling the audio. Lower the target or adjust the lane gains.
 
@@ -91,6 +92,12 @@ JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 POSIX_NICENESS = 10
 # A fitted gain this near the saved one (dB) keeps the saved gain, and the master render that uses it.
 GAIN_TOLERANCE_DB = 0.01
+# The lane limiter holds true peaks at -1.08 dB (mixjam.board_off, LIMITER_MARGIN_DB in dynamics.rs).
+# Sample peaks can be lower than true peaks, so a lane this loud can be limited.
+LIMITED_PEAK = 10 ** (-2.5 / 20)
+LIMITED_CEILING_PEAK = 10 ** (-1.15 / 20)
+PROBE_PEAK = 10 ** (-3.5 / 20)
+FIT_STAGE_PREFIX = '.fit-'
 
 _contain_lock = threading.Lock()
 _contained = False
@@ -661,12 +668,13 @@ def render_lanes(document, groups, out, jobs=None, cache=None):
         raise SystemExit(str(error)) from error
     jobs = jobs or max(1, min(MAX_JOBS, (os.cpu_count() or 2) // 2))
     fingerprints = source_fingerprints(document) if cache else None
+    data_root = out.parent if out.name.startswith(FIT_STAGE_PREFIX) else out
 
     def one(item):
         name, tracks = item
         stem = f'lane-{min(tracks):02d}'
         wav = out / f'{stem}.wav'
-        data = out / '.data' / stem
+        data = data_root / '.data' / stem
         keys = ducker_keys(document, tracks) - set(tracks)
         key = None
         if cache and fingerprints is not None:
@@ -723,9 +731,25 @@ def render_lanes(document, groups, out, jobs=None, cache=None):
     return lanes
 
 
-def fit_gain(song, peak, target_db, part_peaks=()):
+def _fitted_gain(base_gain, peak, target_db, saved_gain=None):
+    if not math.isfinite(target_db) or target_db > 0:
+        raise SystemExit('The gain target must be finite and at or below 0 dBFS.')
+    if peak <= 0:
+        raise SystemExit('The premaster is silent. Check the song for missing sounds.')
+    fitted = round(base_gain * 10 ** (target_db / 20) / peak, 6)
+    # Match the song reader's mixer gain limit. Do not replace a valid song
+    # with a value that the application will reject on the next render.
+    if not math.isfinite(fitted) or not 0 < fitted <= 4.0:
+        raise SystemExit('The required master gain is outside 0 to 4. Adjust the lane gains first.')
+    reference = base_gain if saved_gain is None else saved_gain
+    if reference > 0 and abs(20 * math.log10(fitted / reference)) < GAIN_TOLERANCE_DB:
+        fitted = reference
+    return fitted
+
+
+def fit_gain(song, peak, target_db, part_peaks=(), render_gain=None):
     """Set the master gain so that a premaster now peaking at `peak` (linear) peaks at target_db;
-    save the song; return the factor the gain changed by.
+    save the song; return the factor the rendered audio scales by.
 
     Check optional (name, peak) parts before saving: cancellation can keep the
     premaster in range while a scaled lane or role stem exceeds PCM full scale.
@@ -735,15 +759,10 @@ def fit_gain(song, peak, target_db, part_peaks=()):
     if peak <= 0:
         raise SystemExit('The premaster is silent. Check the song for missing sounds.')
     document = json.loads(song.read_text(encoding='utf-8'))
-    gain = document['song']['masterGain']
-    fitted = round(gain * 10 ** (target_db / 20) / peak, 6)
-    # Match the song reader's mixer gain limit. Do not replace a valid song
-    # with a value that the application will reject on the next render.
-    if not math.isfinite(fitted) or not 0 < fitted <= 4.0:
-        raise SystemExit('The required master gain is outside 0 to 4. Adjust the lane gains first.')
-    if gain > 0 and abs(20 * math.log10(fitted / gain)) < GAIN_TOLERANCE_DB:
-        fitted = gain
-    scale = fitted / gain
+    saved_gain = document['song']['masterGain']
+    base_gain = saved_gain if render_gain is None else render_gain
+    fitted = _fitted_gain(base_gain, peak, target_db, saved_gain=saved_gain)
+    scale = fitted / base_gain
     for name, part_peak in part_peaks:
         if part_peak * scale > 1.0:
             raise SystemExit(f'The fitted {name} exceeds full scale. '
@@ -753,6 +772,20 @@ def fit_gain(song, peak, target_db, part_peaks=()):
         document['master'] = with_active_limiter(document['master'])
     atomic_write_text(song, json.dumps(document, indent=1))
     return scale
+
+
+def _publish_lanes(lanes, out, scale=1.0):
+    """Write or move rendered lanes to `out`, leaving shared cache entries unscaled."""
+    published = {}
+    for name, wav in lanes.items():
+        destination = out / wav.name
+        if scale != 1.0:
+            lane_rate, data = read_wav(wav)
+            write_wav(destination, lane_rate, data * scale)
+        elif wav != destination:
+            os.replace(wav, destination)
+        published[name] = destination
+    return published
 
 
 def positive_int(text):
@@ -808,45 +841,91 @@ def render_parts(arguments, document, meta, groups, cache, master):
     """
     song, out, jobs = arguments.song, arguments.out, arguments.jobs
     started = document
+    roles = lane_roles(groups, meta)
     peaks = {}
     lanes = render_lanes(document, groups, out, jobs, cache)
-    rate, premaster, stems = mix_down(lanes, lane_roles(groups, meta), peaks)
-    scale = 1.0
+    rate, premaster, stems = mix_down(lanes, roles, peaks)
     if arguments.fit_gain is not None:
         target = arguments.fit_gain
-        if ducker_keys(document, range(1, len(document['lanes']) + 1)):
-            for _ in range(5):
+        if not math.isfinite(target) or target > 0:
+            raise SystemExit('The gain target must be finite and at or below 0 dBFS.')
+        with TemporaryDirectory(prefix=FIT_STAGE_PREFIX, dir=out) as stage_dir:
+            stage = Path(stage_dir)
+            if ducker_keys(document, range(1, len(document['lanes']) + 1)):
+                trial = copy(document)
+                changed = False
+                for _ in range(5):
+                    peak = float(np.abs(premaster).max())
+                    if peak > 0 and abs(20 * math.log10(peak) - target) <= 0.05:
+                        break
+                    fitted = _fitted_gain(trial['song']['masterGain'], peak, target)
+                    if fitted == trial['song']['masterGain']:
+                        break
+                    trial['song']['masterGain'] = fitted
+                    if 'master' in trial:
+                        trial['master'] = with_active_limiter(trial['master'])
+                    changed = True
+                    peaks.clear()
+                    lanes = render_lanes(trial, groups, stage, jobs, cache)
+                    rate, premaster, stems = mix_down(lanes, roles, peaks)
+                if changed:
+                    atomic_write_text(song, json.dumps(trial, indent=1))
+                    document = trial
+                    lanes = _publish_lanes(lanes, out)
                 peak = float(np.abs(premaster).max())
-                if peak > 0 and math.isfinite(target) and target <= 0 and abs(20 * math.log10(peak) - target) <= 0.05:
-                    break
-                fit_gain(song, peak, target)
-                document = json.loads(song.read_text(encoding='utf-8'))
-                lanes = render_lanes(document, groups, out, jobs, cache)
-                rate, premaster, stems = mix_down(lanes, lane_roles(groups, meta), peaks)
-            peak = float(np.abs(premaster).max())
-            actual = 20 * math.log10(peak) if peak > 0 else -math.inf
-            if abs(actual - target) > 0.05:
-                print(f'The gain fit stopped after five changes. The peak is {actual:.2f} dBFS '
-                      f'and the target is {target:.2f} dBFS.',
-                      file=sys.stderr)
-        else:
-            part_peaks = [(f'lane "{name}"', peaks[name]) for name in lanes]
-            part_peaks.extend((f'stem "{role}"', float(np.abs(stem).max()))
-                              for role, stem in stems.items())
-            scale = fit_gain(song, float(np.abs(premaster).max()), target, part_peaks)
+                actual = 20 * math.log10(peak) if peak > 0 else -math.inf
+                if abs(actual - target) > 0.05:
+                    print(f'The gain fit stopped after five changes. The peak is {actual:.2f} dBFS '
+                          f'and the target is {target:.2f} dBFS.',
+                          file=sys.stderr)
+            else:
+                trial = copy(document)
+                render_gain = trial['song']['masterGain']
+                for _ in range(5):
+                    peak = float(np.abs(premaster).max())
+                    max_lane = max(peaks.values(), default=0.0)
+                    if max_lane < LIMITED_PEAK:
+                        break
+                    if (peak > 0 and abs(20 * math.log10(peak) - target) < GAIN_TOLERANCE_DB
+                            and max_lane < LIMITED_CEILING_PEAK):
+                        break
+                    if peak <= 0:
+                        raise SystemExit('The premaster is silent. Check the song for missing sounds.')
+                    # Limited lanes do not scale. Probe below the lane ceiling first.
+                    factor = min(10 ** (target / 20) / peak, PROBE_PEAK / max_lane)
+                    next_gain = round(render_gain * factor, 6)
+                    if not math.isfinite(next_gain) or not 0 < next_gain <= 4.0:
+                        raise SystemExit('The required master gain is outside 0 to 4. '
+                                         'Adjust the lane gains first.')
+                    if next_gain == render_gain:
+                        break
+                    render_gain = next_gain
+                    trial['song']['masterGain'] = render_gain
+                    peaks.clear()
+                    lanes = render_lanes(trial, groups, stage, jobs, cache)
+                    rate, premaster, stems = mix_down(lanes, roles, peaks)
+                peak = float(np.abs(premaster).max())
+                max_lane = max(peaks.values(), default=0.0)
+                part_peaks = [(f'lane "{name}"', peaks[name]) for name in lanes]
+                part_peaks.extend((f'stem "{role}"', float(np.abs(stem).max()))
+                                  for role, stem in stems.items())
+                scale = fit_gain(song, peak, target, part_peaks, render_gain=render_gain)
+                if (max_lane >= LIMITED_PEAK and peak > 0
+                        and not (abs(20 * math.log10(peak) - target) < GAIN_TOLERANCE_DB
+                                 and max_lane < LIMITED_CEILING_PEAK)):
+                    print(f'The gain fit stopped after five changes with a lane at '
+                          f'{20 * math.log10(max_lane):.2f} dBFS.',
+                          file=sys.stderr)
+                if scale != 1.0:
+                    premaster *= scale
+                    stems = {role: stem * scale for role, stem in stems.items()}
+                lanes = _publish_lanes(lanes, out, scale)
         saved = json.loads(song.read_text(encoding='utf-8'))
+        document = saved
         print(f'master gain {saved["song"]["masterGain"]}')
         if master and saved != started:
             master.stop()
             master = MasterRender(song, out)
-    if scale != 1.0:
-        premaster *= scale
-        stems = {role: stem * scale for role, stem in stems.items()}
-        # The lane files must match the premaster they sum to. write_wav replaces a file, so
-        # the cache entry that shared its storage stays at the gain it was rendered with.
-        for wav in lanes.values():
-            lane_rate, data = read_wav(wav)
-            write_wav(wav, lane_rate, data * scale)
     write_wav(out / 'premaster.wav', rate, premaster)
     for role, stem in stems.items():
         write_wav(out / f'stem-{role}.wav', rate, stem)

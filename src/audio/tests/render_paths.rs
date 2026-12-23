@@ -274,3 +274,135 @@ fn every_render_path_keeps_its_samples() {
         );
     }
 }
+
+/// The export runs its stages on threads. In one pass after the other, in
+/// other blocks, they give the same samples: with a drive, a delay, and a
+/// shimmering reverb on the buses, an FX ducker that a track keys, a return
+/// lane, and a drive on a track.
+#[test]
+fn an_export_on_threads_matches_one_pass_after_the_other() {
+    use crate::fx::{Aetherform, Emberform, Module, ReturnsProcessor};
+    let (mut project, samples) = fixture(false);
+    project.master = MasterChain::default();
+    project.tracks[2].sends[2] = 0.7;
+    project.tracks[0].sends[2] = 0.2;
+    project.fx.buses[2].module = Module::EmberformDrive(Emberform {
+        drive_db: 12.0,
+        duck_key: 2,
+        duck_amount_percent: 80.0,
+        ..Emberform::default()
+    });
+    project.fx.buses[1].module = Module::AetherformReverb(Aetherform {
+        decay_seconds: 0.3,
+        shimmer_enabled: true,
+        ..Aetherform::default()
+    });
+    project.return_automation[0] = [(0, 0.2), (200, 0.9)]
+        .map(|(tick, value)| crate::automation::Point { tick, value })
+        .to_vec();
+    let mix = mix_with_samples(&project, &samples).unwrap();
+    assert!(mix.frames() > Mix::EXPORT_BLOCK, "more than one block");
+    let exported = mix.to_pcm(&project.master, &project.fx).unwrap().samples;
+
+    let mut returns = ReturnsProcessor::new(&project.fx, mix.bpm);
+    let mut master = crate::master::MasterProcessor::new(&project.master);
+    let latency = returns.latency_samples() + master.latency();
+    let mut state = RenderState::default();
+    let mut expected = Vec::new();
+    let mut position = 0;
+    while position < mix.frames() {
+        let frames = (mix.frames() - position).min(5000) as usize;
+        let mut block = vec![0.0; frames * 2];
+        let mut sends = vec![0.0; frames * 2 * BUSES];
+        assert!(mix.read_block(position, &mut block, Some(&mut sends), &mut state));
+        let keys = mix.keys(&state, frames);
+        returns.process_at(&mut block, Some(&sends), keys, mix.lanes(position));
+        master.process_keyed(&mut block, crate::ducker::Keys::NONE);
+        expected.extend(block);
+        position += frames as u64;
+    }
+    let expected = &expected[latency * 2..];
+    assert!(expected.iter().any(|sample| sample.abs() > 0.01));
+    assert!(exported[..expected.len()] == *expected);
+}
+
+/// A chain does no work while its track is silent and its filters are at
+/// rest. A clip of silence over the whole song makes it work all the time,
+/// and changes nothing across export, stems, and live playback.
+#[test]
+fn a_chain_that_rests_between_its_clips_sounds_as_one_that_works() {
+    use crate::fx::{Echoform, Module};
+    let song = |with_silence: bool| {
+        let mut editor = crate::engine::Editor::new(Project::default());
+        editor.place(1, 0, 0, 100).unwrap();
+        editor.place(1, 0, 1000, 100).unwrap();
+        if with_silence {
+            editor.place(2, 0, 100, 900).unwrap();
+        }
+        let mut project = editor.project().clone();
+        project.fx.buses[0].module = Module::EchoformDelay(Echoform::default());
+        let lane = &mut project.tracks[0];
+        lane.polarity_inverted = true;
+        lane.eq = crate::eq::ChannelEq {
+            on: true,
+            low_cut: 80.0,
+            mid_db: 6.0,
+            ..Default::default()
+        };
+        lane.compressor.on = true;
+        lane.width = 140.0;
+        lane.mono_below_hz = 120.0;
+        lane.sends[0] = 0.5;
+        lane.automation.sends[0] = [(0, 0.25), (600, 0.75), (1100, 0.5)]
+            .map(|(tick, value)| crate::automation::Point { tick, value })
+            .to_vec();
+        project
+    };
+    let seconds = 7;
+    let silence = Pcm {
+        sample_rate: 44_100,
+        channels: 1,
+        samples: vec![0.0; seconds * 44_100],
+    };
+    let sound = stereo(
+        |i| (i as f32 * 0.02).sin() * 0.5,
+        |i| (i as f32 * 0.031).cos() * 0.4,
+    );
+    let samples = HashMap::from([(1, sound), (2, silence)]);
+    let (rest_song, work_song) = (song(false), song(true));
+    let rested = whole(&rest_song, &samples);
+    assert!(rested.iter().any(|sample| sample.abs() > 0.01));
+    assert_eq!(
+        rested.iter().map(|s| s.to_bits()).collect::<Vec<_>>(),
+        whole(&work_song, &samples)
+            .iter()
+            .map(|s| s.to_bits())
+            .collect::<Vec<_>>()
+    );
+    let rest_mix = mix_with_samples(&rest_song, &samples).unwrap();
+    let work_mix = mix_with_samples(&work_song, &samples).unwrap();
+    assert_eq!(
+        stems(&rest_mix, &rest_song.fx),
+        stems(&work_mix, &work_song.fx)
+    );
+    let rest_live = Arc::new(
+        mix_with_samples_quality(
+            &rest_song,
+            &samples,
+            crate::playback_quality::PlaybackQuality::FULL,
+        )
+        .unwrap(),
+    );
+    let work_live = Arc::new(
+        mix_with_samples_quality(
+            &work_song,
+            &samples,
+            crate::playback_quality::PlaybackQuality::FULL,
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        play(&rest_live, &rest_song, 0, None, 256, usize::MAX),
+        play(&work_live, &work_song, 0, None, 256, usize::MAX)
+    );
+}

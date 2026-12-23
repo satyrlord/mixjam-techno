@@ -359,8 +359,8 @@ impl TrackChain {
     /// Repeat lane reads them. Frames at or past `span.end` stay silent:
     /// a drive's lookahead must not read sound beyond the playback loop.
     /// `buffer` holds at most `CHUNK` frames: the Repeat taps live on the
-    /// stack.
-    fn sound(&self, span: Range<u64>, buffer: &mut [f32]) {
+    /// stack. False when no clip reaches the frames, so all are silent.
+    fn sound(&self, span: Range<u64>, buffer: &mut [f32]) -> bool {
         debug_assert!(buffer.len() / 2 <= Self::CHUNK);
         buffer.fill(0.0);
         let count = span
@@ -370,11 +370,26 @@ impl TrackChain {
         let buffer = &mut buffer[..count * 2];
         let at = span.start;
         let Some(repeat) = &self.repeat else {
-            for voice in &self.voices {
+            let mut sounds = false;
+            let end = at + count as u64;
+            for voice in self
+                .voices
+                .iter()
+                .filter(|voice| voice.start < end && voice.end > at)
+            {
                 voice.add(at, buffer, None, &Ramp::UNITY);
+                sounds = true;
             }
-            return;
+            return sounds;
         };
+        self.sound_repeated(repeat, at, buffer);
+        true
+    }
+
+    /// Fill `buffer`, which is silent, with the voices as the Repeat lane
+    /// reads them from frame `at`.
+    fn sound_repeated(&self, repeat: &crate::automation::Repeat, at: u64, buffer: &mut [f32]) {
+        let count = buffer.len() / 2;
         let mut taps = [crate::automation::Tap {
             main: (0, 0.0),
             tail: None,
@@ -383,44 +398,58 @@ impl TrackChain {
             *tap = repeat.tap(at + index as u64);
         }
         let taps = &taps[..count];
-        // Each frame reads the voices at its tap. Runs of frames whose taps
-        // keep the same distance from them read one contiguous stretch.
-        type Read = fn(&crate::automation::Tap) -> Option<(u64, f32)>;
-        let reads: [Read; 2] = [|tap| Some(tap.main), |tap| tap.tail];
-        for read in reads {
-            let distance =
-                |index: usize| read(&taps[index]).map(|(from, _)| from as i64 - index as i64);
-            let mut first = 0;
-            while first < count {
-                let Some(offset) = distance(first) else {
-                    first += 1;
-                    continue;
-                };
-                let mut last = first + 1;
-                while last < count && distance(last) == Some(offset) {
-                    last += 1;
-                }
-                let mut stretch = [0.0_f32; Self::CHUNK * 2];
-                let stretch = &mut stretch[..(last - first) * 2];
-                let from = (first as i64 + offset) as u64;
-                for voice in &self.voices {
-                    voice.add(from, stretch, None, &Ramp::UNITY);
-                }
-                for (index, pair) in (first..last).zip(stretch.as_chunks::<2>().0) {
-                    let weight = read(&taps[index]).map_or(0.0, |(_, weight)| weight);
-                    buffer[index * 2] += pair[0] * weight;
-                    buffer[index * 2 + 1] += pair[1] * weight;
-                }
-                first = last;
-            }
+        self.add_taps(taps, |tap| Some(tap.main), buffer);
+        self.add_taps(taps, |tap| tap.tail, buffer);
+    }
+
+    /// Add to each frame of `buffer` the voices at the frame and the weight
+    /// that `read` gives for its tap. Runs of frames whose taps keep the same
+    /// distance from them read one contiguous stretch.
+    fn add_taps(
+        &self,
+        taps: &[crate::automation::Tap],
+        read: fn(&crate::automation::Tap) -> Option<(u64, f32)>,
+        buffer: &mut [f32],
+    ) {
+        let distance =
+            |index: usize| read(&taps[index]).map(|(from, _)| from as i64 - index as i64);
+        let mut first = 0;
+        while first < taps.len() {
+            let Some(offset) = distance(first) else {
+                first += 1;
+                continue;
+            };
+            let same = (first + 1..taps.len()).take_while(|&index| distance(index) == Some(offset));
+            let last = first + 1 + same.count();
+            let weights = taps[first..last]
+                .iter()
+                .map(|tap| read(tap).map_or(0.0, |(_, weight)| weight));
+            let from = (first as i64 + offset) as u64;
+            self.add_stretch(from, &mut buffer[first * 2..last * 2], weights);
+            first = last;
+        }
+    }
+
+    /// Add the voices from frame `from` to `buffer`, each frame by its weight.
+    fn add_stretch(&self, from: u64, buffer: &mut [f32], weights: impl Iterator<Item = f32>) {
+        let mut stretch = [0.0_f32; Self::CHUNK * 2];
+        let stretch = &mut stretch[..buffer.len()];
+        for voice in &self.voices {
+            voice.add(from, stretch, None, &Ramp::UNITY);
+        }
+        let frames = buffer.as_chunks_mut::<2>().0.iter_mut();
+        for ((frame, pair), weight) in frames.zip(stretch.as_chunks::<2>().0).zip(weights) {
+            frame[0] += pair[0] * weight;
+            frame[1] += pair[1] * weight;
         }
     }
 
     /// Fill `buffer`, stereo frames from `span.start`, with the track as it sounds:
     /// its voices through its Repeat lane, EQ, drive, compressor, width,
-    /// filter, volume, ducker, level, and pan lane. `drives` holds the
-    /// drives' histories, and `duck` the key's level at each frame and the
-    /// ducker's history. `span.end` bounds the source reads at the loop end.
+    /// filter, volume, ducker, level, and pan lane. `drive` is the drive's
+    /// history, and `duck` the key's level at each frame and the ducker's
+    /// history. `span.end` bounds the source reads at the loop end. False when
+    /// `buffer` stays silent.
     pub(super) fn shape(
         &self,
         span: Range<u64>,
@@ -428,37 +457,50 @@ impl TrackChain {
         level: &Ramp,
         duck: Option<(&[f32], &mut crate::ducker::State)>,
         state: &mut ChainState,
-        drives: &mut [crate::drive::State],
-    ) {
+        drive: Option<&mut crate::drive::State>,
+    ) -> bool {
         let at = span.start;
-        self.sound_through_drive(span, buffer, &mut state.eq, drives);
+        let mut silent = !self.sound_through_drive(span, buffer, &mut state.eq, drive);
+        // A stage whose history is at rest leaves silence as it is, so it has
+        // no work. The compressor's and the ducker's levels move on.
         self.compress(at, buffer, &mut state.compressor);
         if let Some(width) = self.width {
-            widen(buffer, width, self.width_hpf, &mut state.width_hpf);
+            silent &= state.width_hpf.iter().all(Biquad::is_at_rest);
+            if !silent {
+                widen(buffer, width, self.width_hpf, &mut state.width_hpf);
+            }
         }
-        self.apply_automation(at, buffer, &mut state.filter, level, duck);
+        silent &= self.filter.is_none() && self.ducker.is_none();
+        if !silent {
+            self.apply_automation(at, buffer, &mut state.filter, level, duck);
+        }
+        !silent
     }
 
+    /// False when `buffer` stays silent.
     fn sound_through_drive(
         &self,
         span: Range<u64>,
         buffer: &mut [f32],
         eq: &mut crate::eq::Filters,
-        drives: &mut [crate::drive::State],
-    ) {
+        history: Option<&mut crate::drive::State>,
+    ) -> bool {
         let mut shaped_sound = |span, buffer: &mut [f32]| {
-            self.sound(span, buffer);
+            let mut sounds = self.sound(span, buffer);
             if let Some(curve) = &self.eq {
-                eq.process(buffer, curve);
+                sounds |= !eq.is_at_rest();
+                if sounds {
+                    eq.process(buffer, curve);
+                }
             }
+            sounds
         };
-        if let Some((run, slot)) = &self.drive {
+        if let (Some((run, _)), Some(history)) = (&self.drive, history) {
             // Offline output follows input by `run.latency()` (`71`) frames so
             // linear-phase 8× oversampling lines up with zero cross-track PDC;
             // Live modes (`2×` polyphase IIR or `Off`) run at zero lookahead.
             let lead = run.latency();
             let at = span.start;
-            let history = &mut drives[*slot];
             if history.next != Some(at + lead as u64) {
                 history.reset(run);
                 if lead > 0 {
@@ -471,8 +513,10 @@ impl TrackChain {
             shaped_sound(at + lead as u64..span.end, buffer);
             run.process(buffer, history);
             history.next = Some(at + (lead + buffer.len() / 2) as u64);
+            // The drive's own history may still sound.
+            true
         } else {
-            shaped_sound(span, buffer);
+            shaped_sound(span, buffer)
         }
     }
 
@@ -580,23 +624,42 @@ impl TrackChain {
         out: &mut [f32],
         sends: Option<&mut [f32]>,
         state: &mut ChainState,
-        drives: &mut [crate::drive::State],
+        drive: Option<&mut crate::drive::State>,
         level: &Ramp,
         duck: Option<(&[f32], &mut crate::ducker::State)>,
     ) -> f32 {
         let at = span.start;
         let mut buffer = [0.0_f32; Self::CHUNK * 2];
         let buffer = &mut buffer[..count * 2];
-        self.shape(span, buffer, level, duck, state, drives);
+        if !self.shape(span, buffer, level, duck, state, drive) {
+            return 0.0;
+        }
+        let end = offset + count;
+        self.pour(
+            at,
+            buffer,
+            &mut out[offset * 2..end * 2],
+            sends.map(|sends| &mut sends[offset * 2 * BUSES..end * 2 * BUSES]),
+        )
+    }
+
+    /// Add the shaped `sound`, stereo frames from `at`, to `out` and `sends`,
+    /// returning the peak absolute sample amplitude added.
+    pub(super) fn pour(
+        &self,
+        at: u64,
+        sound: &[f32],
+        out: &mut [f32],
+        sends: Option<&mut [f32]>,
+    ) -> f32 {
         let mut peak = 0.0_f32;
-        for (sum, value) in out[offset * 2..(offset + count) * 2]
-            .iter_mut()
-            .zip(buffer.iter())
-        {
+        let mut active = false;
+        for (sum, value) in out.iter_mut().zip(sound) {
+            active |= *value != 0.0;
             peak = peak.max(value.abs());
             *sum += value;
         }
-        let Some(sends) = sends else {
+        let Some(sends) = sends.filter(|_| active) else {
             return peak;
         };
         // A bus that the track never sends to gets nothing: its sum stays.
@@ -606,11 +669,10 @@ impl TrackChain {
             .enumerate()
             .filter(|(_, send)| send.sends())
         {
-            for index in 0..count {
+            for (index, frame) in sound.as_chunks::<2>().0.iter().enumerate() {
                 let level = send.at(at + index as u64);
-                for channel in 0..2 {
-                    sends[(offset + index) * 2 * BUSES + bus * 2 + channel] +=
-                        buffer[index * 2 + channel] * level;
+                for (channel, value) in frame.iter().enumerate() {
+                    sends[index * 2 * BUSES + bus * 2 + channel] += value * level;
                 }
             }
         }

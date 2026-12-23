@@ -393,6 +393,12 @@ impl Default for Filters {
 }
 
 impl Filters {
+    /// Whether every filter holds only silence, so that silence passes
+    /// through as silence.
+    pub(crate) fn is_at_rest(&self) -> bool {
+        self.0.iter().all(StereoBiquad::is_at_rest)
+    }
+
     /// Filter interleaved stereo frames in place. Both channels of a frame
     /// go through each filter side by side.
     pub(crate) fn process(&mut self, frames: &mut [f32], curve: &Curve) {

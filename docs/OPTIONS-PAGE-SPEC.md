@@ -37,7 +37,7 @@ Options use their own schema, separate from the song format.
 
 | Area | Behavior and owner |
 | --- | --- |
-| Track Drive | `8x` FIR ADAA2 in offline export (`src/drive.rs`, 71-frame per-track lead through `fx::oversample::FirOversampler`). Live playback uses zero-lookahead `2x` polyphase IIR (`HalfBandIir2x`) or `1x` base-rate ADAA2. |
+| Track Drive | `8x` FIR ADAA2 in offline export (`src/drive.rs`, 71-frame per-track lead through `fx::oversample::BatchUp8x` and `BatchDown8x`). Live playback uses zero-lookahead `2x` polyphase IIR (`HalfBandIir2x`) or `1x` base-rate ADAA2. |
 | Master saturation | Soft clip, Tube, Maximizer, and Tape use antiderivative antialiasing with 4x FIR oversampling or at the base rate in playback. Export uses 8x FIR oversampling. The other master processors have their own algorithms and timing. |
 | Master timing | `MasterProcessor` in `src/master/processor.rs` keeps a fixed live delay across pedal changes. Export compensates the active delays. |
 | Playback work | `PlaybackSource` in `src/audio/source.rs` renders 256-frame blocks. This is not the callback size of the audio device. |

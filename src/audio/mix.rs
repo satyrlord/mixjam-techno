@@ -11,6 +11,8 @@ use crate::{
     fx::{BUSES, ReturnLanes},
 };
 
+mod threads;
+
 /// A project prepared for rendering. It holds the decoded sources and mixes
 /// any range of the song on demand, so playback and export need no buffer of
 /// the whole song and a song can be as long as the timeline.
@@ -274,7 +276,7 @@ impl Mix {
                         out,
                         sends.as_deref_mut(),
                         history,
-                        &mut state.drives,
+                        drive_of(chain, &mut state.drives),
                         &state.levels[chain.track],
                         duck,
                     );
@@ -318,17 +320,13 @@ impl Mix {
                 &state.levels[chain.track],
                 None,
                 history,
-                &mut state.drives,
+                drive_of(chain, &mut state.drives),
             );
             for (index, (level, &[left, right])) in
                 key.iter_mut().zip(buffer.as_chunks::<2>().0).enumerate()
             {
                 let gain = state.master_gain.at(span.start + index as u64, 0);
-                *level = if gain > 0.0 {
-                    left.abs().max(right.abs()) / gain
-                } else {
-                    0.0
-                };
+                *level = Self::key_level([left, right], gain);
                 if side {
                     let at = (output.start + index) * stride + 2 * slot;
                     state.key_audio[at..at + 2].copy_from_slice(&[left, right]);
@@ -336,6 +334,16 @@ impl Mix {
             }
         }
         keys
+    }
+
+    /// The level of a key track's frame without the master gain `gain`.
+    #[inline]
+    fn key_level([left, right]: [f32; 2], gain: f32) -> f32 {
+        if gain > 0.0 {
+            left.abs().max(right.abs()) / gain
+        } else {
+            0.0
+        }
     }
 
     fn publish_live_state(&self, state: &RenderState, next_frame: u64, only: Option<usize>) {
@@ -386,6 +394,14 @@ impl Mix {
         }
         silence.fill(0.0);
     }
+}
+
+/// The history of the chain's drive among the mix's drives.
+fn drive_of<'a>(
+    chain: &TrackChain,
+    drives: &'a mut [crate::drive::State],
+) -> Option<&'a mut crate::drive::State> {
+    chain.drive.as_ref().map(|(_, slot)| &mut drives[*slot])
 }
 
 fn normalized_track_peaks(state: &RenderState) -> [f32; crate::engine::TRACK_COUNT] {

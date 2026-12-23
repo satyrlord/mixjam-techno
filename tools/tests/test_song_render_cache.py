@@ -183,6 +183,167 @@ class RenderCacheTests(unittest.TestCase):
         np.testing.assert_allclose(premaster, 10 ** (-6 / 20), atol=2 / 32768)
         np.testing.assert_allclose(one + two, premaster, atol=2 / 32768)
 
+    def test_gain_fit_renders_limited_lanes_again(self):
+        """A lane at its limiter ceiling does not scale, so a fit down from it needs new lanes."""
+        document = mixjam.Song('hot start').document()
+        document['song']['masterGain'] = 1.0
+        document['lanes'][0]['placements'] = [dict(id=1)]
+        ceiling, passes = 10 ** (-1.3 / 20), []
+        # The lane alone reaches 1.6 at unity gain. The second lane lowers the sum.
+        document['lanes'][1]['placements'] = [dict(id=2)]
+        for start, hot in ((1.0, True), (0.25, False)):
+            with self.subTest(start=start), tempfile.TemporaryDirectory() as directory:
+                passes.clear()
+                document['song']['masterGain'] = start
+
+                def lanes(current, groups, out, jobs, cache=None):
+                    gain = current['song']['masterGain']
+                    passes.append(gain)
+                    paths = {}
+                    for track, level in ((1, 1.6), (2, -0.2)):
+                        paths[f'track {track}'] = out / f'lane-{track:02d}.wav'
+                        value = max(-ceiling, min(ceiling, gain * level))
+                        mixjam.write_wav(paths[f'track {track}'], 44100, np.full((8, 2), value))
+                    return paths
+
+                root = Path(directory)
+                source = root / 'song.mixjam'
+                source.write_text(json.dumps(document))
+                with mock.patch.object(render, 'render_lanes', side_effect=lanes), \
+                        mock.patch('audible.audibility', return_value=[]), \
+                        mock.patch.object(sys, 'argv', ['render.py', str(source), str(root),
+                                                      '--fit-gain', '-6', '--no-master']), \
+                        mock.patch.object(sys, 'stdout', io.StringIO()):
+                    render.main()
+                self.assertEqual(len(passes) > 1, hot)
+                gain = json.loads(source.read_text())['song']['masterGain']
+                self.assertAlmostEqual(gain, 10 ** (-6 / 20) / 1.4, places=3)
+                _, premaster = mixjam.read_wav(root / 'premaster.wav')
+                np.testing.assert_allclose(premaster, 10 ** (-6 / 20), atol=1e-3)
+
+    def test_gain_fit_above_lane_limiter_probes_below_ceiling_without_gain_runaway(self):
+        """A solo lane already fitted to -0.5 dBFS hits the -1.08 dB lane limiter on pass 0.
+        Fitting again must probe below the ceiling, keep the saved gain and early master,
+        and publish unclipped -0.5 dBFS lane and premaster WAVs."""
+        document = mixjam.Song('solo pad at -0.5 dBFS').document()
+        fitted_gain = 2.0
+        target_lin = 10 ** (-0.5 / 20)
+        raw_level = target_lin / fitted_gain
+        ceiling = 10 ** (-1.08 / 20)
+        document['song']['masterGain'] = fitted_gain
+        document['lanes'][0]['placements'] = [dict(id=1)]
+        passes, started, stopped = [], [], []
+
+        class Process:
+            def __init__(self, command, **_options):
+                self.returncode, self.command = None, command
+                started.append(json.loads(Path(command[command.index('--mix') + 1]).read_text())['song']['masterGain'])
+
+            def poll(self):
+                return self.returncode
+
+            def kill(self):
+                stopped.append(True)
+                self.returncode = 1
+
+            def communicate(self):
+                if self.returncode is None:
+                    self.returncode = 0
+                    Path(self.command[self.command.index('--output') + 1]).write_bytes(b'kept master')
+                return '', ''
+
+        def lanes(current, groups, out, jobs, cache=None):
+            gain = current['song']['masterGain']
+            passes.append(gain)
+            path = out / 'lane-01.wav'
+            value = min(ceiling, gain * raw_level)
+            mixjam.write_wav(path, 44100, np.full((8, 2), value))
+            return {'track 1': path}
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'song.mixjam'
+            source.write_text(json.dumps(document), encoding='utf-8')
+            with mock.patch.object(render, 'render_lanes', side_effect=lanes), \
+                    mock.patch.object(render.env, 'exe', return_value=Path('renderer')), \
+                    mock.patch.object(render, 'contain'), \
+                    mock.patch.object(render.subprocess, 'Popen', Process), \
+                    mock.patch('audible.audibility', return_value=[]), \
+                    mock.patch.object(sys, 'argv', ['render.py', str(source), str(root), '--fit-gain', '-0.5']), \
+                    mock.patch.object(sys, 'stdout', io.StringIO()):
+                render.main()
+            self.assertEqual(len(passes), 2)
+            self.assertLess(passes[1], fitted_gain)
+            self.assertEqual(json.loads(source.read_text())['song']['masterGain'], fitted_gain)
+            self.assertEqual(started, [fitted_gain])
+            self.assertEqual(stopped, [])
+            self.assertEqual((root / 'master.wav').read_bytes(), b'kept master')
+            _, lane_pcm = mixjam.read_wav(root / 'lane-01.wav')
+            _, premaster = mixjam.read_wav(root / 'premaster.wav')
+            np.testing.assert_allclose(lane_pcm, target_lin, atol=1e-3)
+            np.testing.assert_allclose(premaster, target_lin, atol=1e-3)
+
+    def test_limited_trial_fit_rejects_clipped_stem_without_modifying_song_or_outputs(self):
+        """Even when pass 0 triggers trial re-renders for a limited lane, a stem over full
+        scale at the fitted gain must abort before touching the song or existing outputs."""
+        document = mixjam.Song('hot cancelling stem').document()
+        document['song']['masterGain'] = 1.0
+        meta = {'lanes': {}}
+        for track, role in enumerate(('a', 'a', 'b'), 1):
+            document['lanes'][track - 1]['placements'] = [dict(id=track)]
+            meta['lanes'][str(track)] = dict(name=f'part {track}', role=role)
+        ceiling = 10 ** (-1.08 / 20)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'song.mixjam'
+            source.write_text(json.dumps(document), encoding='utf-8')
+            original_song = source.read_bytes()
+            source.with_suffix('.meta.json').write_text(json.dumps(meta), encoding='utf-8')
+            originals = {}
+            for name in ('lane-01.wav', 'lane-02.wav', 'lane-03.wav', 'premaster.wav', 'stem-a.wav', 'audible.txt'):
+                path = root / name
+                if name.endswith('.wav'):
+                    mixjam.write_wav(path, 44100, np.full((8, 2), 0.125))
+                else:
+                    path.write_bytes(b'previous output')
+                originals[path] = path.read_bytes()
+
+            calls = []
+
+            def lanes(current, groups, out, jobs, cache=None):
+                gain = current['song']['masterGain']
+                calls.append(gain)
+                if len(calls) == 1:
+                    return {f'part {t}': root / f'lane-{t:02d}.wav' for t in (1, 2, 3)}
+                paths = {}
+                for track, level in ((1, 0.9), (2, 0.9), (3, -1.0)):
+                    path = out / f'lane-{track:02d}.wav'
+                    value = max(-ceiling, min(ceiling, gain * level))
+                    mixjam.write_wav(path, 44100, np.full((8, 2), value))
+                    paths[f'part {track}'] = path
+                return paths
+
+            # Populate pass-0 WAVs at gain=1.0 (part 1 & 2 clamped to ceiling, part 3 at -ceiling,
+            # so premaster = ceiling = 0.883 > -3 dBFS target, triggering trial re-render).
+            for track, sign in ((1, 1.0), (2, 1.0), (3, -1.0)):
+                path = root / f'lane-{track:02d}.wav'
+                mixjam.write_wav(path, 44100, np.full((8, 2), sign * ceiling))
+                originals[path] = path.read_bytes()
+
+            with mock.patch.object(render, 'render_lanes', side_effect=lanes), \
+                    mock.patch('audible.audibility') as audibility, \
+                    mock.patch.object(sys, 'argv', ['render.py', str(source), str(root),
+                                                  '--fit-gain', '-3', '--no-master']), \
+                    mock.patch.object(sys, 'stdout', io.StringIO()), \
+                    self.assertRaisesRegex(SystemExit, 'stem "a".*exceed'):
+                render.main()
+            self.assertGreater(len(calls), 1)
+            self.assertEqual(source.read_bytes(), original_song)
+            for path, data in originals.items():
+                self.assertEqual(path.read_bytes(), data, path.name)
+            self.assertEqual(list(root.glob('.fit-*')), [])
+            audibility.assert_not_called()
+
     def test_master_beside_the_lanes_always_matches_the_saved_song(self):
         """The early master survives only a fit that keeps the song. Its failures leave the last WAV."""
         started, stopped = [], []

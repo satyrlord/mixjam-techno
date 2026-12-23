@@ -29,7 +29,9 @@ The render quality selects the oversampling path:
 
 - Export, stems, and song-tool renders (`RenderQuality::Offline`) run the
   curve and the reference at 8 times the mix rate, through linear-phase
-  halfband FIR filters (`FirOversampler`). These filters delay the copy by
+  halfband FIR filters (`BatchUp8x` and `BatchDown8x` in
+  `src/fx/oversample/batch.rs`). They process up to 32 frames at a time and give
+  the samples of `FirOversampler` to the bit. These filters delay the copy by
   `drive::LATENCY` (71 frames). The track uses a plain delay of the
   same length. Thus the chain reads its voices, Repeat lane, and EQ 71 frames
   ahead, and the output of the drive aligns with the song.
@@ -63,9 +65,11 @@ ADAA2 lag of one eighth of a frame.
 
 Before the first input that is not zero, a drive skips the silent frames,
 because they change nothing. After the input starts, the processor handles each
-frame, so later silence keeps the filter tails. The recursive filters guard
-against denormal values at the end of each block. A test checks that the size
-of a block does not change a bit of the output, also over a long silent tail.
+frame, so later silence keeps the filter tails. In an export, the 8x filters and
+the curve rest when silence fills all their histories, and start again with the
+next sound. The recursive filters guard against denormal values at the end of
+each block. A test checks that the size of a block does not change a bit of the
+output, also over a long silent tail.
 
 If a read does not continue the last read, `drive::State::reset` clears the
 history in place. In export, the drive then processes the 71 frames from the

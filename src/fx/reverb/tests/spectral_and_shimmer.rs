@@ -416,3 +416,15 @@ fn hadamard_matches_scalar_reference_bit_for_bit() {
         }
     }
 }
+
+#[test]
+fn line_phases_match_each_line_bit_for_bit() {
+    for step in 0..50 {
+        let at = f64::from(step) * 0.37;
+        let waves = [at.sin_cos(), (at * 1.7).sin_cos(), (at * 2.9).sin_cos()];
+        let phases = super::super::line_phases(&waves);
+        for (i, phase) in phases.iter().enumerate() {
+            assert_eq!(phase.to_bits(), Core::line_phase(&waves, i).to_bits());
+        }
+    }
+}

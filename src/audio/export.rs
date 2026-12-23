@@ -1,6 +1,6 @@
 //! Rendering a prepared mix: to memory, to a WAV file, or to stems.
 use super::{
-    Frames, Mix, Pcm, RenderState, float_to_i16,
+    Mix, Pcm, RenderState, float_to_i16,
     schedule::{Phase, Schedule},
 };
 use crate::{
@@ -12,6 +12,8 @@ use std::{
     io::{Seek, Write},
     path::{Path, PathBuf},
 };
+
+mod pipeline;
 
 /// The number of files that `Mix::write_stems` wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,8 +131,8 @@ impl Mix {
         (returns, latency)
     }
 
-    /// Mix the song block by block through the buses and the board and hand
-    /// each finished block to `write`. The output starts with the song's
+    /// Render the song through the buses and the board and hand each finished
+    /// block to `write`. The output starts with the song's
     /// first frame and ends after the buses' tails, at most `TAIL_LIMIT`
     /// frames past the song.
     fn render(
@@ -150,29 +152,30 @@ impl Mix {
         // Both FX oversampling/limiting and master pedals run past the end by their delay,
         // which is trimmed from the start so the export aligns with song frame 0.
         let latency = fx_latency + master.latency();
+        let mut trim = latency * 2;
+        let mut write = |block: &[f32]| {
+            let skip = trim.min(block.len());
+            trim -= skip;
+            write(&block[skip..])
+        };
+        self.render_song(returns.as_mut(), &mut key_delay, &mut master, &mut write)?;
+        // The tail and the flush: silence through the same histories.
         let mut schedule = Schedule::new(block_frames, latency);
         let mut block = vec![0.0; block_frames * 2];
-        let mut sends = vec![0.0; block_frames * 2 * BUSES];
-        // Frames fed into the board so far.
-        let mut position = 0;
-        let mut state = RenderState::default();
-        while let Some((phase, count)) = schedule.next(self.frames.saturating_sub(position), || {
+        let mut position = self.frames;
+        while let Some((_, count)) = schedule.next(0, || {
             returns.as_ref().is_some_and(ReturnsProcessor::ringing)
         }) {
             let samples = &mut block[..count * 2];
-            let sends = &mut sends[..count * 2 * BUSES];
-            let key_frames = self.feed_block(
-                returns.as_mut(),
-                phase,
-                position,
+            samples.fill(0.0);
+            if let Some(returns) = &mut returns {
+                returns.process_at(samples, None, Keys::NONE, self.lanes(position));
+            }
+            master.process_keyed(
                 samples,
-                sends,
-                &mut state,
+                key_delay.delay(Keys::NONE, &self.key_tracks, count),
             );
-            let keys = self.key_block(&state, key_frames);
-            master.process_keyed(samples, key_delay.delay(keys, &self.key_tracks, count));
-            let skip = (latency as u64).saturating_sub(position).min(count as u64) as usize;
-            write(&samples[skip * 2..])?;
+            write(samples)?;
             position += count as u64;
         }
         Ok(())
@@ -186,44 +189,6 @@ impl Mix {
             2 * self.key_tracks.len()
         } else {
             0
-        }
-    }
-
-    /// Fill `samples` with one block of the export through the buses: the
-    /// song in the song phase, silence in the tail and the flush. Gives the
-    /// frames of key audio that the block read.
-    fn feed_block(
-        &self,
-        returns: Option<&mut ReturnsProcessor>,
-        phase: Phase,
-        position: u64,
-        samples: &mut [f32],
-        sends: &mut [f32],
-        state: &mut RenderState,
-    ) -> usize {
-        let count = samples.len() / 2;
-        match (phase, returns) {
-            (Phase::Song, Some(returns)) => {
-                let sending = self.read_block(position, samples, Some(sends), state);
-                returns.process_at(
-                    samples,
-                    sending.then_some(&*sends),
-                    self.key_block(state, count),
-                    self.lanes(position),
-                );
-                count
-            }
-            (Phase::Song, None) => {
-                self.read_block(position, samples, None, state);
-                count
-            }
-            (Phase::Tail { .. } | Phase::Flush, returns) => {
-                samples.fill(0.0);
-                if let Some(returns) = returns {
-                    returns.process_at(samples, None, Keys::NONE, self.lanes(position));
-                }
-                0
-            }
         }
     }
 

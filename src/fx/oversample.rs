@@ -3,6 +3,9 @@
 use crate::master::dsp::{Halfband, INNER, OUTER, flush, halfband, kaiser, sinc};
 use std::sync::LazyLock;
 
+mod batch;
+pub(crate) use batch::{BATCH, BATCH_8X, BatchDown8x, BatchUp8x, MEMORY};
+
 /// Selects playback or export processing for the effects and master board.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RenderQuality {

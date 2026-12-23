@@ -211,7 +211,9 @@ pub(super) fn d2_quotient<const FAST: bool>(
     }
 }
 
-/// Second-order antiderivative anti-aliasing evaluator in `f64`.
+/// Second-order antiderivative anti-aliasing evaluator in `f64`, one sample
+/// at a time: the reference for `StereoAdaa2`.
+#[cfg(test)]
 #[derive(Clone, Copy, Default)]
 pub(super) struct Adaa2 {
     x1: f64,
@@ -220,6 +222,7 @@ pub(super) struct Adaa2 {
     d1_prev: f64,
 }
 
+#[cfg(test)]
 impl Adaa2 {
     #[inline]
     pub(super) fn step<const FAST: bool>(
@@ -256,36 +259,13 @@ pub(super) struct StereoAdaa2 {
 }
 
 impl StereoAdaa2 {
-    /// One channel through the scalar `Adaa2`.
-    #[inline]
-    pub(super) fn step_lane<const FAST: bool>(
-        &mut self,
-        ch: usize,
-        x0: f64,
-        character: f64,
-        lut: &[[f64; 4]; LUT_SEGMENTS],
-    ) -> f64 {
-        let mut lane = Adaa2 {
-            x1: self.x1[ch],
-            x2: self.x2[ch],
-            f2_1: self.f2_1[ch],
-            d1_prev: self.d1_prev[ch],
-        };
-        let y = lane.step::<FAST>(x0, character, lut);
-        self.x1[ch] = lane.x1;
-        self.x2[ch] = lane.x2;
-        self.f2_1[ch] = lane.f2_1;
-        self.d1_prev[ch] = lane.d1_prev;
-        y
-    }
-
-    /// Run `xs`, both channels in time order, through the fast table in
-    /// place: at most `STAGE_HIGH` samples. It makes three passes: the
+    /// Run `xs`, both channels in time order, in place, through the fast
+    /// table or the exact curve: at most `STAGE_HIGH` samples. It makes three passes: the
     /// second antiderivatives, the first divided differences, and the
     /// second ones. No pass waits on a long chain from the sample before, so
     /// the processor overlaps the samples. Each output and the final state
-    /// have the same bits as `Adaa2::step::<true>` sample by sample.
-    pub(super) fn run_fast(
+    /// have the same bits as `Adaa2::step` sample by sample.
+    pub(super) fn run<const FAST: bool>(
         &mut self,
         xs: &mut [[f64; 2]],
         character: f64,
@@ -306,17 +286,17 @@ impl StereoAdaa2 {
         f2[0] = self.f2_1;
         for (f, x0) in f2[1..=m].iter_mut().zip(&x[2..m + 2]) {
             *f = [
-                eval_f2::<true>(x0[0], character, lut),
-                eval_f2::<true>(x0[1], character, lut),
+                eval_f2::<FAST>(x0[0], character, lut),
+                eval_f2::<FAST>(x0[1], character, lut),
             ];
         }
         let mut d1 = [[0.0_f64; 2]; STAGE_HIGH + 1];
         d1[0] = self.d1_prev;
         for k in 0..m {
-            d1[k + 1] = fast_d1_pair(x[k + 2], x[k + 1], f2[k + 1], f2[k], character, lut);
+            d1[k + 1] = d1_pair::<FAST>(x[k + 2], x[k + 1], f2[k + 1], f2[k], character, lut);
         }
         for (k, y) in xs.iter_mut().enumerate() {
-            *y = fast_d2_pair(
+            *y = d2_pair::<FAST>(
                 [x[k + 2], x[k + 1], x[k]],
                 f2[k],
                 [d1[k + 1], d1[k]],
@@ -332,7 +312,7 @@ impl StereoAdaa2 {
 }
 
 #[inline]
-fn fast_d1_pair(
+fn d1_pair<const FAST: bool>(
     x0: [f64; 2],
     x1: [f64; 2],
     f2_0: [f64; 2],
@@ -346,14 +326,14 @@ fn fast_d1_pair(
         [(f2_0[0] - f2_1[0]) / dx[0], (f2_0[1] - f2_1[1]) / dx[1]]
     } else {
         [
-            d1_quotient::<true>(x0[0], x1[0], f2_0[0], f2_1[0], character, lut),
-            d1_quotient::<true>(x0[1], x1[1], f2_0[1], f2_1[1], character, lut),
+            d1_quotient::<FAST>(x0[0], x1[0], f2_0[0], f2_1[0], character, lut),
+            d1_quotient::<FAST>(x0[1], x1[1], f2_0[1], f2_1[1], character, lut),
         ]
     }
 }
 
 #[inline]
-fn fast_d2_pair(
+fn d2_pair<const FAST: bool>(
     xs: [[f64; 2]; 3],
     f2_prev: [f64; 2],
     d1_pair: [[f64; 2]; 2],
@@ -370,14 +350,14 @@ fn fast_d2_pair(
         ]
     } else {
         [
-            d2_quotient::<true>(
+            d2_quotient::<FAST>(
                 [x0[0], x1[0], x2[0]],
                 f2_prev[0],
                 [d1_0[0], d1_1[0]],
                 character,
                 lut,
             ),
-            d2_quotient::<true>(
+            d2_quotient::<FAST>(
                 [x0[1], x1[1], x2[1]],
                 f2_prev[1],
                 [d1_0[1], d1_1[1]],
@@ -413,28 +393,18 @@ impl StereoLinearAdaa2 {
             *x = self.step(*x);
         }
     }
-
-    #[inline]
-    pub(super) fn step_lane(&mut self, ch: usize, x0: f64) -> f64 {
-        let mut lane = LinearAdaa2 {
-            x1: self.x1[ch],
-            x2: self.x2[ch],
-        };
-        let y = lane.step(x0);
-        self.x1[ch] = lane.x1;
-        self.x2[ch] = lane.x2;
-        y
-    }
 }
 
 /// Exact ADAA2 straight-line reference (`f(x) = x`), sharing the 1-sample
 /// high-rate group delay of `Adaa2` (`(x0 + x1 + x2) / 3`).
+#[cfg(test)]
 #[derive(Clone, Copy, Default)]
 pub(super) struct LinearAdaa2 {
     x1: f64,
     x2: f64,
 }
 
+#[cfg(test)]
 impl LinearAdaa2 {
     #[inline]
     pub(super) fn step(&mut self, x0: f64) -> f64 {

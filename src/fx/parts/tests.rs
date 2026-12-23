@@ -213,3 +213,41 @@ fn svf_low_and_high_boost_at_resonance_and_stay_bounded() {
         assert!(y.is_finite() && y.abs() < 15.0, "{y}");
     }
 }
+
+#[test]
+fn batched_sinc_reads_match_individual_lines_across_wraps_and_limits() {
+    let mut bank = RingBank::<16, 64>::new();
+    for frame in 0..400 {
+        bank.push(std::array::from_fn(|i| {
+            ((frame * 23 + i * 17) % 97) as f32 - 48.0
+        }));
+        // Whole frames, fractions, and delays past both ends of the sinc.
+        let delays = std::array::from_fn(|i| match i % 4 {
+            0 => (8 + i + frame % 30) as f64,
+            1 => 9.3 + i as f64 + frame as f64 * 0.07,
+            2 => i as f64 * 0.9 + frame as f64 * 0.01,
+            _ => 40.0 + i as f64 + frame as f64 * 0.013,
+        });
+        let expected: [f64; 16] = std::array::from_fn(|i| bank.read_sinc(i, delays[i]));
+        assert_eq!(
+            bank.read_sinc_all(&delays).map(f64::to_bits),
+            expected.map(f64::to_bits)
+        );
+    }
+}
+
+#[test]
+fn the_branch_free_sine_and_cosine_have_the_bits_of_the_phase_table() {
+    for step in -4000..4000 {
+        let radians = f64::from(step) * 0.007_853_981_7 + 1e-9 * f64::from(step % 7);
+        let turns = radians * (1.0 / TAU);
+        let phase = ((turns - turns.floor()) * TWO_POW_64) as u64;
+        let (sin, cos) = sin_cos_u64(phase);
+        let (free_sin, free_cos) = sin_cos_rad(radians);
+        if radians != 0.0 {
+            assert_eq!(free_sin.to_bits(), sin.to_bits(), "{radians}");
+            assert_eq!(free_cos.to_bits(), cos.to_bits(), "{radians}");
+        }
+    }
+    assert_eq!(sin_cos_rad(0.0), (0.0, 1.0));
+}
