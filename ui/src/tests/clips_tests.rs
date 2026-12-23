@@ -512,7 +512,7 @@ fn clip_waveforms_are_cached_per_clip_and_zoom() {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(app.clip_paint.waves.len(), 2);
     let first = app.session.project().clips[0].id;
-    let key = app.clip_paint.waves[&first].key;
+    let key = app.clip_paint.waves[&first].key.clone();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         app.clip_paint.waves[&first].key == key,
@@ -552,6 +552,83 @@ fn the_inspector_caches_only_the_current_clip_waveform() {
         assert_eq!(app.clip_paint.inspector_waves.len(), 1);
         assert!(app.clip_paint.inspector_waves.contains_key(&id));
     }
+}
+
+#[test]
+fn a_pitch_lane_edit_redraws_the_clip_as_long_as_its_sound_plays() {
+    use mixjam_techno::application::automation::{Lane, Point};
+    let (ctx, mut app) = fixture();
+    give_fixture_peaks(&app);
+    app.open_inspector();
+    let clip = app.session.project().clips[0].clone();
+    let mut fades = clip.fades;
+    fades.fade_out.ticks = TICKS_PER_BAR / 4;
+    // Two bars of clip over one bar of sound.
+    app.session
+        .edit(EditCommand::SetClip {
+            id: clip.id,
+            start_tick: clip.start_tick,
+            gain: clip.gain,
+            offset_frames: clip.offset_frames,
+            length_ticks: 2 * TICKS_PER_BAR,
+            fades,
+            pitch_cents: clip.pitch_cents,
+            reverse: clip.reverse,
+        })
+        .unwrap();
+    app.select_clip(clip.id, false);
+    // The painted waveform's right edge and the fade out handle, in bars from
+    // the clip's start, and the keys of the two cached waveforms. The clip's
+    // inset hides up to two points of the waveform at its end.
+    let shown = |app: &mut MixJamApp| {
+        // The Inspector takes a few frames to settle at its width.
+        for _ in 0..30 {
+            frame(&ctx, app, vec![], egui::Modifiers::NONE);
+        }
+        let output = frame(&ctx, app, vec![], egui::Modifiers::NONE);
+        let clip = app.session.project().clips[0].clone();
+        let rect = app.clip_rect(&clip, app.score.rect.unwrap());
+        let waves = wave_meshes(&output, rect);
+        assert_eq!(waves.len(), 1);
+        let bar = app.score.bar_width;
+        let sample = &app.session.library().samples[0];
+        let timing = ClipTiming::new(app.session.project(), &clip, Some(sample));
+        let handle = fade_handles(rect, &clip, sample, bar, &timing)[1];
+        (
+            (waves[0].right() - rect.left()) / bar,
+            (handle.x - rect.left()) / bar,
+            app.clip_paint.waves[&clip.id].key.clone(),
+            app.clip_paint.inspector_waves[&clip.id].key.clone(),
+        )
+    };
+    let normal = shown(&mut app);
+    assert!((normal.0 - 1.0).abs() < 0.1, "{}", normal.0);
+    assert!((normal.1 - 0.75).abs() < 0.05, "{}", normal.1);
+    app.session
+        .edit_discrete(EditCommand::SetAutomation {
+            track: 0,
+            lane: Lane::Pitch,
+            points: vec![Point {
+                tick: 0,
+                value: -1200.0,
+            }],
+        })
+        .unwrap();
+    let slowed = shown(&mut app);
+    assert!((slowed.0 - 2.0).abs() < 0.1, "{}", slowed.0);
+    assert!((slowed.1 - 1.75).abs() < 0.05, "{}", slowed.1);
+    assert!(slowed.2 != normal.2, "The score reads the waveform again.");
+    assert!(slowed.3 != normal.3, "The Inspector reads it again.");
+    app.history_step(false);
+    let undone = shown(&mut app);
+    assert!(app.session.project().tracks[0].automation.pitch.is_empty());
+    assert_eq!(
+        app.session.project().clips[0].length_ticks,
+        2 * TICKS_PER_BAR
+    );
+    assert_eq!((undone.0, undone.1), (normal.0, normal.1));
+    assert!(undone.2 == normal.2, "The score draws the clip as before.");
+    assert!(undone.3 == normal.3, "So does the Inspector.");
 }
 
 #[test]

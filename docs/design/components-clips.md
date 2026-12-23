@@ -19,16 +19,19 @@ The waveform shows the part of the sound that the clip plays. It starts at the
 trim and ends where the sound ends, which can be before the end of the clip. A
 reversed clip mirrors it, so any silence comes first. Fades shape it to silence
 at their ends. Clips never repeat their sound, so the waveform does not repeat.
-The waveform does not show Pitch-lane varispeed. The `rev` mark of a reversed
-clip is on a small plate of the clip fill. A clip with a missing sound has no
-waveform. Only clips on screen paint a waveform. Each clip keeps its shape until
-its sound, trim, length, fades, Reverse, tempo, or zoom changes.
+Under a Pitch lane, the waveform follows the speed of the lane. A slowed sound
+is wider and a faster sound is narrower, and the fade-out and its handle stay at
+the end of the sound. The `rev` mark of a reversed clip is on a small plate of
+the clip fill. A clip with a missing sound has no waveform. Only clips on screen
+paint a waveform. Each clip keeps its shape until its sound, trim, length,
+fades, Reverse, tempo, zoom, or the Pitch lane under it changes.
 
 A clip of a Step synth sound with a saved pattern draws notes in place of the
 waveform. It uses the same band and tones. It draws one bar per note, 2 to 4
 points thick as the lane height sets. The pitch of each note maps over at least
 an octave. A bar holds through the ties and the gate of its note, and Reverse
-mirrors it. WAV clips never draw notes.
+mirrors it. The bars follow the speed of the Pitch lane. WAV clips never draw
+notes.
 
 A selected clip, or a clip under the pointer, shows a gain line. The gain line
 is a control indicator. A clip with a missing source uses Raised with a
@@ -75,8 +78,10 @@ Resolve manually comes first.
 
 The user edits a clip on the clip itself, as in other DAWs:
 
-- The side edges trim the clip. The right edge sets its length. The left edge
-  moves its start and trim together, so the sound stays where it plays. The
+- The side edges trim the clip so the sound stays where it plays. On a forward
+  clip, the right edge sets its length and the left edge moves its start and
+  trim together. On a reversed clip, the roles swap: the left edge sets the
+  start and length while the right edge moves the end and trim together. The
   edges snap to bars, or to sixteenths with Ctrl.
 - Small dark squares on the top edge set the fade in and fade out. They snap
   to sixteenths, or to ticks with Ctrl.

@@ -21,8 +21,8 @@ pub(crate) use bands::{BandAnalyzer, FeatureTimeline};
 pub use bands::{BandFeatures, PARTY_BINS, PLAYER_BINS};
 pub use beat::BeatClock;
 pub use clip_envelope::{
-    ClipEnvelopeKey, WAVE_FLOOR, clip_fade_gain, clip_scaled_peak_range, clip_sound_span,
-    sound_family,
+    ClipClock, ClipEnvelopeKey, WAVE_FLOOR, clip_fade_gain, clip_scaled_peak_range,
+    clip_sound_span, clip_trim_edge, sound_family,
 };
 pub use hints::{
     AnalysisHint, BROAD_MIN_WIDTH_OCT, BROAD_THRESHOLD_DB, FIT_HIGH_HZ, FIT_LOW_HZ, HintKind,

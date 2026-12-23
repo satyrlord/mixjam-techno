@@ -102,12 +102,13 @@ tables are pending, so the view repaints.
 `ui/src/sounds.rs` draws the Sounds panel from those tables, with the search,
 filters, sort, and sound actions of the library. `ui/src/waveform.rs` turns a
 ready table into one column pair for each point of an arrangement clip. It
-follows the trim, Reverse, the fades, and the end of the sound, and paints the
-visible columns as one mesh. `ui/src/view/score_lanes.rs` builds these shapes
-for each clip, and `MixJamApp` keeps them. The application builds a shape
-again only if its key changes. The key holds these items:
+follows the trim, Reverse, the fades, the Pitch lane, and the end of the sound,
+and paints the visible columns as one mesh. `ui/src/view/score_lanes.rs` builds
+these shapes for each clip, and `MixJamApp` keeps them. The application builds
+a shape again only if its key changes. The key holds these items:
 
-- The sound, the trim, the length, Reverse, and the fades.
+- The sound, the trim, the length, Reverse, the fades, and the Pitch-lane clock
+  (`analysis::ClipClock`).
 - The points for each tick (zoom) and the frames for each tick (tempo).
 - The catalog revision and the peak table.
 
@@ -119,7 +120,7 @@ instead. `ui/src/view/clip_paint.rs` loads each such pattern one time for each
 catalog revision. `waveform::ClipNotes` puts the notes of
 `StepSynthState::notes` on the ticks of the clip. For source frames, the note
 positions use the render tempo of the pattern. For song ticks, they use the
-effective playback tempo of the catalog.
+effective playback tempo of the catalog and the Pitch-lane clock of the track.
 
 ## Command registry, lanes, Inspector, and overview
 

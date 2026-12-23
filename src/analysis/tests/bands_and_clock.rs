@@ -61,6 +61,7 @@ fn clip_envelope_matches_fades_trim_and_reverse() {
                 curve: FadeCurve::Linear,
             },
         },
+        clock: None,
     };
     let scale = 1.0 / peaks.loudest().max(WAVE_FLOOR);
     let level = |key: ClipEnvelopeKey, tick: f64| {

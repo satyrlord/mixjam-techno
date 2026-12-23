@@ -86,7 +86,7 @@ impl Envelope {
 /// together and the read never jumps. The integral has a closed form on
 /// each segment, so the clock is a pure function of the frame: playback
 /// from any frame and an export read the same positions.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct Varispeed {
     /// Each point's frame, its cents, and the clock's time there.
     frames: Vec<f64>,
@@ -144,7 +144,11 @@ impl Varispeed {
 
     /// The clock's time at an output frame.
     pub(crate) fn at(&self, frame: u64) -> f64 {
-        let frame = frame as f64;
+        self.at_position(frame as f64)
+    }
+
+    /// The clock's time at a position that may fall between frames.
+    pub(crate) fn at_position(&self, frame: f64) -> f64 {
         let after = self.frames.partition_point(|at| *at <= frame);
         if after == 0 {
             return frame;

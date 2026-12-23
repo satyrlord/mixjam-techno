@@ -45,12 +45,9 @@ impl MixJamApp {
             return;
         };
         title(ui, &sample.name, &[group_label(&sample.group_name), &place]);
-        let bpm = self
-            .session
-            .project()
-            .sample_playback_bpm(sample.id, sample.source_bpm);
+        let timing = view::ClipTiming::new(self.session.project(), &clip, Some(&sample));
         let mut next = clip.clone();
-        self.clip_picture(ui, &clip, &sample, bpm, &mut next.fades);
+        self.clip_picture(ui, &clip, &sample, &timing, &mut next.fades);
 
         let mut sound = Sound::of(&next);
         let rooms = [
@@ -63,7 +60,7 @@ impl MixJamApp {
         next.fades = edited.fades;
         next.pitch_cents = edited.pitch_cents;
         next.reverse = edited.reverse;
-        position_card(ui, &mut next, &sample, bpm, &mut discrete);
+        position_card(ui, &mut next, &sample, timing.bpm, &mut discrete);
 
         if next != clip {
             let command = EditCommand::SetClip {

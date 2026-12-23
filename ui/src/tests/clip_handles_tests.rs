@@ -708,3 +708,203 @@ fn clip_edges_remain_grabbable_at_every_lane_height_and_ctrl_trims_sixteenths() 
         );
     }
 }
+
+#[test]
+fn clip_left_edge_honors_the_pitch_lane_clock_and_sound_ticks_round_bar_boundaries() {
+    use mixjam_techno::application::automation::{Lane, Point};
+    let (ctx, mut app) = fixture();
+    let clip = app.session.project().clips[0].clone();
+    // One-bar sample (75,600 frames at 140 BPM) placed in a two-bar clip under -1200 ct.
+    app.session
+        .edit(EditCommand::SetClip {
+            id: clip.id,
+            start_tick: 0,
+            gain: clip.gain,
+            offset_frames: 0,
+            length_ticks: 2 * TICKS_PER_BAR,
+            fades: clip.fades,
+            pitch_cents: 0,
+            reverse: false,
+        })
+        .unwrap();
+    app.session
+        .edit_discrete(EditCommand::SetAutomation {
+            track: 0,
+            lane: Lane::Pitch,
+            points: vec![Point {
+                tick: 0,
+                value: -1200.0,
+            }],
+        })
+        .unwrap();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let lanes = app.score.rect.unwrap();
+    let bar = app.score.bar_width;
+
+    // Dragging the left edge right by one bar snaps to bar 2 (tick 256) and
+    // trims half the one-bar source (37,800 frames), keeping the sound in place.
+    let rect = app.clip_rect(&app.session.project().clips[0], lanes);
+    let edge = Pos2::new(rect.left() + 1.0, rect.center().y + 8.0);
+    drag(
+        &ctx,
+        &mut app,
+        edge,
+        edge + Vec2::new(bar, 0.0),
+        egui::Modifiers::NONE,
+    );
+    let trimmed = &app.session.project().clips[0];
+    assert_eq!(
+        (
+            trimmed.start_tick,
+            trimmed.length_ticks,
+            trimmed.offset_frames
+        ),
+        (TICKS_PER_BAR, TICKS_PER_BAR, 37_800)
+    );
+
+    // Dragging the left edge back to bar 1 reveals all 37,800 frames across the slowed bar.
+    let rect = app.clip_rect(&app.session.project().clips[0], lanes);
+    let edge = Pos2::new(rect.left() + 1.0, rect.center().y + 8.0);
+    drag(
+        &ctx,
+        &mut app,
+        edge,
+        edge - Vec2::new(bar, 0.0),
+        egui::Modifiers::NONE,
+    );
+    let revealed = &app.session.project().clips[0];
+    assert_eq!(
+        (
+            revealed.start_tick,
+            revealed.length_ticks,
+            revealed.offset_frames
+        ),
+        (0, 2 * TICKS_PER_BAR, 0)
+    );
+
+    // An integer-frame 1-bar WAV at 130 BPM (81,415 frames at 44.1 kHz) rounds
+    // to 256 ticks rather than truncating to 255.
+    let mut sample_130 = app.session.library().samples[0].clone();
+    sample_130.source_bpm = 130.0;
+    sample_130.frame_count = 81_415;
+    let mut project_130 = app.session.project().clone();
+    project_130.bpm = 130.0;
+    project_130.tracks[0].automation.pitch.clear();
+    let timing = ClipTiming::new(&project_130, &project_130.clips[0], Some(&sample_130));
+    assert_eq!(
+        sound_ticks(&project_130.clips[0], &sample_130, &timing),
+        TICKS_PER_BAR
+    );
+}
+
+#[test]
+fn reversed_clip_edges_anchor_trim_to_the_right_and_keep_sound_in_place() {
+    use mixjam_techno::application::automation::{Lane, Point};
+    let (ctx, mut app) = fixture();
+    let clip = app.session.project().clips[0].clone();
+    // Two-bar reversed clip from bar 2..4 under -1200 ct (half speed).
+    app.session
+        .edit(EditCommand::SetClip {
+            id: clip.id,
+            start_tick: TICKS_PER_BAR,
+            gain: clip.gain,
+            offset_frames: 0,
+            length_ticks: 2 * TICKS_PER_BAR,
+            fades: clip.fades,
+            pitch_cents: 0,
+            reverse: true,
+        })
+        .unwrap();
+    app.session
+        .edit_discrete(EditCommand::SetAutomation {
+            track: 0,
+            lane: Lane::Pitch,
+            points: vec![Point {
+                tick: 0,
+                value: -1200.0,
+            }],
+        })
+        .unwrap();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let lanes = app.score.rect.unwrap();
+    let bar = app.score.bar_width;
+
+    // Extending the right edge past offset_frames == 0 stops at bar 4.
+    let rect = app.clip_rect(&app.session.project().clips[0], lanes);
+    let right = Pos2::new(rect.right() - 1.0, rect.center().y + 8.0);
+    drag(
+        &ctx,
+        &mut app,
+        right,
+        right + Vec2::new(bar, 0.0),
+        egui::Modifiers::NONE,
+    );
+    let unchanged = &app.session.project().clips[0];
+    assert_eq!(
+        (
+            unchanged.start_tick,
+            unchanged.length_ticks,
+            unchanged.offset_frames
+        ),
+        (TICKS_PER_BAR, 2 * TICKS_PER_BAR, 0)
+    );
+
+    // Dragging the right edge left by one bar trims half the slowed one-bar source
+    // (37,800 frames), keeping the reversed audio anchored at the same ticks.
+    drag(
+        &ctx,
+        &mut app,
+        right,
+        right - Vec2::new(bar, 0.0),
+        egui::Modifiers::NONE,
+    );
+    let trimmed = &app.session.project().clips[0];
+    assert_eq!(
+        (
+            trimmed.start_tick,
+            trimmed.length_ticks,
+            trimmed.offset_frames
+        ),
+        (TICKS_PER_BAR, TICKS_PER_BAR, 37_800)
+    );
+
+    // Dragging the left edge left by one bar extends start without altering offset_frames.
+    let rect = app.clip_rect(&app.session.project().clips[0], lanes);
+    let left = Pos2::new(rect.left() + 1.0, rect.center().y + 8.0);
+    drag(
+        &ctx,
+        &mut app,
+        left,
+        left - Vec2::new(bar, 0.0),
+        egui::Modifiers::NONE,
+    );
+    let extended_left = &app.session.project().clips[0];
+    assert_eq!(
+        (
+            extended_left.start_tick,
+            extended_left.length_ticks,
+            extended_left.offset_frames
+        ),
+        (0, 2 * TICKS_PER_BAR, 37_800)
+    );
+
+    // Dragging the right edge back right by one bar reveals all 37,800 frames.
+    let rect = app.clip_rect(&app.session.project().clips[0], lanes);
+    let right = Pos2::new(rect.right() - 1.0, rect.center().y + 8.0);
+    drag(
+        &ctx,
+        &mut app,
+        right,
+        right + Vec2::new(bar, 0.0),
+        egui::Modifiers::NONE,
+    );
+    let revealed = &app.session.project().clips[0];
+    assert_eq!(
+        (
+            revealed.start_tick,
+            revealed.length_ticks,
+            revealed.offset_frames
+        ),
+        (0, 3 * TICKS_PER_BAR, 0)
+    );
+}

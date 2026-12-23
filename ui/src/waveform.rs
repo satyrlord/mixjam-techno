@@ -1,11 +1,11 @@
 //! Clip waveforms in the arrangement. A clip shows what it plays: the slice
-//! of its sound from its trim start at the song's tempo, mirrored when
-//! reversed, ending where the sound ends, and shaped by its fades. The
-//! columns are read from the sound's peak tables once per clip and zoom; each
-//! frame draws only the columns on screen.
+//! of its sound from its trim start at the song's tempo and the speed of its
+//! track's Pitch lane, mirrored when reversed, ending where the sound ends,
+//! and shaped by its fades. The columns are read from the sound's peak tables
+//! once per clip and zoom; each frame draws only the columns on screen.
 use super::*;
 use mixjam_techno::application::analysis::{
-    ClipEnvelopeKey, WAVE_FLOOR, clip_fade_gain, clip_scaled_peak_range, clip_sound_span,
+    ClipClock, ClipEnvelopeKey, WAVE_FLOOR, clip_fade_gain, clip_scaled_peak_range, clip_sound_span,
 };
 use mixjam_techno::application::{Fades, Peaks};
 
@@ -14,13 +14,15 @@ use mixjam_techno::application::{Fades, Peaks};
 const WAVE_BAND: f32 = 6.0;
 
 /// What a clip's waveform depends on. Any change reads the columns again.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct ClipWaveKey {
     sample_id: u32,
     offset_frames: u32,
     length_ticks: u32,
     reverse: bool,
     fades: Fades,
+    /// The Pitch lane under the clip.
+    clock: Option<Arc<ClipClock>>,
     /// Points per tick and source frames per tick, as bits.
     tick_width: u32,
     frames_per_tick: u64,
@@ -37,6 +39,7 @@ impl ClipWaveKey {
         catalog_revision: u64,
         tick_width: f32,
         frames_per_tick: f64,
+        clock: Option<Arc<ClipClock>>,
     ) -> Self {
         Self {
             sample_id: clip.sample_id,
@@ -44,6 +47,7 @@ impl ClipWaveKey {
             length_ticks: clip.length_ticks,
             reverse: clip.reverse,
             fades: clip.fades,
+            clock,
             tick_width: tick_width.to_bits(),
             frames_per_tick: frames_per_tick.to_bits(),
             catalog_revision,
@@ -67,7 +71,11 @@ impl ClipWave {
     pub(super) fn new(key: ClipWaveKey, peaks: &Peaks) -> Self {
         let tick_width = f64::from(f32::from_bits(key.tick_width));
         let frames_per_tick = f64::from_bits(key.frames_per_tick);
-        if tick_width <= 0.0 || !frames_per_tick.is_finite() || frames_per_tick <= 0.0 {
+        if !tick_width.is_finite()
+            || tick_width <= 0.0
+            || !frames_per_tick.is_finite()
+            || frames_per_tick <= 0.0
+        {
             return Self {
                 key,
                 first: 0,
@@ -79,8 +87,16 @@ impl ClipWave {
             length_ticks: key.length_ticks,
             reverse: key.reverse,
             fades: key.fades,
+            clock: key.clock.as_deref(),
         };
         let (start, end) = clip_sound_span(env_key, peaks.frames, frames_per_tick);
+        if start >= end {
+            return Self {
+                key,
+                first: 0,
+                columns: Vec::new(),
+            };
+        }
         let first = (start * tick_width).floor() as usize;
         let last = (end * tick_width).ceil() as usize;
         let frames_per_point = frames_per_tick / tick_width;
@@ -186,9 +202,11 @@ pub(super) struct ClipNotes {
 impl ClipNotes {
     /// The notes `clip` plays of a sound rendered from `pattern` with
     /// `frames_per_step` source frames per sixteenth and `sound_frames`
-    /// frames in all, at `frames_per_tick` source frames per song tick.
+    /// frames in all, at `frames_per_tick` source frames per song tick and
+    /// the speed of the Pitch lane's `clock`.
     pub(super) fn new(
         clip: &Clip,
+        clock: Option<&ClipClock>,
         pattern: &StepSynthState,
         frames_per_step: f64,
         frames_per_tick: f64,
@@ -196,25 +214,18 @@ impl ClipNotes {
     ) -> Self {
         let mut notes = Vec::new();
         if frames_per_step > 0.0 && frames_per_tick > 0.0 {
-            let length = f64::from(clip.length_ticks);
+            let envelope = ClipEnvelopeKey::of(clip, clock);
             let offset = f64::from(clip.offset_frames);
-            let sound = ((sound_frames - offset).max(0.0) / frames_per_tick).min(length);
+            let sound = (sound_frames - offset).max(0.0) / frames_per_tick;
             let tick = |step: f64| (step * frames_per_step - offset) / frames_per_tick;
             for note in pattern.notes() {
-                let (start, end, note) = (
-                    tick(note.start).max(0.0),
-                    tick(note.end).min(sound),
-                    note.note,
-                );
-                if start >= end {
-                    continue;
-                }
+                let (from, to) = (tick(note.start).max(0.0), tick(note.end).min(sound));
+                let (from, to) = (envelope.tick_of(from), envelope.tick_of(to));
                 // Reversed, the clip ends with the sound.
-                notes.push(if clip.reverse {
-                    (length - end, length - start, note)
-                } else {
-                    (start, end, note)
-                });
+                let (start, end) = if clip.reverse { (to, from) } else { (from, to) };
+                if start < end {
+                    notes.push((start, end, note.note));
+                }
             }
         }
         let (low, high) = notes.iter().fold((i8::MAX, i8::MIN), |(low, high), note| {
@@ -340,7 +351,7 @@ mod tests {
 
     /// 100 source frames per tick and two points per tick.
     fn wave(clip: &Clip, peaks: &Arc<Peaks>) -> ClipWave {
-        ClipWave::new(ClipWaveKey::new(clip, peaks, 0, 2.0, 100.0), peaks)
+        ClipWave::new(ClipWaveKey::new(clip, peaks, 0, 2.0, 100.0, None), peaks)
     }
 
     #[test]
@@ -357,7 +368,7 @@ mod tests {
             samples: vec![-0.5; 44_100],
         });
         assert_eq!(Arc::as_ptr(&peaks), address);
-        let key = ClipWaveKey::new(&clip, &peaks, 1, 2.0, 100.0);
+        let key = ClipWaveKey::new(&clip, &peaks, 1, 2.0, 100.0, None);
         if cached.key != key {
             cached = ClipWave::new(key, &peaks);
         }
@@ -433,6 +444,10 @@ mod tests {
     /// each step is 10 ticks.
     /// Held, each note is tied through the steps before the next one.
     fn notes(clip: &Clip, held: bool) -> Vec<(f64, f64, i8)> {
+        notes_under(clip, None, held)
+    }
+
+    fn notes_under(clip: &Clip, clock: Option<&ClipClock>, held: bool) -> Vec<(f64, f64, i8)> {
         let fill = if held { Step::tie() } else { Step::default() };
         let mut steps = vec![fill; 64];
         steps[0] = Step::note(0);
@@ -441,7 +456,56 @@ mod tests {
             steps,
             ..StepSynthState::default()
         };
-        ClipNotes::new(clip, &pattern, 100.0, 10.0, 1600.0).notes
+        ClipNotes::new(clip, clock, &pattern, 100.0, 10.0, 1600.0).notes
+    }
+
+    /// The clock of `clip` under a Pitch lane.
+    fn clock(clip: &Clip, pitch: &[(u32, f32)]) -> Option<Arc<ClipClock>> {
+        let lane: Vec<_> = pitch
+            .iter()
+            .map(|&(tick, value)| automation::Point { tick, value })
+            .collect();
+        ClipClock::new(&lane, clip.start_tick, clip.length_ticks).map(Arc::new)
+    }
+
+    #[test]
+    fn a_waveform_under_a_pitch_lane_covers_the_ticks_that_the_sound_plays() {
+        let peaks = ramp();
+        let pitched = |clip: &Clip, pitch: &[(u32, f32)]| {
+            let key = ClipWaveKey::new(clip, &peaks, 0, 2.0, 100.0, clock(clip, pitch));
+            ClipWave::new(key, &peaks)
+        };
+        // An octave down, 441 ticks of sound last 882.
+        let slowed = pitched(&clip(1000, 0, false), &[(0, -1200.0)]);
+        assert_eq!((slowed.first, slowed.columns.len()), (0, 1764));
+        assert!((slowed.columns[882][1] - 0.5).abs() < 0.02);
+        // Reversed, the silence that leads it is shorter.
+        let reversed = pitched(&clip(1000, 0, true), &[(0, -1200.0)]);
+        assert_eq!((reversed.first, reversed.columns.len()), (236, 1764));
+        assert!(reversed.columns[0][1] > 0.95);
+        // An octave up, the sound ends in half the ticks.
+        let sped_up = pitched(&clip(1000, 0, false), &[(0, 1200.0)]);
+        assert_eq!(sped_up.columns.len(), 441);
+        // A lane that rests at 0 under the clip changes nothing.
+        let rests = [(0, 0.0), (1000, 0.0), (1001, -1200.0)];
+        let flat = pitched(&clip(1000, 0, false), &rests);
+        let plain = wave(&clip(1000, 0, false), &peaks);
+        assert!(flat.key == plain.key);
+        assert_eq!(flat.columns, plain.columns);
+    }
+
+    #[test]
+    fn step_synth_notes_under_a_pitch_lane_last_as_long_as_they_sound() {
+        let long = clip(400, 0, false);
+        let slow = clock(&long, &[(0, -1200.0)]);
+        let rounded = |clip: &Clip| -> Vec<(i64, i64, i8)> {
+            notes_under(clip, slow.as_deref(), true)
+                .into_iter()
+                .map(|(start, end, note)| (start.round() as i64, end.round() as i64, note))
+                .collect()
+        };
+        assert_eq!(rounded(&long), [(0, 80, 0), (80, 320, 7)]);
+        assert_eq!(rounded(&clip(400, 0, true)), [(320, 400, 0), (80, 320, 7)]);
     }
 
     #[test]
@@ -467,5 +531,21 @@ mod tests {
         );
         // A clip shorter than the pattern shows only what it plays.
         assert_eq!(notes(&clip(30, 0, false), true), vec![(0.0, 30.0, 0)]);
+    }
+
+    #[test]
+    fn empty_or_invalid_zoom_waveforms_produce_no_columns_forward_or_reversed() {
+        let peaks = ramp();
+        for reverse in [false, true] {
+            let trimmed_past_end = clip(256, 44_100, reverse);
+            // A non-integer pixel span (256 * 0.3 = 76.8) must not add a phantom column.
+            let key = ClipWaveKey::new(&trimmed_past_end, &peaks, 0, 0.3, 100.0, None);
+            assert!(ClipWave::new(key, &peaks).columns.is_empty());
+            for bad_width in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+                let bad_key =
+                    ClipWaveKey::new(&clip(256, 0, reverse), &peaks, 0, bad_width, 100.0, None);
+                assert!(ClipWave::new(bad_key, &peaks).columns.is_empty());
+            }
+        }
     }
 }

@@ -27,6 +27,11 @@ sound and the fade-out of the clip there. The lane scales the read rate of the
 pitched copy of the clip, so the pitch of the clip and the lane add in cents.
 The lane runs before the Repeat lane, which replays the slowed sound.
 
+The arrangement draws a clip by the same clock. `analysis::ClipClock` is the
+`Varispeed` of the points under the clip, in ticks. The waveform, the fades, the
+fade handles, the trim edges, and the notes of a Step synth clip use it. A clip
+that the lane leaves at normal speed has no clock.
+
 ## Band-limited sample reading
 
 A voice reads its source between frames when it plays off the sample rate or the

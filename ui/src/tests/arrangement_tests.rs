@@ -11,9 +11,10 @@ fn fade_outlines_use_only_their_endpoints_for_straight_edges() {
     for curve in FadeCurve::ALL {
         clip.fades.fade_in.ticks = TICKS_PER_BAR / 2;
         clip.fades.fade_in.curve = curve;
+        let timing = ClipTiming::new(app.session.project(), &clip, None);
         let output = ctx.run(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                draw_fades(ui.painter(), rect, &clip, None, 100.0, 140.0);
+                draw_fades(ui.painter(), rect, &clip, None, 100.0, &timing);
             });
         });
         let points = output

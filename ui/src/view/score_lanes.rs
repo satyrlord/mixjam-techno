@@ -155,16 +155,12 @@ impl MixJamApp {
         let (bar_width, tick_width) = widths;
         let sample = self.session.library().sample_by_id(clip.sample_id).cloned();
         let missing = self.session.missing_sample(clip.sample_id).cloned();
-        let bpm = sample.as_ref().map_or(self.session.project().bpm, |s| {
-            self.session
-                .project()
-                .sample_playback_bpm(s.id, s.source_bpm)
-        });
+        let timing = ClipTiming::new(self.session.project(), clip, sample.as_ref());
         let selected = self.selection.clips.contains(&clip.id);
         let body = sample
             .as_ref()
             .filter(|_| missing.is_none())
-            .and_then(|s| self.clip_body(clip, s, tick_width, bpm));
+            .and_then(|s| self.clip_body(clip, s, tick_width, &timing));
         draw_clip(
             painter,
             clip_rect,
@@ -174,13 +170,20 @@ impl MixJamApp {
             clip.reverse,
             body,
         );
-        draw_fades(painter, clip_rect, clip, sample.as_ref(), bar_width, bpm);
+        draw_fades(
+            painter,
+            clip_rect,
+            clip,
+            sample.as_ref(),
+            bar_width,
+            &timing,
+        );
         let handles = shows_handles == Some(clip.id);
         if handles || selected {
             draw_gain_line(painter, clip_rect, clip.gain);
         }
         if handles && let Some(sample) = sample.as_ref() {
-            draw_fade_handles(painter, clip_rect, clip, sample, bar_width, bpm);
+            draw_fade_handles(painter, clip_rect, clip, sample, bar_width, &timing);
             draw_gain_handle(painter, clip_rect, visible, clip.gain);
         }
     }
@@ -190,11 +193,11 @@ impl MixJamApp {
         clip: &Clip,
         sample: &Sample,
         tick_width: f32,
-        bpm: f64,
+        timing: &ClipTiming,
     ) -> Option<waveform::ClipBody<'_>> {
         if self.clip_paint.has_notes(sample.id) {
             self.clip_paint
-                .clip_notes(clip, sample, bpm)
+                .clip_notes(clip, sample, timing)
                 .map(|notes| waveform::ClipBody::Notes(notes, tick_width))
         } else {
             clip_wave(
@@ -203,7 +206,7 @@ impl MixJamApp {
                 clip,
                 sample,
                 tick_width,
-                bpm,
+                timing,
             )
             .map(waveform::ClipBody::Wave)
         }

@@ -642,3 +642,203 @@ fn the_repeat_lane_replays_the_pitched_sound() {
     // Each sixteenth from tick 320 replays the slowed sound from 320.
     assert_slices(&out, &live_out, &project, 320, &[320, 336, 352, 368, 384]);
 }
+
+/// The part of a clip that the arrangement draws, and the height that it
+/// draws at each tick of the ramp's left channel.
+fn drawn(project: &Project, samples: &HashMap<u32, Pcm>) -> ((f64, f64), Vec<f32>) {
+    use crate::analysis::{
+        ClipClock, ClipEnvelopeKey, clip_fade_gain, clip_scaled_peak_range, clip_sound_span,
+    };
+    let clip = &project.clips[0];
+    let lane = &project.tracks[0].automation.pitch;
+    let clock = ClipClock::new(lane, clip.start_tick, clip.length_ticks);
+    let key = ClipEnvelopeKey::of(clip, clock.as_ref());
+    let peaks = crate::peaks::Peaks::from_pcm(&samples[&1]);
+    let frames_per_tick = project.frames_per_tick(Mix::SAMPLE_RATE);
+    let span = clip_sound_span(key, peaks.frames, frames_per_tick);
+    let heights = (0..clip.length_ticks)
+        .map(|tick| {
+            let middle = f64::from(tick) + 0.5;
+            if middle < span.0 || middle > span.1 {
+                return 0.0;
+            }
+            let gain = clip_fade_gain(key.fades, span.1, middle);
+            let around = (middle - 0.1, middle + 0.1);
+            clip_scaled_peak_range(key, &peaks, around, gain, frames_per_tick, 64.0)[1]
+        })
+        .collect();
+    (span, heights)
+}
+
+#[test]
+fn a_clip_is_drawn_as_it_plays_under_every_pitch_lane() {
+    let samples = ramp_source();
+    let low = crate::playback_quality::PlaybackQuality {
+        samples: crate::playback_quality::SampleQuality::Low,
+        ..crate::playback_quality::PlaybackQuality::FULL
+    };
+    // The clip is six bars from tick 256; its sound lasts 677 ticks.
+    let lanes: [(&str, &[(u32, f32)]); 7] = [
+        ("none", &[]),
+        ("slowed", &[(0, -1200.0)]),
+        ("sped up", &[(0, 1200.0)]),
+        ("falling", &[(384, 0.0), (640, -2400.0)]),
+        ("rising into the clip", &[(0, -2400.0), (512, 700.0)]),
+        (
+            "back to normal",
+            &[(256, -1200.0), (512, -1200.0), (513, 0.0)],
+        ),
+        ("after the clip", &[(4000, -1200.0)]),
+    ];
+    for (name, lane) in lanes {
+        for (offset, reverse) in [(0, false), (0, true), (50_000, false), (50_000, true)] {
+            let case = format!("{name}, offset {offset}, reverse {reverse}");
+            let mut project = pitched_song(1536, lane);
+            let clip = &mut project.clips[0];
+            clip.offset_frames = offset;
+            clip.reverse = reverse;
+            clip.fades.fade_in.ticks = 64;
+            clip.fades.fade_out.ticks = 96;
+            clip.fades.fade_out.curve = FadeCurve::ALL[1];
+            let out = whole_quality(&project, &samples, low);
+            let frames_per_tick = project.frames_per_tick(Mix::SAMPLE_RATE);
+            let frame = |tick: f64| ((256.0 + tick) * frames_per_tick).round() as usize;
+            let ((start, end), heights) = drawn(&project, &samples);
+            // The drawn sound ends, or reversed starts, where playback does.
+            let sounds = |at: &usize| out[at * 2] != 0.0;
+            let (played, shown) = if reverse {
+                ((0..out.len() / 2).find(sounds), frame(start))
+            } else {
+                ((0..out.len() / 2).rfind(sounds), frame(end))
+            };
+            let played = played.unwrap();
+            assert!(played.abs_diff(shown) <= 3, "{case}: {played}, {shown}");
+            for (tick, height) in heights.iter().enumerate() {
+                let middle = tick as f64 + 0.5;
+                // A sound's hard edge can fall inside the tick.
+                if (middle - start).abs() < 1.0 || (middle - end).abs() < 1.0 {
+                    continue;
+                }
+                let heard = out[frame(middle) * 2];
+                assert!(
+                    (heard - height).abs() < 0.01,
+                    "{case}: tick {tick} plays {heard} and draws {height}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pitch_lane_that_leaves_a_clip_at_normal_speed_has_no_clock() {
+    use crate::analysis::ClipClock;
+    let lane = |points: &[(u32, f32)]| pitched_song(256, points).tracks[0].automation.pitch.clone();
+    let clock = |points: &[(u32, f32)]| ClipClock::new(&lane(points), 256, 256);
+    assert!(clock(&[]).is_none());
+    assert!(clock(&[(512, -1200.0)]).is_none(), "from the clip's end");
+    assert!(clock(&[(0, -1200.0), (256, 0.0), (512, 0.0), (600, 700.0)]).is_none());
+    let slowed = clock(&[(0, -1200.0)]);
+    assert!(slowed.is_some());
+    // A point past the clip that does not move it leaves its clock equal, and
+    // one that does changes it.
+    let held = clock(&[(0, -1200.0), (600, -1200.0)]);
+    assert_eq!(held, clock(&[(0, -1200.0), (600, -1200.0), (700, 0.0)]));
+    assert_ne!(held, clock(&[(0, -1200.0), (600, 0.0)]));
+    assert!(ClipClock::new(&lane(&[(0, -1200.0)]), 256, 0).is_none());
+}
+
+#[test]
+fn clip_envelope_clamps_out_of_slice_ranges_and_trims_edges_in_place() {
+    use crate::analysis::{ClipClock, ClipEnvelopeKey, clip_scaled_peak_range, clip_trim_edge};
+    // Loud spike in the trimmed lead-in (0..10_000) and past the clip end, silence inside.
+    let mut pcm_samples = vec![0.0_f32; 80_000];
+    pcm_samples[..10_000].fill(1.0);
+    pcm_samples[40_000..].fill(1.0);
+    let peaks = crate::peaks::Peaks::from_pcm(&Pcm {
+        sample_rate: 44_100,
+        channels: 1,
+        samples: pcm_samples,
+    });
+    let lane = pitched_song(100, &[(0, -1200.0)]).tracks[0]
+        .automation
+        .pitch
+        .clone();
+    let active_clock = ClipClock::new(&lane, 0, 100);
+    for clock in [None, active_clock.as_ref()] {
+        for reverse in [false, true] {
+            let key = ClipEnvelopeKey {
+                offset_frames: 15_000,
+                length_ticks: 100,
+                reverse,
+                fades: crate::engine::Fades::default(),
+                clock,
+            };
+            assert_eq!(key.tick_of(-25.0), if reverse { 100.0 } else { 0.0 });
+            assert_eq!(
+                clip_scaled_peak_range(key, &peaks, (-20.0, 0.0), 1.0, 100.0, 64.0),
+                [0.0, 0.0]
+            );
+            assert_eq!(
+                clip_scaled_peak_range(key, &peaks, (100.0, 140.0), 1.0, 100.0, 64.0),
+                [0.0, 0.0]
+            );
+        }
+    }
+
+    // Trimming the anchored edge (left when forward, right when reversed) under
+    // a curved Pitch lane keeps the remaining timeline frames playing the same audio.
+    let samples = ramp_source();
+    let low = crate::playback_quality::PlaybackQuality {
+        samples: crate::playback_quality::SampleQuality::Low,
+        ..crate::playback_quality::PlaybackQuality::FULL
+    };
+    let source_fpt = crate::engine::frames_per_tick_at(44_100, 140.0);
+    for reverse in [false, true] {
+        let mut before = pitched_song(768, &[(256, -1200.0), (640, 700.0)]);
+        before.clips[0].offset_frames = 20_000;
+        before.clips[0].reverse = reverse;
+        let out_before = whole_quality(&before, &samples, low);
+        let remaining = (RAMP_FRAMES as u32 - 1) - before.clips[0].offset_frames;
+        let revealable = f64::from(before.clips[0].offset_frames) / source_fpt;
+        let trimmable = f64::from(remaining) / source_fpt;
+        let mut trimmed = before.clone();
+        let (check_ticks_from, check_ticks_to) = if reverse {
+            let (new_end, moved) = clip_trim_edge(
+                &before.tracks[0].automation.pitch,
+                (256 + 16, 1024, 2048),
+                (trimmable, revealable),
+                768,
+            );
+            assert_eq!(new_end, 768);
+            trimmed.clips[0].length_ticks = new_end - 256;
+            trimmed.clips[0].offset_frames =
+                (f64::from(before.clips[0].offset_frames) - moved * source_fpt).round() as u32;
+            (300.0, 766.0)
+        } else {
+            let (new_start, moved) = clip_trim_edge(
+                &before.tracks[0].automation.pitch,
+                (0, 256, 1024 - 16),
+                (revealable, trimmable),
+                512,
+            );
+            assert_eq!(new_start, 512);
+            trimmed.clips[0].start_tick = new_start;
+            trimmed.clips[0].length_ticks = 1024 - new_start;
+            trimmed.clips[0].offset_frames =
+                (f64::from(before.clips[0].offset_frames) + moved * source_fpt).round() as u32;
+            (514.0, 900.0)
+        };
+        let out_trimmed = whole_quality(&trimmed, &samples, low);
+        let out_fpt = before.frames_per_tick(Mix::SAMPLE_RATE);
+        let check_from = (check_ticks_from * out_fpt).round() as usize;
+        let check_to = (check_ticks_to * out_fpt).round() as usize;
+        for frame in check_from..check_to {
+            assert!(
+                (out_before[frame * 2] - out_trimmed[frame * 2]).abs() < 1e-4,
+                "reverse={reverse} frame {frame}: before {} vs trimmed {}",
+                out_before[frame * 2],
+                out_trimmed[frame * 2]
+            );
+        }
+    }
+}

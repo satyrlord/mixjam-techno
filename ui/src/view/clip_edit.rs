@@ -175,9 +175,7 @@ impl MixJamApp {
             clip,
             sample,
             self.score.bar_width,
-            self.session
-                .project()
-                .sample_playback_bpm(sample.id, sample.source_bpm),
+            &ClipTiming::new(self.session.project(), clip, Some(sample)),
         )?;
         Some((clip.id, handle))
     }
@@ -256,49 +254,13 @@ impl MixJamApp {
         } else {
             TICKS_PER_BAR
         };
-        let end = clip.start_tick + clip.length_ticks;
         let shortest = (TICKS_PER_BAR / 16).min(clip.length_ticks);
         match drag.handle {
             ClipHandle::Start => {
-                let [previous_end, _] = self.session.project().clip_room(clip);
-                // The left edge can reveal the trimmed start of the sound.
-                let frames_per_tick = frames_per_tick(
-                    sample,
-                    self.session
-                        .project()
-                        .sample_playback_bpm(sample.id, sample.source_bpm),
-                );
-                let revealable = if frames_per_tick > 0.0 {
-                    (f64::from(clip.offset_frames) / frames_per_tick) as u32
-                } else {
-                    0
-                };
-                let first = previous_end.max(clip.start_tick.saturating_sub(revealable));
-                let remaining = sample
-                    .frame_count
-                    .saturating_sub(1)
-                    .saturating_sub(clip.offset_frames);
-                let trimmable = if frames_per_tick > 0.0 {
-                    (f64::from(remaining) / frames_per_tick) as u32
-                } else {
-                    0
-                };
-                let last = (end - shortest).min(clip.start_tick.saturating_add(trimmable));
-                let start = snap(tick, edge_step).clamp(first, last);
-                let moved = f64::from(start) - f64::from(clip.start_tick);
-                shaped.start_tick = start;
-                shaped.length_ticks = end - start;
-                shaped.offset_frames = (f64::from(clip.offset_frames) + moved * frames_per_tick)
-                    .round()
-                    .clamp(0.0, f64::from(sample.frame_count.saturating_sub(1)))
-                    as u32;
-                shaped.fades = clip.fades.fit(shaped.length_ticks);
+                shaped = self.trim_edge(clip, sample, true, snap(tick, edge_step), shortest);
             }
             ClipHandle::End => {
-                let [_, next_start] = self.session.project().clip_room(clip);
-                let new_end = snap(tick, edge_step).clamp(clip.start_tick + shortest, next_start);
-                shaped.length_ticks = new_end - clip.start_tick;
-                shaped.fades = clip.fades.fit(shaped.length_ticks);
+                shaped = self.trim_edge(clip, sample, false, snap(tick, edge_step), shortest);
             }
             ClipHandle::FadeIn => {
                 shaped.fades.fade_in.ticks = controls::snapped_fade_ticks(
@@ -313,9 +275,7 @@ impl MixJamApp {
                 let sound_end = sound_ticks(
                     clip,
                     sample,
-                    self.session
-                        .project()
-                        .sample_playback_bpm(sample.id, sample.source_bpm),
+                    &ClipTiming::new(self.session.project(), clip, Some(sample)),
                 );
                 shaped.fades.fade_out.ticks = controls::snapped_fade_ticks(
                     controls::FadeEdge::Out,
@@ -326,19 +286,99 @@ impl MixJamApp {
                 );
             }
             ClipHandle::Gain => {
-                // Each `GAIN_PIXELS` of travel up or down is one dB, or a
-                // tenth with Ctrl, from the saved gain.
-                let steps = ((drag.origin.y - pos.y) / GAIN_PIXELS).trunc();
-                if steps != 0.0 {
-                    let step = if fine { 0.1 } else { 1.0 };
-                    shaped.gain = clip_gain_from_db(
-                        (clip_gain_db(clip.gain) + steps * step)
-                            .clamp(CLIP_SILENCE_DB, clip_gain_max_db()),
-                    );
-                }
+                shaped.gain = dragged_gain(clip.gain, drag.origin.y - pos.y, fine);
             }
         }
         shaped
+    }
+
+    /// `clip` with its left (`is_start`) or right edge moved towards `snapped`,
+    /// keeping at least `shortest` ticks. The sound stays where it plays: the
+    /// start edge moves `offset_frames` on a forward clip, and the end edge
+    /// does on a reversed clip.
+    fn trim_edge(
+        &self,
+        clip: &Clip,
+        sample: &Sample,
+        is_start: bool,
+        snapped: u32,
+        shortest: u32,
+    ) -> Clip {
+        let mut shaped = clip.clone();
+        let end = clip.start_tick + clip.length_ticks;
+        let [previous_end, next_start] = self.session.project().clip_room(clip);
+        let (min_tick, edge_tick, max_tick) = if is_start {
+            (previous_end, clip.start_tick, end - shortest)
+        } else {
+            (clip.start_tick + shortest, end, next_start)
+        };
+        let new_edge = if is_start != clip.reverse {
+            let (edge, offset) = self.trim_anchored_edge(
+                clip,
+                sample,
+                is_start,
+                (min_tick, edge_tick, max_tick),
+                snapped,
+            );
+            shaped.offset_frames = offset;
+            edge
+        } else {
+            snapped.clamp(min_tick, max_tick)
+        };
+        if is_start {
+            shaped.start_tick = new_edge;
+            shaped.length_ticks = end - new_edge;
+        } else {
+            shaped.length_ticks = new_edge - clip.start_tick;
+        }
+        shaped.fades = clip.fades.fit(shaped.length_ticks);
+        shaped
+    }
+
+    /// Move the trim-anchored edge of `clip` towards `snapped` under the
+    /// track's Pitch lane so remaining audio stays at the same timeline ticks.
+    fn trim_anchored_edge(
+        &self,
+        clip: &Clip,
+        sample: &Sample,
+        is_start: bool,
+        bounds: (u32, u32, u32),
+        snapped: u32,
+    ) -> (u32, u32) {
+        let project = self.session.project();
+        let frames_per_tick = frames_per_tick(
+            sample,
+            project.sample_playback_bpm(sample.id, sample.source_bpm),
+        );
+        let (revealable, trimmable) = if frames_per_tick > 0.0 {
+            let remaining = sample
+                .frame_count
+                .saturating_sub(1)
+                .saturating_sub(clip.offset_frames);
+            (
+                f64::from(clip.offset_frames) / frames_per_tick,
+                f64::from(remaining) / frames_per_tick,
+            )
+        } else {
+            (0.0, 0.0)
+        };
+        let budgets = if is_start {
+            (revealable, trimmable)
+        } else {
+            (trimmable, revealable)
+        };
+        let pitch = project
+            .tracks
+            .get(clip.track)
+            .map_or(&[][..], |track| &track.automation.pitch);
+        let (new_edge, moved) =
+            mixjam_techno::application::analysis::clip_trim_edge(pitch, bounds, budgets, snapped);
+        let delta = if is_start { moved } else { -moved };
+        let offset = (f64::from(clip.offset_frames) + delta * frames_per_tick)
+            .round()
+            .clamp(0.0, f64::from(sample.frame_count.saturating_sub(1)))
+            as u32;
+        (new_edge, offset)
     }
 
     /// Keys for the focused lanes: arrows choose a clip, Alt+arrows move the
@@ -489,4 +529,17 @@ fn pitch_controls(ui: &mut egui::Ui, cents: &mut i32) -> bool {
         *cents = (semitones * 100 + fine).clamp(-MAX_PITCH_CENTS, MAX_PITCH_CENTS);
     }
     change
+}
+
+/// The gain after a drag of the gain handle by `travel` points up. Each
+/// `GAIN_PIXELS` is one dB, or a tenth with Ctrl, from the saved gain.
+fn dragged_gain(gain: f32, travel: f32, fine: bool) -> f32 {
+    let steps = (travel / GAIN_PIXELS).trunc();
+    if steps == 0.0 {
+        return gain;
+    }
+    let step = if fine { 0.1 } else { 1.0 };
+    clip_gain_from_db(
+        (clip_gain_db(gain) + steps * step).clamp(CLIP_SILENCE_DB, clip_gain_max_db()),
+    )
 }

@@ -2,7 +2,10 @@
 //! readouts of a handle drag, and the Step synth patterns that a clip draws as
 //! notes instead of a waveform.
 use super::*;
-use mixjam_techno::application::{FadeCurve, PeakState};
+use mixjam_techno::application::{
+    FadeCurve, PeakState,
+    analysis::{ClipClock, ClipEnvelopeKey, clip_sound_span},
+};
 
 /// What the score's clips paint, kept between frames.
 #[derive(Default)]
@@ -21,9 +24,40 @@ pub(in super::super) struct ClipPaintCache {
     pub(in super::super) notes: std::collections::HashMap<u64, (NotesKey, waveform::ClipNotes)>,
 }
 
-/// What a clip's notes depend on: its length, trim, and direction, its sound,
-/// and the source frames per sixteenth, per tick, and in all, as bit patterns.
-type NotesKey = (u32, u32, bool, u32, u64, u64, u64);
+/// What a clip's notes depend on.
+#[derive(PartialEq)]
+pub(in super::super) struct NotesKey {
+    length_ticks: u32,
+    offset_frames: u32,
+    reverse: bool,
+    sample_id: u32,
+    /// The source frames per sixteenth, per tick, and in all, as bits.
+    frames: [u64; 3],
+    /// The Pitch lane under the clip.
+    clock: Option<Arc<ClipClock>>,
+}
+
+/// How fast a clip moves through its sound: the tempo that its sound plays
+/// at, and its track's Pitch lane where it changes the clip's speed.
+pub(in super::super) struct ClipTiming {
+    pub(in super::super) bpm: f64,
+    clock: Option<Arc<ClipClock>>,
+}
+
+impl ClipTiming {
+    /// The timing of `clip` where it lies in `project`.
+    pub(in super::super) fn new(project: &Project, clip: &Clip, sample: Option<&Sample>) -> Self {
+        Self {
+            bpm: sample.map_or(project.bpm, |sample| {
+                project.sample_playback_bpm(sample.id, sample.source_bpm)
+            }),
+            clock: project.tracks.get(clip.track).and_then(|track| {
+                let lane = &track.automation.pitch;
+                ClipClock::new(lane, clip.start_tick, clip.length_ticks).map(Arc::new)
+            }),
+        }
+    }
+}
 
 impl ClipPaintCache {
     /// Drop cached Step synth patterns and note layouts so they reload on the
@@ -40,41 +74,43 @@ impl ClipPaintCache {
     }
 
     /// The notes that `clip` draws for `sample`, built once for as long as
-    /// the clip, its sound, its pattern, and the tempo stay as they are.
+    /// the clip, its sound, its pattern, and its timing stay as they are.
     /// The cache ends with the catalog's patterns, which this clears with it.
     /// None for a sound without a pattern.
     pub(in super::super) fn clip_notes(
         &mut self,
         clip: &Clip,
         sample: &Sample,
-        bpm: f64,
+        timing: &ClipTiming,
     ) -> Option<&waveform::ClipNotes> {
         let pattern = self.step_patterns.get(&sample.id)?.as_ref()?;
         let frames_per_step = f64::from(sample.sample_rate) * 60.0 / pattern.bpm / 4.0;
-        let frames_per_tick = frames_per_tick(sample, bpm);
+        let frames_per_tick = frames_per_tick(sample, timing.bpm);
         let frames = f64::from(sample.frame_count);
-        let key = (
-            clip.length_ticks,
-            clip.offset_frames,
-            clip.reverse,
-            sample.id,
-            frames_per_step.to_bits(),
-            frames_per_tick.to_bits(),
-            frames.to_bits(),
-        );
-        let entry = self.notes.entry(clip.id);
-        let (stored, notes) = entry.or_insert_with(|| {
-            (
-                key,
-                waveform::ClipNotes::new(clip, pattern, frames_per_step, frames_per_tick, frames),
-            )
-        });
-        if *stored != key {
-            *stored = key;
-            *notes =
-                waveform::ClipNotes::new(clip, pattern, frames_per_step, frames_per_tick, frames);
+        let key = NotesKey {
+            length_ticks: clip.length_ticks,
+            offset_frames: clip.offset_frames,
+            reverse: clip.reverse,
+            sample_id: sample.id,
+            frames: [frames_per_step, frames_per_tick, frames].map(f64::to_bits),
+            clock: timing.clock.clone(),
+        };
+        if self
+            .notes
+            .get(&clip.id)
+            .is_none_or(|(stored, _)| *stored != key)
+        {
+            let notes = waveform::ClipNotes::new(
+                clip,
+                timing.clock.as_deref(),
+                pattern,
+                frames_per_step,
+                frames_per_tick,
+                frames,
+            );
+            self.notes.insert(clip.id, (key, notes));
         }
-        Some(notes)
+        self.notes.get(&clip.id).map(|(_, notes)| notes)
     }
 }
 
@@ -155,14 +191,14 @@ pub(in super::super) fn draw_fades(
     clip: &Clip,
     sample: Option<&Sample>,
     bar_width: f32,
-    bpm: f64,
+    timing: &ClipTiming,
 ) {
     if clip.fades.is_none() {
         return;
     }
     let tick_width = bar_width / TICKS_PER_BAR as f32;
     let sound_end = sample.map_or(rect.right(), |sample| {
-        (rect.left() + sound_ticks(clip, sample, bpm) as f32 * tick_width).min(rect.right())
+        (rect.left() + sound_ticks(clip, sample, timing) as f32 * tick_width).min(rect.right())
     });
     let clipped = painter.with_clip_rect(painter.clip_rect().intersect(rect));
     let fade_in = clip.fades.fade_in;
@@ -223,13 +259,17 @@ pub(in super::super) fn frames_per_tick(sample: &Sample, bpm: f64) -> f64 {
 }
 
 /// The ticks from a clip's start to where its sound ends, at most its length.
-pub(in super::super) fn sound_ticks(clip: &Clip, sample: &Sample, bpm: f64) -> u32 {
+pub(in super::super) fn sound_ticks(clip: &Clip, sample: &Sample, timing: &ClipTiming) -> u32 {
     // Reversed, the sound ends with the clip.
     if sample.sample_rate == 0 || clip.reverse {
         return clip.length_ticks;
     }
-    let frames = f64::from(sample.frame_count.saturating_sub(clip.offset_frames));
-    ((frames / frames_per_tick(sample, bpm)) as u32).min(clip.length_ticks)
+    let envelope = ClipEnvelopeKey::of(clip, timing.clock.as_deref());
+    let frames = u64::from(sample.frame_count);
+    (clip_sound_span(envelope, frames, frames_per_tick(sample, timing.bpm))
+        .1
+        .round() as u32)
+        .min(clip.length_ticks)
 }
 
 /// The height of a clip's gain line: unity in the middle, +6 dB at the top.
@@ -244,11 +284,11 @@ pub(in super::super) fn fade_handles(
     clip: &Clip,
     sample: &Sample,
     bar_width: f32,
-    bpm: f64,
+    timing: &ClipTiming,
 ) -> [Pos2; 2] {
     let tick_width = bar_width / TICKS_PER_BAR as f32;
     let sound_end =
-        (rect.left() + sound_ticks(clip, sample, bpm) as f32 * tick_width).min(rect.right());
+        (rect.left() + sound_ticks(clip, sample, timing) as f32 * tick_width).min(rect.right());
     let inset = fade_handle_side(rect) / 2.0;
     let place = |x: f32| {
         Pos2::new(
@@ -301,7 +341,7 @@ pub(super) fn handle_at(
     clip: &Clip,
     sample: &Sample,
     bar_width: f32,
-    bpm: f64,
+    timing: &ClipTiming,
 ) -> Option<ClipHandle> {
     // A narrow clip is only for moving.
     if rect.width() < 16.0 {
@@ -319,7 +359,7 @@ pub(super) fn handle_at(
     }
     let fade_bottom = rect.top() + fade_handle_side(rect) + 1.5;
     if pos.y <= fade_bottom {
-        let [fade_in, fade_out] = fade_handles(rect, clip, sample, bar_width, bpm);
+        let [fade_in, fade_out] = fade_handles(rect, clip, sample, bar_width, timing);
         let (to_in, to_out) = ((pos.x - fade_in.x).abs(), (pos.x - fade_out.x).abs());
         if to_in.min(to_out) <= 7.0 {
             return Some(if to_in <= to_out {
@@ -359,13 +399,13 @@ pub(in super::super) fn draw_fade_handles(
     clip: &Clip,
     sample: &Sample,
     bar_width: f32,
-    bpm: f64,
+    timing: &ClipTiming,
 ) {
     if rect.width() < 16.0 {
         return;
     }
     // A light rim keeps the dark squares visible on fills and fade shading.
-    for center in fade_handles(rect, clip, sample, bar_width, bpm) {
+    for center in fade_handles(rect, clip, sample, bar_width, timing) {
         let square = Rect::from_center_size(center, Vec2::splat(fade_handle_side(rect)));
         painter.rect_filled(square, 1.5, roles().on_light);
         painter.rect_stroke(
@@ -644,7 +684,7 @@ pub(in super::super) fn clip_wave<'a>(
     clip: &Clip,
     sample: &Sample,
     tick_width: f32,
-    bpm: f64,
+    timing: &ClipTiming,
 ) -> Option<&'a waveform::ClipWave> {
     match session.sample_peaks(sample.id) {
         PeakState::Ready(peaks) => {
@@ -653,15 +693,13 @@ pub(in super::super) fn clip_wave<'a>(
                 &peaks,
                 session.catalog_revision(),
                 tick_width,
-                frames_per_tick(sample, bpm),
+                frames_per_tick(sample, timing.bpm),
+                timing.clock.clone(),
             );
-            let wave = waves
-                .entry(clip.id)
-                .or_insert_with(|| waveform::ClipWave::new(key, &peaks));
-            if wave.key != key {
-                *wave = waveform::ClipWave::new(key, &peaks);
+            if waves.get(&clip.id).is_none_or(|wave| wave.key != key) {
+                waves.insert(clip.id, waveform::ClipWave::new(key, &peaks));
             }
-            Some(&*wave)
+            waves.get(&clip.id)
         }
         PeakState::Pending | PeakState::Unavailable => None,
     }
