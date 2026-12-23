@@ -7,6 +7,8 @@ are a role, obey the [core rules](SKILL.md#core-rules) and all of these rules:
   permits for your role.
 - Do not change the song, its renders, or the output of another role. Write
   your own numpy analysis and your test renders in the review folder only.
+- Never print `.env.local` or search its lines, because it holds a secret key.
+  Get one named folder with `get('NAME')` from `tools/song/env.py`.
 - Do not open the application window. Do not play sound. You can take in an
   audio file as input, because that is not playback.
 - Listen to the song before you judge it. Obey [Listening](#listening).

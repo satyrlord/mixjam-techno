@@ -113,7 +113,10 @@ function git(args: string[], cwd: string) {
   }).trim();
 }
 
-export async function readApiKey(repo = REPO) {
+// The environment variable wins, so that the key does not have to be in a file.
+export async function readApiKey(repo = REPO, variables: NodeJS.ProcessEnv = process.env) {
+  const variable = variables.OPENAI_API_KEY;
+  if (nonempty(variable)) return variable.trim();
   if (git(['ls-files', '--', '.env.local'], repo)) {
     throw new Error('The environment file must be untracked.');
   }

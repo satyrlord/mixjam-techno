@@ -14,8 +14,10 @@ Do not use Flare for cropped archway patches, UI icons, or transparent overlays.
 For archway inpainting on an accepted backdrop, use
 [visualizer-backdrop](../../visualizer-backdrop/SKILL.md).
 
-The helper reads `OPENAI_API_KEY` from ignored, untracked `.env.local`.
-Do not print `.env.local` or pass the key on the command line.
+The helper reads the environment variable `OPENAI_API_KEY`. If the variable is
+not set, it reads the key from ignored, untracked `.env.local`.
+Do not print the variable, the full environment, or `.env.local`. Do not pass
+the key on the command line.
 The helper uses the fixed OpenAI endpoint in `scripts/openai-api.ts`.
 It never prints or saves provider error bodies.
 If `OPENAI_API_KEY` is absent, report the block and stop.
