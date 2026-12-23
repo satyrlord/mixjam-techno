@@ -1861,7 +1861,7 @@ dependencies = [
 
 [[package]]
 name = "mixjam-techno"
-version = "1.230.0"
+version = "1.231.0"
 dependencies = [
  "cpal",
  "crc32fast",
@@ -1880,7 +1880,7 @@ dependencies = [
 
 [[package]]
 name = "mixjam-ui"
-version = "1.230.0"
+version = "1.231.0"
 dependencies = [
  "deunicode",
  "eframe",

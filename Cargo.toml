@@ -1,6 +1,6 @@
 # The release workflow commits the application version here and in Cargo.lock.
 [workspace.package]
-version = "1.230.0"
+version = "1.231.0"
 edition = "2024"
 license = "MIT"
 
