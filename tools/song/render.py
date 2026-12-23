@@ -9,13 +9,16 @@ It writes each lane to OUT_DIR/lane-NN.wav, --jobs N lanes at a time. The defaul
 half the number of processors, with a maximum of 4 concurrent renders. From these
 files, it makes OUT_DIR/premaster.wav, one OUT_DIR/stem-ROLE.wav per named role,
 and OUT_DIR/audible.txt (see audible.py). It also renders OUT_DIR/master.wav with
-the board. --no-master skips the master render.
+the board. --no-master skips the master render. The master renders beside the
+lanes, unless --jobs is 1. If the gain fit changes the song, the tool stops that
+render and starts it again from the saved song.
 
 --fit-gain sets the song's master gain so that the premaster peaks at DBFS (for example -0.5) and
 saves the song before the master render. Without track keys, the lane files,
 premaster and stems scale to the new gain. With track keys, the tool renders the lanes again
 after each gain change, up to five times. It reports any remaining difference
 from the target.
+A gain that is within 0.01 dB of the target stays as it is.
 An unkeyed fit rejects a lane or role stem that exceeds full scale before
 changing the song or rescaling the audio. Lower the target or adjust the lane gains.
 
@@ -86,6 +89,8 @@ BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 POSIX_NICENESS = 10
+# A fitted gain this near the saved one (dB) keeps the saved gain, and the master render that uses it.
+GAIN_TOLERANCE_DB = 0.01
 
 _contain_lock = threading.Lock()
 _contained = False
@@ -152,20 +157,65 @@ def contain():
                   file=sys.stderr)
 
 
-def native(command, environment):
-    """Run the release build below normal priority, tied to this process."""
+def native_options(environment):
+    """Process options that run the release build below normal priority, tied to this process."""
     contain()
     options = {'creationflags': BELOW_NORMAL_PRIORITY_CLASS} if sys.platform == 'win32' else {}
-    return subprocess.run(command, capture_output=True, encoding='utf-8', env=environment, **options)
+    return dict(options, encoding='utf-8', env=environment)
+
+
+def native(command, environment):
+    """Run the release build and wait for it."""
+    return subprocess.run(command, capture_output=True, **native_options(environment))
+
+
+def render_command(song_path, wav_path):
+    return [str(env.exe()), 'render', '--mix', str(song_path), '--output', str(wav_path)]
 
 
 def run(song_path, wav_path, data=None):
     """Render one song file to a WAV with the release build; `data` is its scan-cache folder."""
     data = data or Path(wav_path).resolve().parent / '.data'
     environment = dict(os.environ, MIXJAM_TECHNO_DATA_DIR=str(data))
-    result = native([str(env.exe()), 'render', '--mix', str(song_path), '--output', str(wav_path)], environment)
+    result = native(render_command(song_path, wav_path), environment)
     if result.returncode != 0:
         raise SystemExit(f'Cannot render {song_path}: {result.stdout}{result.stderr}')
+
+
+class MasterRender:
+    """A master render that runs beside other work.
+
+    It reads its own copy of the song, so a gain fit can save the song meanwhile. The
+    earlier master.wav stays in place until `finish`.
+    """
+
+    def __init__(self, song, out):
+        self._song, self._out = song, out
+        self._folder = TemporaryDirectory(prefix='master-', dir=out)
+        try:
+            self._wav = Path(self._folder.name) / 'master.wav'
+            copy_path = Path(self._folder.name) / 'master.mixjam'
+            shutil.copyfile(song, copy_path)
+            environment = dict(os.environ, MIXJAM_TECHNO_DATA_DIR=str(out.resolve() / '.data'))
+            self._process = subprocess.Popen(render_command(copy_path, self._wav), stdout=subprocess.PIPE,
+                                             stderr=subprocess.PIPE, **native_options(environment))
+        except BaseException:
+            self._folder.cleanup()
+            raise
+
+    def finish(self):
+        """Wait for the render and publish master.wav."""
+        output, errors = self._process.communicate()
+        if self._process.returncode != 0:
+            raise SystemExit(f'Cannot render {self._song}: {output}{errors}')
+        os.replace(self._wav, self._out / 'master.wav')
+
+    def stop(self):
+        """End the render if it still runs, and remove its files. Safe after `finish`."""
+        if self._process.poll() is None:
+            self._process.kill()
+        self._process.communicate()
+        self._folder.cleanup()
 
 
 NO_TRACK_SOUNDS_EXIT = 3
@@ -691,6 +741,8 @@ def fit_gain(song, peak, target_db, part_peaks=()):
     # with a value that the application will reject on the next render.
     if not math.isfinite(fitted) or not 0 < fitted <= 4.0:
         raise SystemExit('The required master gain is outside 0 to 4. Adjust the lane gains first.')
+    if gain > 0 and abs(20 * math.log10(fitted / gain)) < GAIN_TOLERANCE_DB:
+        fitted = gain
     scale = fitted / gain
     for name, part_peak in part_peaks:
         if part_peak * scale > 1.0:
@@ -738,6 +790,24 @@ def main():
     groups = lane_groups(document, meta)
     if not groups:
         raise SystemExit('The song has no clips.')
+    master = None if arguments.no_master or jobs == 1 else MasterRender(song, out)
+    try:
+        master = render_parts(arguments, document, meta, groups, cache, master)
+        if not arguments.no_master:
+            master = master or MasterRender(song, out)
+            master.finish()
+    finally:
+        if master:
+            master.stop()
+
+
+def render_parts(arguments, document, meta, groups, cache, master):
+    """Render the lanes, fit the gain and write everything except the master.
+
+    Return the master render that matches the saved song, or None if none runs.
+    """
+    song, out, jobs = arguments.song, arguments.out, arguments.jobs
+    started = document
     peaks = {}
     lanes = render_lanes(document, groups, out, jobs, cache)
     rate, premaster, stems = mix_down(lanes, lane_roles(groups, meta), peaks)
@@ -764,7 +834,11 @@ def main():
             part_peaks.extend((f'stem "{role}"', float(np.abs(stem).max()))
                               for role, stem in stems.items())
             scale = fit_gain(song, float(np.abs(premaster).max()), target, part_peaks)
-        print(f'master gain {json.loads(song.read_text(encoding="utf-8"))["song"]["masterGain"]}')
+        saved = json.loads(song.read_text(encoding='utf-8'))
+        print(f'master gain {saved["song"]["masterGain"]}')
+        if master and saved != started:
+            master.stop()
+            master = MasterRender(song, out)
     if scale != 1.0:
         premaster *= scale
         stems = {role: stem * scale for role, stem in stems.items()}
@@ -779,8 +853,7 @@ def main():
     lines = audible.audibility(document, groups, rate, premaster.mean(axis=1),
                                lambda name: read_wav(lanes[name])[1].mean(axis=1), jobs)
     (out / 'audible.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
-    if not arguments.no_master:
-        run(song, out / 'master.wav')
+    return master
 
 
 if __name__ == '__main__':

@@ -183,6 +183,84 @@ class RenderCacheTests(unittest.TestCase):
         np.testing.assert_allclose(premaster, 10 ** (-6 / 20), atol=2 / 32768)
         np.testing.assert_allclose(one + two, premaster, atol=2 / 32768)
 
+    def test_master_beside_the_lanes_always_matches_the_saved_song(self):
+        """The early master survives only a fit that keeps the song. Its failures leave the last WAV."""
+        started, stopped = [], []
+
+        class Process:
+            def __init__(self, command, **_options):
+                self.returncode, self.command = None, command
+                started.append(json.loads(Path(command[command.index('--mix') + 1]).read_text())['song']['masterGain'])
+
+            def poll(self):
+                return self.returncode
+
+            def kill(self):
+                stopped.append(True)
+                self.returncode = 1
+
+            def communicate(self):
+                if self.returncode is None:
+                    self.returncode = fails
+                    Path(self.command[self.command.index('--output') + 1]).write_bytes(b'new master')
+                return 'native ', 'message'
+
+        document = mixjam.Song('early master').document()
+        document['lanes'][0]['placements'] = [dict(id=1)]
+        gain = document['song']['masterGain']
+        near = 0.5 * 10 ** (0.005 / 20)
+        cases = [('same gain', 0.5, [], 0, [gain], 0), ('near gain', near, [], 0, [gain], 0),
+                 ('new gain', 0.25, [], 0, [gain, 2 * gain], 1), ('one job', 0.25, ['--jobs', '1'], 0, [2 * gain], 0),
+                 ('failure', 0.5, [], 1, [gain], 0)]
+        for name, level, extra, fails, gains, stops in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                started.clear()
+                stopped.clear()
+                root = Path(directory)
+                source = root / 'song.mixjam'
+                source.write_text(json.dumps(document))
+                (root / 'master.wav').write_bytes(b'last master')
+                lane = root / 'lane-01.wav'
+                mixjam.write_wav(lane, 44100, np.full((8, 2), level))
+                target = str(20 * math.log10(0.5))
+                with mock.patch.object(render, 'render_lanes', return_value={'track 1': lane}), \
+                        mock.patch.object(render.env, 'exe', return_value=Path('renderer')), \
+                        mock.patch.object(render, 'contain'), \
+                        mock.patch.object(render.subprocess, 'Popen', Process), \
+                        mock.patch('audible.audibility', return_value=[]), \
+                        mock.patch.object(sys, 'argv', ['render.py', str(source), str(root), f'--fit-gain={target}', *extra]), \
+                        mock.patch.object(sys, 'stdout', io.StringIO()):
+                    if fails:
+                        with self.assertRaisesRegex(SystemExit, 'native message'):
+                            render.main()
+                    else:
+                        render.main()
+                np.testing.assert_allclose(started, gains, rtol=1e-3)
+                self.assertEqual(started[-1], json.loads(source.read_text())['song']['masterGain'])
+                self.assertEqual(len(stopped), stops)
+                self.assertEqual((root / 'master.wav').read_bytes(), b'last master' if fails else b'new master')
+                self.assertEqual(list(root.glob('master-*')), [])
+
+    def test_a_failed_lane_ends_the_master_beside_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            document = mixjam.Song('failed lane').document()
+            document['lanes'][0]['placements'] = [dict(id=1)]
+            source = root / 'song.mixjam'
+            source.write_text(json.dumps(document))
+            process = mock.Mock(returncode=None)
+            process.poll.return_value = None
+            process.communicate.return_value = ('', '')
+            with mock.patch.object(render, 'render_lanes', side_effect=RuntimeError('lane failed')), \
+                    mock.patch.object(render.env, 'exe', return_value=Path('renderer')), \
+                    mock.patch.object(render, 'contain'), \
+                    mock.patch.object(render.subprocess, 'Popen', return_value=process), \
+                    mock.patch.object(sys, 'argv', ['render.py', str(source), str(root)]), \
+                    self.assertRaisesRegex(RuntimeError, 'lane failed'):
+                render.main()
+            process.kill.assert_called_once()
+            self.assertEqual(list(root.glob('master-*')), [])
+
     def test_gain_fit_rejects_clipped_parts_before_changing_song_or_audio(self):
         cases = [('lane', [0.75, -0.5], ['a', 'b']),
                  ('stem', [0.375, 0.375, -0.25, -0.25], ['a', 'a', 'b', 'b'])]
