@@ -249,7 +249,7 @@ impl Session {
 
     fn scan_loading_state(&self, scan: &super::WaveScanStatus) -> LoadingState {
         let fraction =
-            (scan.files_total > 0).then(|| scan.files_done as f32 / scan.files_total as f32);
+            (scan.files_total > 0).then_some(scan.files_done as f32 / scan.files_total as f32);
         let progress = if scan.files_total == 0 {
             "Listing audio files…".to_string()
         } else {
