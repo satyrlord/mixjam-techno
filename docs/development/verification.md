@@ -116,9 +116,10 @@ frames, check the fade to black, and exercise transitions, resizing, failed
 allocation, and cleanup. The context must support OpenGL 3.3 core.
 
 Put `ffmpeg` with H.264 and AAC encoding on PATH. The export tests use a
-temporary folder and a synthetic WAV. They run the egui paint callbacks,
-cancel a job during readback, and verify that a failed export preserves an
-existing destination. They play no audio.
+temporary folder and a synthetic WAV. They check the NV12 byte layout, BT.709
+colors and OpenGL state with rows that require two-byte alignment. They also
+run the egui paint callbacks, cancel a job during readback, and verify that a
+failed export preserves an existing destination. They play no audio.
 
 For component coverage, sum the covered lines and the measured lines in the
 LLVM workspace file summaries for `ui/src/visualizer.rs` and every measured

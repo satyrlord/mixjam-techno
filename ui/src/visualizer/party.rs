@@ -819,8 +819,12 @@ fn draw_auto_advance_controls(
 mod gl_objects;
 #[path = "party/gl_state.rs"]
 mod gl_state;
+#[cfg(all(test, windows))]
+pub(super) use gl_state::create_rgba_target;
 use gl_state::*;
-pub(super) use gl_state::{FboTarget, create_rgba_target};
+#[path = "party/nv12.rs"]
+mod nv12;
+pub(super) use nv12::VideoTarget;
 #[path = "party/render.rs"]
 mod render;
 use render::PartyGlResources;

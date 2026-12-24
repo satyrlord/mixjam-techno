@@ -72,16 +72,27 @@ audio device.
 
 The toolbar's **Export MP4** dialog and the agent's `export_video` request
 use the project's tempo and section bookmarks. A worker prepares the project
-mix or reads the supplied WAV, then samples its band features at the requested
-frame rate. The root window runs the Party renderer with a separate sequencer
-and offscreen framebuffer. The dialog can choose its own starting scene and
-filter the export cycle. Export timing comes from the frame index.
+mix or reads the supplied WAV. It advances the band analyzer to each video
+frame's midpoint and keeps the last completed block at that time. For an
+external WAV with Semantic matching, the director analyzes the same audio
+in parallel. The root window runs the Party renderer with a separate
+sequencer and offscreen framebuffer. The dialog can choose its own starting
+scene and filter the export cycle. Export timing comes from the frame index.
 
-The renderer passes frames to `ffmpeg` for H.264 video and AAC audio. The
-encoder publishes the completed MP4 from a sibling staging file. The dialog
-requires confirmation to replace an existing destination. Cancellation keeps
-the export active until the worker and any OpenGL resources and encoder have
-finished cleanup.
+After the final fade and grain, the GPU converts the top-down picture to
+limited-range BT.709 NV12. One `RG8` texture holds the luma rows followed by
+the interleaved chroma rows. Each chroma pair aligns with the left pixel
+of a 2×2 block, halfway between its rows. Two pixel buffers alternate so
+the GPU can read the next frame while the previous frame goes to the writer.
+If all writer buffers are busy, rendering resumes on a later paint callback
+at the same frame index.
+
+`ffmpeg` receives 1.5 bytes per pixel and encodes H.264 video and AAC audio.
+The encoder probes NVENC at the requested resolution and frame rate and uses
+`libx264` if the probe fails. It publishes the completed MP4 from a sibling
+staging file. The dialog requires confirmation to replace an existing
+destination. Cancellation keeps the job active until the worker and encoder
+stop and the renderer releases its OpenGL resources.
 
 ## Semantic director
 

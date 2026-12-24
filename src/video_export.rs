@@ -1,7 +1,7 @@
 //! Offline, frame-accurate Visualizer video export through `ffmpeg`.
 //!
 //! Prepares deterministic per-frame `BandFeatures` from either an external WAV
-//! file or the song's rendered mix, and streams raw top-down RGBA frames over
+//! file or the song's rendered mix, and streams top-down BT.709 NV12 frames over
 //! a bounded recycled-buffer pipe into `ffmpeg` for H.264 + AAC muxing.
 
 mod encoder;
@@ -55,8 +55,10 @@ impl VideoExportConfig {
         validate_optional_audio(&self.output, self.audio.as_deref())
     }
 
+    /// One luma byte per pixel followed by one U,V pair per 2×2 block.
     pub fn frame_bytes(&self) -> usize {
-        self.width as usize * self.height as usize * 4
+        let pixels = self.width as usize * self.height as usize;
+        pixels + pixels / 2
     }
 
     /// Whether an entry already exists at the output path, including a broken link.
@@ -188,16 +190,44 @@ fn analyze_pcm_frames_cancellable(
     fps: u32,
     cancel: &AtomicBool,
 ) -> Result<Vec<BandFeatures>, String> {
+    analyze_pcm_frames_until(pcm, fps, || cancel.load(Ordering::Acquire))
+}
+
+fn analyze_pcm_frames_until(
+    pcm: &Pcm,
+    fps: u32,
+    cancelled: impl Fn() -> bool,
+) -> Result<Vec<BandFeatures>, String> {
+    if cancelled() {
+        return Err("Video export cancelled.".into());
+    }
     let channels = usize::from(pcm.channels.max(1));
     let total_audio = pcm.samples.len() / channels;
     // Keep sample positions on the source's actual timeline.
     let rate = pcm.sample_rate.max(1);
-    let fps = fps.max(1);
-    let timeline = build_band_timeline(pcm, channels, rate, cancel)?;
+    let fps = u128::from(fps.max(1));
     let rate_wide = u128::from(rate);
-    let video_frames = (total_audio as u128 * u128::from(fps)).div_ceil(rate_wide);
+    let video_frames = (total_audio as u128 * fps).div_ceil(rate_wide);
     let total_video = video_frames.max(1) as usize;
-    Ok(sample_timeline(&timeline, total_video, rate, fps))
+    let mut analyzer = BandAnalyzer::new(rate);
+    let mut frames = Vec::with_capacity(total_video);
+    let mut cursor = 0;
+    for frame in 0..total_video {
+        // Integer division keeps a midpoint on a block boundary exact. The
+        // analyzer retains partial blocks and exposes only the last complete one.
+        let midpoint = (2 * frame as u128 + 1) * rate_wide / (2 * fps);
+        let end = midpoint.min(total_audio as u128) as usize;
+        let samples = &pcm.samples[cursor * channels..end * channels];
+        for chunk in samples.chunks(ANALYZE_CHUNK_FRAMES * channels) {
+            if cancelled() {
+                return Err("Video export cancelled.".into());
+            }
+            cursor += chunk.len() / channels;
+            analyzer.push_interleaved(chunk, channels, cursor as u64);
+        }
+        frames.push(analyzer.latest().clone());
+    }
+    Ok(frames)
 }
 
 fn pcm_duration_bars(pcm: &Pcm, bpm: f64) -> f32 {
@@ -205,51 +235,6 @@ fn pcm_duration_bars(pcm: &Pcm, bpm: f64) -> f32 {
     let audio_frames = pcm.samples.len() / channels;
     let audio_seconds = audio_frames as f64 / f64::from(pcm.sample_rate.max(1));
     (audio_seconds * (bpm / 240.0)) as f32
-}
-
-fn build_band_timeline(
-    pcm: &Pcm,
-    channels: usize,
-    rate: u32,
-    cancel: &AtomicBool,
-) -> Result<Vec<(u64, BandFeatures)>, String> {
-    let mut analyzer = BandAnalyzer::new(rate);
-    let chunk_samples = ANALYZE_CHUNK_FRAMES * channels;
-    let mut timeline = Vec::new();
-    let mut done_frames = 0_u64;
-    for chunk in pcm.samples.chunks(chunk_samples) {
-        if cancel.load(Ordering::Acquire) {
-            return Err("Video export cancelled.".into());
-        }
-        let frames = (chunk.len() / channels) as u64;
-        done_frames += frames;
-        analyzer.push_interleaved(chunk, channels, done_frames);
-        timeline.extend_from_slice(analyzer.stamped());
-    }
-    Ok(timeline)
-}
-
-fn sample_timeline(
-    timeline: &[(u64, BandFeatures)],
-    total_video: usize,
-    rate: u32,
-    fps: u32,
-) -> Vec<BandFeatures> {
-    let mut out = Vec::with_capacity(total_video);
-    let mut cursor = 0_usize;
-    let samples_per_frame = f64::from(rate) / f64::from(fps);
-    for frame in 0..total_video {
-        let target = ((frame as f64 + 0.5) * samples_per_frame) as u64;
-        while cursor + 1 < timeline.len() && timeline[cursor + 1].0 <= target {
-            cursor += 1;
-        }
-        let features = timeline
-            .get(cursor)
-            .filter(|(end, _)| *end <= target)
-            .map_or_else(BandFeatures::default, |(_, features)| features.clone());
-        out.push(features);
-    }
-    out
 }
 
 /// Asynchronous preparation handle for audio analysis and encoder startup.
@@ -387,13 +372,17 @@ fn prepare_plan(
         return Err("Video export cancelled.".into());
     }
     let song_end_bar = pcm_duration_bars(&pcm, bpm);
-    // Only an external recording can have an analyzer. There is no temporary
-    // project mix to clean up on cancellation here.
-    let external_events = analyze.map(|run| run(&pcm, bpm, cancel)).transpose()?;
-    let frames = cleanup_temp_on_err(
-        analyze_pcm_frames_cancellable(&pcm, config.fps, cancel),
-        temp_wav.as_deref(),
-    )?;
+    let (frames, external_events) = if let Some(director) = analyze {
+        // A directed recording always uses the supplied WAV, so it has no temporary mix.
+        let (frames, events) = analyze_directed_recording(&pcm, config.fps, bpm, director, cancel)?;
+        (frames, Some(events))
+    } else {
+        let frames = cleanup_temp_on_err(
+            analyze_pcm_frames_cancellable(&pcm, config.fps, cancel),
+            temp_wav.as_deref(),
+        )?;
+        (frames, None)
+    };
     drop(pcm);
     let encoder = cleanup_temp_on_err(
         VideoEncoder::start(
@@ -416,6 +405,59 @@ fn prepare_plan(
         closing_fade_bars,
         encoder,
     })
+}
+
+struct StopGuard<'a> {
+    flag: &'a AtomicBool,
+    armed: bool,
+}
+
+impl Drop for StopGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.flag.store(true, Ordering::Release);
+        }
+    }
+}
+
+fn analyze_directed_recording(
+    pcm: &Pcm,
+    fps: u32,
+    bpm: f64,
+    director: ExternalAnalysis,
+    cancel: &AtomicBool,
+) -> Result<(Vec<BandFeatures>, ExternalEvents), String> {
+    let stop = AtomicBool::new(false);
+    let cancelled = || cancel.load(Ordering::Acquire) || stop.load(Ordering::Acquire);
+    // Both analyses read the same recording. The scope joins the band worker
+    // before preparation releases the PCM, including on cancellation or error.
+    thread::scope(|scope| {
+        let worker = thread::Builder::new()
+            .name("mixjam-video-bands".into())
+            .spawn_scoped(scope, || analyze_pcm_frames_until(pcm, fps, cancelled));
+        let mut guard = StopGuard {
+            flag: &stop,
+            armed: true,
+        };
+        let events = director(pcm, bpm, cancel)?;
+        guard.armed = false;
+        let frames = join_band_worker(worker, pcm, fps, cancelled)?;
+        Ok((frames, events))
+    })
+}
+
+fn join_band_worker(
+    worker: std::io::Result<thread::ScopedJoinHandle<'_, Result<Vec<BandFeatures>, String>>>,
+    pcm: &Pcm,
+    fps: u32,
+    cancelled: impl Fn() -> bool,
+) -> Result<Vec<BandFeatures>, String> {
+    match worker {
+        Ok(worker) => worker
+            .join()
+            .map_err(|_| "Video band analysis stopped.".to_string())?,
+        Err(_) => analyze_pcm_frames_until(pcm, fps, cancelled),
+    }
 }
 
 impl AudioSource {

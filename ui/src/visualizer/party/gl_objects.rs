@@ -213,7 +213,7 @@ impl GlObjects {
         }
     }
 
-    unsafe fn init_texture_2d(
+    pub(super) unsafe fn init_texture_2d(
         &mut self,
         gl: &glow::Context,
         min_filter: u32,
@@ -275,7 +275,7 @@ impl GlObjects {
         }
     }
 
-    unsafe fn attach(
+    pub(super) unsafe fn attach(
         &mut self,
         gl: &glow::Context,
         tex: glow::Texture,

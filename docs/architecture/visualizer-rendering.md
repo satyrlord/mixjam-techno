@@ -185,7 +185,8 @@ Visualizer leaves out one frame (`main_window_waits`).
   where the gate is: they move above or below it, and dim during a passage.
 - **Party** (`ui/src/visualizer/party.rs`,
   `ui/src/visualizer/party/gl_state.rs`,
-  `ui/src/visualizer/party/gl_objects.rs`, `ui/src/visualizer/party/render.rs`,
+  `ui/src/visualizer/party/gl_objects.rs`, `ui/src/visualizer/party/nv12.rs`,
+  `ui/src/visualizer/party/render.rs`,
   `ui/src/visualizer/shaders.rs`, `ui/src/visualizer/shaders/trails.rs`,
   `ui/src/visualizer/shaders/glsl.rs`, `ui/src/visualizer/shaders/presets.rs`,
   `ui/src/visualizer/gate_shaders.rs`, `ui/src/visualizer/winter_shaders.rs`,

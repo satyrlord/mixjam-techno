@@ -1,10 +1,9 @@
 //! Offscreen GPU runner for frame-accurate Party Visualizer video export.
 //!
-//! Renders each frame at the requested output size into a dedicated `RGBA8`
-//! framebuffer with double-buffered pixel buffer objects (PBOs), completely
-//! independent of the main window, Visualizer window, and application UI.
+//! Renders at the requested size and packs the final picture as NV12 before
+//! double-buffered readback through pixel buffer objects (PBOs).
 
-use super::party::{FboTarget, PartyGlHost, PartyStageState, Picture, create_rgba_target};
+use super::party::{PartyGlHost, PartyStageState, Picture, VideoTarget};
 use super::schedule_background_gl;
 use super::semantic::{WindowMood, bar_moods_from_frames};
 use super::sequencer::AutoAdvanceConfig;
@@ -647,9 +646,8 @@ impl VideoExportGpu {
             .as_mut()
             .ok_or_else(|| "Offscreen render target is missing.".to_string())?;
         self.host
-            .render_offscreen(gl, self.size, &uniform, target.output.fbo)?;
-        // SAFETY: The GL 3.3 context is current, `target` is live, and `frame_buffer` matches
-        // `self.size` RGBA8.
+            .render_offscreen(gl, self.size, &uniform, target.output.rgba.fbo)?;
+        // SAFETY: The GL 3.3 context is current and the encoder supplied a full NV12 buffer.
         unsafe { target.capture_frame(gl, idx, &plan.encoder, frame_buffer) }
     }
 
@@ -679,9 +677,8 @@ impl VideoExportGpu {
 }
 
 struct ReadbackTarget {
-    output: FboTarget,
+    output: VideoTarget,
     pbos: [glow::Buffer; 2],
-    size: [i32; 2],
     pending: Option<(usize, Vec<u8>)>,
 }
 
@@ -690,6 +687,7 @@ impl ReadbackTarget {
         // SAFETY: Caller guarantees an active GL 3.3 context; saved bindings are restored before
         // returning.
         unsafe {
+            clear_gl_errors(gl);
             let prev_read = bound_framebuffer(gl, glow::READ_FRAMEBUFFER_BINDING);
             let prev_draw = bound_framebuffer(gl, glow::DRAW_FRAMEBUFFER_BINDING);
             let prev_tex = bound_texture(gl);
@@ -705,6 +703,9 @@ impl ReadbackTarget {
             } else {
                 gl.disable(glow::SCISSOR_TEST);
             }
+            if result.is_err() {
+                clear_gl_errors(gl);
+            }
             result
         }
     }
@@ -716,35 +717,54 @@ impl ReadbackTarget {
         encoder: &VideoEncoder,
         next_buffer: Vec<u8>,
     ) -> Result<(), String> {
-        let slot = frame_index % 2;
-        // SAFETY: Caller guarantees an active GL 3.3 context, live FBO/PBO handles sized for
-        // `self.size` RGBA8, and bindings are restored.
+        let slot = frame_index % self.pbos.len();
+        // SAFETY: The two PBOs alternate. Queue this read before copying the previous one.
         unsafe {
+            self.read_into_pbo(gl, slot)?;
+            self.drain_pending(gl, encoder)?;
+        }
+        self.pending = Some((slot, next_buffer));
+        Ok(())
+    }
+
+    unsafe fn read_into_pbo(&self, gl: &glow::Context, slot: usize) -> Result<(), String> {
+        // Each row has an even number of bytes, but it need not be a multiple of four.
+        const PACK: [(u32, i32); 4] = [
+            (glow::PACK_ALIGNMENT, 2),
+            (glow::PACK_ROW_LENGTH, 0),
+            (glow::PACK_SKIP_ROWS, 0),
+            (glow::PACK_SKIP_PIXELS, 0),
+        ];
+        // SAFETY: The callback has a current GL 3.3 context. The PBO holds the entire RG8
+        // target with tightly packed rows. Restore the caller's pixel store and bindings.
+        unsafe {
+            clear_gl_errors(gl);
+            self.output.pack(gl);
             let prev_read = bound_framebuffer(gl, glow::READ_FRAMEBUFFER_BINDING);
             let prev_pack_buffer = bound_pack_buffer(gl);
-            let prev_pack_alignment = gl.get_parameter_i32(glow::PACK_ALIGNMENT);
-            gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
-            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.output.fbo));
+            let saved = PACK.map(|(key, value)| {
+                let old = gl.get_parameter_i32(key);
+                gl.pixel_store_i32(key, value);
+                (key, old)
+            });
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.output.packed.fbo));
             gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(self.pbos[slot]));
             gl.read_pixels(
                 0,
                 0,
-                self.size[0],
-                self.size[1],
-                glow::RGBA,
+                self.output.size[0],
+                self.output.size[1],
+                glow::RG,
                 glow::UNSIGNED_BYTE,
                 glow::PixelPackData::BufferOffset(0),
             );
-            let pending = self.pending.replace((slot, next_buffer));
-            let result = if let Some((prev_slot, prev_buffer)) = pending {
-                read_pbo_and_send(gl, self.pbos[prev_slot], encoder, prev_buffer)
-            } else {
-                Ok(())
-            };
+            let error = gl.get_error();
             gl.bind_buffer(glow::PIXEL_PACK_BUFFER, prev_pack_buffer);
-            gl.pixel_store_i32(glow::PACK_ALIGNMENT, prev_pack_alignment);
+            for (key, value) in saved {
+                gl.pixel_store_i32(key, value);
+            }
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, prev_read);
-            result
+            finish_readback(gl, error)
         }
     }
 
@@ -753,17 +773,21 @@ impl ReadbackTarget {
         gl: &glow::Context,
         encoder: &VideoEncoder,
     ) -> Result<(), String> {
-        let Some((prev_slot, buffer)) = self.pending.take() else {
+        let Some((prev_slot, mut buffer)) = self.pending.take() else {
             return Ok(());
         };
-        // SAFETY: Caller guarantees an active GL 3.3 context and live `self.pbos[prev_slot]`; PBO
-        // binding is restored.
+        // SAFETY: The export context and PBO are live. The encoder provided writable
+        // storage for one frame. Never send recycled bytes if the copy failed.
         unsafe {
+            clear_gl_errors(gl);
             let prev_pack_buffer = bound_pack_buffer(gl);
-            let result = read_pbo_and_send(gl, self.pbos[prev_slot], encoder, buffer);
+            gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(self.pbos[prev_slot]));
+            gl.get_buffer_sub_data(glow::PIXEL_PACK_BUFFER, 0, &mut buffer);
+            let error = gl.get_error();
             gl.bind_buffer(glow::PIXEL_PACK_BUFFER, prev_pack_buffer);
-            result
+            finish_readback(gl, error)?;
         }
+        encoder.send_frame(buffer)
     }
 
     fn destroy(self, gl: &glow::Context) {
@@ -773,8 +797,7 @@ impl ReadbackTarget {
             for pbo in self.pbos {
                 gl.delete_buffer(pbo);
             }
-            gl.delete_framebuffer(self.output.fbo);
-            gl.delete_texture(self.output.tex);
+            self.output.destroy(gl);
         }
     }
 }
@@ -786,20 +809,18 @@ unsafe fn create_readback_objects(
     // SAFETY: Caller guarantees an active GL 3.3 context; partial allocations are cleaned up on
     // error.
     unsafe {
-        let output = create_rgba_target(gl, size)?;
-        let bytes = size[0] * size[1] * 4;
+        let output = VideoTarget::create(gl, size)?;
+        let bytes = output.size[0] * output.size[1] * 2;
         let pbos = match create_pbo_pair(gl, bytes) {
             Ok(pbos) => pbos,
             Err(err) => {
-                gl.delete_framebuffer(output.fbo);
-                gl.delete_texture(output.tex);
+                output.destroy(gl);
                 return Err(err);
             }
         };
         Ok(ReadbackTarget {
             output,
             pbos,
-            size,
             pending: None,
         })
     }
@@ -851,18 +872,16 @@ unsafe fn create_pbo(gl: &glow::Context, bytes: i32) -> Result<glow::Buffer, Str
     }
 }
 
-unsafe fn read_pbo_and_send(
-    gl: &glow::Context,
-    pbo: glow::Buffer,
-    encoder: &VideoEncoder,
-    mut frame: Vec<u8>,
-) -> Result<(), String> {
-    // SAFETY: Caller guarantees an active GL 3.3 context and `pbo` storage matches `frame.len()`.
-    unsafe {
-        gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(pbo));
-        gl.get_buffer_sub_data(glow::PIXEL_PACK_BUFFER, 0, &mut frame);
+unsafe fn finish_readback(gl: &glow::Context, error: u32) -> Result<(), String> {
+    if error == glow::NO_ERROR {
+        Ok(())
+    } else {
+        // SAFETY: Caller guarantees an active GL context on the current thread.
+        unsafe { clear_gl_errors(gl) };
+        Err(format!(
+            "Cannot read the video frame (OpenGL {error:#06x})."
+        ))
     }
-    encoder.send_frame(frame)
 }
 
 unsafe fn bound_framebuffer(gl: &glow::Context, binding: u32) -> Option<glow::Framebuffer> {

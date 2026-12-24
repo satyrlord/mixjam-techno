@@ -17,9 +17,16 @@ use std::{
 
 const PIPE_QUEUE_DEPTH: usize = 4;
 const NVENC_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
-const BT709_FILTER: &str = "scale=in_range=full:out_color_matrix=bt709:out_range=tv,\
-format=yuv420p,\
-setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv";
+const BT709: &[&str] = &[
+    "-color_range",
+    "tv",
+    "-colorspace",
+    "bt709",
+    "-color_primaries",
+    "bt709",
+    "-color_trc",
+    "bt709",
+];
 
 /// Streaming video encoder backed by an `ffmpeg` subprocess.
 pub struct VideoEncoder {
@@ -45,7 +52,7 @@ impl VideoEncoder {
         replace_existing: bool,
         cancel: &AtomicBool,
     ) -> Result<Self, String> {
-        let use_nvenc = probe_nvenc(config.width, config.height, cancel);
+        let use_nvenc = probe_nvenc(config, cancel);
         if cancel.load(Ordering::Acquire) {
             return Err("Video export cancelled.".into());
         }
@@ -130,7 +137,7 @@ impl VideoEncoder {
         }
     }
 
-    /// Queue one raw top-down RGBA frame for encoding.
+    /// Queue one packed, top-down NV12 frame with limited-range BT.709 color.
     pub fn send_frame(&self, frame: Vec<u8>) -> Result<(), String> {
         check_frame_len(frame.len(), self.frame_bytes)?;
         if let Some(error) = self.writer_failure() {
@@ -351,9 +358,11 @@ fn ffmpeg_command() -> Command {
     }
 }
 
-fn probe_nvenc(width: u32, height: u32, cancel: &AtomicBool) -> bool {
-    let size = format!("{width}x{height}");
-    let source = format!("color=c=black:s={size}:d=0.05");
+pub(super) fn nvenc_probe_args(config: &VideoExportConfig) -> Vec<OsString> {
+    let source = format!(
+        "color=c=black:s={}x{}:r={},format=nv12",
+        config.width, config.height, config.fps
+    );
     let mut args: Vec<OsString> = [
         "-hide_banner",
         "-loglevel",
@@ -370,8 +379,12 @@ fn probe_nvenc(width: u32, height: u32, cancel: &AtomicBool) -> bool {
     .collect();
     push_codec_args(&mut args, true);
     push_str_args(&mut args, &["-f", "null", "-"]);
+    args
+}
+
+fn probe_nvenc(config: &VideoExportConfig, cancel: &AtomicBool) -> bool {
     let Ok(mut child) = ffmpeg_command()
-        .args(args)
+        .args(nvenc_probe_args(config))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -410,7 +423,7 @@ fn spawn_ffmpeg(args: &[OsString]) -> Result<Child, String> {
         })
 }
 
-/// Build the `ffmpeg` command arguments for raw RGBA input + WAV audio muxing.
+/// Build the `ffmpeg` arguments for GPU-converted NV12 input and WAV audio.
 pub fn ffmpeg_args(
     config: &VideoExportConfig,
     audio_path: &Path,
@@ -426,35 +439,24 @@ pub fn ffmpeg_args(
         "-f",
         "rawvideo",
         "-pixel_format",
-        "rgba",
+        "nv12",
         "-video_size",
         &size,
         "-framerate",
         &fps,
-        "-i",
-        "pipe:0",
-        "-i",
     ]
     .into_iter()
     .map(OsString::from)
     .collect();
+    push_str_args(&mut args, BT709);
+    push_str_args(&mut args, &["-i", "pipe:0", "-i"]);
     args.push(audio_path.as_os_str().to_owned());
-    push_str_args(
-        &mut args,
-        &["-map", "0:v:0", "-map", "1:a:0", "-vf", BT709_FILTER],
-    );
+    push_str_args(&mut args, &["-map", "0:v:0", "-map", "1:a:0"]);
     push_codec_args(&mut args, use_nvenc);
+    push_str_args(&mut args, BT709);
     push_str_args(
         &mut args,
         &[
-            "-color_range",
-            "tv",
-            "-colorspace",
-            "bt709",
-            "-color_primaries",
-            "bt709",
-            "-color_trc",
-            "bt709",
             "-c:a",
             "aac",
             "-b:a",
@@ -481,7 +483,7 @@ fn push_codec_args(args: &mut Vec<OsString>, use_nvenc: bool) {
                 "-c:v",
                 "h264_nvenc",
                 "-preset",
-                "p7",
+                "p4",
                 "-tune",
                 "hq",
                 "-rc",
@@ -507,7 +509,7 @@ fn push_codec_args(args: &mut Vec<OsString>, use_nvenc: bool) {
                 "-c:v",
                 "libx264",
                 "-preset",
-                "medium",
+                "faster",
                 "-crf",
                 "16",
                 "-profile:v",

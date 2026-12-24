@@ -1,4 +1,4 @@
-use super::encoder::complete_video_output;
+use super::encoder::{complete_video_output, nvenc_probe_args};
 use super::*;
 use crate::test_folder::TestFolder;
 use std::sync::{Mutex, mpsc};
@@ -109,6 +109,67 @@ fn external_analyzer_gets_original_pcm_and_can_stop_before_encoding() {
 }
 
 #[test]
+fn directed_recording_keeps_the_same_frames_and_observes_cancellation() {
+    let pcm = Pcm {
+        sample_rate: 48_000,
+        channels: 2,
+        samples: vec![0.4; 32_000],
+    };
+    let cancel = AtomicBool::new(false);
+    let run = || {
+        let director: ExternalAnalysis = Box::new(|_, _, _| Ok(Vec::new()));
+        analyze_directed_recording(&pcm, 60, 140.0, director, &cancel)
+    };
+    let (frames, events) = run().unwrap();
+    assert_eq!(frames, analyze_pcm_frames(&pcm, 60));
+    assert!(events.is_empty());
+    cancel.store(true, Ordering::Release);
+    assert_eq!(run().err().as_deref(), Some("Video export cancelled."));
+}
+
+#[test]
+fn directed_recording_failure_arms_worker_stop_without_mutating_caller_cancel() {
+    let pcm = Pcm {
+        sample_rate: 48_000,
+        channels: 2,
+        samples: vec![0.25; ANALYZE_CHUNK_FRAMES * 8],
+    };
+    let cancel = AtomicBool::new(false);
+    let director: ExternalAnalysis = Box::new(|_, _, _| Err("director failed".into()));
+    let err = analyze_directed_recording(&pcm, 60, 140.0, director, &cancel).unwrap_err();
+    assert_eq!(err, "director failed");
+    assert!(!cancel.load(Ordering::Acquire));
+
+    let stop = AtomicBool::new(false);
+    drop(StopGuard {
+        flag: &stop,
+        armed: true,
+    });
+    assert!(stop.load(Ordering::Acquire));
+
+    let disarmed = AtomicBool::new(false);
+    let mut guard = StopGuard {
+        flag: &disarmed,
+        armed: true,
+    };
+    guard.armed = false;
+    drop(guard);
+    assert!(!disarmed.load(Ordering::Acquire));
+
+    let empty = Pcm {
+        sample_rate: 48_000,
+        channels: 2,
+        samples: Vec::new(),
+    };
+    assert_eq!(
+        analyze_pcm_frames_cancellable(&empty, 60, &AtomicBool::new(true))
+            .err()
+            .as_deref(),
+        Some("Video export cancelled.")
+    );
+}
+
+#[test]
 fn low_sample_rate_keeps_source_duration_for_frame_count() {
     let pcm = Pcm {
         sample_rate: 4000,
@@ -120,15 +181,56 @@ fn low_sample_rate_keeps_source_duration_for_frame_count() {
 
 #[test]
 fn frame_before_first_completed_analysis_block_uses_silence_features() {
-    let future = BandFeatures {
-        level: 0.75,
-        ..BandFeatures::default()
+    let pcm = Pcm {
+        sample_rate: 4000,
+        channels: 1,
+        samples: vec![0.5; 400],
     };
-    let timeline = vec![(ANALYZE_CHUNK_FRAMES as u64, future)];
-    let frames = sample_timeline(&timeline, 7, 48_000, 60);
-    assert_eq!(frames[0].level, 0.0);
-    assert_eq!(frames[1].level, 0.0);
-    assert_eq!(frames[6].level, 0.75);
+    let frames = analyze_pcm_frames(&pcm, 25);
+    assert_eq!(frames[0], BandFeatures::default());
+    assert_eq!(frames[1], BandFeatures::default());
+    assert!(frames[2].level > 0.0);
+}
+
+#[test]
+fn midpoint_exactly_on_a_block_boundary_includes_the_whole_block() {
+    // Frame 24 of 49 is centered at exactly 0.5 s. A rounded samples-per-frame
+    // value can move its midpoint just below the end of the last block.
+    let mut pcm = Pcm {
+        sample_rate: 8192,
+        channels: 1,
+        samples: vec![0.0; 4096],
+    };
+    pcm.samples[3840..].fill(0.5);
+    let frames = analyze_pcm_frames(&pcm, 49);
+    assert_eq!(frames.len(), 25);
+    assert_eq!(frames[23].level, 0.0);
+    assert!(frames[24].level > 0.0);
+}
+
+#[test]
+fn offline_frames_match_the_latest_completed_block_at_each_midpoint() {
+    let pcm = Pcm {
+        sample_rate: 44_100,
+        channels: 2,
+        samples: (0..100_010).map(|i| (i % 997) as f32 / 997.0).collect(),
+    };
+    let mut analyzer = BandAnalyzer::new(pcm.sample_rate);
+    analyzer.push_interleaved(&pcm.samples, 2, pcm.frames());
+    for fps in [1, 24, 30, 59, 60, 120] {
+        let frames = analyze_pcm_frames(&pcm, fps);
+        for (index, actual) in frames.iter().enumerate() {
+            let midpoint = (2 * index as u64 + 1) * u64::from(pcm.sample_rate);
+            let expected = analyzer
+                .stamped()
+                .iter()
+                .rfind(|(end, _)| 2 * end * u64::from(fps) <= midpoint)
+                .map(|(_, features)| features.clone())
+                .unwrap_or_default();
+            assert_eq!(actual, &expected, "frame {index} at {fps} FPS");
+        }
+    }
+    assert!(analyze_pcm_frames_cancellable(&pcm, 1, &AtomicBool::new(true)).is_err());
 }
 
 #[test]
@@ -319,7 +421,23 @@ fn beat_clock_aligns_bar_boundaries_at_160_bpm() {
 }
 
 #[test]
-fn ffmpeg_args_sets_bt709_and_codec_flags() {
+fn frame_buffers_hold_tightly_packed_nv12_at_all_supported_sizes() {
+    for (width, height) in [(64, 64), (66, 70), (1920, 1080), (3840, 2160), (7680, 4320)] {
+        let config = VideoExportConfig {
+            output: PathBuf::from("output.mp4"),
+            audio: None,
+            width,
+            height,
+            fps: 60,
+        };
+        let luma = width * height;
+        let chroma_pairs = (width / 2) * (height / 2);
+        assert_eq!(config.frame_bytes(), (luma + 2 * chroma_pairs) as usize);
+    }
+}
+
+#[test]
+fn ffmpeg_consumes_nv12_directly_and_keeps_bt709_and_audio_on_both_encoders() {
     let cfg = VideoExportConfig {
         output: PathBuf::from("out.mp4"),
         audio: None,
@@ -327,23 +445,57 @@ fn ffmpeg_args_sets_bt709_and_codec_flags() {
         height: 1440,
         fps: 60,
     };
-    let nv = ffmpeg_args(&cfg, Path::new("master.wav"), true);
-    let nv_str: Vec<String> = nv
-        .iter()
-        .map(|s| s.to_string_lossy().into_owned())
-        .collect();
-    assert!(nv_str.contains(&"h264_nvenc".to_string()));
-    assert!(nv_str.contains(&"2560x1440".to_string()));
-    assert!(nv_str.contains(&"bt709".to_string()));
-    assert!(nv_str.contains(&"+faststart".to_string()));
-    assert_eq!(nv_str.last().map(String::as_str), Some("out.mp4"));
+    for (hardware, codec, quality) in [(true, "h264_nvenc", "-cq"), (false, "libx264", "-crf")] {
+        let args = ffmpeg_args(&cfg, Path::new("master.wav"), hardware);
+        let args: Vec<_> = args.iter().map(|arg| arg.to_str().unwrap()).collect();
+        let input = args.iter().position(|&arg| arg == "-i").unwrap();
+        let has = |args: &[&str], pair: [&str; 2]| args.windows(2).any(|w| w == pair);
+        assert!(has(&args[..input], ["-pixel_format", "nv12"]));
+        assert!(has(&args[..input], ["-video_size", "2560x1440"]));
+        assert!(has(&args[..input], ["-framerate", "60"]));
+        assert!(!args.contains(&"-vf"));
+        for pair in [
+            ["-color_range", "tv"],
+            ["-colorspace", "bt709"],
+            ["-color_primaries", "bt709"],
+            ["-color_trc", "bt709"],
+        ] {
+            assert!(has(&args[..input], pair) && has(&args[input..], pair));
+        }
+        for pair in [
+            ["-c:v", codec],
+            [quality, "16"],
+            ["-maxrate", "60M"],
+            ["-bufsize", "60M"],
+            ["-c:a", "aac"],
+            ["-b:a", "384k"],
+            ["-ar", "48000"],
+            ["-movflags", "+faststart"],
+        ] {
+            assert!(has(&args[input..], pair), "{pair:?}");
+        }
+        assert_eq!(args.last(), Some(&"out.mp4"));
+    }
+}
 
-    let sw = ffmpeg_args(&cfg, Path::new("master.wav"), false);
-    let sw_str: Vec<String> = sw
-        .iter()
-        .map(|s| s.to_string_lossy().into_owned())
-        .collect();
-    assert!(sw_str.contains(&"libx264".to_string()));
+#[test]
+fn nvenc_probe_checks_requested_resolution_frame_rate_and_nv12_format() {
+    let cfg = VideoExportConfig {
+        output: PathBuf::from("out.mp4"),
+        audio: None,
+        width: 3840,
+        height: 2160,
+        fps: 120,
+    };
+    let args = nvenc_probe_args(&cfg);
+    let args: Vec<_> = args.iter().map(|arg| arg.to_str().unwrap()).collect();
+    let has = |pair: [&str; 2]| args.windows(2).any(|w| w == pair);
+    assert!(has(["-f", "lavfi"]));
+    assert!(has(["-i", "color=c=black:s=3840x2160:r=120,format=nv12"]));
+    assert!(has(["-frames:v", "1"]));
+    assert!(has(["-c:v", "h264_nvenc"]));
+    assert!(has(["-f", "null"]));
+    assert_eq!(args.last(), Some(&"-"));
 }
 
 #[test]

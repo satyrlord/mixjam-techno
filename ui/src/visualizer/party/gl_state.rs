@@ -135,6 +135,7 @@ pub(in super::super) struct FboTarget {
 }
 
 /// Allocate an `RGBA8` texture attached to a framebuffer, cleared to black.
+#[cfg(all(test, windows))]
 pub(in super::super) unsafe fn create_rgba_target(
     gl: &glow::Context,
     size: [i32; 2],
