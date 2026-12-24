@@ -29,8 +29,8 @@ use std::{
 };
 
 const MIN_DIM: u32 = 64;
-const MAX_WIDTH: u32 = 7680;
-const MAX_HEIGHT: u32 = 4320;
+const MAX_WIDTH: u32 = 3840;
+const MAX_HEIGHT: u32 = 2160;
 const MAX_FPS: u32 = 120;
 const ANALYZE_CHUNK_FRAMES: usize = 4096;
 

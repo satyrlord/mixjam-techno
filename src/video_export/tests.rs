@@ -16,6 +16,22 @@ fn config_validation_rejects_odd_sizes_and_bad_fps() {
     };
     assert_eq!(ok.validate(), Ok(()));
 
+    let uhd4k = VideoExportConfig {
+        width: 3840,
+        height: 2160,
+        ..ok.clone()
+    };
+    assert_eq!(uhd4k.validate(), Ok(()));
+
+    for (width, height) in [(3842, 2160), (3840, 2162), (7680, 4320)] {
+        let too_large = VideoExportConfig {
+            width,
+            height,
+            ..ok.clone()
+        };
+        assert!(too_large.validate().is_err(), "{width}x{height}");
+    }
+
     let odd = VideoExportConfig {
         width: 2559,
         ..ok.clone()
@@ -422,7 +438,7 @@ fn beat_clock_aligns_bar_boundaries_at_160_bpm() {
 
 #[test]
 fn frame_buffers_hold_tightly_packed_nv12_at_all_supported_sizes() {
-    for (width, height) in [(64, 64), (66, 70), (1920, 1080), (3840, 2160), (7680, 4320)] {
+    for (width, height) in [(64, 64), (66, 70), (1920, 1080), (2560, 1440), (3840, 2160)] {
         let config = VideoExportConfig {
             output: PathBuf::from("output.mp4"),
             audio: None,
