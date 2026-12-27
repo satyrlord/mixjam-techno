@@ -17,7 +17,7 @@ first sentence of that description. If you change a description, change its row.
 | [clean-workspace](clean-workspace/SKILL.md) | Audit `tmp/`, `local-data/` and `target/` or clean the requested workspace files. |
 | [create-skill](create-skill/SKILL.md) | Create, change, or audit a repository skill: its triggers, steps, completion criteria, references, and writing. |
 | [dead-code-audit](dead-code-audit/SKILL.md) | Audit MixJam Techno reachability and remove proven dead items. |
-| [deslop](deslop/SKILL.md) | Remove evidence-backed slop from code, prose, data, configuration, and tests. |
+| [deslop](deslop/SKILL.md) | Find or remove slop in code, UI, prose, data, configuration, and tests. |
 | [explore-test](explore-test/SKILL.md) | Test a feature of the built MixJam Techno application by use, and report its bugs and usability issues. |
 | [full-code-review](full-code-review/SKILL.md) | Review a MixJam Techno change set against current code and product contracts. |
 | [generate-scene-openai](generate-scene-openai/SKILL.md) | Generate or edit opaque 1440p or 4K MixJam Techno Visualizer landscape backdrops and multi-angle scene prototypes through the OpenAI Flare image API. |
