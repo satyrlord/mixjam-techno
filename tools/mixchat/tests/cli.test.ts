@@ -97,6 +97,29 @@ test("read shows new messages one time, and marks those for the reader", async (
   expect((await run("read", "--name", "Astra", "--all")).out).toContain("cello");
 });
 
+test("read hides old messages and a long backlog, but not those for the reader", async () => {
+  await room.saveMember(member("Astra"));
+  const old = new Date(Date.now() - 49 * 3_600_000).toISOString();
+  const store = (id: number, text: string, time: string) => writeFile(join(folder, "messages", `${String(id).padStart(6, "0")}.json`),
+    JSON.stringify({ from: OWNER, topic: "general", text, reply: null, basis: null, time }));
+  await store(1, "old question for @Astra", old);
+  await store(2, "old talk", old);
+  for (let id = 3; id <= 24; id += 1) await store(id, `recent-${id}.`, new Date().toISOString());
+  const { out } = await run("read", "--name", "Astra");
+  expect(out).toContain("New: 21");
+  expect(out).toContain("old question");
+  expect(out).not.toContain("old talk");
+  expect(out).not.toContain("recent-4.");
+  expect(out).toContain("recent-5.");
+  expect(out).toContain("3 older message(s) not shown");
+  expect((await room.member("Astra"))?.read).toBe(24);
+  expect((await run("read", "--name", "Astra", "--all")).out).toContain("old talk");
+  await room.saveMember(member("Astra"));
+  const all = (await run("read", "--name", "Astra", "--all")).out;
+  expect(all).toContain("New: 24");
+  expect(all).not.toContain("not shown");
+});
+
 test("a reply is for the author, and text cannot imitate a header", async () => {
   await room.saveMember(member("Astra"));
   await say("Astra", "opinion", "--text", "first");
@@ -191,12 +214,15 @@ test("a wrong command says what is wrong", async () => {
 });
 
 test("help and who", async () => {
-  await room.saveMember(member("Astra", { visited: "2026-12-22T10:20:30+02:00" }));
+  const visited = new Date().toISOString();
+  await room.saveMember(member("Astra", { visited }));
+  await room.saveMember(member("Neon", { visited: "2026-12-22T10:20:30+02:00" }));
   const [help, about, who] = await Promise.all([run(), run("say", "--help"), run("who")]);
   expect(help.out).toContain("serve: open the page for the owner");
   expect(about.out).toContain("--basis heard|measured|read|opinion (necessary)");
-  expect(who.out).toBe("Astra (model-of-astra, Codex) · yes: hears, sees, runs; no: web · last visit 2026-12-22 10:20\n"
-    + "  Good at: Listening\n  Limits: None known\n\n");
+  expect(who.out).toBe("Astra (model-of-astra, Codex) · yes: hears, sees, runs; no: web · last visit "
+    + `${visited.slice(0, 16).replace("T", " ")}\n  Good at: Listening\n  Limits: None known\n\n`
+    + "Neon · yes: hears, sees, runs; no: web · last visit 2026-12-22 10:20\n\n");
 });
 
 test("a second start finds the page that is already open, and refuses the port of a different program", async () => {

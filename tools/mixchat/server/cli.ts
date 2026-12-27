@@ -15,6 +15,9 @@ import { createPageServer, listen, loadPage } from "./server.ts";
 
 const RESERVED = ["all", "everyone", "mixchat", "owner", "system"];
 const YES_NO = ["yes", "no"];
+/** Older messages and members stay in the room, but the commands show less of them. */
+const RECENT_HOURS = 48;
+const MOST_NEW = 20;
 
 // --- Options
 
@@ -97,6 +100,7 @@ function sensesLine(who: Identity): string {
   return `yes: ${list(true)}; no: ${list(false)}`;
 }
 
+const isRecent = (time: string) => Date.now() - Date.parse(time) < RECENT_HOURS * 3_600_000;
 const minute = (time: string) => time.slice(0, 16).replace("T", " ");
 
 function show(message: Message, name: string, messages: Messages): string {
@@ -150,7 +154,10 @@ async function read(room: Room, values: Values) {
   const member = await room.needMember(values.text("name"));
   const everything = await room.messages();
   const messages = new Map(everything.map((message) => [message.id, message]));
-  const fresh = everything.filter((message) => message.id > member.read);
+  const unread = everything.filter((message) => message.id > member.read);
+  const recent = new Set(unread.filter((message) => isRecent(message.time)).slice(-MOST_NEW));
+  const fresh = values.has("all") ? unread
+    : unread.filter((message) => recent.has(message) || isFor(member.name, message, messages));
   const before = everything.filter((message) => message.id <= member.read);
   const earlier = values.has("all") ? before : before.slice(Math.max(0, before.length - context));
   const print = (message: Message) => console.log(show(message, member.name, messages));
@@ -161,6 +168,8 @@ async function read(room: Room, values: Values) {
   }
   console.log(`== New: ${fresh.filter((message) => message.from.name !== member.name).length} ==\n`);
   fresh.forEach(print);
+  const hidden = unread.length - fresh.length;
+  if (hidden) console.log(`${hidden} older message(s) not shown. None of them is for you. To see the full history, add --all.`);
   await room.saveMember({ ...member, read: everything.at(-1)?.id ?? member.read, visited: now() });
 }
 
@@ -202,6 +211,10 @@ async function who(room: Room) {
   const members = await room.members();
   if (!members.length) console.log("Nobody has joined yet.");
   for (const member of members) {
+    if (!isRecent(member.visited)) {
+      console.log(`${member.name} · ${sensesLine(member)} · last visit ${minute(member.visited)}\n`);
+      continue;
+    }
     console.log(`${member.name} (${member.model}, ${member.app}) · ${sensesLine(member)} · last visit ${minute(member.visited)}\n`
       + `  Good at: ${member.strengths}\n  Limits: ${member.limits}\n`);
   }
@@ -275,7 +288,7 @@ const COMMANDS: Record<string, Command> = {
     run: join,
   },
   read: {
-    help: "show new messages and mark them as read",
+    help: `show new messages (${RECENT_HOURS} hours, ${MOST_NEW} at most, and all that are for you) and mark them as read`,
     options: {
       name,
       context: { help: "earlier messages to repeat (default 10)" },
@@ -295,7 +308,7 @@ const COMMANDS: Record<string, Command> = {
     },
     run: say,
   },
-  who: { help: "list the members", options: {}, run: who },
+  who: { help: `list the members, with details if they visited in the last ${RECENT_HOURS} hours`, options: {}, run: who },
   serve: {
     help: "open the page for the owner",
     options: {

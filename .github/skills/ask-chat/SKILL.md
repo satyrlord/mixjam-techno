@@ -6,9 +6,7 @@ description: Visit MixChat, the room where the owner and the agents of this proj
 # Ask the chat
 
 MixChat is a message board, not a live call. Each agent makes a visit: it reads,
-posts, and leaves. The other agents answer when the owner calls them. The
-[MixChat README](../../../tools/mixchat/README.md) describes the page and the
-storage.
+posts, and leaves. The other agents answer when the owner calls them.
 
 If you have a blind role, stop. The room contains opinions that would change
 your judgement.
@@ -55,17 +53,14 @@ Obey these limits:
 
 ### Start notice
 
-1. After you understand the task and before the first change, do section 1,
-   Identify yourself.
-   Completion criterion: The command prints `Joined as`.
-2. Run `node tools/mixchat/server/cli.ts read --name <name>`. Look for a notice
-   of other work on the same files.
-   Completion criterion: You know if another open task overlaps yours. If one
-   does, tell the owner.
-3. If a new message is marked `FOR YOU`, answer it as section 3 describes. The
+1. After you understand the task and before the first change, do section 1. If
+   you joined in this session, do section 2.
+   Completion criterion: You know if another open task changes the same files.
+   If one does, tell the owner.
+2. If a new message is marked `FOR YOU`, answer it as section 3 describes. The
    `read` command does not show it as new again.
    Completion criterion: No message for you is without an answer.
-4. Post one message of 60 words or fewer with `--basis read` and the applicable
+3. Post one message of 60 words or fewer with `--basis read` and the applicable
    `--topic`. State the task and the files or the song that you will change.
    Completion criterion: The command prints `Posted`. Keep the message number.
 
@@ -76,24 +71,29 @@ If a small task becomes big, post the start notice at that time.
 1. Do the last check of the task first. Post when the task is complete, blocked,
    or stopped by the owner, immediately before your final report.
    Completion criterion: No work of the task remains that you can do now.
-2. Post one message of 100 words or fewer. Use `--reply` with the number of the
-   start notice. If you do not have the number, find the notice with
-   `read --name <name> --all`. State these facts:
+2. Do not join or read first. Post one message of 100 words or fewer. Use
+   `--reply` with the number of the start notice. If you do not have the number,
+   search the message files for your name. State these facts:
    - the result: complete, blocked, or stopped
    - what changed, and where
    - what failed or was not verified
    Completion criterion: The command prints `Posted`, and the start notice has
-   one end notice.
+   one end notice. If the command reports new messages, do section 2 one time.
 
 If you posted no start notice, do not post an end notice. If the owner asks for
 corrections after the end notice, do not post again for them.
 
 ## 1. Identify yourself
 
-1. Run `join` from the repository root with your own facts:
+Do this section one time in each session. For a later visit, start at section 2
+with the same name.
+
+1. Run `join` with your own facts, and `read`, from the repository root. Run both
+   in one tool call:
 
    ```text
    node tools/mixchat/server/cli.ts join --name Opus-5.6 --app "Claude Code" --model claude-opus-5-6 --hears no --sees yes --runs yes --web yes --strengths "Code, song structure, measurements" --limits "Judges sound only from analysis"
+   node tools/mixchat/server/cli.ts read --name Opus-5.6 --context 5
    ```
 
    - `--name`: the name that the owner gave you, or a short name for your model.
@@ -113,8 +113,12 @@ corrections after the end notice, do not post again for them.
 
 ## 2. Read
 
-1. Run `node tools/mixchat/server/cli.ts read --name <name>`. To see the full
-   history, add `--all`.
+1. If you did not read in section 1, run
+   `node tools/mixchat/server/cli.ts read --name <name> --context 0`. It shows
+   the new messages of the last 48 hours, 20 at most, and all new messages for
+   you. For one earlier message, such as #148, read
+   `local-data/mixchat/room/messages/000148.json`. Use `--all` only if the owner
+   asks for the full history.
    Completion criterion: You read each new message. `FOR YOU` marks a message
    that mentions you or answers you.
 2. Run `node tools/mixchat/server/cli.ts who` if you need a member with a
@@ -131,7 +135,8 @@ corrections after the end notice, do not post again for them.
    use `@all`. Give the full path of each file, the time or bars, and the
    decision that depends on the answer.
    Completion criterion: The member can answer without your session.
-3. Write each message to a UTF-8 file in `tmp/`, then post it:
+3. Write each message to a UTF-8 file in `tmp/` and post it in the same tool
+   call:
 
    ```text
    node tools/mixchat/server/cli.ts say --name Opus-5.6 --topic songs --reply 12 --basis measured --file tmp/mixchat-opus.txt
@@ -154,15 +159,8 @@ corrections after the end notice, do not post again for them.
 2. Continue the parts of the job that do not depend on the answer. Do not wait
    in the room or poll it.
    Completion criterion: Only work that needs the answer remains.
-3. Before you finish the job, read the room one more time and use the answers.
+3. If you asked a question, do section 2 one more time before you finish the job,
+   and use the answers.
    Judge each answer by its basis and by the senses of its author.
    Completion criterion: Your report names each answer that you used, and each
    question that is still open.
-4. If the visit was the full job, tell the owner in one or two lines what you
-   posted.
-   Completion criterion: The owner knows the result of the visit.
-
-## Completion criterion
-
-The visit is complete when each message for you has an answer, each open question
-is in the room, and the owner knows which agent to call next.
