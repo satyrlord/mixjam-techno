@@ -3,8 +3,13 @@
 //! still exist after a change, or be listed in `RENAMED` with the name that
 //! replaces it. `ui-names.txt` holds the names at the start of the migration.
 //!
-//! Regenerate the list only after the owner approves a removal:
-//! `MIXJAM_TECHNO_WRITE_UI_NAMES=1 cargo test name_parity`.
+//! Only after the owner approves a removal, regenerate the list in PowerShell.
+//! Set `$env:MIXJAM_TECHNO_WRITE_UI_NAMES = '1'` for this command only.
+//! Run this command:
+//! `.\tools\runtime\cargo.ps1 -CargoArguments @('test','-p','mixjam-ui','--locked','name_parity')`
+//! Even if the test fails, run `Remove-Item Env:MIXJAM_TECHNO_WRITE_UI_NAMES`.
+//! Remove expired entries from `RENAMED`.
+//! Run the test again.
 
 use super::*;
 use mixjam_techno::application::album_review::{

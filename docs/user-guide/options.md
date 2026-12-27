@@ -145,8 +145,9 @@ manually. Select **Check for updates** to contact GitHub Releases. When an
 update is available, select **Download update**. Select the same action to
 resume an interrupted download. MixJam Techno checks the package checksum.
 
-- For an installed copy, save your work and stop playback and recording.
-  Select **Restart and install**.
+- For an installed copy, save your work. Apply or discard changes in Options.
+  Stop playback and recording. Wait for loading, library scans, and exports to
+  finish. Then select **Restart and install**.
 - For a portable copy, open the archive folder and extract the ZIP file.
   Back up your edited Album Review files before replacing them.
 

@@ -1,4 +1,5 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, fork, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { promisify } from "node:util";
@@ -161,17 +162,28 @@ test("commands at the same time are all kept, and report what they missed", asyn
 
 test("say preserves a read mark saved while standard input was open", async () => {
   await room.saveMember(member("Astra", { read: 0 }));
-  const child = spawn(process.execPath, [CLI, "say", "--name", "Astra", "--basis", "opinion"], {
+  // Signal after say loads the member, before it can finish reading the message.
+  const signal = `process.stdin[Symbol.asyncIterator] = function () {
+    process.send("reading");
+    return this.iterator();
+  };`;
+  const child = fork(CLI, ["say", "--name", "Astra", "--basis", "opinion"], {
+    silent: true,
+    execArgv: ["--import", `data:text/javascript,${encodeURIComponent(signal)}`],
     env: { ...process.env, MIXCHAT_ROOM: folder },
   });
-  const done = new Promise<number | null>((resolve, reject) => {
-    child.on("error", reject);
-    child.on("close", resolve);
-  });
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  await room.saveMember(member("Astra", { read: 3 }));
-  child.stdin.end("after read");
-  expect(await done).toBe(0);
+  child.stdin!.on("error", () => {}); // A command that fails early can close stdin first.
+  const done = once(child, "close");
+  let code: unknown;
+  try {
+    const [message] = await Promise.race([once(child, "message"), done]);
+    expect(message).toBe("reading");
+    await room.saveMember(member("Astra", { read: 3 }));
+  } finally {
+    child.stdin!.end("after read");
+    [code] = await done;
+  }
+  expect(code).toBe(0);
   expect((await room.member("Astra"))?.read).toBe(3);
 });
 
@@ -215,14 +227,15 @@ test("a wrong command says what is wrong", async () => {
 
 test("help and who", async () => {
   const visited = new Date().toISOString();
+  const earlier = new Date(Date.now() - 49 * 3_600_000).toISOString();
   await room.saveMember(member("Astra", { visited }));
-  await room.saveMember(member("Neon", { visited: "2026-12-22T10:20:30+02:00" }));
+  await room.saveMember(member("Neon", { visited: earlier }));
   const [help, about, who] = await Promise.all([run(), run("say", "--help"), run("who")]);
   expect(help.out).toContain("serve: open the page for the owner");
   expect(about.out).toContain("--basis heard|measured|read|opinion (necessary)");
   expect(who.out).toBe("Astra (model-of-astra, Codex) · yes: hears, sees, runs; no: web · last visit "
     + `${visited.slice(0, 16).replace("T", " ")}\n  Good at: Listening\n  Limits: None known\n\n`
-    + "Neon · yes: hears, sees, runs; no: web · last visit 2026-12-22 10:20\n\n");
+    + `Neon · yes: hears, sees, runs; no: web · last visit ${earlier.slice(0, 16).replace("T", " ")}\n\n`);
 });
 
 test("a second start finds the page that is already open, and refuses the port of a different program", async () => {

@@ -310,7 +310,7 @@ pub(super) fn scan_subject(roots: &[PathBuf]) -> String {
     }
 }
 
-/// A path below a library folder as the Libraries window shows it: relative
+/// A path below a library folder as the Libraries page shows it: relative
 /// to its folder, after the folder's own name when there are several.
 pub(super) fn library_relative(library: LibraryView<'_>, path: &Path) -> String {
     let Some(root) = library.wav_root_of(path) else {
@@ -329,16 +329,13 @@ pub(super) fn library_relative(library: LibraryView<'_>, path: &Path) -> String 
     }
 }
 
-pub(super) fn with_import_summary(text: String, project: &Project) -> String {
-    let mut text = project
-        .import_notices
-        .last()
-        .map_or(text.clone(), |notice| {
-            format!(
-                "{text} Tempo {} BPM changed to {} BPM.",
-                notice.source_bpm, notice.target_bpm
-            )
-        });
+pub(super) fn with_import_summary(mut text: String, project: &Project) -> String {
+    if let Some(notice) = project.import_notices.last() {
+        text = format!(
+            "{text} Tempo {} BPM changed to {} BPM.",
+            notice.source_bpm, notice.target_bpm
+        );
+    }
     for notice in &project.source_notices {
         if notice.starts_with("MixJam v7 source controls:") {
             continue;

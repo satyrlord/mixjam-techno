@@ -66,9 +66,9 @@ repository root. If a tool needs a key that is missing, it stops and names the k
 | `master.py --album` | `master.py --album [DIR] [--track NAME ...] [--out PROFILE.json]` | Measures a reference album and writes the reference profile. |
 | `stereo.py` | `stereo.py [--bpm N] WAV...` | Low-end share, width above 120 Hz, and side level of sounds. |
 | `samples.py` | `samples.py index [--jobs N]` / `samples.py find [WORD ...] [--bpm N] [--any-octave] [--key KEY] [--kind KIND] [--loops \| --shots] [--library TEXT] [--midi] [--limit N]` / `samples.py summary` | Indexes WAV headers and WAV/MIDI path metadata (tempo, key, chord, root note, bars, kind, and where each came from). Searches the index. `--any-octave` also matches half and double the tempo. `--shots` finds one-shots (no bars, up to 4 s). `--midi` searches MIDI files instead of WAVs. `--key` accepts `♯` and `♭`. A later run reads the headers again when the file size, the modification time, or the pack metadata changes. It does not read MIDI notes. |
-| `sampletags.py` | `sampletags.py tag [--jobs N] [--limit N]` / `sampletags.py find [WORD ...] [--key KEY] [--kind KIND] --tag TAG [--not TAG]` / `sampletags.py summary` | Measures the audio of every indexed WAV (level, tone, attack, stereo, chroma, key, tuning, and its first and last 10 ms). Tags each WAV: dark, bright, tonal, off-tune, late-start, end-spike, seam-click, cut-end, and more. A later run measures only changed files. |
+| `sampletags.py` | `sampletags.py tag [--jobs N] [--limit N]` / `sampletags.py find [WORD ...] [--key KEY] [--kind KIND] [--tag TAG] [--not TAG]` / `sampletags.py summary` | Measures level, tone, attack, stereo, chroma, key, tuning, and the first and last 10 ms of indexed WAVs. Tags include dark, bright, tonal, off-tune, late-start, end-spike, seam-click, and cut-end. Later runs measure new or changed files, replace outdated measurements, and repeat failed edge scans. |
 | `verdicts.py` | `verdicts.py build` / `verdicts.py show [WORD ...] [--kind KIND] [--verdict V] [--reason R]` / `verdicts.py summary` / `verdicts.py family WORD...` | Gives each sound a verdict from its measurements (ok, caution, or reject, with reasons). Groups sounds into families. Finds numbered chord files that do not play their chords. Finds families that are out of tune, with the cents to add. Applies the verdicts of the owner over its own verdicts. |
-| `palette.py` | `palette.py census SONG ...` / `families SONG` / `suggest [WORD ...] [--bpm N] [--kind] [--key] [--tag] [--all]` / `make PALETTE [--from SONG] [--title TEXT]` / `add` / `remove` / `show` / `check SONG PALETTE` | Handles the palette of sound families of a song. Counts the families that songs use. Suggests families from the verdicts. Checks that a song uses only its palette. `Song.use_palette(PATH)` in `mixjam.py` holds a composer script to the palette. |
+| `palette.py` | `palette.py census SONG ...` / `families SONG` / `suggest [WORD ...] [--bpm N] [--kind KIND] [--key KEY] [--tag TAG] [--all]` / `make PALETTE [--from SONG] [--title TEXT]` / `add PALETTE FAMILY [FAMILY ...]` / `remove PALETTE FAMILY [FAMILY ...]` / `show PALETTE` / `check SONG PALETTE` | Builds, edits, shows, and checks a song palette, counts sound families in songs, and suggests families from the verdicts. `Song.use_palette(PATH)` in `mixjam.py` restricts a composer script to the palette. |
 | `bright.py` | `bright.py PATTERN...` | Brightness of sounds, to find harsh hats. |
 | `drumfamily.py` | `drumfamily.py [--bpm N] WAV...` | Rhythm and tone likeness of drum loops. |
 | `midinotes.py` | `midinotes.py SEMITONES MIDI...` | Notes per bar of MIDI loops. |
@@ -80,6 +80,9 @@ repository root. If a tool needs a key that is missing, it stops and names the k
 The search commands of `samples.py`, `sampletags.py`, `verdicts.py`, and
 `palette.py` also take `--library TEXT` and `--limit N`. `--library` keeps only
 the sounds of libraries with TEXT in their path. `--limit` caps the results.
+For `sampletags.py find` and `palette.py suggest`, repeat `--tag` to require
+all specified tags. For `sampletags.py find`, repeat `--not` to exclude each
+specified tag.
 
 `env.py` reads `.env.local`, also when the file starts with a byte order mark.
 `harmony.py` holds keys, scales, and chords. `lanes.py` reads the lane roles of

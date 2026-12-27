@@ -11,9 +11,9 @@
   ],
   "config": {
     "default": true,
-    // Wrap prose at 80 columns. Tables, code, and headings can be longer.
+    // Wrap prose at 100 columns. Tables, code, and headings can be longer.
     "MD013": {
-      "line_length": 80,
+      "line_length": 100,
       "tables": false,
       "code_blocks": false,
       "headings": false

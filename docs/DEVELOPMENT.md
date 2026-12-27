@@ -68,7 +68,9 @@ portable archive, and `update-manifest.json`.
 
 To match a published release locally, pull the version commit or check out
 the release tag. Run `.\tools\runtime\cargo.ps1 build --release --locked`.
-The launcher reuses an existing executable until you rebuild it.
+The launcher builds the executable if it is missing or its version differs
+from the workspace version. For source changes at the same version, run
+`.\run.ps1 -Build`.
 
 `tools/runtime/cargo.ps1` runs `tools/runtime/prune-target.ps1` after a version
 change or after 24 hours if no other Cargo or Rust build is active.
@@ -94,7 +96,7 @@ python tools/check-markdown-links.py
 
 `npm run lint:md` runs markdownlint-cli2 on each Markdown file that Git tracks
 or does not ignore. `.markdownlint-cli2.jsonc` holds the rules. Prose lines
-have a maximum of 80 columns. Tables, code blocks, and headings have no limit.
+have a maximum of 100 columns. Tables, code blocks, and headings have no limit.
 `npm run lint:md:fix` corrects the issues that have an automatic fix.
 
 `tools/check-markdown-links.py` checks the relative links in the same files.

@@ -524,9 +524,10 @@ fn copy_key(
     cycle_hint: &str,
 ) {
     let target = pattern::copy_target(view_bar);
-    let copy = target.map_or("Copy bar".to_owned(), |target| {
-        format!("Copy to {}", target + 1)
-    });
+    let copy = target.map_or_else(
+        || "Copy bar".to_owned(),
+        |target| format!("Copy to {}", target + 1),
+    );
     let response = key(
         ui,
         rect,

@@ -1,11 +1,10 @@
-//! Test folders in the system temporary folder that remove themselves.
+//! Isolated test folders under the system temporary folder or a caller's root.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// A new, empty folder for one test. Dropping it removes the folder and all
-/// its contents, also when the test panics, so failed and stopped runs leave
-/// nothing behind.
+/// A new, empty folder for one test. Drop tries to remove the folder and its
+/// contents, including during panic unwinding. Open files can prevent removal.
 #[derive(Debug)]
 pub struct TestFolder(PathBuf);
 

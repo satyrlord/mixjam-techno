@@ -95,7 +95,7 @@ pub struct MixJamApp {
     pub(super) options: Option<options::OptionsWindow>,
     /// The sample libraries and their scan.
     pub(super) libraries: libraries::LibrariesState,
-    /// The Download Manager window and background update/backdrop service.
+    /// The download service and landscape counts for the Updates page.
     pub(super) downloads: downloads::DownloadsState,
     pub(super) help: modals::HelpWindows,
     /// The sample conflict resolver.

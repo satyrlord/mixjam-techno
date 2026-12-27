@@ -1,6 +1,5 @@
-//! Download Manager backend: GitHub Release update checks, resumable verified
-//! app updates, post-install Visualizer 4K backdrop pack downloads, and sample
-//! store/collection links.
+//! The Updates page uses this service to check GitHub Releases and download
+//! verified application updates and Visualizer backdrops. Downloads can resume.
 use std::{
     path::PathBuf,
     sync::{
@@ -23,11 +22,11 @@ pub use manifest::{
 /// Direct GitHub Releases manifest URL (avoids GitHub REST API rate limits).
 pub const UPDATE_MANIFEST_URL: &str =
     "https://github.com/satyrlord/mixjam-techno/releases/latest/download/update-manifest.json";
-/// Official eJay store link shown in Download Manager.
+/// eJay Shop on the Libraries page.
 pub const EJAY_SHOP_URL: &str = "https://ejay.com/";
-/// Official Magix store link shown in Download Manager.
+/// Magix Store on the Libraries page opens the MAGIX catalog on Producer Loops.
 pub const MAGIX_STORE_URL: &str = "https://www.producerloops.com/MAGIX/";
-/// Archive.org audio sample CDs collection search link shown in Download Manager.
+/// Audio sample CD collection on the Libraries page.
 pub const ARCHIVE_SAMPLES_URL: &str = "https://archive.org/details/samplecds?tab=collection&sort=-downloads&and%5B%5D=mediatype%3A%22audio%22";
 
 /// What kind of download is currently running.
@@ -161,8 +160,6 @@ impl DownloadService {
     pub fn new(data_root: PathBuf) -> Self {
         let user_pack = manifest::load_pack_state(&data_root);
         let has_user_backdrops = manifest::has_user_backdrop_pngs(&data_root);
-        #[cfg(not(feature = "covers"))]
-        let _ = data_root;
         Self {
             #[cfg(feature = "covers")]
             data_root,

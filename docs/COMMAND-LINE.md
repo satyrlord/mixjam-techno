@@ -88,8 +88,8 @@ These launcher parameters also exist:
 - `-App PATH` passes `--app`.
 - `-Build` always builds the release executable before it starts the window.
   Without it, the launcher builds only an absent executable, or one whose
-  version is different from `Cargo.toml`. If that automatic build fails, the
-  launcher shows a warning and starts the old executable.
+  version is different from `Cargo.toml`. If the automatic build fails and
+  the old executable still exists, the launcher warns you and starts it.
 - `-Agent` passes `--agent`. `-AgentPort PORT` passes `--agent-port`.
 
 ## Agent control

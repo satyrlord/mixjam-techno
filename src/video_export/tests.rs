@@ -516,23 +516,22 @@ fn nvenc_probe_checks_requested_resolution_frame_rate_and_nv12_format() {
 
 #[test]
 fn dropping_prep_cancels_without_blocking_caller() {
-    let (tx, _rx) = mpsc::channel();
-    let (_hold_tx, hold_rx) = mpsc::channel::<()>();
+    let (_sender, receiver) = mpsc::channel();
+    let (release, wait) = mpsc::sync_channel(0);
     let cancel = Arc::new(AtomicBool::new(false));
-    let cancel_flag = Arc::clone(&cancel);
-    let started = std::time::Instant::now();
-    let handle = thread::spawn(move || {
-        let _ = hold_rx.recv_timeout(std::time::Duration::from_millis(500));
-        let _ = tx;
-    });
     let prep = VideoExportPrep {
-        receiver: Some(_rx),
-        cancel: cancel_flag,
-        thread: Some(handle),
+        receiver: Some(receiver),
+        cancel: Arc::clone(&cancel),
+        thread: Some(thread::spawn(move || {
+            // Bound the wait if Drop mistakenly joins the worker.
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(5));
+        })),
     };
     drop(prep);
     assert!(cancel.load(Ordering::Acquire));
-    assert!(started.elapsed() < std::time::Duration::from_millis(200));
+    release
+        .send(())
+        .expect("Drop must return before the worker exits");
 }
 
 #[test]

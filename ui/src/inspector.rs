@@ -426,9 +426,10 @@ impl MixJamApp {
         let current = project.track_group_index(track);
         let selected = current
             .and_then(|idx| project.lane_groups.get(idx))
-            .map_or("None".to_string(), |g| {
-                format!("{} ({})", g.name, g.role.badge())
-            });
+            .map_or_else(
+                || "None".to_owned(),
+                |g| format!("{} ({})", g.name, g.role.badge()),
+            );
         let mut next_groups: Option<Vec<LaneGroup>> = None;
         let response = egui::ComboBox::from_id_salt(("inspector-track-group", track))
             .selected_text(selected)

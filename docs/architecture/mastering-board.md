@@ -34,7 +34,7 @@ cannot edit the replacement project. This resets the board view. Meter latches
 keep a separate stable identity, so an OVER count that the user acknowledged
 does not return without another event.
 
-The board and Deep Edit edit copies of the `MasterChain` of the project.
+The board and Deep Edit use copies of the project's `MasterChain`.
 `ui/src/view/boards.rs` sends a changed copy as `EditCommand::SetMaster` and
 gives the meter reading of the session to the board. The preset selector
 offers the factory boards of `src/master/presets.rs`, which the frontend gets

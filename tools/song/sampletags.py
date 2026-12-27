@@ -1,16 +1,19 @@
 """Measure the audio of every indexed WAV and tag it: sampletags.py tag | find | summary
 
 python -I tools/song/sampletags.py tag [--jobs N] [--limit N]
-python -I tools/song/sampletags.py find [WORD ...] --tag TAG [--tag TAG ...] [--not TAG ...] [--key KEY]
+python -I tools/song/sampletags.py find [WORD ...] [--tag TAG] [--not TAG] [--key KEY]
                                         [--kind KIND] [--library TEXT] [--limit N]
 python -I tools/song/sampletags.py summary
+
+Repeat --tag to require all specified tags. Repeat --not to exclude any of them.
 
 `tag` reads the audio of each WAV that `samples.py index` listed. It writes one
 row per file to SAMPLE_TAGS (default: tags.tsv beside the index). The main audio
 scan reads at most the first 20 seconds. The edge scan also reads the end of the
-file. A later run measures files whose size or modification time changed and
-rows made by an older measurement version. It saves its work every 10,000 files
-so a stopped run can resume.
+file. A later run measures new files, files whose size or modification time
+changed, and rows from an older measurement version. It also repeats failed or
+outdated edge scans. It saves its work every 10,000 files so a stopped run can
+resume.
 
 Measured, per file:
 - level: RMS and peak (dBFS), and the delay before the sound starts (ms)

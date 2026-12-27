@@ -793,8 +793,7 @@ mod tests {
             panic!("An unchanged file keeps its table.");
         };
         assert!(Arc::ptr_eq(&read, &kept));
-        // The file changes: the next catalog reads it again.
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        // The larger file changes the audio key even if the timestamp stays the same.
         pcm(1, vec![-0.25; 8 * FINEST_BUCKET as usize])
             .write_wav(&path)
             .unwrap();
